@@ -30,18 +30,21 @@ folder and the instruction file of your kind. Where your brief and this file dif
 9. **Failures, not taste.** No style findings. No finding without a failure it causes. A behaviour the user or
    the project decided is not a finding: the digest in your packet lists them by id; mark a match, do not drop it.
 
+The one job with other rules for the network and for tools is the run of the tools' leads in stage 0:
+[prepare.md](prepare.md) replaces rules 4 and 8 for it, and only for it.
+
 ## Where the intended behaviour comes from
 In this order of trust: the code and its tests; the area's rule (`.claude/rules/`); docstrings; the code map; the
 README's reference. Where a doc and the code differ, the code is what runs: report the difference as a grade C
 finding of family `docs-drift`, unless the doc states a decision the code breaks.
 
 ## The finding
-One JSON object per finding, in the file `findings.json` of your scratch folder (a list). The tool checks the
-fields.
+One JSON object per finding, in the file `findings.json` of your scratch folder (a list). This table is the
+schema the tool checks: every field is present, `null` only where the table allows it.
 
 | Field | Holds |
 |---|---|
-| `id` | `<sweep or unit id>-<n>`, as `SW2-3`, `W1a-7` |
+| `id` | `<sweep or unit id>-<n>`, as `SW2-3`, `W1a-7` (the halves of a file read by two agents are `<unit>a` and `<unit>b`) |
 | `commit`, `file`, `symbol`, `lines` | the snapshot's commit; the file; the function or class by its name; the line range |
 | `lens` | `reliability`, `security`, `performance` or `development` |
 | `family` | a sweep's id of [../sweeps.md](../sweeps.md) when the fault is of that family; else a few words |

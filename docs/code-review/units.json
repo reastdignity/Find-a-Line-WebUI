@@ -1,5 +1,5 @@
 {
- "about": "Draft unit map of the code review programme (docs/code-review/spec.md, section 4). Every tracked file of the commit is in exactly one unit or in one group of `outside`. A draft: the map is drawn again at the commit where the review starts. `read`: `tier 2` or `tier 3` (a unit read, in `order`), a sweep's id (read by that sweep), `stage 3` (judged only for 'still needed') or `by name` (data checked by name). `parts`: how a file read by two agents divides. `tests`: the tests/test_<name>.py files that mainly run the unit. `patterns`: what the unit owns (`**` any path, `*` within one folder; an exact path beats a pattern, then the pattern with more fixed characters wins); `files`: the patterns over the commit's tracked files, as [path, lines], lines null for a data file.",
+ "about": "Draft unit map of the code review programme (docs/code-review/spec.md, section 3.5). Every tracked file of the commit is in exactly one unit or in one group of `outside`. A draft: the map is drawn again at the commit where the review starts. `read`: `tier 2` or `tier 3` (a unit read, in `order`), a sweep's id (read by that sweep), `stage 3` (judged only for 'still needed') or `by name` (data checked by name). `parts`: the two halves of a file read by two agents, with their ids and the name where the second begins. `tests`: the tests/test_<name>.py files that mainly run the unit. `patterns`: what the unit owns (`**` any path, `*` within one folder; an exact path beats a pattern, then the pattern with more fixed characters wins); `files`: the patterns over the commit's tracked files, as [path, lines], lines null for a data file.",
  "commit": "0e711bb",
  "made": "2026-11-15",
  "units": [
@@ -7,8 +7,8 @@
    "binds": "One library for the plan, steps 1-5, tiles, the count mode's steps 2-3 and the quick lane's single-line services.",
    "rules": ["search-pipeline"], "code_map": "search.md",
    "parts": [
-    "first half: classes and constants; plan, limits, memory, tiles, estimate, download; step 1 (prepare_data), find_lines, _lines (lines 1-1350 at 47c5fa7)",
-    "second half: steps 2-3, count_tile, checks, sample_estimate; hashes, resume, tile files, search_lines; save_run, orthophoto; profile, patch, reach, canopy, run_search (lines 1354-2970)"
+    "S1a, from the top to the function at_seams: classes and constants; plan, limits, memory, tiles, estimate, download; step 1 (prepare_data), find_lines, _lines",
+    "S1b, from the class Anchors to the end: steps 2-3, count_tile, checks, sample_estimate; hashes, resume, tile files, search_lines; save_run, orthophoto; profile, patch, reach, canopy, run_search"
    ],
    "tests": ["offline", "search_findings", "sample_estimate", "same_lines", "neighbours", "patch", "reach", "canopy", "hypsometry", "units", "regression.py"],
    "patterns": ["search.py"],
@@ -227,8 +227,8 @@
    "binds": "The FastAPI app, its access dependencies, run files, the country layer's endpoints and the SSE hub.",
    "rules": ["web-app"], "code_map": "web.md",
    "parts": [
-    "first half: helpers (CSP, schema, validators, RouteCounts, RunFiles, Countries, LayerSlots); create_app's set-up, guard, sessions, pages and sign-in, access dependencies, limits, queue (lines 1-1289 at 47c5fa7)",
-    "second half: quick lane, jobs, events; runs, shares, favourites, rigs, reports; admin and OSM; countries; profile, patch, reach; mounts and /cache; patch_body, server-rendered pages, EventHub, main (lines 1290-2649); create_app's opening part travels with it"
+    "W1a, from the top to create_app's nested function queue: helpers (CSP, schema, validators, RouteCounts, RunFiles, Countries, LayerSlots); create_app's set-up, guard, sessions, pages and sign-in, access dependencies, limits, queue",
+    "W1b, from the route /api/schema to the end: quick lane, jobs, events; runs, shares, favourites, rigs, reports; admin and OSM; countries; profile, patch, reach; mounts and /cache; patch_body, server-rendered pages, EventHub, main; create_app's opening part travels with it"
    ],
    "tests": ["web", "public", "shell_c", "shell_c_flows", "layout", "coverage_page", "country_web", "patch", "reach", "canopy", "device_page"],
    "patterns": ["web.py"],
@@ -239,8 +239,8 @@
    "binds": "The jobs.sqlite schema and every query on it, the Scheduler and the processes it spawns.",
    "rules": ["web-app"], "code_map": "web.md",
    "parts": [
-    "first half: constants, MIGRATIONS, area helpers, Redact, QuotaExceeded; the class Jobs (queue, admission, usage; status, claims, events; runs, favourites, folders, rigs, reports; workers, the quick table, cancel) (lines 1-1300 at 47c5fa7)",
-    "second half: StepClock and statistics; run_phase and the quick lane; housekeeping helpers, kill_tree; Scheduler, main (lines 1305-2211)"
+    "W2a, from the top to the end of the class Jobs: constants, MIGRATIONS, area helpers, Redact, QuotaExceeded; Jobs (queue, admission, usage; status, claims, events; runs, favourites, folders, rigs, reports; workers, the quick table, cancel)",
+    "W2b, from the class _EventWriter to the end: StepClock and statistics; run_phase and the quick lane; housekeeping helpers, kill_tree; Scheduler, main"
    ],
    "tests": ["web", "public", "metrics", "job_stats", "sample_estimate", "same_lines", "search_findings"],
    "patterns": ["jobs.py"],
@@ -354,8 +354,8 @@
    "binds": "The country layer's runs: bands, plans, the manifest, workers, build and compare.",
    "rules": ["country-layer"], "code_map": "country.md",
    "parts": [
-    "first half: bands, profile, COUNTRIES, territories; set-up, config_hash, partition, band plans; Manifest, weights, threads; TileWork, tile_plan, neighbour_boxes, worker (lines 1-1360 at 47c5fa7)",
-    "second half: disk, prefetch, warm-up; run and its workers; status and profile; build, border notes, compare; main (lines 1364-2505)"
+    "C1a, from the top to the function worker: bands, profile, COUNTRIES, territories; set-up, config_hash, partition, band plans; Manifest, weights, threads; TileWork, tile_plan, neighbour_boxes, worker",
+    "C1b, from the class _Log to the end: disk, prefetch, warm-up; run and its workers; status and profile; build, border notes, compare; main"
    ],
    "tests": ["country", "count_mode", "band_study", "border_study", "window_groups", "area_download"],
    "patterns": ["country.py"],

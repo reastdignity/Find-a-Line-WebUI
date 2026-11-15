@@ -143,8 +143,10 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Question:** does each box choose the right source at its edges?
 - **Evidence:** 5 findings, the largest family in the sources.
 - **Places:** every source's boxes (69 sources in the catalogue), the offline boxes and their order.
-- **Method:** by data, not by reading: each box's edges against public border data and against its neighbours'
-  boxes; points just inside and just outside. No request to a provider.
+- **Method:** by data, not by reading: each box's edges against border data and against its neighbours' boxes;
+  points just inside and just outside. No request to a provider. The border data are first those the project
+  already holds (the coverage map's outlines, and what `tools/border_study.py boxes` uses); a finer public set is
+  a choice for the user, with its licence and costs stated first.
 - **A fault:** a box that takes a neighbour's land from a better source, or leaves its own land to a worse one;
   an order of boxes that changes the choice.
 - **Not a fault:** an overlap the catalogue states.

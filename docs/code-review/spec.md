@@ -19,6 +19,7 @@ on the user's word, at a commit the user names.
 | [units.json](units.json) | the draft unit map: every tracked file in one unit or in one group outside the units, with the reading order |
 | [instructions/common.md](instructions/common.md) | what every agent of the programme holds to: the rules, the finding and its grades, the read account, the final message |
 | [instructions/sweep.md](instructions/sweep.md), [unit-read.md](instructions/unit-read.md), [verify.md](instructions/verify.md), [unused.md](instructions/unused.md), [proposal.md](instructions/proposal.md) | the instructions of each kind of agent |
+| [instructions/prepare.md](instructions/prepare.md) | the jobs that are not reviews: the tools' leads and the digest of stage 0, the ranking of candidates of stage 4 |
 | [instructions/templates.md](instructions/templates.md) | the contract of a wave, a brief, a gate's report, the ledger |
 
 The headings follow [line-volume/spec.md](../line-volume/spec.md): 2 Decision, 3 Behaviour, 4 Data, 5 Interfaces,
@@ -64,7 +65,8 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   ([roadmap.md](../roadmap.md), "Stage 4: public website").
 - Agents never touch the live site or a data provider. Security findings stay private until fixed and deployed.
 - Finders and verifiers are Opus 5.5; Fable only for the higher-level synthesis if it proves hard.
-- The agents of a wave share one read-only snapshot worktree at the wave's commit.
+- The agents of a wave share one read-only snapshot worktree at the wave's commit. This departs from the
+  project's rule of one worktree per agent; the reason is that these agents change nothing.
 - The method's docs are public like the rest of the repository; findings and the unused-code register are not.
 
 **Why (the evidence of 2026-11-15).** The 17 code reviews written since 2026-11-14 hold 67 findings in freshly
@@ -83,7 +85,7 @@ coverage tool, any review of whole modules.
    task, on the user's word.
 2. **Tools count, agents judge.** Unused names, untested lines, long functions, duplicates and the lists of places
    come from tools and scripts, before any agent reads. Every scan runs on the tracked files of one named commit
-   (`git ls-files`), never on the folder tree: `.claude/worktrees/` holds about 25 checkouts that would give false
+   (`git ls-files`), never on the folder tree: `.claude/worktrees/` holds other checkouts that would give false
    hits.
 3. **Sweeps before reads.** One agent looks for one family everywhere; units are read in full afterwards, for what
    has no signature.
@@ -113,16 +115,18 @@ In this order; each step's output is in the private folder (section 4.1).
    Name the start commit with the user. The start is best placed after the large feature branches have merged, so
    that findings do not move under their fixes.
 2. **The tool** `tools/review_units.py` (section 5.3), built as an ordinary task: a worker, a scope reviewer, a
-   code reviewer.
+   code reviewer. Its brief is written from section 5.3.
 3. **The unit map** drawn again at the start commit: `check` names every tracked file without an owner; the
    coordinator places each, and splits a unit that passed 3,500 lines.
 4. **Leads from tools** (appendix B), each run once at a pinned version through `uvx`, `npx` or a binary, with no
    keys in the environment (no `ESRI_API_KEY`, no provider keys): nothing is added to `pyproject.toml`,
-   `package.json` or CI. One agent runs them and saves their output per file and per unit. The traced full pytest
-   (coverage.py) runs in the test lock's heavy lane.
+   `package.json` or CI. One agent runs them and saves their output per file and per unit
+   ([instructions/prepare.md](instructions/prepare.md)). The traced full pytest (coverage.py) runs in the test
+   lock's heavy lane.
 5. **The structural measures** of section 3.9, computed by the tool, as one table per area for gate 1.
 6. **The digest**: per area at most 60 lines, each item with an id (`K-` a known bug, `D-` a decision, `P-`
-   measured and not taken, `X-` deferred or parked), made by 3 to 4 agents that each read named sections of
+   measured and not taken, `X-` deferred or parked), made by three agents
+   ([instructions/prepare.md](instructions/prepare.md)) that each read named sections of
    [roadmap.md](../roadmap.md), [performance.md](../performance.md) and [known-bugs.md](../known-bugs.md) and add
    no opinion. An item of the digest is never a finding; a finder marks a match instead of dropping it.
 7. **The pilot** (section 8.2), then gate 1.
@@ -135,12 +139,17 @@ many patches, and one guard that keeps the family from coming back: a bullet in 
 rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
 
 ### 3.5 Stage 2: unit reads
-- **Units.** [units.json](units.json) holds 42 units of 1,200 to 3,100 lines at 0e711bb (a draft). Twelve are
-  read in tier 2, 21 more in tier 3 (section 10); one is read by the deploy sweep, one is data checked by name,
-  seven are study and media tools judged in stage 3 only. The five largest single files (`search.py`, `web.py`,
-  `jobs.py`, `country.py`, `tools/obstacle_study.py`) are read by two agents each, cut at function boundaries;
-  `create_app` (one function of 1,260 lines) is cut into its groups of routes, its opening part travelling with
-  each. Every part gets the file's outline: each function's signature and first docstring line.
+- **Units.** [units.json](units.json) holds 42 units of about 1,200 to 3,100 lines at 0e711bb (a draft). Twelve
+  are read in tier 2, 21 more in tier 3 (section 10); one is read by the deploy sweep, one is data checked by
+  name, seven are study and media tools judged in stage 3 only. Four single files (`search.py`, `web.py`,
+  `jobs.py`, `country.py`) are read by two agents each, as the halves `<unit>a` and `<unit>b`, cut at the name the
+  map gives; `create_app` (one function of 1,260 lines) is cut between two groups of its routes, its opening part
+  travelling with the second half. Every half gets the whole file's outline: each function's signature and first
+  docstring line.
+- **Outside the units** (the map's `outside`): tests are judged through the code they protect; the 37 scripts
+  under `docs/` (`docs-code`) are judged in stage 3 only; `config` (the lock and package files) is covered by the
+  dependency leads of stage 0; generated files, prose docs and instruction files are not reviewed, and a
+  difference between them and the code is reported where it is met.
 - **The packet** (made by the tool): the files at the wave's commit; the code-map section and the rule file by
   path and line range; the area's digest; the tools' leads and the sweeps' verdicts for the unit's files; the
   signatures of what the unit calls outside itself and the places that call it; the tests that run it; its
@@ -162,8 +171,9 @@ rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
 ### 3.6 Verification
 - A verifier, a second agent with a fresh context, takes about ten grade A and B findings of one area as claims,
   without the finder's reasoning. It confirms each by a small script or test in its scratch folder, run through
-  the test lock, or refutes it (the input is not reachable; a guard exists upstream; a test or a digest item covers
-  it), or says "not checkable" and why. Grade C findings are not verified and are marked so.
+  the test lock, or refutes it (the input is not reachable; a guard exists upstream; a test shows the behaviour is
+  meant), or marks it known (a digest item covers it), or says "not checkable" and why. Grade C findings are not
+  verified and are marked so.
 - Web-side claims are checked on a local app with a scratch data folder, or a local compose stack: never on the
   live site.
 - The coordinating session re-derives two or three findings per wave itself (the standing rule of
@@ -192,8 +202,8 @@ rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
   `FAMILIES`, locale keys built at run time, names used only from JSON or YAML, viewer exports used only by Python
   tests) and what an agent must record before it may say "unused".
 - **Verdicts:** unused; used only by its own tests; used only by tools; kept for old stored data (which, since
-  when); a record of a past measurement; public interface; used on a live branch; cannot tell (and what would
-  settle it).
+  when); a record of a past measurement; public interface; used on a live branch; not unused (the dynamic use,
+  with its place); cannot tell (and what would settle it).
 - **Tools** fall into four kinds: operational (a rule or a doc names it for verifying), generator of committed
   data, record of a published number, dead. A record's number came from its commit's code, so running it on
   today's `main` would not reproduce it. The recommendation for records is to freeze them (section 12, choice 6):
@@ -231,10 +241,12 @@ rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
 Left out on purpose: composite maintainability scores, class cohesion, comment density, churn per author.
 
 **Candidates.** A file or an area is a candidate when it is in the top tenth of at least two of the three
-families, a unit card says "split" or "redesign", and the roadmap plans no rewrite of it. The cut-off is measured
+families (size, change pressure, cost to agents; the measures under "Other" support a proposal, they do not
+select), a unit card says "split" or "redesign", and the roadmap plans no rewrite of it. The cut-off is measured
 first (the top 10 % against 20 % against a fixed bar such as a function over 150 lines), with the number of
 candidates each gives; the user may add or veto. A synthesis agent ranks the candidates from the measures and the
-cards; it reads no code. In tier 1 there are no cards: candidates come from the measures and the sweeps.
+cards ([instructions/prepare.md](instructions/prepare.md)); it reads no code. In tier 1 there are no cards:
+candidates come from the measures and the sweeps.
 
 **A proposal** per candidate ([instructions/proposal.md](instructions/proposal.md)): one agent reads the area's
 measures, its cards, its rule and code-map entry and an outline, and in full only what it proposes to move (at
@@ -317,8 +329,8 @@ line, the form of the final message.
 - **The card** of a unit: twelve fields, at most 40 lines ([instructions/unit-read.md](instructions/unit-read.md)).
 - **The register** of unused code: one row per item with its id, category, path and symbol, verdict, the evidence
   record, the proposal and its group ([instructions/unused.md](instructions/unused.md)).
-- **The ledger**: one row per sweep part and unit: id, commit, state (planned, running, returned, read in full,
-  verified, at the gate, decided), counts by grade, tokens, the agent's id, the files
+- **The ledger**: one row per sweep part and unit: id, commit, state (planned, in flux, running, returned, read in
+  full or cut, verified, at the gate, decided), counts by grade, tokens, the agent's id, the files
   ([instructions/templates.md](instructions/templates.md)).
 - **The digest**: section 3.3, step 6.
 
@@ -327,9 +339,9 @@ line, the form of the final message.
 ### 5.1 Who runs what
 - **Agents.** General-purpose agents started by the coordinating session; Opus 5.5 at the unit's `effort` of
   [units.json](units.json) (medium by default; high for the search, stored data and the public surface, the
-  standing rule). Up to 5 at once (the user: "5 is fine"); five Opus agents hit the account's 5-hour limit on
-  2026-11-14, so a stop is expected now and then: an agent stopped by a limit is resumed with `SendMessage` and
-  keeps what it read.
+  standing rule). Up to 5 at once (the user: "5 is fine"). A wave of that size can run into the account's usage
+  limit, so a stop is expected now and then: an agent stopped by a limit is resumed with `SendMessage` and keeps
+  what it read.
 - **The coordinating session** runs one area (10 to 12 agent runs), writes the ledger and a handoff, and ends. It
   reads final messages and the ledger, not code, except for its spot checks.
 - **The snapshot.** A wave's agents read one worktree made by the session, detached at the wave's commit:
@@ -346,6 +358,12 @@ line, the form of the final message.
   [instructions/common.md](instructions/common.md). The area's rule loads by itself when the agent opens one of
   its files; the brief names it anyway.
 - **Gives:** its findings file, its read account, for a unit its card, and a final message of at most 20 lines.
+- **The packet** is a folder, `packets/<id>/` of the private folder, written by the tool's `packet`: `job.md`
+  (the unit's or the sweep part's id, the commit, the files with their line ranges, for a half its boundary);
+  `outline.md`; for a sweep `places.md` (file, function, line); `digest.md`; `leads.json` (the tools' leads for
+  these files); `verdicts.md` (the sweeps' verdicts for places in these files); `calls.md` (the signatures called
+  outside the unit, and the places that call it); `tests.md`; `pairs.md`; `candidates.json` (the unused-code
+  candidates).
 
 ### 5.3 The helper tool: `tools/review_units.py`
 Not built. No library does this: it is glue over `git`, Python's `ast` and the map. Built in stage 0 by a worker
@@ -372,7 +390,7 @@ the close, once the instructions have proved themselves (section 12, choice 8): 
 `main`, and a session started before the folder existed does not see it.
 
 ## 6. Files and pairs
-- **This folder:** `spec.md`, `sweeps.md`, `units.json`, `instructions/` (seven files).
+- **This folder:** `spec.md`, `sweeps.md`, `units.json`, `instructions/` (eight files).
 - **Must stay in step:**
   - [units.json](units.json) and the tracked files of the commit the review runs at (`check`);
   - the finding's fields in [instructions/common.md](instructions/common.md) and the tool's `validate`;
@@ -405,7 +423,9 @@ The method is tested before it is spread, against faults whose answers are known
   `history/*` tags, and parents of past fix commits that came with a test. Each is exported without history
   (`git archive`) into a scratch folder, without the docs that name the fault, and the comments naming it are
   taken out: about 12 to 15 known faults (estimate). Plus the entries of [known-bugs.md](../known-bugs.md) that a
-  reader can see (about 6), withheld from the digest. The key stays with the coordinator; agents never see it.
+  reader can see (about 6), withheld from the digest. Candidate commits are named in the planning session's
+  private research; the coordinator picks them in stage 0. The key stays with the coordinator, in the private
+  folder; agents never see it.
 - **Live.** Two units (one group of routes of `web.py`; `sources/net.py` with its neighbours) and one sweep
   (SW2), which also reports how many places one run judged.
 - **Compared.** The stock `/code-review` skill on a path (first confirm that it takes a whole file and works on an
@@ -424,6 +444,10 @@ full pytest on the final tree, the regression set where results could move.
 - **This specification:** a later session can start stage 0 from this folder alone; the draft map names every
   tracked file of its commit exactly once (checked on 2026-11-15: 913 files, 444 in 42 units, 469 outside).
 - **Stage 0:** `check` passes at the start commit; the pilot's numbers replace every estimate of section 10.
+- **The pilot's bars** (proposed; guesses until measured, so the user sets them at gate 1 from the numbers): the
+  chosen arm finds at least half of the known faults, else the method changes before it is spread; the verifier
+  confirms at least half of the grade A and B findings, else read-only findings are verified before the user sees
+  any; every read account is complete; a run stays under 150,000 tokens.
 - **A unit counts as reviewed** only with a complete read account and its closing line.
 - **A finding reaches a gate** as grade A or B only with the verifier's verdict.
 - **Each gate** shows the confirmed findings per agent run of its stage, beside the earlier stages', so the user
@@ -450,7 +474,9 @@ full pytest on the final tree, the regression set where results could move.
 | 2 | tier 1 and the unit reads of the public surface, stored data, the sources' shared layers and the search | 105 | high | light |
 | 3 | tier 2 and every remaining unit read once (viewer, country layer, catalogue, the tools that write data or run in CI) | 135 | high | light |
 
-Each tier is a prefix of the next, so the choice can wait for gate 1. A research agent of the planning session
+Each tier is a prefix of the next, so the choice can wait for gate 1. The plan the user approved on 2026-11-15
+said 35 runs for stage 1 and 75, 95 and 125 for the tiers: the numbers here are higher because the sweeps' places
+were counted afterwards ([sweeps.md](sweeps.md)). A research agent of the planning session
 took 66,000 to 414,000 tokens; a sweep or a unit read is expected at 100,000 to 200,000 (estimate). Verifiers use
 the test lock's shared lane, one at a time; measurements of speed hypotheses use the exclusive lane, for the few
 the user picks; no full pytest runs before the fix tasks, except the traced one of stage 0.
@@ -514,6 +540,11 @@ The first option of each is the recommendation.
     and conflicts stay short); b) one task whose steps live only under its `history/` tag.
 13. **At the close:** a `SECURITY.md` and GitHub's private vulnerability reporting; whether the digest stays as a
     maintained document.
+14. **The bounds this specification sets** and the approved plan did not, each changed by a word: a unit above
+    3,500 lines is split; a unit is tried twice, then goes to the user; verifiers run one at a time; at most about
+    25 rows of the unused-code register per gate; a proposal reads at most about 6,000 lines and is at most about
+    120 lines; task churn leaves out commits that touch more than 30 files; the rule of thumb for skipping the
+    rest of an area and the pilot's bars (section 9); "the next ten tasks" for a refactor's gain.
 
 ## Appendix A: what the past reviews found
 The 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per finding):

@@ -27,7 +27,8 @@ first.
    does not, and a refuted claim becomes a finding of your own with its input.
 
 ## What you give
-- `verdicts.json`: per finding id its `verdict`, `proof`, and `grade_proposed` where you disagree.
+- `verdicts.json`: per finding id its `verdict` (`confirmed`; `refuted`; `not-checkable`; `known`, when a digest
+  item covers it: name the id), its `proof`, and `grade_proposed` where you disagree.
 - Your scripts and tests, in your scratch folder, each runnable alone and named after its finding's id. They are
   the first tests of the later fix: write them so that they fail now and would pass once the fault is gone.
 - A final message as [common.md](common.md) says, with the counts by verdict.

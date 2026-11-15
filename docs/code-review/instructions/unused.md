@@ -4,6 +4,11 @@ You decide for each candidate whether it is unused, and record why. A tool's ans
 reaches much of its code by name at run time. Read [common.md](common.md) first. Unit readers use steps 1 and 2
 for the candidates of their unit; the unused-code agents of stage 3 do all steps for a category.
 
+## What you get
+The candidates of your category (or of your unit), each with the tool or scan that named it and what it saw; the
+snapshot; the digest; the list of live and parked branches; the seconds each test file costs in a full run; for
+tools, the table of what refers to each.
+
 ## Categories and where their candidates come from
 | Category | Candidates from |
 |---|---|

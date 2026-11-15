@@ -37,6 +37,9 @@ propose to move, at most about 6,000 lines. If the candidate is larger, propose 
 
 Where you chose between shapes, name the others in a line each and why not. Say what you did not read.
 
+Your final message, at most 20 lines: the candidate; the target shape in three lines; the number of steps; the
+cost; what you did not read; your file's path.
+
 ## The checking agent
 
 ### What you get
@@ -53,6 +56,9 @@ The proposal, appendix C of [../spec.md](../spec.md), the snapshot, the list of 
 ### What you write
 One row per step: sound, sound with a gap (what), or not a pure move (why); the traps missed; the branches in
 conflict; a one-line verdict: "ready", "ready with gaps" or "not ready".
+
+Your final message, at most 20 lines: the verdict line; the count of steps by verdict; each step that is not
+sound, in a line; the branches in conflict; your file's path.
 
 ## Limits
 Neither agent edits code, runs the suite or measures anything: a proposal is a page for the user's decision. A
