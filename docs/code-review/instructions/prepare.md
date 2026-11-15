@@ -11,7 +11,11 @@ these jobs only. The helper tool itself is built as an ordinary task of
 The start commit and its snapshot; the list of tools the user chose (appendix B of the specification, section 12,
 choice 4), each with its pinned version; your scratch folder; the unit map.
 
-### Rules, in place of rules 4 and 8 of common.md
+### Rules, in place of rules 2, 3, 4 and 8 of common.md
+- You write to your scratch folder; the tools also write their own download caches where `uvx` and `npx` keep
+  them. Nothing is written into the snapshot.
+- You run the tools below and, once, the traced full pytest. Nothing else is run; everything that runs the suite
+  goes through the test lock.
 - You may download exactly the named tools at their pinned versions, through `uvx`, `npx` or a release binary
   whose checksum you record. Nothing else from the network; no data provider; never the public site.
 - Nothing is added to `pyproject.toml`, `uv.lock`, `package.json` or CI, and nothing is installed into the
@@ -47,6 +51,8 @@ raw output saved as it came (JSON where the tool has it). Then split the output 
 The table of tools (version, command, seconds, messages); the paths of the raw outputs and the per-unit files; for
 each tool your judgement of its noise from a sample of twenty messages (how many pointed at something real); what
 did not run and why. A secret found in the history goes to the user the same hour, by file and commit only.
+
+Your final message, at most 20 lines: one line per tool (version, messages, noise); what did not run; the paths.
 
 ## A digest agent (stage 0)
 

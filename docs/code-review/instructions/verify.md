@@ -1,7 +1,7 @@
 # The verifier
 
-You take the serious findings of one area as claims and settle each: confirmed by a run, refuted, or not
-checkable. You are independent of the finder: you get its claims, not its reasoning. Read [common.md](common.md)
+You take the serious findings of one area as claims and settle each: confirmed by a run, refuted, already known,
+or not checkable. You are independent of the finder: you get its claims, not its reasoning. Read [common.md](common.md)
 first.
 
 ## What you get

@@ -30,8 +30,8 @@ folder and the instruction file of your kind. Where your brief and this file dif
 9. **Failures, not taste.** No style findings. No finding without a failure it causes. A behaviour the user or
    the project decided is not a finding: the digest in your packet lists them by id; mark a match, do not drop it.
 
-The one job with other rules for the network and for tools is the run of the tools' leads in stage 0:
-[prepare.md](prepare.md) replaces rules 4 and 8 for it, and only for it.
+The one job with other rules is the run of the tools' leads in stage 0: [prepare.md](prepare.md) replaces rules
+2, 3, 4 and 8 for it, and only for it.
 
 ## Where the intended behaviour comes from
 In this order of trust: the code and its tests; the area's rule (`.claude/rules/`); docstrings; the code map; the
@@ -44,7 +44,7 @@ schema the tool checks: every field is present, `null` only where the table allo
 
 | Field | Holds |
 |---|---|
-| `id` | `<sweep or unit id>-<n>`, as `SW2-3`, `W1a-7` (the halves of a file read by two agents are `<unit>a` and `<unit>b`) |
+| `id` | `<sweep part or unit id>-<n>`, as `SW2p1-3`, `W1a-7` (a sweep's parts are `<sweep>p<k>`; the halves of a file read by two agents are `<unit>a` and `<unit>b`) |
 | `commit`, `file`, `symbol`, `lines` | the snapshot's commit; the file; the function or class by its name; the line range |
 | `lens` | `reliability`, `security`, `performance` or `development` |
 | `family` | a sweep's id of [../sweeps.md](../sweeps.md) when the fault is of that family; else a few words |

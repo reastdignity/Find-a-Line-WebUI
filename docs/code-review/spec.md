@@ -69,6 +69,18 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   project's rule of one worktree per agent; the reason is that these agents change nothing.
 - The method's docs are public like the rest of the repository; findings and the unused-code register are not.
 
+**Where this specification differs from the plan the user approved on 2026-11-15** (each for the user to see):
+- Agent runs: stage 1 has 43 (the plan: 35), the tiers 85, 105 and 135 (the plan: 75, 95, 125): the sweeps'
+  places were counted after the plan ([sweeps.md](sweeps.md)).
+- Section 12 has 14 items (the plan: 10 choices). Added: 11 the start, 12 how a refactor's steps enter `main` (a
+  new choice), 13 two offers at the close, 14 the bounds this specification set on its own.
+- Counts made after the plan: 144 handlers catch `ValueError` alone or in a tuple (the plan: 60, counted in the
+  root modules and `sources/` only, tuples that begin otherwise left out); 11 lines of the viewer hold an HTML
+  sink (the plan: 9 places); the 37 scripts under `docs/` have 1,992 lines (the plan: 3,283, reported).
+- Four files are read by two agents, not five: `tools/obstacle_study.py` is a study tool, judged in stage 3.
+- The unit map is of `main` 0e711bb (the plan: 47c5fa7): `main` moved by one commit during the session.
+- No fault that is not fixed is named by its place: this folder is public.
+
 **Why (the evidence of 2026-11-15).** The 17 code reviews written since 2026-11-14 hold 67 findings in freshly
 delivered code: 38 confirmed by a run, 7 "fix before merge", none withdrawn as false (reported). Eleven reach into
 older code: 3 are faults of older code itself, 2 mixed, 6 say the same fault sits in the older code beside the new
@@ -374,7 +386,7 @@ Not built. No library does this: it is glue over `git`, Python's `ast` and the m
 | `check [--commit C]` | expands the map's patterns over the commit's tracked files; names every file with no owner or two, every pattern that owns nothing, every rule or code-map name that does not exist; exit status 1 on any |
 | `sizes` | per unit: files, lines, bytes, an estimate of tokens; per file the functions with their line ranges (Python by `ast`; the viewer by the compiler already in `viewer/node_modules`) |
 | `measures` | the table of section 3.9, per area, with the commit |
-| `places <sweep>` | the places of a sweep by its signature in [sweeps.md](sweeps.md), as file, function and line, grouped into parts one run can judge |
+| `places <sweep>` | the places of a sweep by its signature in [sweeps.md](sweeps.md), as file, function and line, grouped into parts one run can judge; for a sweep without a signature, the chain the coordinator wrote, in the same form |
 | `packet <unit or sweep part>` | writes the packet of section 3.5 |
 | `validate <findings file>` | the fields and grades; the read account against the map; the closing line |
 | `ledger` | adds or updates a row; prints the table |
@@ -425,7 +437,7 @@ The method is tested before it is spread, against faults whose answers are known
   taken out: about 12 to 15 known faults (estimate). Plus the entries of [known-bugs.md](../known-bugs.md) that a
   reader can see (about 6), withheld from the digest. Candidate commits are named in the planning session's
   private research; the coordinator picks them in stage 0. The key stays with the coordinator, in the private
-  folder; agents never see it.
+  folder, and is in no committed file: an agent must not be able to read it.
 - **Live.** Two units (one group of routes of `web.py`; `sources/net.py` with its neighbours) and one sweep
   (SW2), which also reports how many places one run judged.
 - **Compared.** The stock `/code-review` skill on a path (first confirm that it takes a whole file and works on an
@@ -541,10 +553,12 @@ The first option of each is the recommendation.
 13. **At the close:** a `SECURITY.md` and GitHub's private vulnerability reporting; whether the digest stays as a
     maintained document.
 14. **The bounds this specification sets** and the approved plan did not, each changed by a word: a unit above
-    3,500 lines is split; a unit is tried twice, then goes to the user; verifiers run one at a time; at most about
-    25 rows of the unused-code register per gate; a proposal reads at most about 6,000 lines and is at most about
-    120 lines; task churn leaves out commits that touch more than 30 files; the rule of thumb for skipping the
-    rest of an area and the pilot's bars (section 9); "the next ten tasks" for a refactor's gain.
+    3,500 lines is split; a unit is tried twice, then goes to the user; verifiers run one at a time; three to five
+    agents and at most about 25 rows of the register per gate in stage 3; a proposal reads at most about 6,000
+    lines and is at most about 120 lines; a sweep's guard proposal is at most 15 lines; task churn leaves out
+    commits that touch more than 30 files; the fixed bar of a function over 150 lines among the cut-offs; the test
+    lock's `--timeout 900` for an agent's run; the rule of thumb for skipping the rest of an area and the pilot's
+    bars (section 9); "the next ten tasks" for a refactor's gain.
 
 ## Appendix A: what the past reviews found
 The 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per finding):

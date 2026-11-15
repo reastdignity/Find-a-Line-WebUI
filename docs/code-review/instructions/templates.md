@@ -14,7 +14,7 @@ The user's words that bind this wave (verbatim, with dates): <from user-inputs.m
 
 | Agent | Kind | Job | Scratch | Model, effort | Expected |
 |---|---|---|---|---|---|
-| <id> | sweep / unit read / verifier / unused / proposal | <SW2 part 1> / <unit W1a> / <the findings of area web> | C:\fal\cr-<id>\ | Opus 5.5, <medium or high> | <minutes>; milestones: <...> |
+| <id> | sweep / unit read / verifier / unused / proposal | <SW2p1> / <W1a> / <the findings of area web> | C:\fal\cr-<id>\ | Opus 5.5, <medium or high> | <minutes>; milestones: <...> |
 
 Rules for all: docs/code-review/instructions/common.md, in full. For this wave also:
 - The digest: <path>. The packets: <path>\<id>\. A local app, where a check needs one: port <p>, data folder
@@ -85,7 +85,7 @@ One row per sweep part and per unit (or half of a file):
 
 | Field | Holds |
 |---|---|
-| `id` | `SW2-1`, `W1a`, `V-web` (a verifier's batch) |
+| `id` | `SW2p1` (part 1 of a sweep), `W1a` (a unit or a half), `V-web` (a verifier's batch) |
 | `kind`, `stage` | sweep, unit read, verifier, unused, proposal; 0 to 5 |
 | `commit` | the snapshot's commit |
 | `state` | `planned`, `in flux` (a live branch changes it), `running`, `returned`, `read in full` or `cut` (from the account), `verified`, `at the gate`, `decided` |

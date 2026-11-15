@@ -10,7 +10,10 @@ signature the tool's `places` implements. The counts were made on 2026-11-15 at 
 over the Python files outside `tests/` and `docs/` (38 root modules, 93 files of `sources/`, 46 tools); they size
 the sweep and are counted again at the start commit. *A fault* and *not a fault* draw the line for the agent.
 *Runs*: an estimate of the agents needed, to be corrected by the pilot's sweep, which reports how many places one
-run judged. The lists of places themselves are made at the start and kept in the private folder.
+run judged. The lists of places themselves are made at the start and kept in the private folder. For SW3, FL1,
+FL5, FL6 and FL9 no search finds the places: their list is the chain of functions, written by the coordinator from
+the code map and checked by the sweep's first agent, which adds what the chain misses. A sweep run by several
+agents has the parts `<sweep>p1`, `<sweep>p2` and so on.
 
 **Order.** First the security and deploy group, then a gate: SW5, FL2, FL3, FL7. Then the families with the most
 evidence: SW1, SW2, SW3, SW4. Then the rest, and the second gate.
