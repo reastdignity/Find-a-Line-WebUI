@@ -158,7 +158,7 @@ means requested again independently afterwards. The global and regional models (
 [Asia's notes](asia.md#global-and-regional-models).
 
 Summary: no new "go". Argentina's IGN answers again and its 5 m surface model covers Bariloche (Frey, Catedral), Los
-Gigantes and the Cuyo precordillera, but the files come only by mail (priority low to medium). Córdoba's WCS of the
+Gigantes and the Cuyo precordillera, but the files come only by mail (priority medium). Córdoba's WCS of the
 same model works now. IGAC published about 120 municipal DTM services in 2026, the Chicamocha canyon among them, on
 a host that does not answer from abroad. Small finds in Brazil (São Sebastião and Ilhabela, Niterói, Pernambuco,
 Salvador, Belo Horizonte); São Paulo state's 2023–24 lidar exists but is not public; Espírito Santo's bucket no longer
@@ -227,7 +227,7 @@ lists its files. Chile had only a thin look (below).
 - **Reachability** (tested live, then rechecked): `https://mapas.igac.gov.co/image/rest/services/md?f=json` gave no
   answer within 25 s, and the new host `https://mapas2.igac.gov.co/image/rest/services/md?f=json` none within 40 s.
   The recheck at about 22:00 got 200 from `mapas` (`/image/rest/services?f=json` in 2.8 s, `/md?f=json` in 1.6 s), and
-  a separate test earlier in the day got 200 in 11 s: **`mapas` answers on and off**. `mapas2`
+  another test the same day got 200 in 11 s: **`mapas` answers on and off**. `mapas2`
   (`mdt68418lossantos/ImageServer?f=json`) did not connect in 21 s: the roadmap's block on `mapas2` from abroad
   stands, for the new Chicamocha services too.
 - **ArcGIS Online** (tested live, `owner:IGAC-Admin type:"Image Service"`): 2451 items, 937 distinct `md*` service

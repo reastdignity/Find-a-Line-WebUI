@@ -95,7 +95,7 @@ The first pass had 231 rows (19 high, 41 medium, 63 low, 108 none). The second a
   Réunion, Mayotte, the Canaries and Madeira are built sources; Ceuta and Melilla are served by `spain`, with zeros
   to check.
 - **Asia, second pass**: Japan's prefectures and Forestry Agency publish 0.5 m lidar DTMs under CC BY-like terms:
-  **Yamanashi** (the whole prefecture in the bucket layout of the built Tokyo source: high), Nagano, Kanagawa,
+  **Yamanashi** (the whole prefecture as zipped GeoTIFF sheets in a listable bucket: high), Nagano, Kanagawa,
   Toyama, Gifu, Hyogo and the Forestry Agency's eleven areas (medium) and seven more of low priority. Georgia (filed
   under Europe) has a 2016–2017 DEM on a WCS behind a firewall with a non-commercial condition: a mail first. New
   models: NepalDTM v2.1 (8 m) and Google's GEM-15 (15 m, nearly global, CC BY 4.0, void on most walls).
@@ -376,7 +376,7 @@ download, cache and show lines derived from the data.
 | Japan, Toyama (数値標高モデル DEM 0.5m) (`jp-16`) | 0.5 m / – | API → ZIP members (`ZipMemberTiles`) | Toyama terms (CC BY-compatible) | yes | M | medium | Tsurugi / Tateyama alpine walls (DEM1A 69% valid at Tsurugi), Kurobe… |
 | Japan, Nagano (長野県 0.5mDEM, 12 regional ZIPs) (`jp-20`) | 0.5 m / – | listing → ZIP members (`ZipMemberTiles`) | CC BY | yes | M | medium | Nagano's alps and gorges where the survey reached private forest… |
 | Japan, Gifu (航空レーザ測量成果オープンデータ, 0.5 m grid since 2025-09-01) (`jp-21`) | 0.5 m / – | - → manual | unknown | unclear | M | medium | Hida alps (Hotaka west face), Gifu granite crags (Kasagi?)… |
-| Japan, Forestry Agency processed lidar DEMs (林野庁加工): planning areas and disaster surveys (`jp-rinya`) | 0.5 m / 0.5 m | API → COG windows (`FileBlocks`) | PDL1.0 | yes | M | medium | Gozaisho (Mie), Tokushima Oboke/Iya gorge, Inadani (Central/Southern… |
+| Japan, Forestry Agency processed lidar DEMs (林野庁加工): planning areas and disaster surveys (`jp-rinya`) | 0.5 m / – | API → COG windows (`FileBlocks`) | PDL1.0 | yes | M | medium | Gozaisho (Mie), Tokushima Oboke/Iya gorge, Inadani (Central/Southern… |
 | Japan, Hyogo (whole prefecture 1 m 2010-2018; 0.5 m 2021-2022 and 2025) (`jp-28`) | 0.5 m / 0.5 m | own copy → own copy | CC BY 4.0 | yes | L | medium | Rokko (Kobe) crags, Hyogo's Tajima coast (Sea of Japan cliffs)… |
 
 <details><summary>57 sources of low priority or without open data</summary>
@@ -555,7 +555,7 @@ Global models with a row of their own; the others are described in [Asia's notes
 - **Versions**: Austria publishes yearly editions of the whole country; Scotland, British Columbia, New Zealand's
   surveys and Canada's projects overlap and need composing per block (as `TnmBlocks`); Thuringia has two survey
   periods.
-- **No surface model** in 21 of the 71 high and medium sources (Saxony-Anhalt, Sweden, Finland, Japan and most of
+- **No surface model** in 22 of the 71 high and medium sources (Saxony-Anhalt, Sweden, Finland, Japan and most of
   its prefectures, Tasmania, Queensland, Cabo Verde...): lines over trees are not marked there, as in the USA.
 - **No open orthophoto** for the UK, Canada, Australia (national) and parts of Italy: the map falls back to Esri or
   OpenStreetMap.
@@ -653,7 +653,7 @@ holds both dates) and links, and any field the new row left empty. A priority qu
 the mail", "watch") is written as one of the four values, the qualifier at the front of `risks`.
 
 ## Links
-All 662 links of the rows were requested on 2026-10-31 (HEAD, else GET): 558 answered, 29 certificate error, 25 no connection or timeout, 25 refused (401/403), 22 not found (404/410), 1 other (503), 1 other (400), 1 other (406). Government servers often refuse scripts or foreign networks, and the INSPIRE geoportal's certificate had expired, so only a 404 says much: these pages have moved or the address is wrong, and should be found again before they are used (the second pass's links, 2026-11-24, were not requested again in bulk):
+All 662 links of the rows were requested on 2026-10-31 (HEAD, else GET): 558 answered, 29 certificate error, 25 no connection or timeout, 25 refused (401/403), 22 not found (404/410), 1 other (503), 1 other (400), 1 other (406). Government servers often refuse scripts or foreign networks, and the INSPIRE geoportal's certificate had expired, so only a 404 says much: these pages have moved or the address is wrong, and should be found again before they are used:
 
 - <https://ancpi.ro/laki3/en>
 - <https://basisdata.nl/hwh-ortho/Caribisch_NL/AUX/potree/index.html>
@@ -677,3 +677,5 @@ All 662 links of the rows were requested on 2026-10-31 (HEAD, else GET): 558 ans
 - <https://www.gov.si/novice/2026-06-03-lidarski-podatki-za-celotno-slovenijo-dostopni-v-pregledovalniku-3d-podatkov/>
 - <https://www.nrsc.gov.in/sites/default/files/pdf/ebooks/UIM-2024/12_UIM_2024.pdf>
 - <https://www.sla.gov.sg/geospatial/2020/press-release-by-singapore-land-authority-launch-of-onemap3d-beta-at-singapore-geospatial-week-2020>
+
+The second pass's links (2026-11-24) were not requested again in bulk.

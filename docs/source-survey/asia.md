@@ -395,8 +395,9 @@ granted; they belong to those holders.
   border), 0.5 m, nodata 1.7e38, 1429–1544 m, float values (20 % on whole cm), maximum slope 80.6°; DSM1 on the same
   sheet 88.7°. Command: `curl -A "$UA" -o d.zip
   https://japan-pointcloud.s3.ap-northeast-1.amazonaws.com/Yamanashi/2024/03/LP/Grid/TIFF/08/KD/39/08KD3949.zip`.
-- **Fit**: the built Tokyo source's reader (`S3SheetSets`; the same 1/500 sheet scheme, a ZIPped GeoTIFF per sheet,
-  the bucket listable), zone VIII as Shizuoka; the DSM from folder 01. Effort S.
+- **Fit**: the files are found by an S3 listing, as the built Shizuoka source does (`S3SheetSets`, zone VIII), and
+  each is a ZIPped GeoTIFF per 1/500 sheet, as the built Tokyo source reads them; the DSM from folder 01. Effort S
+  (one reading of the research; the other said Shizuoka-like, effort M: both parts exist in the code).
 - **Orthophoto**: GSI's seamlessphoto, or the per-sheet orthophoto in the bucket.
 - **Highline**: Mizugaki, Hōōzan, Kai-Komagatake, Shōsenkyō, the Fuji five lakes: very high. DEM1A covers these too,
   but under the Survey Act question.

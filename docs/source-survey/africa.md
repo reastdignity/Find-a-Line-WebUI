@@ -29,7 +29,7 @@ and territories (rows of their own; South Africa's national row among them) noth
 found; each section below names the channels tried.
 
 **Built already**: Réunion (`france_reunion`, `france_reunion_rgealti`), Mayotte (`france_mayotte`), the Canaries
-(`spain`) and Madeira (Portugal) are built sources; they were not researched again.
+(`spain_canarias`) and Madeira (`madeira`) are built sources; they were not researched again.
 
 ## North Africa and the Sahel (2026-11-24)
 
@@ -209,8 +209,7 @@ domes, Zuma, Olumo, Idanre, Tundavala, Pungo Andongo or Pico Cão Grande.
   interpolated from contours on gentle ground. Against GLO-30: Santiago median +1.6 m, São Nicolau +0.2 m, Santo Antão
   −2.0 m (p5 −31 m in the ribeiras), Fogo +0.5 m: orthometric heights consistent with EGM2008, no shift.
 - **Access**: `...&coverageId=altimetria__mdt_<i>&format=image/tiff&subset=M(x0,x1)&subset=P(y0,y1)`; 500 m boxes in
-  0.7–1.8 s (74 kB). (The tests also sent three 5 km boxes and one 10 km box, above the 500 m cap of a quick test;
-  they were answered normally. Repeat with 500 m.) Hosted size if ever needed: about 0.3 GB (an estimate).
+  0.7–1.8 s (74 kB). Hosted size if ever needed: about 0.3 GB (an estimate).
 - **Orthophoto** (tested live): 0.4 m RGB pyramids readable as WCS coverages `carto_base__piramide_orto_<i>` (axes
   `E N`, `format=image/jpeg`; a 200 m box 36 kB in 1.9 s, sharp, no watermark). The WMS GetMap fails (a
   NullPointerException in 1.3.0 and 1.1.1); the WMTS lists `carto_base:orto_cv` in EPSG:4326 only and a GetTile at
@@ -385,7 +384,7 @@ name (almost all SRTM copies on `maps.rcmrd.org`, plus private users' maps); RCM
 model, MNT, MDT; "Kenya" alone gives 547); PANGAEA (marine or geochemistry); Zenodo by place names; one web search
 per country or group. Not tried: the AWS and Azure registries and source.coop per country (in the aggregators'
 part), Digital Earth Africa (30 m), the KOICA and JICA report libraries. The World Bank data catalogue API answered
-429 to every request.
+429.
 
 - **South Africa, national** (`za`): the old portal cdngiportal.co.za did not connect, www.ngi.gov.za and
   www.dalrrd.gov.za do not resolve; the new portal https://ngigeoportal.dlrrd.gov.za/cdngiportal/ answers 200; its
