@@ -445,6 +445,7 @@ Not tested: Marche, Umbria, Lazio, Molise, Calabria, Basilicata, and the regiona
 - **Quick test**: 500 m at San Vito lo Capo: 250x250 float32 in 0.8 s, 100% valid, mm values. The origin is exactly on the requested whole metres (the extent is on even metres).
 - **Orthophoto**: ImageServer `ortofoto/ortofoto_2022_20cm_sicilia`, `exportImage` in EPSG:3857 tested: clear, no watermark.
 - **Licence**: not stated on the services. **Fit**: a new driver: ImageServer `exportImage` on a fixed grid in EPSG:25833 (the pattern considered for the USA 3DEP ImageServer). **Open**: licence (ask SITR); whether `mdt_2013` is LiDAR or photogrammetric; the vertical datum.
+- **Pelagie islands** (2026-11-24, tested live): `mdt_2013` covers Lampedusa, Linosa and Lampione (500 m boxes: Lampedusa 0–90.8 m, Linosa 4.1–66.8 m, Lampione 0–32.0 m; the sea −9999), where the app serves TINITALY at 10 m today; terms unchanged ("unclear"); sea cliffs of 50–130 m, low value.
 
 ### Sardegna (it-88)
 - **Data**:
@@ -752,6 +753,7 @@ WMS on geodata.gov.md; its GeoServer answers "Service WCS is disabled". https://
 No open elevation data; geodata restricted under martial law since 2022.
 
 ### Short rows: Turkey, Russia, Belarus, Georgia, Armenia, Azerbaijan
+Second pass, 2026-11-24: see below (Georgia: a DEM of 2016–2017, a mail first; Armenia: a geoportal with WCS disabled).
 No open national elevation data found:
 - **Turkey**: HGM sells DEMs. Pity for Geyikbayırı and Cappadocia.
 - **Russia**: large-scale elevation is restricted.
@@ -759,3 +761,75 @@ No open national elevation data found:
 - **Georgia** (NAPR), **Armenia**, **Azerbaijan**: nothing found.
 
 All stay on FABDEM/Copernicus.
+
+## Second pass (2026-11-24)
+
+The Caucasus was looked at again with South, Central and West Asia (see [Asia's notes](asia.md#second-pass-2026-11-24));
+its rows stay under Europe (group `g7-southeast-east`). Each claim is marked **tested live** (a request on
+2026-11-24), **read on a page**, or **according to a search summary**; **rechecked** means requested again
+independently afterwards.
+
+### Georgia (NAPR): a DEM of 2016–2017 on a WCS behind a firewall (ge): medium, a mail first
+- **Terms** (tested live; the record `https://nsdi.gov.ge/en/catalog/norv_2016_17`, read from the page's escaped
+  `data-page` JSON: metadata record 133, created 2025-06-26, updated 2026-06-16): `conditions` **"Use for commercial
+  purposes is prohibited"**, `other_restrictions` "No restrictions apply", `public_access_limitations` "other
+  restrictions", `license_detail` null, `billing` null (no fee). The recheck found the record's title but not the
+  condition's text (the page embeds escaped JSON): **the non-commercial condition is not confirmed**. The geoportal's
+  terms (https://nsdi.gov.ge/en/terms-of-use): "4.2. Access to search and view services is free of charge."; "4.3.
+  The download service is available only for data resources where access (license) permits such use."; 5.2 forbids
+  "Violation or circumvention of security mechanisms"; 6.1 and 9.2 refer to the licence of each resource. The FAQ:
+  access (licence) is "the right to use and distribute ... granted ... based on a bilateral or multilateral
+  agreement". So redistribution (own hosting) is not granted, a non-commercial site is not excluded, automated
+  download is not addressed. No usage limits published (the terms, FAQ, open-data and regulations pages read). No
+  credit wording; the body is "LEPL - National Agency of Public Registry".
+- **Data**: "created as a result of processing aerial survey materials", alternative name "Digital Elevation Model of
+  the Territory of Georgia 2016-2017"; resolution blank; EPSG:32638, heights EPSG:5105 (Baltic 1977); box
+  41.06–43.22° N, 41.46–46.66° E; **vertical extent −2 to 2345 m**, so the high Caucasus is probably not covered
+  (Kazbegi, Ushba and the Svaneti walls are 3000–5000 m: an inference from that one field). The delivery format
+  "ESRI Shapefile" is probably an error; INSPIRE conformity "Fail". The geoportal's profile tool takes its heights
+  from "DEM 2016-2017". The project (read on a page: UN-GGIM slides of 2022,
+  https://ggim.un.org/2unwgic/documents/Mari%20Khardziani%20_%20John%20Kedar%20-%204.pdf): Kartverket's Geo 14/0001
+  "Aerial Photography – 40 000 km² · Digital Terrain Model (DTM) · Digital Orthophotos · LiDAR pilot" and Geo 17/0009
+  "Additional aerial photography, DTM, orthophoto imagery – 9 000 km²": a photogrammetric DTM over most of the
+  country's 69 700 km². A 20 cm GSD only according to a search summary.
+- **Access** (tested live): the record lists `OGC:WMS-1.3.0` (layer `norv_2016_17`) and `OGC:WCS`, both as
+  `https://nsdi.gov.ge/api/proxy/<145|146>/<unix-expiry>.<signature>`, which expire after about 12 hours; a client
+  would read a fresh URL from the page each time. WCS GetCapabilities 1.0.0 and 2.0.1, the bare proxy URL and the WMS
+  GetCapabilities all got HTTP 200 with an F5 "Request Rejected" page. A retry with the page's cookie and Referer
+  was not pursued (no workarounds). `geonetwork.napr.gov.ge` redirects to nsdi.gov.ge; `catalog.nsdi.gov.ge` is an
+  editors' login.
+- **Orthophoto** (tested live): `https://nt0.napr.gov.ge/NGCache?x={x}&y={y}&z={z}&l=ORTHO_GEORGIA_4` (listed on the
+  OpenStreetMap wiki page "NAPR"): a z16 tile 200, a 16 kB colour JPEG, no watermark. Terms: the OpenStreetMap
+  community relies on "access to spatial data on the National Geoportal is free of charge" (according to a search
+  summary). The geoportal also lists WMS orthophotos of 2014–2024 behind the same proxy.
+- **Fit**: `WcsTiles`, if NAPR gives a stable, script-allowed WCS URL; effort M; no new dependency.
+- **Highline**: likely covered (below 2345 m): the Katskhi pillar and the Chiatura gorge, the Okatse and Martvili
+  canyons, Vardzia, Uplistsikhe, Tbilisi's Mtkvari gorge; probably not: Kazbegi (Gergeti, Truso), Svaneti (Ushba).
+  The gain over 30 m is large in the narrow canyons if the grid is 1–5 m.
+- **Quick tests**: `curl -A "$UA" https://nsdi.gov.ge/en/catalog/norv_2016_17`, then `data-page` → `props.metadata`;
+  `curl -A "$UA" "<locator 146>?service=WCS&version=2.0.1&request=GetCapabilities"` (the F5 page);
+  `curl -A "$UA" "https://nt0.napr.gov.ge/NGCache?x=40648&y=24258&z=16&l=ORTHO_GEORGIA_4"` (a JPEG).
+- **Open questions** (a mail to NAPR's Geodesy and Cartography Service, the contact of the record): the resolution;
+  the coverage map (which 40 000 km², the extra 9 000 km²); DTM or surface model; automated use and caching by a
+  foreign non-commercial site and the credit wording; a stable WCS URL; the lidar pilot. A person in a browser can
+  open `https://nsdi.gov.ge/en/geoportal`, switch on the DEM layer and see its extent.
+- **Other Georgian channels**: the NSDI's other themes hold no elevation raster (only "Mountain and Peak" and
+  "Mountain Pass" vectors); a Tbilisi Leghvtakhevi 1 m lidar DEM is cited in a CTCN report (according to a search
+  summary), not published; OpenTopography, HDX and ArcGIS Online: nothing; Zenodo record 10013686 (CC BY 4.0): Shovi
+  debris-flow Pléiades DEMs at 2 m (2023-08-13), the Racha valley only.
+
+### Armenia (am): low, a mail could ask
+- `geoportal.am` answers 200 (tested live); its map's script names GeoServer endpoints `geoportal.am/gs/{ENV,
+  Ortho_2021,arpis}/wms` and `map.cadastre.am:8443/geoserver` (the latter did not connect). The WMS capabilities have
+  no named layers; `gs/wcs` answers "Service WCS is disabled", `gs/wms` 504.
+- The UN-GGIM country report of 2024 (read on a page, a PDF): the layers include "orthophoto plans and relief", and
+  the geoportal "provides OGC WFS, WCS, and WMS". The national aerial photography of 2021 had a DEM for the
+  orthorectification (according to a search summary).
+- Also tried: OpenTopography, HDX, Zenodo, ArcGIS Online, an English search. Not tried: an Armenian search, the
+  metadata catalogue (a login). A mail to the Cadastre Committee: is the "relief" layer a raster DEM, at what
+  resolution, and can WCS be enabled for non-commercial use?
+
+### Azerbaijan (az): as on 2026-10-31
+opendata.az is a front end of the CKAN `admin.opendata.az`: an anonymous `package_search` for relyef, DEM, ortofoto
+and hundurluk gave 0 (tested live). OpenTopography: Kura thrust and Salyan research sets (2021–2022); Zenodo, HDX,
+ArcGIS Online: nothing; Azercosmos's surface models are paid (according to a search summary).
