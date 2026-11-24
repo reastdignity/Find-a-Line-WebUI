@@ -53,8 +53,9 @@ maintained: [sources-architecture.md](sources-architecture.md).
   from a search summary only (never the basis of a "go"). Afterwards the key claims were requested again
   independently: Cabo Verde's WCS, Cape Town's list of services, Yamanashi's bucket, sheets, folders and terms, the
   Forestry Agency's tiles and terms, GEM-15's catalogue, Georgia's record (its non-commercial condition was not
-  confirmed), Colombia's two IGAC hosts, Argentina's WFS and Córdoba's WCS; the notes say which. Chile had only a
-  thin look in this pass (one web search, OpenTopography, ArcGIS Online).
+  confirmed), Colombia's two IGAC hosts, Argentina's WFS and Córdoba's WCS; the notes say which. Chile, which the South
+  American group could only touch, got a dedicated pass afterwards on the same day (eight groups in all): IDE
+  Chile, the ministries and agencies, the regions and cities, research stores.
 
 ## Summary
 
@@ -63,14 +64,14 @@ maintained: [sources-architecture.md](sources-architecture.md).
 | Europe | 14 | 26 | 31 | 23 | 94 |
 | North America | 1 | 9 | 16 | 27 | 53 |
 | Oceania | 2 | 3 | 3 | 2 | 10 |
-| South America | 0 | 3 | 15 | 13 | 31 |
+| South America | 0 | 3 | 16 | 13 | 32 |
 | Asia | 3 | 8 | 14 | 43 | 68 |
 | Africa | 0 | 2 | 7 | 62 | 71 |
 | World | 0 | 0 | 1 | 0 | 1 |
-| All | 20 | 51 | 87 | 170 | 328 |
+| All | 20 | 51 | 88 | 170 | 329 |
 
-The first pass had 231 rows (19 high, 41 medium, 63 low, 108 none). The second added 97 (71 of Africa, 17 of Asia,
-8 of South America, GEM-15 as World) and replaced 21; Georgia and Armenia, filed under Europe, moved up.
+The first pass had 231 rows (19 high, 41 medium, 63 low, 108 none). The second added 98 (71 of Africa, 17 of Asia,
+9 of South America, GEM-15 as World) and replaced 22; Georgia and Armenia, filed under Europe, moved up.
 
 - **Europe** has most of the open data, thanks to the High Value Datasets regulation (2023/138): all 16 German
   Länder publish 1 m terrain models, so do Austria, France (0.5 m), the UK's nations, Norway, the Benelux, Czechia
@@ -328,7 +329,7 @@ download, cache and show lines derived from the data.
 | Brazil, Espirito Santo (`br-es`) | 2 m / 2 m | grid → COG windows (`DegreeBlocks`) | unclear | unclear | M | medium | Pedra Azul, Forno Grande, Pancas |
 | Colombia (`co`) | 1 m / 12 m | FeatureServer → ImageServer | unclear (CC BY 4.0?) | unclear | L | medium | Chicamocha canyon / Mesa de los Santos (if 1-2 m): high; Suesca town… |
 
-<details><summary>28 sources of low priority or without open data</summary>
+<details><summary>29 sources of low priority or without open data</summary>
 
 | Source | DTM / DSM | Access | Licence | Priority |
 | --- | --- | --- | --- | --- |
@@ -342,6 +343,7 @@ download, cache and show lines derived from the data.
 | Brazil, Santa Catarina (`br-sc`) | 1 m / 1 m | portal-manual | unclear | low |
 | Brazil, Sao Paulo (state) (`br-sp`) | 5 m / 5 m | WCS | unclear | low |
 | Brazil, Sao Paulo: Sao Sebastiao and Ilhabela (`br-sp-sao-sebastiao`) | 2 m / – | archives, vsicurl-COG | CC BY 4.0 (Zenodo); cite Coelho et al. 2026… | low |
+| Chile, Isla de Pascua (Rapa Nui) and Archipielago Juan Fernandez (`cl-vs`) | 2 m / – | portal-manual | not stated in the record or its ISO XML; the IDE… | low |
 | Colombia, Antioquia: Medellin (city) (`co-ant-medellin`) | 1 m / 1 m | portal-manual | unclear; CC BY-SA 4.0 per the text of a third… | low |
 | Colombia, Bogota D.C. (`co-dc`) | 1 m / – | WCS, on-request | unclear; CC BY 4.0 per the text of a third… | low |
 | Ecuador (`ec`) | 3 m / – | portal-manual, on-request | contradictory (CC BY-SA vs CC BY-NC-SA 4.0) | low |
@@ -353,7 +355,7 @@ download, cache and show lines derived from the data.
 | Brazil, Minas Gerais (`br-mg`) | 30 m / – | WCS | – | none |
 | Brazil, Parana (`br-pr`) | – / – | none | – | none |
 | Brazil, Rio Grande do Sul (`br-rs`) | 2.5 m / 2.5 m | archives | 'Os dados foram cedidos para uso da UFRGS.… | none |
-| Chile (`cl`) | 12.5 m / – | portal-manual | datos.gob.cl lists the IDE categories as Creative… | none |
+| Chile (`cl`) | 12.5 m / – | portal-manual | not stated per dataset; datos.gob.cl lists the… | none |
 | Falkland Islands (`fk`) | – / – | none | – | none |
 | Guyana (`gy`) | – / – | none | – | none |
 | Peru (`pe`) | – / – | none | – | none |
@@ -618,7 +620,8 @@ Added by the second pass (2026-11-24), one line each:
     and Santa Cruz 2.3, the terms for a public site, format, CRS and vertical datum.
   - IGAC: the licence and the pixel size of the new services (Chicamocha). Niterói SMU / SIGeo: the licence of the
     2019 point clouds. IGC São Paulo: the 2023–24 lidar of the Serra da Mantiqueira and the Serra do Mar.
-    Prodabel, Belo Horizonte: the terms of the lidar ground points.
+    Prodabel, Belo Horizonte: the terms of the lidar ground points. CIREN, Chile: the licence of the island ZIP (Isla
+    de Pascua, Juan Fernández); the DGA: its glacier lidar DEMs.
   - Yamanashi: the credit wording. Hiroshima DoboX: access from abroad. Taiwan's dataset contact: foreign
     automated download of the 20 m ZIPs. BIG, Indonesia: DEMNAS terms and a download without a captcha. UP TCAGP:
     the final Taal licence.
@@ -630,12 +633,16 @@ Added by the second pass (2026-11-24), one line each:
     API answered 429), GFDRR's "Open Cities Africa" final report (403).
   - South America: IGAC's `mapas2` host, Bogotá's IDECA, GeoMedellín, PE3D, SIGSC (Santa Catarina), Bahia's SEI,
     SIGTIERRAS (Ecuador), IGN Perú (certificate error), GeoBolivia, SEDUH (Distrito Federal), IGC São Paulo's WCS.
+    Chile: SERNAGEOMIN's image server and the regional IDEs of Magallanes, Aysén, Araucanía, Valparaíso and
+    Tarapacá.
   - Asia: Gifu's map portal, Hiroshima DoboX (geo-blocked), TGOS (Taiwan), V-World (South Korea), data.go.th,
     archive.data.gov.my, LiPAD's coverage service, KGIS Karnataka, Şeffaf Ankara, ALAMGaC's open data list
     (Mongolia), nsdi.gov.ge (Georgia: switch on the DEM layer and see its extent).
 - **Look again later**: Argentina's IGN answers again (2026-11-24); the Forestry Agency's project of 2026 to unify
   the prefectures' lidar; Rio Grande do Sul's state lidar (2026–27) and Paraná's new survey; São Paulo's state lidar;
-  IGAC's new services; Bénin's geoportal (geo.ign.bj); GEM-15 leaving its experimental status.
+  IGAC's new services; Bénin's geoportal (geo.ign.bj); GEM-15 leaving its experimental status; Chile's proposed
+  national lidar concession (MOP's private initiative IP 524 of 2026-06-22, stage "Presentación"; most likely not
+  open data).
 
 ## The data file
 `source-survey/sources.json` is a JSON array, one object per source and line, as the agents wrote them plus:
@@ -647,7 +654,7 @@ region), `country`, `region`, `agency`, `dtm` and `dsm` (`product`, `res_m`, `co
 `effort`, `highline`, `priority`, `risks`, `links`.
 
 Rows of the second pass (2026-11-24) carry the group `r2-AFN`, `r2-AFW`, `r2-AFS` (Africa's three parts), `r2-SAM`
-(South America), `r2-ASE`, `r2-ASW` (Asia's two parts) or `r2-AGG` (aggregators and regional models); the continent
+(South America), `r2-CHL` (Chile's dedicated pass), `r2-ASE`, `r2-ASW` (Asia's two parts) or `r2-AGG` (aggregators and regional models); the continent
 `World` marks a global model. A row the second pass replaced keeps its old group, its first-pass tests (`tested`
 holds both dates) and links, and any field the new row left empty. A priority qualified by the research ("after
 the mail", "watch") is written as one of the four values, the qualifier at the front of `risks`.

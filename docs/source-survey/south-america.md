@@ -162,7 +162,8 @@ Gigantes and the Cuyo precordillera, but the files come only by mail (priority m
 same model works now. IGAC published about 120 municipal DTM services in 2026, the Chicamocha canyon among them, on
 a host that does not answer from abroad. Small finds in Brazil (São Sebastião and Ilhabela, Niterói, Pernambuco,
 Salvador, Belo Horizonte); São Paulo state's 2023–24 lidar exists but is not public; Espírito Santo's bucket no longer
-lists its files. Chile had only a thin look (below).
+lists its files. Chile got a dedicated pass: still nothing open on the mainland; a contour model of Isla de
+Pascua and Juan Fernández needs a mail.
 
 ### Argentina (IGN): 5 m surface model at Bariloche and Los Gigantes, by mail (ar): medium
 - **Reachable again** (tested live): www.ign.gob.ar answers 200 in 3.4 s (no DNS on 2026-10-31).
@@ -312,9 +313,104 @@ lists its files. Chile had only a thin look (below).
   tried again.
 - **Argentina's provinces**: IDE Mendoza shows nothing anonymously; Río Negro's WCS answers 404; Neuquén times out;
   IDERA a connection error; SEGEMAR no DNS; Salta not searched.
-- **Chile** (`cl`, unchanged here): one web search, OpenTopography (at Cajón del Maipo only the 2014 SPOT survey of
-  Santiago) and ArcGIS Online; a guessed CSW path of the geoportal redirects to a login page (this does not prove the
-  catalogue needs one). SERNAGEOMIN, MOP/DGA, CONAF and the Aysén and Magallanes IDEs were not tried: not checked.
+- **Chile**: a dedicated pass, in the section below.
+
+### Chile: a dedicated pass (cl, cl-vs)
+Researched separately on 2026-11-24, after the rest of South America, because that pass could only touch it.
+
+**Verdict for the mainland: still nothing open at 1–5 m** (`cl`, none) over Cochamó, Cajón del Maipo, Torres del
+Paine, Cerro Castillo, Valle de los Cóndores, Las Chilcas or the Atacama. Lidar over Chile exists, but vendors and
+the bodies that paid for it hold it; SAF, IGM and CIREN sell their products; several hosts refuse foreign networks.
+
+#### Isla de Pascua and Juan Fernández (CIREN): a contour model in one ZIP (cl-vs): low
+- **Verdict**: needs a mail first, then own hosting only; highline value low.
+- **What it is** (read on a page: the geoportal.cl record 35972 and its ISO XML): "DEM de Isla de Pascua con pixel de
+  4 m realizado a partir de curvas de nivel … línea de costa … ortoimagen Quick Bird. DEM de Juan Fernández con pixel
+  de 2 m."; heights above mean sea level; CIREN, published 2021-10-27. The contour interval and the source of the
+  Juan Fernández model are not stated.
+- **Access** (tested live): `https://geoportal.cl/geoportal/catalog/download/d1235b47-aa07-3207-964b-44606cd36190`,
+  one ZIP of 69 091 673 bytes whose server ignores Range (a ranged GET answered 200). Its front lists two members:
+  `Dem Isla de pascua 4m.tif` (89.4 MB inflated) and `Dem J Fernandez  2m.tif` (147.1 MB inflated). **The Juan
+  Fernández file was not opened**: its resolution, CRS (UTM 17S) and coverage come from the record text only.
+- **Rapa Nui 4 m** (tested live): EPSG:32712, 4.00 m pixels, origin (653544, 7006476) on whole 4 m, 5542 × 3938 px,
+  float32, uncompressed, no nodata tag; the sea 0.0 (0.2 along the shore); land 0.5–505 m, 0.4 % on whole metres;
+  163.7 km² of land; maximum slope 84.8°, 28 152 pixels steeper than 60° (the Rano Kau and Poike sea cliffs).
+- **Terms**: the record and its XML state no constraints; datos.gob.cl's record of the IDE elevation category says
+  "Creative Commons Attribution", which is the category's catalogue record, not a licence attached to this file. No
+  terms page found on geoportal.cl or ide.cl.
+- **Fit**: an own hosted copy (`GridTiles` on the mirror), the sea's 0 turned into nodata; effort S; under 0.3 GB.
+  No open orthophoto found. Not done: a comparison with GLO-30. A contour model smooths the edges that matter, and no
+  highline scene is known there.
+
+#### Rechecks of `cl`
+- geoportal.cl's elevation category (tested live, by category and eleven text terms: lidar, MDT, MDE, MDS, DEM,
+  "modelo digital", "curvas de nivel", elevacion, "nube de puntos", levantamiento): the same 19 records as on
+  2026-10-31: 16 regional ALOS PALSAR DEMs of CIREN, the island ZIP (which also holds Juan Fernández, new), MTT's DWG
+  surveys and "Curva de 10m" (the environment ministry's coastal contour at 10 m above sea level, a vector).
+- datos.gob.cl's CKAN (tested live): lidar 0, MDT 0, MDE 0, topografia 0, fotogrametria 0; "LiDAR" 6 and "DEM" 2
+  hits, none an elevation dataset. The geoportal's CSW: the www host timed out after 30 s, the bare host answers only
+  the web app.
+
+#### Channels tried, and what each answered
+- **IDE Chile**: ide.cl and its list of about 60 viewers (tested live; links only, the viewers not opened); its news
+  of 2026-08: nothing on elevation. A 2022 thesis made with SNIT-IDE Chile and SERNAGEOMIN (read on a page): "en
+  nuestro país no existe un sistema que centralice y haga disponibles los datos públicos de elevación".
+- **MOP**: `rest-sit.mop.gob.cl/arcgis/rest/services`: 20 folders, about 90 services, no ImageServer, nothing on
+  elevation; MOP's ArcGIS Online organisation (3362 public items): nothing.
+- **MINVU**: its hub ide.minvu.cl (4119 items): no elevation layer, only drone orthophoto tiles of San José de Maipo;
+  geoide.minvu.cl's servers: "Token Required".
+- **SERNAGEOMIN**: its ArcGIS Online organisation (1268 items) holds a rendered "elevacion" layer, an SRTM copy, a
+  drone DEM of the Viña del Mar fire area (2024) and "Vuelos Drone SJM" (San José de Maipo); their host
+  `sdngsig.sernageomin.cl` did not connect (twice), the proxy answers "Error generating token".
+- **SHOA**: www.shoa.cl answers 405 to a GET. **SAF**: sells lidar point clouds, MDT and MDS (examples at 1 m,
+  8 points/m², read on a page), no price or licence shown; its portal's bundle names no data service. **IGM**:
+  www.igm.cl answers 403 to our client; its ArcGIS host has no public items.
+- **CIREN**: sells contours of the Región Metropolitana at 1 m up to 2000 m (read on a page, "Solicitar cotización");
+  the agriculture ministry's GeoNetwork CSW: MDE 0, MDT 0, elevacion 0. **CONAF** and **SENAPRED**: nothing on
+  elevation on their sites.
+- **Regions and cities**: Los Lagos' GeoNode (32 records, none on elevation; its GeoServer has only a demo layer),
+  Biobío's hub (251 items), Coquimbo's REST (about 280 services, no ImageServer), Subdere's municipal GeoNode (0 in the
+  elevation category), Las Condes' open data: nothing. Tarapacá's GeoNode: a Cloudflare 403. The Metropolitan
+  region's government links no IDE; Santiago, Lo Barnechea, Viña del Mar and Puerto Montt: a web search only. The
+  energy IDE: token required.
+- **Hosts that do not connect from abroad** (connect timeouts of about 21 s; Aysén and Magallanes retried once):
+  Magallanes (idemagallanes.cl, goremagallanes.cl), Aysén (ide.goreaysen.gob.cl), Araucanía (gorearaucania.cl),
+  Valparaíso (gorevalparaiso.cl redirects to a host that does not connect), SERNAGEOMIN's image server.
+- **Research**: OpenTopography by box at Cochamó, Torres del Paine, Cerro Castillo, Valle de los Cóndores, Las
+  Chilcas and Socaire: no point cloud, global rasters only; at Cajón del Maipo and Santiago only the 2014 SPOT cloud
+  (10 m, 0.05 points/m²) and the Pléiades survey of the San Ramón fault; over all of Chile also the Chuculay fault.
+  Zenodo: Río del Yeso (a 30 m DEM; a small 4 m lidar snow file not opened), a SPOT-7 5 m surface model of Copahue
+  volcano (CC BY 4.0), terrestrial lidar snow depths, a Cordillera Darwin glacier set: none at highline places.
+  PANGAEA and the Dataverses of the Universidad de Chile and Harvard: nothing. The Universidad de Concepción was not
+  searched separately. The glacier inventory (DGA 2022) is vector. Donor-funded mapping: one web search, nothing.
+- **ArcGIS Online**: "DTM_BORDE_COSTERO" is 2 m but U8 with four bands, a picture of an O'Higgins coastal DTM, not
+  heights; 173 small image services with DEM, DSM or DTM in their names inside Chile are mine, student and consultant
+  uploads of a few hundred metres, none official, none over a highline place.
+
+#### Lidar held privately
+A layer "Chile Lidar Coverage" on ArcGIS Online (tested live) has 359 survey areas of 2010–2020 between 47.6° and
+19.3° S; its numbered names read like one firm's project list (an inference). By box it touches Cajón del Maipo (Alto
+Maipo, the DGA's El Yeso glaciers, the Metropolitan communes), the Reloncaví estuary near Cochamó (Canutillar,
+Estuario), Valle de los Cóndores (one area) and Las Chilcas (Nogales, Til Til); none at Torres del Paine, Cerro
+Castillo or Socaire. Elsewhere it names plan-update flights of Lo Barnechea and Las Condes and the Quebrada de San
+Ramón. None of it is published.
+
+#### Watch: a national lidar concession
+MOP's list of active private initiatives (tested live: a PDF of 2026-07) has IP 524 of 2026-06-22, a "Sistema
+Nacional de Datos Altimétricos e Imágenes de Alta Resolución" "mediante tecnología LiDAR, fotogrametría aérea y
+levantamientos terrestres, con cobertura nacional", stage "Presentación". It would be a concession, most likely not
+open data. Look again in a year.
+
+#### For a person in a browser or by mail
+- **CIREN / IDE Chile** (consultas@mbienes.cl): is the island ZIP CC BY, may it be redistributed as tiles; the contour
+  interval and the source of the Juan Fernández model.
+- **DGA, glaciology and snow unit**: can its glacier lidar DEMs (El Yeso, Echaurren Norte, San Francisco, Volcán
+  Mocho) be released?
+- **SERNAGEOMIN**: from a Chilean network, its image server (drone DEMs of San José de Maipo) and its terms.
+- **The regional IDEs** of Magallanes, Aysén, Araucanía and Valparaíso (no connection from here) and Tarapacá (403).
+- **SHOA** (405 to scripts): the terrain models behind its tsunami flood charts. **SAF and IGM**: the price list and
+  licence of their lidar MDT and MDS. **CIREN**: price and licence of the 1 m contours of the Región Metropolitana.
+- **Lo Barnechea, Las Condes**, and the owners of the Alto Maipo and Canutillar surveys: can the DEMs be published?
 
 ### For a person in a browser or by mail
 - **IGN Argentina** (asesoriatecnica@ign.gob.ar): the 5 m MDE (and MDT where it exists) of Bariloche 1.1 and 1.2,
