@@ -24,8 +24,9 @@ Every statement carries where it comes from:
 
 ## State
 
-Last change: 2026-11-24. Open: the method for files of 0.75 to 1.0 m that are not on the grid
-([Open questions](#open-questions)); a fourth round of the comparison is running ([In work](#in-work)).
+Last change: 2026-11-24 (round 4 of the comparison and its review are in). Open: the method for files of 0.75 to
+1.0 m that are not on the grid ([Open questions](#open-questions)), put to the user with the numbers below. No
+measurement is running.
 
 ## Summary
 
@@ -39,12 +40,16 @@ Last change: 2026-11-24. Open: the method for files of 0.75 to 1.0 m that are no
 - **Cubic** finds more than bilinear everywhere it was measured, and its spots are real: 94–99 % of the own grid's
   spots at the two borders, 0 false spots at 0.91 and 1.0 m in the check cells, a few more false ones than bilinear
   at 0.76 m.
-- **Nearest** finds the most, and whether it invents depends on the geometry: nothing false at 1.0 m on a lattice
-  that is only shifted; false spots when the lattice is turned 3°, and in every position at 0.76 and 0.91 m and at
-  any size coarser than the grid. On real data turned 4.4° (the Tatras) 97–98 % of its spots were real under a
-  looser matching rule; the difference to the simulated 3° case (87 % under that rule) is not explained.
-- **Lanczos** sits with cubic or slightly above it in spots found, with about the same false spots; it overshoots
-  more than cubic at a step.
+- **Nearest** finds the most, and whether it invents depends on the geometry: at 1.0 m nothing false on a lattice
+  that is only shifted, 1 false spot per model when it is turned 1°, 19 and 33 when it is turned 3°; false spots in
+  every position at 0.76 and 0.91 m, and at any size coarser than the grid. On real data turned 4.4° (the Tatras)
+  97–98 % of its spots were real under a looser matching rule; the difference to the simulated 3° case (87 % under
+  that rule) is not explained.
+- **Lanczos** finds a few more spots than cubic at every size with the same false spots: "the same as cubic" by
+  the margin fixed before the runs. It overshoots more than cubic at a step.
+- **The literature's methods** (splines of order 3 and 5, kriging) equal cubic at 0.91 and 1.0 m; at 0.76 m they
+  find more and invent more, probably because they sample single points where GDAL's kernels widen. GDAL's cubic
+  spline finds a third to a half fewer spots than cubic: it smooths.
 - **Average** is the right method for data clearly finer than the grid; at the grid's own size it equals bilinear;
   on data coarser than the grid it invents (11 % false spots at 3 m in a patch).
 - **Coarser data resampled to a finer grid lose many of their lines**: 3 m data in a 1 m search find 62–68 % of the
@@ -170,7 +175,8 @@ What each does to a search, in short:
 - **Kriging**: a weighted mean of the neighbouring pixels with weights from a fitted variogram; an exact
   interpolator without a nugget, a smoother with one. Not in the app's libraries. PyKrige 1.7.3 (2025-10-16, BSD,
   needs numpy and scipy) and GSTools 1.7.0 (2025-04-28, LGPL, six further packages) were looked at on 2026-11-24;
-  the user chose PyKrige for a measurement only.
+  the user chose PyKrige for a measurement only, which is in [What was measured
+  here](#the-literatures-methods-and-a-turn-of-1-2026-11-24-reviewed).
 - **A Hopfield neural network** (Minh et al. 2024): a downscaler from a coarse grid to a finer one. Not defined
   for a pixel ratio near 1 as far as its abstract says; a candidate only for coarse data (the 3 m DEM), never
   implemented here.
@@ -366,25 +372,85 @@ then 52, 145 and 470 at 1.52, 2 and 3.05 m (formula, the three positions summed)
 find 0 to 6 of 76 (118 with sag) true spots. At 0.91 and 1.0 m no smooth method has a false spot, average
 included, so nothing in these cells could have shown a smooth method inventing at those sizes.
 
-### The splines' path and the warp's settings (2026-11-24, not reviewed)
+### The literature's methods, and a turn of 1° (2026-11-24, reviewed)
 
-Round 4, stage 1: rasters built, no search yet.
-- Overshoot at 1.0 m on the six cells (share of pixels outside the range of the 4 by 4 source pixels, largest
-  excursion): cubic 0.16–0.61 %, up to 0.21 m; Lanczos 0.24–0.61 %, 0.30 m; spline of order 3 0.24–0.63 %, 0.23 m;
-  order 5 0.27–0.89 %, 0.23 m; cubic spline and bilinear none.
-- Error against the truth (99.9th percentile): order 5 and Lanczos 0.23–0.37 m, order 3 0.24–0.39 m, cubic
-  0.26–0.43 m, bilinear 0.41–0.63 m, cubic spline 0.53–0.91 m (the largest: it smooths most).
-- The two facts under [Settings of the warp](#settings-of-the-warp).
+Round 4, on the same six cells, sizes, positions and settings: GDAL's cubic spline, scipy's interpolating splines
+of order 3 and 5, ordinary kriging, and a fourth position turned 1° (at 1.0 m only, every method). 552 searches.
+The reviewer recomputed every count from the exports; the checks of the rasters themselves could not be recomputed, the rasters being
+gone: they are marked "not reviewed" where they stand.
 
-### In work
+Sums over the six cells and the three positions of the earlier round, true spots found (of 228 in the formula
+model, of 354 with sag) and false spots (S2):
 
-Round 4, stage 2 (started 2026-11-24): cubic spline, the splines of order 3 and 5 and kriging (PyKrige) on the same
-cells, sizes and positions; a position turned 1° at 1.0 m for every method; every method also scored against the
-survey on its own grid. How a method is read against cubic was fixed before the runs. "Finds more": more true
-spots in all six pairs (three positions, two models), and over the three positions at least 10 more of 228 in the
-formula model and 15 more of 354 with sag. "Invents more": false spots (S2) above cubic's by more than one in any
-cell and size, or by more than three in a size's sum over the three positions. Lanczos is read by the same rule,
-which was written after its runs.
+| Pixel, model | Bilinear | Cubic | Lanczos | Nearest | Cubic spline | Spline 3 | Spline 5 | Kriging |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.762 m, formula | 159 / 3 | 207 / 6 | 210 / 7 | 211 / 45 | 91 / 0 | 219 / 15 | 219 / 16 | 216 / 12 |
+| 0.762 m, sag | 264 / 9 | 308 / 14 | 313 / 14 | 336 / 68 | 204 / 2 | 338 / 30 | 335 / 32 | 337 / 25 |
+| 0.914 m, formula | 133 / 0 | 155 / 0 | 165 / 0 | 208 / 81 | 101 / 0 | 166 / 1 | 168 / 1 | 164 / 0 |
+| 0.914 m, sag | 236 / 0 | 269 / 0 | 276 / 0 | 329 / 112 | 197 / 0 | 278 / 1 | 278 / 1 | 274 / 1 |
+| 1.0 m, formula | 128 / 0 | 149 / 0 | 163 / 0 | 173 / 19 | 83 / 0 | 156 / 0 | 160 / 0 | 150 / 0 |
+| 1.0 m, sag | 213 / 0 | 249 / 0 | 260 / 0 | 276 / 33 | 172 / 0 | 254 / 0 | 258 / 0 | 250 / 0 |
+
+The position turned 1°, at 1.0 m (found of 76 and of 118; false S2 / S1):
+
+| Model | Nearest | Bilinear | Cubic | Lanczos | Cubic spline | Spline 3 | Spline 5 | Kriging |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| formula | 60, 1 / 9 | 42, 0 / 0 | 55, 0 / 0 | 61, 0 / 0 | 26, 0 / 0 | 57, 0 / 0 | 59, 0 / 0 | 51, 0 / 0 |
+| sag | 95, 1 / 6 | 73, 0 / 0 | 88, 0 / 0 | 91, 0 / 0 | 60, 0 / 0 | 90, 0 / 0 | 90, 0 / 0 | 87, 0 / 0 |
+
+How a method was to be read against cubic was fixed before the searches. "Finds more": more true spots in all six
+pairs (three positions, two models), and over the three positions at least 10 more of 228 in the formula model
+and 15 more of 354 with sag. "Invents more": false spots (S2) above cubic's by more than one in any cell and size,
+or by more than three in a size's sum. By that rule:
+
+| Method | 0.762 m | 0.914 m | 1.0 m |
+| --- | --- | --- | --- |
+| Lanczos (read by the rule after its runs) | the same (+3 / +5) | the same (+10 / +7) | the same (+14 / +11; the sag margin of 15 is not met) |
+| cubic spline | finds fewer (−116 / −104) | finds fewer (−54 / −72) | finds fewer (−66 / −77) |
+| spline of order 3 | finds more (+12 / +30), invents more (S2 +9 / +16) | the same (+11 / +9) | the same (+7 / +5) |
+| spline of order 5 | finds more (+12 / +27), invents more (+10 / +18) | the same (+13 / +9) | the same (+11 / +9) |
+| kriging | the same (+9 / +29), invents more (+6 / +11) | the same (+9 / +5) | the same (+1 / +1) |
+
+- **Nearest and the turn, at 1.0 m.** False spots (S2, formula + sag): 0 unturned, 1 + 1 at 1°, 19 + 33 at 3°.
+  Under S1: 9 + 6 at 1°, all of them near misses, and 29 + 57 at 3°. Under the border study's looser rule all of
+  nearest's spots at 1° are real (169 of 169), 86.9 % at 3°. At 1° nearest finds what Lanczos finds (60 and 61 of
+  76) and 5 more than cubic.
+- **Cubic spline** finds 27–56 % fewer spots than cubic and never invents more: it is a smoothing spline (its error
+  against the truth is the largest of all methods, 0.53–0.91 m at the 99.9th percentile).
+- **The splines and kriging at 0.762 m: the order or the sampling?** There the three find more and invent more
+  than cubic, mostly in two cells. They sample single points, while GDAL's cubic and Lanczos widen their kernels at
+  that ratio. The three invent about the same although their orders differ, GDAL's two kernels equal each other,
+  and the excess shrinks with the ratio (large at 0.762 m, one spot at 0.914 m, none at 1.0 m): that points to the
+  point sampling (the reviewer's estimate). Not settled: a point-sampling bilinear was searched only at 1.0 m; 36
+  searches of it at 0.762 m would tell.
+- **What the kriging was.** PyKrige 1.7.3's ordinary kriging system from the 16 nearest survey pixels, solved in
+  batches (equal to PyKrige's own result to 3e-13 m at 2,000 positions, by the worker's check; the reviewer found
+  the matrix, the neighbours and the variogram function the same in PyKrige's source). The variogram was fitted
+  per survey at lags of 1 to 8 pixels; a power model won all 60 (exponent 1.60–1.84), with no nugget to speak of
+  except in one survey. As a method that is an exact local interpolator close to a slightly softer cubic
+  convolution (the reviewer's synthetic test: it overshoots a step like cubic and keeps a little less of fine
+  detail). So "kriging equals cubic" holds for this one setting; it is no verdict on kriging in general or on Minh
+  et al.'s setting, which is not known here. A raster of 2 million pixels took 16–27 s.
+- **The path of the splines is right** where it can be compared: a point-sampling bilinear through it equals GDAL's
+  exact bilinear to 0.03 mm at 1.0 m (not reviewed), and searched against the app's bilinear of the same survey it
+  gives the same spots in 12 of 12 runs, lines differing by 0–4 (reviewed).
+- **Overshoot at 1.0 m** (share of pixels outside the range of the 4 by 4 source pixels around them, largest
+  excursion; not reviewed): cubic 0.16–0.61 %, up to 0.21 m; Lanczos 0.24–0.61 %, 0.30 m; spline 3 0.24–0.63 %,
+  0.23 m; spline 5 0.27–0.89 %, 0.23 m; kriging 0.27–0.72 %, 0.30 m; cubic spline and bilinear none.
+- **Error against the truth** (99.9th percentile; not reviewed): spline 5 and Lanczos 0.23–0.37 m; spline 3,
+  kriging and cubic 0.24–0.43 m; bilinear 0.41–0.63 m; cubic spline 0.53–0.91 m.
+- **Against the survey on its own grid**, unturned (the one position where that reference is the run's own
+  survey): with sag, Lanczos and spline 5 keep 97.3 % of its spots, spline 3 and kriging 95.9 %, cubic 94.5 %,
+  bilinear 86.3 %, cubic spline 58.9 %; in the formula model every smooth method but cubic spline keeps 40 of 43,
+  so it does not separate them. The shares of the other positions were scored against the unturned survey and mix
+  the method with the lattice (20–30 % of the difference is lattice against lattice, the reviewer's estimate):
+  they are not used here.
+- **What each would take in the app.** Lanczos and cubic spline: one more entry in `mosaic.RESAMPLINGS`. Cubic is
+  in it. The splines: a read path of their own (exact positions, a prefilter over a footprint without empty
+  pixels). Kriging: that path, a library the app does not have and a variogram fit per file.
+- Weak, as before: six cells, four of one kind; under 30 true spots per cell in the formula model; the sums count
+  the same places three times; the surveys are the 1 m truth averaged; one turned angle of 1° and one of 3°, the
+  1° only at 1.0 m.
 
 ## Decisions
 
@@ -403,9 +469,12 @@ files finer than 0.75 m are averaged as the rule says.
 
 - **The method for surveys of 0.75 to 1.0 m that are not on the grid.** The user chose cubic on 2026-11-24
   ("Cubic, 0.75 to 1.0 m"), then, shown the existing nearest rule for a neighbour's data, asked for nearest to be
-  compared with cubic, and then for the literature's methods to be added. Held open until round 4 is in. With it:
-  whether the choice is for the USA's surveys only or also replaces nearest at borders (which would move existing
-  results and needs the border study run again first).
+  compared with cubic, and then for the literature's methods to be added. Both comparisons are in (the two
+  sections above); the choice is the user's and is being asked. With it: whether the choice is for the USA's
+  surveys only or also replaces nearest at borders (which would move existing results and needs the border study
+  run again first).
+- **Whether the splines' and kriging's false spots at 0.76 m come from point sampling**: a point-sampling bilinear
+  at 0.762 m (36 searches) would tell. It matters only if a point-sampling method is wanted.
 - **How 3 m data enter a 1 m search** (the 1/9″ DEM, the last step of the USA's order): resampled they find almost
   nothing away from cliffs, on their own grid they invent on some ground. Not decided, not planned.
 - **The warp's error threshold**: whether the exact transform changes a search's results, and what it costs in time.
