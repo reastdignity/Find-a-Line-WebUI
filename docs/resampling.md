@@ -13,7 +13,9 @@ literature (the error of a height, of a slope) do not say which of the two a met
 Every statement carries where it comes from:
 
 - **(code)**: read in the code of `main` c9add3ce (2026-11-24).
-- **(measured, reviewed)**: a measurement of this project whose numbers a second agent recomputed.
+- **(measured, reviewed)**: a measurement of this task whose numbers a second agent recomputed.
+- **(repository)**: a measurement written up in the repository's docs before this task; taken from there, not
+  recomputed.
 - **(measured, not reviewed)**: a worker's numbers, not recomputed yet.
 - **(library docs)**: read in the documentation of GDAL or rasterio on 2026-11-24.
 - **(literature)**: from abstracts and search summaries only. Three guidance pages (Esri, USDA NRCS, a GDAL ticket)
@@ -31,9 +33,9 @@ Last change: 2026-11-24. Open: the method for files of 0.75 to 1.0 m that are no
   0.75 of the grid's pixel and interpolated bilinearly otherwise; a neighbour country's data at about the grid's
   pixel size (0.75 to 1.1 of it) are reprojected by nearest (the user, 2026-11-05).
 - **Bilinear at the same pixel size smooths.** Half a pixel off the grid it is a 2 by 2 average. Measured on real
-  data at two borders it loses 25–42 % of the lines and 4–11 % of the spots the data's own grid finds (reviewed);
-  in the simulated studies of this task it finds the fewest true spots of all methods at every size, and none of
-  its spots is false from 0.9 m up.
+  data at two borders it loses 25–42 % of the lines and 4–11 % of the spots the data's own grid finds (repository);
+  in the simulated studies of this task it finds the fewest true spots at every size (average ties with it near
+  1 m), and none of its spots is false from 0.9 m up.
 - **Cubic** finds more than bilinear everywhere it was measured, and its spots are real: 94–99 % of the own grid's
   spots at the two borders, 0 false spots at 0.91 and 1.0 m in the check cells, a few more false ones than bilinear
   at 0.76 m.
@@ -55,7 +57,14 @@ Last change: 2026-11-24. Open: the method for files of 0.75 to 1.0 m that are no
 
 ## Where the app resamples
 
-All (code). The search's grid is metric, in the source's CRS (for the USA the UTM zone), 1 m by default.
+All (code). The search's grid is metric, in the source's CRS (for the USA the UTM zone), 1 m by default. A coarser
+grid (2 m, 5 m, 30 m) takes its heights through the same mosaic: data finer than 0.75 of its pixel are averaged.
+
+The list below is every place where heights for a search are resampled (the tracked Python files outside `tests/`
+searched for `reproject(` and `Resampling.` on 2026-11-24). Outside `sources/` nothing resamples heights:
+`orthophoto.py` scales image tiles, `relief.py` takes block statistics of slopes for the country layer's
+estimate, and the study tools resample for their own pictures and measures (`tools/obstacle_study.py` by maximum
+and median, `tools/check_source.py`, `tools/study_ortho.py`).
 
 ### The mosaic of a search (`sources/mosaic.py`)
 
@@ -226,7 +235,7 @@ All (literature): abstracts and search summaries.
 - **Error** is the difference of a resampled height from the truth. **Overshoot** is a resampled height outside the
   range of the source pixels around it. A method can have the smallest error and overshoot.
 
-### Real data at borders (2026-11-05, reviewed)
+### Real data at borders (2026-11-05, repository)
 
 [performance.md](performance.md), "The resampling of a neighbour's data"; `tools/border_study.py`. One country's
 1 m data on the neighbour's 1 m grid in another CRS, against the data's own grid, 2,000 to 13,000 spots per
@@ -240,7 +249,7 @@ direction; the Tatras turned 4.4°, the Wetterstein hardly turned.
   and 2.5 times the spots; on a 1 m grid 73 867 lines where the data's own grid finds 28.
 - Decided from it: the neighbour rule of [Where the app resamples](#a-neighbours-data-at-a-border-sourcesfillingpy).
 
-### Coarser data: their own grid against a 1 m grid (2026-11-23, reviewed)
+### Coarser data: their own grid against a 1 m grid (2026-11-23 and 24, reviewed)
 
 - At nine cliff places, data averaged to 2 m and 3 m and searched on their own grid find 97 % and 96 % of the 1 m
   spots; the same data resampled bilinearly to a 1 m grid find 74 % and 66 %
@@ -258,8 +267,10 @@ direction; the Tatras turned 4.4°, the Wetterstein hardly turned.
 ### Surveys of 0.5 to 3 m in a 1 m search (2026-11-24, reviewed)
 
 26,464 searches at 14 places; surveys simulated from finer data at the pixel sizes USGS's lidar DEMs really have
-(0.5 m to 3.05 m, sizes in feet among them), in a CRS turned against the grid. Shares of the truth's spots (S1),
-at 45°; the share of real spots is 98–100 % where not given.
+(0.5 m to 3.05 m, sizes in feet among them), in a CRS turned against the grid: by 1.5° at the places outside the
+USA (a transverse Mercator made for it) and by the place's State Plane zone at the five US places (2.1° at the
+two whose record was read; the other three not read). Shares of the truth's spots (S1), at 45°; the share of
+real spots is 98–100 % where not given.
 
 **A patch of the survey inside 1 m data** (found %; pooled over 14 places by spots, two places carry 62 %; averaged
 per place bilinear is 81 / 79 / 74 / 67 / 47 % and the 10 m fill 16 %):
@@ -294,6 +305,9 @@ per place bilinear is 81 / 79 / 74 / 67 / 47 % and the 10 m fill 16 %):
 
 - Nearest's real share falls with the pixel size: 86–93 % below 1.5 m, 72 % at 3.05 m on the four places (89 % on
   the seven).
+- Every survey here is turned 1.5° to about 2°, so the nearest columns are a turned case: at 1.0 m 93–97 % of its
+  spots are real at these cliff places, where the check cells of the next section, turned 3°, hold all of its
+  false spots. No unturned survey was run in this study.
 - Average equals bilinear near 1 m (an area-weighted average at an equal pixel size is bilinear weighting).
 - The survey's position alone moves the found share by up to 13 points at one place, 1–5 elsewhere.
 - A survey made from 1 m data instead of 0.5 m data reads 0–8 points lower: the simulation is a lower bound.
@@ -366,9 +380,11 @@ Round 4, stage 1: rasters built, no search yet.
 
 Round 4, stage 2 (started 2026-11-24): cubic spline, the splines of order 3 and 5 and kriging (PyKrige) on the same
 cells, sizes and positions; a position turned 1° at 1.0 m for every method; every method also scored against the
-survey on its own grid. How a method is read against cubic was fixed before the runs: more true spots in all six
-pairs (three positions, two models) and at least 10 of 228 more in the formula model counts as "finds more";
-false spots above cubic's by more than one in any cell counts as "invents more".
+survey on its own grid. How a method is read against cubic was fixed before the runs. "Finds more": more true
+spots in all six pairs (three positions, two models), and over the three positions at least 10 more of 228 in the
+formula model and 15 more of 354 with sag. "Invents more": false spots (S2) above cubic's by more than one in any
+cell and size, or by more than three in a size's sum over the three positions. Lanczos is read by the same rule,
+which was written after its runs.
 
 ## Decisions
 
@@ -379,7 +395,9 @@ false spots above cubic's by more than one in any cell counts as "invents more".
 | 2026-11-05 | Slovakia's averaged 2 m and 5 m tiles go only to a grid of their own CRS | the user |
 | 2026-11-24 | The OPR wave reads surveys of 1 m or finer, by the file's own pixel; coarser surveys are not read | the user ("(a) 1 m or finer") |
 | 2026-11-24 | Pixels from data coarser than 1 m are to be shown on the map's "Coarser terrain" layer and in each line's metres, with the pixel size in the legend; built with the 3 m DEM, not with the OPR wave | the user ("On the map and per line") |
-| 2026-11-24 | Files finer than 0.75 m stay averaged, with the pixel counted in metres also for a CRS in feet | follows from the rule; the fix is part of the OPR wave |
+
+Planned for the OPR wave and not a decision of the user's: the pixel of a CRS in feet counted in metres, so that
+files finer than 0.75 m are averaged as the rule says.
 
 ## Open questions
 
@@ -406,7 +424,9 @@ Abstracts or search summaries only:
 (not opened);
 [Esri, Properly reprojecting elevation rasters](https://esri.com/about/newsroom/?p=179912) (not opened);
 [Kidner 2003](https://informahealthcare.com/doi/abs/10.1080/0143116031000086835);
-Rees 2000 and Shi et al. 2005 (secondary copies of the abstracts);
+[Rees 2000](https://data.zhenzhi.com/details/1/896437165) and
+[Shi et al. 2005](https://data.zhenzhi.com/details/1/880295406) (secondary copies of the abstracts);
+[University of Waterloo, DEM-derived topographic attributes](https://uwaterloo.ca/geospatial-intelligence/sites/default/files/uploads/files/a_study_on_dem-derived_primary_topographic_attributes_for_hydrologic_applications_sensitivity_to_elevation_data_resolution.pdf);
 [Minh et al. 2024, Remote Sensing 16(5) 819](https://mdpi.com/2072-4292/16/5/819);
 [Takagi 1998](https://www.infra.kochi-tech.ac.jp/takagi/Papers/ISPRS98.pdf);
 [Lanczos resampling](https://en.wikipedia.org/wiki/Lanczos_resampling).
