@@ -1,0 +1,417 @@
+# Resampling: bringing elevation data onto the search's grid
+
+Everything known in this project about resampling a raster of heights: where the app does it, the methods that
+exist, what their documentation and the literature say, what was measured here, what the user decided and what is
+open. Started on 2026-11-24 during the task "OPR DEMs for the USA" (task 4 of [tasks-usa.md](tasks-usa.md)) and
+kept up to date while that task runs; the date of the last change is at [State](#state).
+
+Why it matters here: an anchor needs a steep pixel (45° by default) and a line is tested against the heights under
+it. A method that smooths removes cliff edges, and with them anchors and lines; a method that sharpens or copies
+pixels can make steps that are not in the ground, and with them lines that do not exist. The usual measures of the
+literature (the error of a height, of a slope) do not say which of the two a method does to a search.
+
+Every statement carries where it comes from:
+
+- **(code)**: read in the code of `main` c9add3ce (2026-11-24).
+- **(measured, reviewed)**: a measurement of this project whose numbers a second agent recomputed.
+- **(measured, not reviewed)**: a worker's numbers, not recomputed yet.
+- **(library docs)**: read in the documentation of GDAL or rasterio on 2026-11-24.
+- **(literature)**: from abstracts and search summaries only. Three guidance pages (Esri, USDA NRCS, a GDAL ticket)
+  answered 403 and were not read at all.
+- **(general)**: textbook knowledge, not checked in this project.
+
+## State
+
+Last change: 2026-11-24. Open: the method for files of 0.75 to 1.0 m that are not on the grid
+([Open questions](#open-questions)); a fourth round of the comparison is running ([In work](#in-work)).
+
+## Summary
+
+- **The app's rule** (code): data on the grid's own pixels are copied; reprojected data are averaged when finer than
+  0.75 of the grid's pixel and interpolated bilinearly otherwise; a neighbour country's data at about the grid's
+  pixel size (0.75 to 1.1 of it) are reprojected by nearest (the user, 2026-11-05).
+- **Bilinear at the same pixel size smooths.** Half a pixel off the grid it is a 2 by 2 average. Measured on real
+  data at two borders it loses 25–42 % of the lines and 4–11 % of the spots the data's own grid finds (reviewed);
+  in the simulated studies of this task it finds the fewest true spots of all methods at every size, and none of
+  its spots is false from 0.9 m up.
+- **Cubic** finds more than bilinear everywhere it was measured, and its spots are real: 94–99 % of the own grid's
+  spots at the two borders, 0 false spots at 0.91 and 1.0 m in the check cells, a few more false ones than bilinear
+  at 0.76 m.
+- **Nearest** finds the most, and whether it invents depends on the geometry: nothing false at 1.0 m on a lattice
+  that is only shifted; false spots when the lattice is turned 3°, and in every position at 0.76 and 0.91 m and at
+  any size coarser than the grid. On real data turned 4.4° (the Tatras) 97–98 % of its spots were real under a
+  looser matching rule; the difference to the simulated 3° case (87 % under that rule) is not explained.
+- **Lanczos** sits with cubic or slightly above it in spots found, with about the same false spots; it overshoots
+  more than cubic at a step.
+- **Average** is the right method for data clearly finer than the grid; at the grid's own size it equals bilinear;
+  on data coarser than the grid it invents (11 % false spots at 3 m in a patch).
+- **Coarser data resampled to a finer grid lose many of their lines**: 3 m data in a 1 m search find 62–68 % of the
+  spots at cliff places by bilinear (68–73 % by cubic) and almost nothing on ground without cliffs. The same data searched
+  on their own 3 m grid find 96 % at cliff places, and many false spots on mine ground.
+- **The literature** recommends bilinear or cubic for elevation and warns against nearest; higher-order
+  interpolation is reported as more accurate than bilinear. It measures heights and slopes, not lines.
+- **Decided:** the rules of the first bullet; the OPR wave reads surveys of 1 m or finer (the user, 2026-11-24).
+  **Not decided:** the method for surveys of 0.75 to 1.0 m off the grid.
+
+## Where the app resamples
+
+All (code). The search's grid is metric, in the source's CRS (for the USA the UTM zone), 1 m by default.
+
+### The mosaic of a search (`sources/mosaic.py`)
+
+`build_mosaic` places every raster of a layer onto the grid (`_place`). A raster whose pixels coincide with the
+grid's is copied, value by value: Poland, Malta, the USA's 1 m DEM and most sources at 1 m take this path, and
+nothing below applies to them. Any other raster is reprojected by rasterio's `reproject` (GDAL's warper), one strip
+at a time (`_warp`), with the method `_resampling` picks from the raster's pixel in metres (`src_pixel_m`) and the
+grid's:
+
+| The raster | Method | Constant |
+| --- | --- | --- |
+| categorical (the water mask) | nearest | |
+| a method was asked for (`build_mosaic(resampling=)`) | that method | `RESAMPLINGS`: nearest, bilinear, cubic, average |
+| pixel under 0.75 of the grid's | average | `FINER = 0.75` |
+| pixel from 0.75 to 1.1 of the grid's, and the caller named a method for that case (`same_resolution=`) | that method | `SAME = 1.1` |
+| everything else | bilinear | |
+
+- Only the neighbour fill names a method for the same-resolution case today (below). A source's own reprojected
+  data at about the grid's size are bilinear.
+- `SAME = 1.1` lies between the two measured cases of nearest for a neighbour's data: right at 1.0 of the grid's
+  pixel, wrong at 1.25 ([performance.md](performance.md), "The resampling of a neighbour's data").
+- The warp runs with one thread (`WARP_KWARGS`; a crash of GDAL's threaded warper on Windows) and with rasterio's
+  default error threshold for the coordinate transform (see [Settings of the warp](#settings-of-the-warp)).
+- The source is read with a margin of three of its pixels around the strip; its invalid values are made empty
+  before the resampling (`_read_band`), not after.
+
+Known faults of `src_pixel_m`:
+- **A CRS in feet counts its pixel in feet.** A 2.5 ft pixel (0.762 m) counts as 2.5, a 3 ft pixel as 3: bilinear
+  where the rule in metres says the same, but a 1.5 ft (0.457 m) or 2 ft (0.61 m) pixel is not averaged. No source
+  of the catalogue is known to read a CRS in feet today; the OPR wave fixes it. For the same reason the neighbour rule's range can only catch
+  files in metres.
+- **A degree counts as 111 320 m both ways**, so a geographic raster counts too coarse east-west by the cosine of
+  the latitude ([roadmap.md](roadmap.md), "A geographic raster's pixel counted at 111 320 m both ways"; not
+  assigned).
+
+### A neighbour's data at a border (`sources/filling.py`)
+
+`fill_from_neighbours` reprojects the neighbour source's rasters onto the grid with
+`same_resolution=NEIGHBOUR_SAME_RESOLUTION`, which is `"nearest"`: at 0.75 to 1.1 of the grid's pixel by nearest,
+finer data averaged, coarser data bilinear. `NEIGHBOUR_RESAMPLING` (unset) would force one method for all of a
+neighbour's rasters; `tools/border_study.py --resampling` uses it to measure.
+
+### When a block or a file is read (`sources/readers/`)
+
+- `windows.py` `_read_window`: a file read onto a block of its own CRS is copied when the pixels coincide (the
+  usual case) and resampled **bilinearly** otherwise.
+- `windows.py` `_warp_window` (`Windows(warp=)`): a file kept in another CRS than the blocks'. Cyprus is the one
+  user: the terrain by **nearest**, the surface model (0.5 m onto 1 m) by **average**
+  (`sources/catalogue/cyprus.py`). Those tiles are resampled twice, once by the provider.
+- `sheetfile.py` `_xyz_grid`: a text file of points that holds several grids is written on its finest one, the
+  others filling in **bilinearly**.
+- `wcsreader.py`: an answer of a WCS that is not on the asked pixels is brought onto them by **nearest**.
+- A product finer than the 1 m that is cached is **averaged** on its own pixels before caching
+  (`Download(average=...)`: Bavaria's 0.2 m surface model; [data-sources.md](data-sources.md)).
+- `mosaic.load_slope_file` (a slope raster given by the user): **average**.
+
+### What is cached, and what it costs
+
+The cache holds the data as delivered; the grid is built in every search, and nothing resampled is kept
+([roadmap.md](roadmap.md), "Resampling to the working resolution", measured 2026-10-26: 0–13 % of a 1 m search's
+time; decided: no cache of resampled tiles).
+
+## The methods
+
+### In the library the app uses
+
+rasterio 1.5.2 with GDAL 3.12.2 offers for a warp: nearest, bilinear, cubic, cubic spline, Lanczos, average, RMS,
+mode, minimum, maximum, median, the first and third quartile, sum (library docs). rasterio's enum also lists
+`gauss`, which the warper does not take.
+
+| Method | What it does | Passes through the source's values | Can leave the range of the neighbouring pixels |
+| --- | --- | --- | --- |
+| nearest | the value of the source pixel under the target pixel's centre | yes, each value is a copy | no |
+| bilinear | weighted mean of 2 by 2 pixels | only when the centres coincide | no |
+| cubic | cubic convolution, 4 by 4 kernel | only when the centres coincide | yes: the kernel has negative weights |
+| cubic spline | cubic B-spline approximation, 4 by 4 kernel | no: it smooths even when the centres coincide | no: all weights are positive |
+| Lanczos | windowed sinc, 6 by 6 kernel | only when the centres coincide | yes, more than cubic |
+| average | mean of the source pixels that fall into the target pixel | no | no |
+| RMS, mode, min, max, median, quartiles, sum | one statistic of the source pixels in the target pixel | no | no |
+
+The kernel sizes and names are GDAL's (library docs); the two right-hand columns are (general), and both were seen
+in this project's numbers (round 4, stage 1: cubic spline never overshoots and has the largest error; cubic and
+Lanczos overshoot).
+
+What each does to a search, in short:
+- **Nearest** keeps every step of the data as sharp as it was and moves each pixel by up to half a pixel. Where
+  the two lattices drift against each other (another pixel size, a turn) the pick jumps by a pixel now and then:
+  a row or a column is doubled or dropped. Each doubled row of a coarse pixel is a small wall.
+- **Bilinear** cannot make a step that is not there; it flattens the ones that are. Half a pixel off the grid it
+  averages 2 by 2 pixels ("the half-pixel pitfall").
+- **Cubic and Lanczos** flatten less than bilinear and pay with over- and undershoot beside a step.
+- **Average** is a low-pass filter of the size of the target pixel: right when the source is finer, the same as
+  bilinear weighting at an equal pixel size, and no interpolation at all when the source is coarser (it then
+  copies coarse pixels, as nearest does).
+
+### Outside the warper
+
+- **Interpolating splines of order 3 and 5** (`scipy.ndimage.map_coordinates`; scipy is a dependency of the app).
+  A prefilter makes the spline pass through the source's values. Order 5 is the nearest library equivalent of the
+  literature's biquintic interpolation, not the same scheme. They sample single points: they do not widen when the
+  source is finer than the grid (see below). In the app they would need a read path of their own beside the
+  mosaic's.
+- **Kriging**: a weighted mean of the neighbouring pixels with weights from a fitted variogram; an exact
+  interpolator without a nugget, a smoother with one. Not in the app's libraries. PyKrige 1.7.3 (2025-10-16, BSD,
+  needs numpy and scipy) and GSTools 1.7.0 (2025-04-28, LGPL, six further packages) were looked at on 2026-11-24;
+  the user chose PyKrige for a measurement only.
+- **A Hopfield neural network** (Minh et al. 2024): a downscaler from a coarse grid to a finer one. Not defined
+  for a pixel ratio near 1 as far as its abstract says; a candidate only for coarse data (the 3 m DEM), never
+  implemented here.
+- **Shape-preserving (monotone) cubics**: cannot overshoot. The mathematics is standard; no terrain study and no
+  ready raster implementation were found.
+- **Breakline and edge-preserving methods, constrained triangulations**: for building a DEM from points, not for
+  resampling a finished raster.
+- **No resampling**: a search on the data's own grid. It is what the app does for every source in its own CRS, and
+  what "keep a DEM in its original coordinate system as long as possible" (Esri, literature) means. It cannot serve
+  a patch of one survey inside another's grid.
+
+### Settings of the warp
+
+- **The kernel widens when the source is finer than the grid** (library docs: the warp options `XSCALE` and
+  `YSCALE`, "the number of source pixels … considered by the resampling algorithm", computed per chunk, below one
+  for downsampling). So GDAL's bilinear, cubic and Lanczos at 0.76 m onto 1 m already average a little, and a
+  point sampler such as scipy's spline does not. Measured (not reviewed): at 0.762 m a point-sampling bilinear
+  differs from GDAL's by up to 1.3–3.5 m at single pixels (99.9th percentile 0.3 m); at 1.0 m the two are equal to
+  0.03 mm.
+- **The coordinate transform is approximated** to within 0.125 source pixel by default (library docs: `-et`;
+  rasterio's `tolerance`); 0 gives the exact transform. The app does not set it. Measured (not reviewed): against
+  the exact transform the default moves heights by up to 3 mm (1.0 m pixels) and 34 mm (0.762 m) when the survey's
+  lattice is only shifted, and by up to 47 and 59 mm when it is turned 3°. Its effect on a search is not measured.
+- **An empty source pixel under the target's centre gives an empty target pixel** for the kernel methods, whatever
+  the neighbours hold (library docs).
+
+## What the literature says
+
+All (literature): abstracts and search summaries.
+
+- **Agencies: bilinear or cubic for elevation, not nearest.** USGS's specification for elevation-derived
+  hydrography asks for bilinear when a DEM is brought to 1 m. USDA NRCS ("Raster Mastery"): bilinear or cubic
+  convolution for continuous data, the difference usually small, look at a hillshade for artefacts. Esri: bilinear
+  stays within the data's range, cubic may go slightly beyond it; nearest leaves stair-steps and stripes that show
+  in the slope.
+- **Papers.** Rees 2000: bilinear or bicubic is adequate when interpolating to a finer grid. Kidner 2003 and Shi
+  et al. 2005: higher-order interpolation, up to biquintic, is more accurate than bilinear and worth its cost.
+  Minh et al. 2024: bicubic and a Hopfield network beat bilinear and kriging for heights, slope and aspect. Not
+  unanimous: Takagi 1998 found nearest the most accurate for aspect; a University of Waterloo study found cubic
+  smoothing more than bilinear.
+- **Lanczos**: no study on elevation data found; its ringing beside an abrupt change is general knowledge.
+- **What it does not cover.** The studies measure the error of heights or of slope, mostly from a coarse grid to a
+  finer one or the reverse. None found treats a reprojection at about the same pixel size, cliffs, or features a
+  method invents. The warning against nearest fits this project's numbers where the pixel sizes differ or the
+  lattice is turned, and does not fit the case of a pure shift at one pixel size, where nearest is a copy.
+
+## What was measured here
+
+### Words
+
+- **Spot**: one group of lines (the search's grouping). **Found**: the share of the reference's spots a run has.
+  **Real**: the share of a run's spots the reference has; the others are **false**.
+- **S1, S2**: the two matching rules of this task's studies. S1, the strict one: a spot is matched when one of
+  its lines has a line of the other run with both anchors within 25 m. S2, the looser one: the midpoints of the
+  two spots' representative lines lie within 25 m. A spot false under S1 and real under S2 is a near miss. The
+  border study of 2026-11-05 used a looser rule still (clusters with about 60 by 46 m of play: the reviewer's
+  reading of `tools/border_study.py`).
+- **Two references.** "The truth" is the 1 m data a simulated survey was made from. "The survey on its own grid" is
+  the survey searched without any resampling: the border study's reference. A simulated survey is made by averaging
+  the truth, which removes lines before any method runs, so shares of the truth are lower than shares of the
+  survey for every method.
+- **Error** is the difference of a resampled height from the truth. **Overshoot** is a resampled height outside the
+  range of the source pixels around it. A method can have the smallest error and overshoot.
+
+### Real data at borders (2026-11-05, reviewed)
+
+[performance.md](performance.md), "The resampling of a neighbour's data"; `tools/border_study.py`. One country's
+1 m data on the neighbour's 1 m grid in another CRS, against the data's own grid, 2,000 to 13,000 spots per
+direction; the Tatras turned 4.4°, the Wetterstein hardly turned.
+
+- At the same pixel size: bilinear finds 89–97 % of the own grid's spots, cubic 94–99 %, nearest 98–99.5 %; of each
+  method's spots 97–100 % are the own grid's (about 91 % in one direction for all three). Bilinear loses 25–42 % of
+  the lines, nearest 0–4 %.
+- Finer data (1 m on a 2 m grid): the average finds 99.2–99.7 %; no method is better by more than half a point.
+- Coarser data (2.5 m data, the Zillertal ridge): by nearest on a 2 m grid, a ratio of 1.25, 1.7 times the lines
+  and 2.5 times the spots; on a 1 m grid 73 867 lines where the data's own grid finds 28.
+- Decided from it: the neighbour rule of [Where the app resamples](#a-neighbours-data-at-a-border-sourcesfillingpy).
+
+### Coarser data: their own grid against a 1 m grid (2026-11-23, reviewed)
+
+- At nine cliff places, data averaged to 2 m and 3 m and searched on their own grid find 97 % and 96 % of the 1 m
+  spots; the same data resampled bilinearly to a 1 m grid find 74 % and 66 %
+  ([roadmap.md](roadmap.md), "A slope threshold for the resolution").
+- Off the grid (sizes in feet, a turned lattice) the bilinear shares are about the same: 73 % at 2 m and 62 % at
+  3.05 m on those nine places.
+- **The own grid invents on other ground.** On five cells of mine ground and lakeside rock in Minnesota, the 1 m
+  truth averaged to 3 m and searched on the 3 m grid gives 13 to 187 spots where the truth has 5 to 20 (real 3 m
+  surveys of 2011: 5 to 216). The same average brought back to 1 m bilinearly gives 0 or 1 (a real survey 35 at
+  one cell, where the ground had changed since).
+- **On ground without cliffs 3 m data in a 1 m search find nothing.** At a valley side in West Virginia whose
+  lines are all long, the real 1/9″ DEM (3 m) and a simulated 3.05 m survey find 0 of 18 spots by bilinear and by
+  cubic; the 3 m grid finds 18 of 18. The anchors with an open direction fall from 1,303 to 64–455.
+
+### Surveys of 0.5 to 3 m in a 1 m search (2026-11-24, reviewed)
+
+26,464 searches at 14 places; surveys simulated from finer data at the pixel sizes USGS's lidar DEMs really have
+(0.5 m to 3.05 m, sizes in feet among them), in a CRS turned against the grid. Shares of the truth's spots (S1),
+at 45°; the share of real spots is 98–100 % where not given.
+
+**A patch of the survey inside 1 m data** (found %; pooled over 14 places by spots, two places carry 62 %; averaged
+per place bilinear is 81 / 79 / 74 / 67 / 47 % and the 10 m fill 16 %):
+
+| Pixel | Bilinear | Cubic | Average (real %) | Nearest (real %) |
+| --- | --- | --- | --- | --- |
+| 1.0 m | 90 | 93 | 90 | 95 (97) |
+| 1.22 m | 87 | 90 | 90 (98) | 96 (95) |
+| 1.52 m | 84 | 88 | 93 (97) | 98 (92) |
+| 2 m | 78 | 83 | 94 (96) | 98 (89) |
+| 3.05 m | 68 | 73 | 95 (89) | 99 (83) |
+| the 10 m DEM in the same patch | 27 | | | |
+
+- By the kind of place, bilinear at 1 / 1.52 / 2 / 3.05 m: walls 75 / 66 / 56 / 42 %, small rocks and rims
+  92 / 86 / 80 / 71 %.
+- The slope threshold (60° to 25°) and the model (formula or sag) move the bilinear shares by 0–2 points on the
+  large pools, up to 4 on the four small places.
+
+**The whole circle from the survey, like for like** (found %, average / bilinear / nearest / cubic):
+
+| Pixel | Four places with 0.5 m data (108 spots) | Seven places, every size (1,163 spots) |
+| --- | --- | --- |
+| 0.5 m | 90 / 83 / 98 / 87 | 95 / 92 / 100 / 95 |
+| 0.61 m | 87 / 83 / 97 / 88 | 94 / 92 / 99 / 95 |
+| 0.76 m | 84 / 82 / 99 / 89 | 94 / 92 / 99 / 95 |
+| 0.91 m | 82 / 82 / 95 / 86 | 92 / 91 / 97 / 94 |
+| 1.0 m | 79 / 79 / 95 / 86 | 91 / 91 / 96 / 94 |
+| 1.22 m | 75 / 71 / 97 / 80 | 90 / 87 / 97 / 91 |
+| 1.52 m | 90 / 63 / 96 / 71 | 93 / 83 / 98 / 88 |
+| 2 m | 89 / 54 / 97 / 62 | 94 / 75 / 98 / 82 |
+| 3.05 m | 88 / 35 / 98 / 44 | 96 / 64 / 99 / 70 |
+
+- Nearest's real share falls with the pixel size: 86–93 % below 1.5 m, 72 % at 3.05 m on the four places (89 % on
+  the seven).
+- Average equals bilinear near 1 m (an area-weighted average at an equal pixel size is bilinear weighting).
+- The survey's position alone moves the found share by up to 13 points at one place, 1–5 elsewhere.
+- A survey made from 1 m data instead of 0.5 m data reads 0–8 points lower: the simulation is a lower bound.
+- Averaging a file of 0.5 or 0.61 m instead of interpolating it bilinearly gains 2–6 points; that is what the
+  feet fault of `src_pixel_m` costs.
+- Weak: the sub-metre rows rest on 108 spots; no independent real pair of a foot-sized survey and a 1 m DEM with
+  more than one spot was found; both sides of every seam come from one survey.
+
+### Five methods at 0.76 to 1.0 m (2026-11-24, reviewed)
+
+Six cells chosen because a coarse grid invents lines there (four of mine ground, one of lakeside rock, one valley
+side); 5 to 20 true spots per cell in the formula model, 76 in all (118 with sag); lines of 30 to 400 m; surveys
+made by averaging the 1 m truth; three positions of the survey: two only shifted (turned 0.08° or less), one
+turned 3°. Sums over the six cells and the three positions (228 true spots), formula model, true spots found /
+false spots (S2):
+
+| Pixel | Bilinear | Cubic | Nearest | Average | Lanczos |
+| --- | --- | --- | --- | --- | --- |
+| 0.762 m | 159 / 3 | 207 / 6 | 211 / 45 | 198 / 6 | 210 / 7 |
+| 0.914 m | 133 / 0 | 155 / 0 | 208 / 81 | 137 / 0 | 165 / 0 |
+| 1.0 m | 128 / 0 | 149 / 0 | 173 / 19 | 128 / 0 | 163 / 0 |
+
+- The sag model gives the same order (false: 9 / 14 / 68 / 21 / 14 at 0.762 m; 0 / 0 / 112 / 0 / 0; 0 / 0 / 33 / 0 / 0).
+- **Nearest at 1.0 m invents only when the lattice is turned**: 0 false spots in the two shifted positions, all 19
+  (33 with sag) in the turned one, in all six cells. In a shifted position it finds what cubic finds (56 against
+  58 of 76); its lead in the sums comes from the turned position (68 against 48), the same runs that hold its false
+  spots.
+- **Nearest at 0.76 and 0.91 m invents in every position.** Those sizes are finer than the grid, so nearest drops
+  rows of the survey (one in 3.2 and one in 10.6); at 0.91 m the false spots' anchors sit at such a jump more often
+  than chance.
+- **The smooth methods' false spots** (S2) are at 0.762 m only, in four of the six cells (average in a fifth), and
+  mostly near misses that bilinear makes too: every false spot of bilinear is also cubic's, and 84 of Lanczos's 85 (S1) are cubic's.
+- Of nearest's 773 false spots under S1, 222 have nothing of the truth within 100 m (cubic: 10 of 77).
+- **Cubic against bilinear**: 48 / 22 / 21 more true spots at the three sizes, 3 more false ones at 0.762 m, none
+  above. The rule fixed before the runs (cubic's false spots at most one above bilinear's per cell and size) fails
+  once: one cell, 0.762 m, sag (2 against 4).
+- **Against the survey on its own grid** (nearest in a shifted position at 1.0 m as its stand-in): bilinear keeps
+  88.8 % of its spots, cubic 94.0 %, Lanczos 95.7 %. That is the border study's result for bilinear and cubic.
+- **Under the border study's matching rule**: nearest at 1.0 m is 100 / 100 / 86.9 % real in the three positions,
+  cubic 100 %; at 0.914 m nearest 84–90 %, at 0.762 m 89–92 % (cubic 95–98 %). The Tatras, turned 4.4°, gave
+  nearest 97–98 %: a gap the review could not close. Possible reasons, none shown: thousands of spots in alpine
+  ground take an extra anchor into an existing spot, a handful of spots on mine benches cannot.
+- **The angle of real surveys** against the UTM grid (the reviewer's estimate over the State Plane zones of the
+  states with such files): median 1.1°, 30 % above 2°, at most 5.5°; Albers 1.6–9°. Most surveys of exactly 1.0 m
+  are in UTM metres already (67 of 74), so they are shifted at most.
+- **Lanczos and overshoot**: on a synthetic 30 m step turned 3°, Lanczos goes 1.3–2.0 m beyond the source's local
+  range and cubic 0.9–1.2 m (bilinear and nearest 0); on a 70° wall 0.06–0.09 m. Its error against the truth is the
+  smallest all the same.
+- Weak: six cells, four of one kind; every cell under 30 true spots in the formula model, so one spot is 5–20 % of
+  a cell; the sums count the same places up to 18 times; the surveys are simulated and smoothed.
+
+### The larger sizes on the same cells (2026-11-24, reviewed)
+
+Bilinear and cubic at 1.22 to 3.05 m: no false spot (S2) in any cell, model or position. Average: 1 at 1.22 m,
+then 52, 145 and 470 at 1.52, 2 and 3.05 m (formula, the three positions summed). At 3.05 m bilinear and cubic
+find 0 to 6 of 76 (118 with sag) true spots. At 0.91 and 1.0 m no smooth method has a false spot, average
+included, so nothing in these cells could have shown a smooth method inventing at those sizes.
+
+### The splines' path and the warp's settings (2026-11-24, not reviewed)
+
+Round 4, stage 1: rasters built, no search yet.
+- Overshoot at 1.0 m on the six cells (share of pixels outside the range of the 4 by 4 source pixels, largest
+  excursion): cubic 0.16–0.61 %, up to 0.21 m; Lanczos 0.24–0.61 %, 0.30 m; spline of order 3 0.24–0.63 %, 0.23 m;
+  order 5 0.27–0.89 %, 0.23 m; cubic spline and bilinear none.
+- Error against the truth (99.9th percentile): order 5 and Lanczos 0.23–0.37 m, order 3 0.24–0.39 m, cubic
+  0.26–0.43 m, bilinear 0.41–0.63 m, cubic spline 0.53–0.91 m (the largest: it smooths most).
+- The two facts under [Settings of the warp](#settings-of-the-warp).
+
+### In work
+
+Round 4, stage 2 (started 2026-11-24): cubic spline, the splines of order 3 and 5 and kriging (PyKrige) on the same
+cells, sizes and positions; a position turned 1° at 1.0 m for every method; every method also scored against the
+survey on its own grid. How a method is read against cubic was fixed before the runs: more true spots in all six
+pairs (three positions, two models) and at least 10 of 228 more in the formula model counts as "finds more";
+false spots above cubic's by more than one in any cell counts as "invents more".
+
+## Decisions
+
+| Date | Decision | By |
+| --- | --- | --- |
+| 2026-10-26 | No cache of resampled tiles | the roadmap, "Resampling to the working resolution" |
+| 2026-11-05 | A neighbour's data at the grid's own pixel size (0.75 to 1.1 of it) by nearest; finer averaged, coarser bilinear | the user, from the border study |
+| 2026-11-05 | Slovakia's averaged 2 m and 5 m tiles go only to a grid of their own CRS | the user |
+| 2026-11-24 | The OPR wave reads surveys of 1 m or finer, by the file's own pixel; coarser surveys are not read | the user ("(a) 1 m or finer") |
+| 2026-11-24 | Pixels from data coarser than 1 m are to be shown on the map's "Coarser terrain" layer and in each line's metres, with the pixel size in the legend; built with the 3 m DEM, not with the OPR wave | the user ("On the map and per line") |
+| 2026-11-24 | Files finer than 0.75 m stay averaged, with the pixel counted in metres also for a CRS in feet | follows from the rule; the fix is part of the OPR wave |
+
+## Open questions
+
+- **The method for surveys of 0.75 to 1.0 m that are not on the grid.** The user chose cubic on 2026-11-24
+  ("Cubic, 0.75 to 1.0 m"), then, shown the existing nearest rule for a neighbour's data, asked for nearest to be
+  compared with cubic, and then for the literature's methods to be added. Held open until round 4 is in. With it:
+  whether the choice is for the USA's surveys only or also replaces nearest at borders (which would move existing
+  results and needs the border study run again first).
+- **How 3 m data enter a 1 m search** (the 1/9″ DEM, the last step of the USA's order): resampled they find almost
+  nothing away from cliffs, on their own grid they invent on some ground. Not decided, not planned.
+- **The warp's error threshold**: whether the exact transform changes a search's results, and what it costs in time.
+- **Why nearest invents at 3° in the check cells and hardly at 4.4° in the Tatras.**
+- **A geographic raster's east-west pixel** in `src_pixel_m` (the roadmap's entry).
+
+## Sources
+
+Read in full: [gdalwarp](https://gdal.org/en/stable/programs/gdalwarp.html), [GDAL's warp
+API](https://gdal.org/en/stable/api/gdalwarp_cpp.html), [rasterio's resampling
+methods](https://rasterio.readthedocs.io/en/stable/api/rasterio.enums.html).
+
+Abstracts or search summaries only:
+[USGS, elevation-derived hydrography specification](https://www.usgs.gov/ngp-standards-and-specifications/elevation-derived-hydrography-data-acquisition-specifications-13);
+[USDA NRCS, Raster Mastery, issue 2](https://www.nrcs.usda.gov/sites/default/files/2023-01/rastermastery-issue2.pdf)
+(not opened);
+[Esri, Properly reprojecting elevation rasters](https://esri.com/about/newsroom/?p=179912) (not opened);
+[Kidner 2003](https://informahealthcare.com/doi/abs/10.1080/0143116031000086835);
+Rees 2000 and Shi et al. 2005 (secondary copies of the abstracts);
+[Minh et al. 2024, Remote Sensing 16(5) 819](https://mdpi.com/2072-4292/16/5/819);
+[Takagi 1998](https://www.infra.kochi-tech.ac.jp/takagi/Papers/ISPRS98.pdf);
+[Lanczos resampling](https://en.wikipedia.org/wiki/Lanczos_resampling).
+
+This project's measurements: [performance.md](performance.md) ("The resampling of a neighbour's data") and
+[roadmap.md](roadmap.md) ("A slope threshold for the resolution", "Resampling to the working resolution") for what
+is in the repository; the studies of 2026-11-24 are in the task's private folder
+(`local/opr-usa-2026-11-22/`: `gate0c`, `gate0e`, `gate0f`), not in the repository.
