@@ -26,8 +26,10 @@ Every statement carries where it comes from:
 
 Last change: 2026-11-26 (rounds 5 and 6 of the comparison and their reviews are in: a monotone cubic, and GDAL's
 methods with and without the widened kernel at 0.76 and 0.91 m; and what a search on several grid resolutions
-would take). Open: the method for files of 0.75 to 1.0 m that are not on the grid, and with it whether GDAL's
-widening stays ([Open questions](#open-questions)). No measurement is running.
+would take; the user chose cubic for lidar files of 0.75 to 1.0 m that are not on the grid). Open: whether
+GDAL's widening stays for those files, and whether the choice is for the USA's files only
+([Open questions](#open-questions)). Running: a check that the surveys rebuilt for round 6 are the ones round 3
+searched (eight searches).
 
 ## Summary
 
@@ -652,20 +654,20 @@ formula model, 354 with sag); "widened" is GDAL's default, as in every table abo
 | 2026-11-05 | Slovakia's averaged 2 m and 5 m tiles go only to a grid of their own CRS | the user |
 | 2026-11-24 | The OPR wave reads surveys of 1 m or finer, by the file's own pixel; coarser surveys are not read | the user ("(a) 1 m or finer") |
 | 2026-11-24 | Pixels from data coarser than 1 m are to be shown on the map's "Coarser terrain" layer and in each line's metres, with the pixel size in the legend; built with the 3 m DEM, not with the OPR wave | the user ("On the map and per line") |
+| 2026-11-26 | USGS lidar files of 0.75 to 1.0 m that are not on the 1 m grid come into a search by cubic (not built yet; for which data beyond those files, and with or without GDAL's widening, is open) | the user ("Cubic (Recommended)"), after the comparisons of 2026-11-24 to 26 |
 
 Planned for the OPR wave and not a decision of the user's: the pixel of a CRS in feet counted in metres, so that
 files finer than 0.75 m are averaged as the rule says.
 
 ## Open questions
 
-- **The method for surveys of 0.75 to 1.0 m that are not on the grid.** The user chose cubic on 2026-11-24
-  ("Cubic, 0.75 to 1.0 m"), then, shown the existing nearest rule for a neighbour's data, asked for nearest to be
-  compared with cubic, then for the literature's methods to be added, then for a monotone cubic, then whether
-  the widened kernel hid something. These comparisons are in (the four sections above); the choice is the user's
-  and is open, and it has two parts now: the method, and for files finer than the grid whether GDAL's widening
-  stays (it matters at 0.76 m, hardly at 0.91 m, not at 1.0 m). With it: whether the choice is for the USA's
-  surveys only or also replaces nearest at borders (which would move existing results and needs the border study
-  run again first).
+- **Cubic for surveys of 0.75 to 1.0 m that are not on the grid: with GDAL's widening or without, and for which
+  data.** The method is chosen ([Decisions](#decisions): the user chose cubic on 2026-11-24, then asked for
+  nearest, the literature's methods and a monotone cubic to be compared and whether the widened kernel hid
+  something, and chose cubic again on 2026-11-26 with all four comparisons in). Open with it: for files finer
+  than the grid whether GDAL's widening stays (it matters at 0.76 m, hardly at 0.91 m, not at 1.0 m), and whether
+  the choice is for the USA's surveys only or also replaces nearest at borders (which would move existing results
+  and needs the border study run again first).
 - **If the widening were turned off in the app: for which data.** It would move every result where a source finer
   than the grid is interpolated and not averaged (0.75 to 1.0 of the grid's pixel); what the options do to average
   and nearest and to sources coarser than the grid is not measured.
