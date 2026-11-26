@@ -24,9 +24,11 @@ Every statement carries where it comes from:
 
 ## State
 
-Last change: 2026-11-24 (round 4 of the comparison and its review are in). Open: the method for files of 0.75 to
-1.0 m that are not on the grid ([Open questions](#open-questions)), put to the user with the numbers below. No
-measurement is running.
+Last change: 2026-11-26 (the user asked for a monotone cubic in the comparison, and what a search on several grid
+resolutions would take: [A search on several grids](#a-search-on-several-grids)). Open: the method for files of
+0.75 to 1.0 m that are not on the grid ([Open questions](#open-questions)), put to the user with the numbers
+below. Running: round 5 of the comparison (a monotone cubic by scipy's PCHIP, and the point-sampling bilinear at
+0.76 m as a control); its numbers are not in this file yet.
 
 ## Summary
 
@@ -180,13 +182,59 @@ What each does to a search, in short:
 - **A Hopfield neural network** (Minh et al. 2024): a downscaler from a coarse grid to a finer one. Not defined
   for a pixel ratio near 1 as far as its abstract says; a candidate only for coarse data (the 3 m DEM), never
   implemented here.
-- **Shape-preserving (monotone) cubics**: cannot overshoot. The mathematics is standard; no terrain study and no
-  ready raster implementation were found.
+- **Shape-preserving (monotone) cubics**: cannot overshoot. The mathematics is standard; no terrain study was
+  found. Not a method of GDAL's warp; scipy has it as `RegularGridInterpolator(method="pchip")`, a tensor product
+  of one-dimensional PCHIP (Fritsch-Carlson), whose value stays within the four pixels around the position
+  (library docs). Being measured since 2026-11-26 (round 5).
 - **Breakline and edge-preserving methods, constrained triangulations**: for building a DEM from points, not for
   resampling a finished raster.
 - **No resampling**: a search on the data's own grid. It is what the app does for every source in its own CRS, and
   what "keep a DEM in its original coordinate system as long as possible" (Esri, literature) means. It cannot serve
-  a patch of one survey inside another's grid.
+  a patch of one survey inside another's grid: see the next section.
+
+### A search on several grids
+
+The user's question of 2026-11-26: what would it take to have the same search on two or more grid resolutions.
+Read from the code on that day (code); nothing here is planned or decided, and the efforts are estimates.
+
+What a search is today: one grid per search (`search.Plan.grid`, `resolution`, `crs`), north-up, metric, 1 m at
+the finest (`sources.source.MIN_RESOLUTION`); every layer is brought onto it. Anchors are pixels of that grid; the
+line test walks the pixels between two anchors through one height array with one pixel size
+(`helpers.evaluate_line(a1, a2, elevation, res, ...)`); a large area is cut into tiles of the same grid, and a
+line belongs to the tile of its first anchor. A run records one resolution and one CRS, and the profile of a line,
+the 3D view, the terrain statistics, the access mark, the "Coarser terrain" layer and the limits of the public
+site (pixels, pairs) all read them. The country layer already searches one country on three grids, 1 m, 2 m and
+5 m, but each grid has its own range of lengths (the bands), so no line is found twice.
+
+Three ways, from the smallest:
+
+1. **Two searches, joined afterwards** (possible by hand today: the same search with `--resolution 1` and
+   `--resolution 2`, both runs drawn together by Compare). To make it one result: a join that tells one line found
+   on both grids from two lines (the squares of `samelines.py` have a common corner for every grid, but their side
+   grows with the pixel; the matcher of this task's measurements exists only as a script), a rule for which grid's
+   line is kept, and spots grouped across both. Effort: medium. It removes no resampling: both grids are filled by
+   the same warp.
+2. **One search that holds several whole-area grids** (the bands' design with overlapping lengths): the same join,
+   plus a run with more than one grid in its files and in every reader named above. Effort: high.
+3. **A patchwork: each data set on its own lattice** (the only way that removes resampling; a finer UTM grid alone
+   does not, since a survey turned or shifted against it is still resampled). Anchors can be found per data set on
+   its own pixels. Missing: a line between an anchor on one lattice and an anchor on another, or a line that
+   crosses a second lattice, needs a line test that samples heights by position from several rasters (the numba
+   kernels of `linesearch.py` and `helpers.evaluate_line`, which decides, take one array); a lattice in feet or in
+   a CRS that is not metric cannot be searched as it is; step 1's slope on pixels of different sizes (below); the
+   run's files and readers as in 2; every pinned result of a place with two data sets changes. Effort: high, in
+   the core of the search.
+
+What applies to all three:
+- **The wall angle means something else on each pixel size**: a slope over 2 m or 3 m pixels is flatter than over
+  1 m pixels for the same rock, so one threshold finds other anchors on each grid (the slope study in
+  docs/roadmap.md, *A slope threshold for the resolution*, gives the equivalents).
+- **What was measured** ([Coarser data](#coarser-data-their-own-grid-against-a-1-m-grid-2026-11-23-and-24-reviewed)):
+  on their own grid 2 m and 3 m data find 96-97 % of the 1 m spots at cliffs and invent lines on some other
+  ground, so a second, coarser grid adds false lines as well as true ones; and for 1 m data in another CRS the
+  border study found nearest closest to the own grid.
+- **Cost**: the pixels and pairs of every grid add up; a 0.76 m lattice holds 1.7 times the pixels of the 1 m grid
+  over the same ground.
 
 ### Settings of the warp
 
