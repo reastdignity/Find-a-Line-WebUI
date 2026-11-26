@@ -1211,3 +1211,183 @@ def test_tiles_to_ask_under_an_outline(kind):
         owners = {(math.floor(a / 0.25) * 0.25, math.floor(o / 0.25) * 0.25) for a, o in zip(lats, lons)}
         assert owners <= asked, (level, owners - asked)
     assert len({lon for _, lon in asked}) == 2  # both sides of the line
+
+
+# --- Yamanashi --------------------------------------------------------------------------------------------------------
+YM_RECORDED = os.path.join(HERE, "data", "recorded", "yamanashi")
+
+
+def _ym_key(code, sequence="03", publication=2024):
+    return f"Yamanashi/{publication}/{sequence}/LP/Grid/TIFF/08/{code[2:4]}/{code[4:6]}/{code}.zip"
+
+
+def _ym_recorded(code):
+    with open(os.path.join(YM_RECORDED, f"{code}.zip"), "rb") as f:
+        return f.read()
+
+
+@pytest.fixture
+def yamanashi(http_server, monkeypatch):
+    """The catalogue's two Yamanashi layers on the local server."""
+    for layer in (japan.YM_DTM, japan.YM_DSM):
+        monkeypatch.setattr(layer, "bucket", http_server.base)
+        monkeypatch.setattr(layer.index.listing, "url", http_server.base)
+        layer.index._listed.clear()
+    monkeypatch.setattr(src.net, "_sleep", lambda attempt: None)
+    return japan.YM_DTM
+
+
+def _ym_grid(code, margin=1.0):
+    left, bottom, right, top = japan.YM_DTM.levels["s"].edges(japan.jp_cell(8, code))
+    return make_grid((left + margin, bottom + margin, right - margin, top - margin), 0.5, japan.YM_CRS)
+
+
+def test_yamanashi_keys_and_prefixes():
+    """The keys each product takes (its own sequence folder of the publication 2024, a sheet's own folders) and the
+    prefixes a box asks: under Yamanashi/ only, never under another prefecture's top folder of the bucket."""
+    cell = japan.jp_cell(8, "08KD3949")
+    for sequence in ("03", "02", "01"):
+        parse = japan.ym_key(sequence)
+        assert parse(_ym_key("08KD3949", sequence)) == (2024, "s", cell)
+        others = [s for s in ("01", "02", "03") if s != sequence]
+        assert all(parse(_ym_key("08KD3949", other)) is None for other in others)
+        assert parse(_ym_key("08KD3949", sequence, 2026)) is None  # another publication: set by hand
+        assert parse(_ym_key("08KD3949", sequence).replace("/TIFF/", "/TXT/")) is None
+        assert parse(_ym_key("08KD3949", sequence).replace("/39/08KD", "/38/08KD")) is None  # not its folder
+        assert parse(_ym_key("08KD3949", sequence).replace("Yamanashi/", "Tokyo/")) is None
+    box = (cell[0] * 400 - 50_000, cell[1] * 300, cell[0] * 400 + 100, cell[1] * 300 + 100)  # x -50 400..-300
+    prefixes = japan.ym_prefixes("03")
+    assert prefixes("Yamanashi/", box) == ["Yamanashi/2024/03/LP/Grid/TIFF/08/KC/",
+                                            "Yamanashi/2024/03/LP/Grid/TIFF/08/KD/"]
+    assert prefixes("Tokyo/", box) == [] and prefixes("Hyogo/", box) == []
+    assert japan.ym_prefixes("02")("Yamanashi/", box)[1] == "Yamanashi/2024/02/LP/Grid/TIFF/08/KD/"
+
+
+@pytest.mark.parametrize("sequence, product", [("02", "dsm2"), ("01", "dsm1")])
+def test_yamanashi_surface_constant(sequence, product):
+    """Both values of YM_SURFACE: the layer of each lists its own folder and keeps its own cache folder, index
+    answers and description; the catalogue's surface model is DSM2 (the baselines rest on it)."""
+    layer = japan.ym_layer(sequence)
+    assert layer.folder == f"yamanashi/{product}/2024" and layer.index.prefix == product
+    assert layer.index.top == "yamanashi" and layer.description.endswith(f"(surface, {product.upper()})")
+    assert layer.prefixes("Yamanashi/", (0, -1, 1, 0)) == [f"Yamanashi/2024/{sequence}/LP/Grid/TIFF/08/KE/"]
+    assert layer.parse(_ym_key("08KD3949", sequence)) is not None and layer.parse(_ym_key("08KD3949")) is None
+    assert layer.levels["s"].cell == japan.SHEET_500 and layer.members == r"\.tif$"
+    assert japan.YM_SURFACE == "02" and src.SOURCES["yamanashi"].nmpt is japan.YM_DSM
+    assert japan.YM_DSM.folder == "yamanashi/dsm2/2024" and japan.YM_DTM.folder == "yamanashi/dem/2024"
+    assert japan.YM_DTM.index.prefix == "dem" and "DSM2" in src.SOURCES["yamanashi"].description
+
+
+@pytest.mark.parametrize("code, shape, valid", [
+    ("08KD1638", (222, 158), 22877),   # on the prefecture's border: 158 x 222 px of its 800 x 600
+    ("08LD4359", (3, 1), 3),           # a sliver: 1 x 3 px
+])
+def test_yamanashi_border_sheets_on_their_box(yamanashi, http_server, tmp_path, code, shape, valid):
+    """The publisher's border sheets (recorded 2026-11-26) are composed on their sheet's box: 800 x 600 px in
+    EPSG:6676, the file's pixels where the file has them (its own pixel edges on the sheet's lattice), the rest no
+    data; only Yamanashi/ is listed, never another prefecture's folder."""
+    import zipfile
+    from rasterio.io import MemoryFile
+    data = _ym_recorded(code)
+    tokyo_key = "Tokyo/2023/01/LP/Grid/TIFF/09/KC/63/09KC6361.zip"
+    _bucket(http_server, {_ym_key(code): data, tokyo_key: b"not asked"})
+    cache_dir = str(tmp_path)
+    grid = _ym_grid(code)
+    _search(yamanashi, grid, cache_dir)
+    (path,) = yamanashi.files(grid, cache_dir)
+    assert path.replace(os.sep, "/").split("/yamanashi/dem/2024/s/")[1].startswith(f"{code[2:4]}/{code[4:6]}/2024_{code}_")
+    cell = japan.jp_cell(8, code)
+    left, top = cell[0] * 400, (cell[1] + 1) * 300
+    with rio.open(path) as tile:
+        values = tile.read(1)
+        assert tile.crs.to_epsg() == 6676 and tile.shape == (600, 800)
+        assert tile.transform.almost_equals(from_origin(left, top, 0.5, 0.5))
+    with zipfile.ZipFile(io.BytesIO(data)) as z, MemoryFile(z.read(f"{code}.tif")) as mem, mem.open() as own:
+        assert own.shape == shape
+        mine = own.read(1)
+        col, row = round((own.transform.c - left) / 0.5), round((top - own.transform.f) / 0.5)
+    mine = np.where(mine > 1e30, np.nan, mine)
+    part = values[row:row + shape[0], col:col + shape[1]]
+    assert np.array_equal(np.isnan(part), np.isnan(mine)) and np.allclose(part, mine, atol=0.006, equal_nan=True)
+    assert np.count_nonzero(~np.isnan(values)) == valid
+    assert not any(r.path.startswith("/Tokyo") for r in http_server.requests())
+    prefixes = {dict(r.query).get("prefix") for r in http_server.requests() if r.path == "/"}
+    assert "" in prefixes and f"Yamanashi/2024/03/LP/Grid/TIFF/08/{code[2:4]}/" in prefixes
+    assert all(p == "" or p.startswith("Yamanashi/2024/03/LP/Grid/TIFF/08/") for p in prefixes)
+    assert yamanashi.used(grid, cache_dir)["credit"]["data"] == japan.YM_CREDIT.data
+
+
+def test_yamanashi_lake_sheet_without_data(yamanashi, http_server, tmp_path):
+    """A listed sheet whose file has no valid pixel (08LE9188, mid Lake Motosu, as published) is recorded as without
+    data, never an error and never asked again by the next search; a sheet the listing lacks is never asked."""
+    code = "08LE9188"
+    _bucket(http_server, {_ym_key(code): _ym_recorded(code)})
+    cache_dir = str(tmp_path)
+    cell = japan.jp_cell(8, code)
+    left, bottom, right, top = yamanashi.levels["s"].edges(cell)
+    grid = make_grid((left + 1, bottom + 1, right + 399, top - 1), 0.5, japan.YM_CRS)  # and the unlisted east sheet
+    _search(yamanashi, grid, cache_dir)
+    (sheet,) = yamanashi.tiles(grid)
+    assert (sheet.i, sheet.j) == cell
+    assert not os.path.exists(yamanashi.tile_path(cache_dir, sheet))
+    assert not cache.due(cache_dir, yamanashi.tile_path(cache_dir, sheet))  # recorded: no data
+    _search(yamanashi, grid, cache_dir)
+    assert _zips(http_server) == 1 and yamanashi.files(grid, cache_dir) == []
+
+
+def test_yamanashi_listed_file_missing_is_an_error(yamanashi, http_server, tmp_path):
+    """A listed key the bucket no longer gives (404 NoSuchKey) is an error of its sheet, nothing recorded."""
+    code = "08KD1638"
+    objects = {_ym_key(code): _ym_recorded(code)}
+    _bucket(http_server, objects)
+    cache_dir = str(tmp_path)
+    yamanashi._use(cache_dir)
+    (sheet,) = yamanashi.tiles(_ym_grid(code))
+    del objects[_ym_key(code)]
+    with pytest.raises(RuntimeError, match="404"):
+        yamanashi._download_and_record(sheet, cache_dir)
+    assert cache.due(cache_dir, yamanashi.tile_path(cache_dir, sheet))
+
+
+def test_yamanashi_catalogue_entry():
+    """The catalogue's own settings: region jp-19, zone VIII, the terrain from 03 and the surface from 02 in
+    japan-pointcloud, two connections at once, the credit; its offline boxes meet neither Tokyo's nor Shizuoka's."""
+    source = src.SOURCES["yamanashi"]
+    assert source.regions == ("jp-19",) and source.countries == ("jp",) and source.crs == "EPSG:6676"
+    assert source.nmt is japan.YM_DTM and source.nmpt is japan.YM_DSM and source.credits == (japan.YM_CREDIT,)
+    assert japan.YM_DTM.bucket == japan.YM_DSM.bucket == "https://japan-pointcloud.s3.ap-northeast-1.amazonaws.com"
+    assert japan.YM_DTM.index.listing.url == japan.YM_DTM.bucket and japan.YM_DTM.folders_pattern == "Yamanashi/"
+    assert japan.YM_DTM.prefixes("Yamanashi/", (0, -1, 1, 0))[0].startswith("Yamanashi/2024/03/")
+    assert japan.YM_DSM.prefixes("Yamanashi/", (0, -1, 1, 0))[0].startswith("Yamanashi/2024/02/")
+    assert japan.YM_DTM.reader.sheet.listed and japan.YM_DTM.credit is japan.YM_CREDIT
+    assert src.net.HOST_SLOTS_OF["japan-pointcloud.s3.ap-northeast-1.amazonaws.com"] == 2
+    assert source.neighbours == ("tokyo", "shizuoka")
+    assert src.SOURCES["tokyo"].neighbours == ("yamanashi",) and src.SOURCES["shizuoka"].neighbours == ("yamanashi",)
+
+
+def test_yamanashi_offline_boxes():
+    """Yamanashi's offline boxes (region jp-19) come before Tokyo's and Shizuoka's (theirs hold its land south of the
+    five lakes and on its eastern edge; the first box holding a point wins) and keep off their land: of the coverage
+    map's outlines (viewer/src/coverage/shapes.json) they hold most of jp-19 and little of jp-13 and jp-22; the
+    points of a few sheets' centres choose Yamanashi offline, and Tokyo and Shizuoka keep their own places."""
+    import json
+    import math
+    from shapely.geometry import box, shape
+    from shapely.ops import unary_union
+    source = src.SOURCES["yamanashi"]
+    assert all(region == "jp-19" for region, _ in source.offline) and source.border_boxes == japan.YM_BORDER_BOXES
+    order = list(src.SOURCES)
+    assert order.index("yamanashi") < order.index("tokyo") < order.index("shizuoka")
+    with open(os.path.join(os.path.dirname(HERE), "viewer", "src", "coverage", "shapes.json"), encoding="utf-8") as f:
+        outlines = {x["properties"]["id"]: shape(x["geometry"]) for x in json.load(f)["features"]
+                    if x["properties"]["id"] in ("jp-13", "jp-19", "jp-22")}
+    ours = unary_union([box(w, s, e, n) for _, (s, n, w, e) in source.offline])
+    km2 = {k: g.intersection(ours).area * 111.32 ** 2 * math.cos(math.radians(35.6)) for k, g in outlines.items()}
+    whole = outlines["jp-19"].area * 111.32 ** 2 * math.cos(math.radians(35.6))
+    assert km2["jp-19"] > 0.95 * whole and km2["jp-13"] < 25 and km2["jp-22"] < 60, km2
+    from sources import choose
+    for lat, lon, code in ((35.8946, 138.5948, "jp-19"), (35.3700, 138.4400, "jp-19"),   # Mizugaki, Minobu
+                           (35.6622, 138.5683, "jp-19"), (35.8179, 139.0875, "jp-13"),   # Kofu, Okutama
+                           (35.1700, 138.6400, "jp-22"), (34.8925, 139.1385, "jp-22")):  # Fujinomiya, Jogasaki
+        hit = next(region for region, (s, n, w, e) in choose.OFFLINE_BOXES if s <= lat <= n and w <= lon <= e)
+        assert hit == code, (lat, lon, hit)
