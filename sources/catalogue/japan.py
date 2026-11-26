@@ -321,7 +321,9 @@ SZ_BOXES = tuple(("jp-22", box) for box in (
 # nodata 1.70141e38, its pixel edges on the sheet's 0.5 m lattice; a sheet on the prefecture's border is smaller
 # than its box (08KD3949: 763 x 600 px, 08LD4359: 1 x 3 px) and is composed on its box. Lakes are no data in the
 # ground model (a sheet wholly water is listed with no valid pixel: 08LE9188, mid Lake Motosu) and the water's
-# surface in both surface models (899.3 m there). Heights are orthometric; none below 0 m.
+# surface in both surface models (899.3 m there); a search fills such a gap as land from the fallback (mid Lake
+# Kawaguchi, radius 300 m, 2026-11-26: 33 % of the area from the source, 0.90 km² filled from FABDEM + Copernicus,
+# lakes 0.00 km², shore from surface 0 px). Heights are orthometric; none below 0 m.
 # Versions (2026-11-26): the first publication (2025-03, part of the prefecture, gic-yamanashi/2024/gridtif/<sheet>.zip)
 # was moved to DEEP_ARCHIVE and copied unchanged (the same ETag) into japan-pointcloud with the rest of the prefecture
 # on 2025-12-11; every key of 03 and 02 carries that date, versioning is off (version ids null). The files are found
@@ -329,7 +331,9 @@ SZ_BOXES = tuple(("jp-22", box) for box in (
 # 404 NoSuchKey), a listed key that answers 404 is its sheet's error; the ETag is part of each file's name, so a file
 # uploaded again in place is read again. The listing of the bucket's top folders sees "Yamanashi/" only: the
 # publication folder and the sequence are fixed here, a new publication is set by hand (new cache folders).
-# Listed 2026-11-26: 03 37 929 sheets, 36.0 GB; 02 the same sheets, 50.4 GB (11 blocks KD-NE).
+# Listed 2026-11-26: 03 37 929 sheets, 36.0 GB; 02 the same sheets, 50.4 GB (11 blocks KD-NE). A block's listing is
+# up to 10 pages of 1 000 keys (LE: 10 000 sheets), asked per product for each 0.25° tile a grid touches: a first search
+# asked 76 requests for 61 sheets at R95 (77.8 MB) and 142 for 60 sheets at Shichiri-iwa (88.3 MB).
 YM_BUCKET = "https://japan-pointcloud.s3.ap-northeast-1.amazonaws.com"
 YM_CRS = "EPSG:6676"
 YM_ZONE = 8
@@ -338,7 +342,11 @@ YM_PUBLICATION = 2024    # its publication folder
 YM_TERRAIN = "03"        # the ground model's sequence folder
 YM_SURFACES = {"01": "dsm1", "02": "dsm2"}  # the surface models' sequence folders and their cache names
 # The surface model a search reads (nmpt): DSM2 (02, without power lines and pylons) or DSM1 (01, with them). The
-# user's choice is pending (agent Y's report of 2026-11-26 gives both); the baselines rest on DSM2
+# user's choice is pending (agent Y's report of 2026-11-26 gives both); the baselines rest on DSM2. The two are not
+# one plus the wires (the cached sheets, 2026-11-26): over a 500 kV line's valley east of Kofu (西群馬幹線) and a
+# 154 kV line at Shichiri-iwa, DSM1 lies below DSM2 on 2-5 % of each sheet's pixels (a median of -0.05 to -0.1 m,
+# down to -10 m) and the wires stand as swaths up to 305 m above DSM2 (8 954-12 843 pixels in a sheet the 500 kV
+# line crosses); inside R95's circle both hold the same values (its lines are equal byte for byte with either)
 YM_SURFACE = "02"
 YM_SURFACE_TEXT = {"01": "DSM1: ground, trees, buildings, power lines and pylons",
                    "02": "DSM2: ground, trees and buildings, without power lines and pylons"}
@@ -441,7 +449,7 @@ SOURCES: List[Source] = [
         listing=ReadmeRow("Yamanashi (JP)", "Yamanashi point cloud grid 0.5 m (2019-2022)",
                           f"Yamanashi point cloud grid 0.5 m, {ym_product(YM_SURFACE).upper()} (2019-2022)", "–"),
         offline=YM_BOXES, border_boxes=YM_BORDER_BOXES, neighbours=("tokyo", "shizuoka"),
-        sample=(35.8946, 138.5948),  # Mizugaki-yama (R95)
+        sample=(35.8946, 138.5948),  # Mizugaki-yama, 300 m east of R95's centre
         note="Data: Yamanashi Prefecture point cloud data, CC BY 4.0. Airborne lidar of the whole prefecture "
              "(2019-2022; parts flown by MLIT's Fujikawa sabo office and by Tokyo). The surface model is "
              f"{YM_SURFACE_TEXT[YM_SURFACE]}. Lakes have no terrain data.",
