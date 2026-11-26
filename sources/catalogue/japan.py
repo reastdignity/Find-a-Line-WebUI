@@ -324,13 +324,21 @@ SZ_BOXES = tuple(("jp-22", box) for box in (
 # surface in both surface models (899.3 m there); a search fills such a gap as land from the fallback (mid Lake
 # Kawaguchi, radius 300 m, 2026-11-26: 33 % of the area from the source, 0.90 km² filled from FABDEM + Copernicus,
 # lakes 0.00 km², shore from surface 0 px). Heights are orthometric; none below 0 m.
-# Versions (2026-11-26): the first publication (2025-03, part of the prefecture, gic-yamanashi/2024/gridtif/<sheet>.zip)
-# was moved to DEEP_ARCHIVE and copied unchanged (the same ETag) into japan-pointcloud with the rest of the prefecture
-# on 2025-12-11; every key of 03 and 02 carries that date, versioning is off (version ids null). The files are found
+# Versions (2026-11-26): the record's published range "旧" (old: part of the prefecture) is the first publication of
+# 2025-03, gic-yamanashi/2024/gridtif/<sheet>.zip indexed by the vector tiles .../2024/Vectortile/gridtif/; "新" (new:
+# the whole prefecture) is japan-pointcloud, indexed by .../2024/Vectortile2026/<layer>/ (2026-02-27; layers gridtif,
+# dsm1gridtif, dsm2gridtif with MESH_NO and URL). The old files were moved to DEEP_ARCHIVE (not readable without a
+# restore) and copied unchanged (08KE3233: the same ETag) into japan-pointcloud with the rest of the prefecture on
+# 2025-12-11; every key of 03 and 02 carries that date, versioning is off (version ids null). The files are found
 # by the bucket's listing (S3SheetSets, as Shizuoka's): a sheet that is not listed is never asked (the bucket answers
 # 404 NoSuchKey), a listed key that answers 404 is its sheet's error; the ETag is part of each file's name, so a file
-# uploaded again in place is read again. The listing of the bucket's top folders sees "Yamanashi/" only: the
-# publication folder and the sequence are fixed here, a new publication is set by hand (new cache folders).
+# uploaded again in place is read again. A 0.25° tile's listing is kept cache.TTL_DAYS["sheet-index"] (180) days:
+# a sheet published later is seen when its owner tile is listed again (update.py, or a search after that), the
+# listing's pages the only cost of "no sheet here". The listing of the bucket's top folders sees "Yamanashi/" only:
+# the publication folder and the sequence are fixed here, a new publication is set by hand (new cache folders).
+# No holes on the cliffs where looked (Mizugaki's 08KE3281: 100 % valid, slopes to 88°; 08KD3949 none inside its
+# data). No orthophoto: the record offers its 0.25 m orthophoto as per-sheet ZIPs (index tiles .../ortho/) and the
+# lidar as 3D Tiles (yamanashi-tile.geospatial.jp), no XYZ, WMTS or WMS service.
 # Listed 2026-11-26: 03 37 929 sheets, 36.0 GB; 02 the same sheets, 50.4 GB (11 blocks KD-NE). A block's listing is
 # up to 10 pages of 1 000 keys (LE: 10 000 sheets), asked per product for each 0.25° tile a grid touches: a first search
 # asked 76 requests for 61 sheets at R95 (77.8 MB) and 142 for 60 sheets at Shichiri-iwa (88.3 MB).
@@ -438,22 +446,29 @@ YM_BORDER_BOXES = (
     (35.75, 35.80, 138.17, 139.01), (35.80, 35.85, 138.18, 138.98), (35.85, 35.90, 138.21, 138.96),
     (35.90, 35.95, 138.31, 138.79), (35.95, 36.00, 138.34, 138.45))
 
-# Yamanashi first: its offline boxes overlap Tokyo's and Shizuoka's over its own land (YM_BOXES)
-SOURCES: List[Source] = [
-    Source(
+def ym_source(surface: str, nmpt: Optional[S3SheetSets] = None) -> Source:
+    """The source `yamanashi` with the surface model of a sequence folder (YM_SURFACE's values): its layer (nmpt, or
+    a new ym_layer) and every text naming it (description, README row, note) follow the one value."""
+    return Source(
         id="yamanashi", name="Yamanashi (lidar 0.5 m)",
         description="Yamanashi Prefecture: point cloud data, airborne lidar grids 0.5 m of the whole prefecture "
-                    f"(surveys of 2019-2022), terrain and surface ({YM_SURFACE_TEXT[YM_SURFACE]}), JGD2011 / Japan "
+                    f"(surveys of 2019-2022), terrain and surface ({YM_SURFACE_TEXT[surface]}), JGD2011 / Japan "
                     "Plane Rectangular CS VIII; lakes are no data in the terrain",
-        nmt=YM_DTM, nmpt=YM_DSM, countries=("jp",), regions=("jp-19",), crs=YM_CRS, credits=(YM_CREDIT,),
+        nmt=YM_DTM, nmpt=nmpt or ym_layer(surface), countries=("jp",), regions=("jp-19",), crs=YM_CRS,
+        credits=(YM_CREDIT,),
         listing=ReadmeRow("Yamanashi (JP)", "Yamanashi point cloud grid 0.5 m (2019-2022)",
-                          f"Yamanashi point cloud grid 0.5 m, {ym_product(YM_SURFACE).upper()} (2019-2022)", "–"),
+                          f"Yamanashi point cloud grid 0.5 m, {ym_product(surface).upper()} (2019-2022)", "–"),
         offline=YM_BOXES, border_boxes=YM_BORDER_BOXES, neighbours=("tokyo", "shizuoka"),
         sample=(35.8946, 138.5948),  # Mizugaki-yama, 300 m east of R95's centre
         note="Data: Yamanashi Prefecture point cloud data, CC BY 4.0. Airborne lidar of the whole prefecture "
              "(2019-2022; parts flown by MLIT's Fujikawa sabo office and by Tokyo). The surface model is "
-             f"{YM_SURFACE_TEXT[YM_SURFACE]}. Lakes have no terrain data.",
-        coverage=Coverage(provider="Yamanashi Prefecture", added="2026-11-26", survey="2019–2022")),
+             f"{YM_SURFACE_TEXT[surface]}. Lakes have no terrain data.",
+        coverage=Coverage(provider="Yamanashi Prefecture", added="2026-11-26", survey="2019–2022"))
+
+
+# Yamanashi first: its offline boxes overlap Tokyo's and Shizuoka's over its own land (YM_BOXES)
+SOURCES: List[Source] = [
+    ym_source(YM_SURFACE, YM_DSM),
     Source(
         id="tokyo", name="Tokyo (Digital Twin lidar 0.5 m)",
         description="Tokyo Metropolitan Government: Tokyo Digital Twin point cloud grids 0.5 m (terrain) of Tama "
