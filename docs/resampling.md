@@ -24,10 +24,10 @@ Every statement carries where it comes from:
 
 ## State
 
-Last change: 2026-11-26 (round 5 of the comparison and its review are in: a monotone cubic, and a point-sampling
-bilinear at 0.76 m; and what a search on several grid resolutions would take). Open: the method for files of
-0.75 to 1.0 m that are not on the grid ([Open questions](#open-questions)). Running: round 6 (GDAL's bilinear,
-cubic and Lanczos without the widened kernel at 0.76 and 0.91 m); its numbers are not in this file yet.
+Last change: 2026-11-26 (rounds 5 and 6 of the comparison and their reviews are in: a monotone cubic, and GDAL's
+methods with and without the widened kernel at 0.76 and 0.91 m; and what a search on several grid resolutions
+would take). Open: the method for files of 0.75 to 1.0 m that are not on the grid, and with it whether GDAL's
+widening stays ([Open questions](#open-questions)). No measurement is running.
 
 ## Summary
 
@@ -52,10 +52,12 @@ cubic and Lanczos without the widened kernel at 0.76 and 0.91 m); its numbers ar
   find more and invent more. GDAL's cubic spline finds a third to a half fewer spots than cubic: it smooths.
 - **A monotone cubic** (PCHIP) never overshoots. It equals cubic at 0.91 and 1.0 m; at 0.76 m it finds a little
   more and invents a little more than cubic, and less than the spline of order 3.
-- **At 0.76 m the methods were not compared like for like**: GDAL's bilinear, cubic and Lanczos widen their
-  kernels there (a little averaging), the methods outside GDAL sample single points. A bilinear that samples
-  single points finds as much as GDAL's cubic (201 against 207 of 228) with as few false spots (7 against 6). At
-  1.0 m there is no widening and the comparison is like for like.
+- **GDAL widens its kernels when the source is finer than the grid** (a little averaging; two warp options turn
+  it off), the methods outside GDAL sample single points. At 1.0 m there is no widening. At 0.91 m it changes
+  next to nothing. At 0.76 m it matters: without it bilinear finds as much as the widened cubic (201 against 207
+  of 228) with as few false spots (7 against 6); cubic and Lanczos find a little more (217 and 218) and their
+  false spots double (12 and 13). With every method at single points, the higher-order ones find the same and
+  bilinear a little less; bilinear invents the fewest, the monotone cubic is next.
 - **Average** is the right method for data clearly finer than the grid; at the grid's own size it equals bilinear;
   on data coarser than the grid it invents (11 % false spots at 3 m in a patch).
 - **Coarser data resampled to a finer grid lose many of their lines**: 3 m data in a 1 m search find 62–68 % of the
@@ -250,9 +252,9 @@ What applies to all three:
   differs from GDAL's by up to 1.3–3.5 m at single pixels (99.9th percentile 0.3 m); at 1.0 m the two are equal to
   0.03 mm. What it does to a search at 0.76 m is measured (reviewed):
   [point sampling at 0.76 m](#a-monotone-cubic-and-point-sampling-at-076-m-2026-11-26-reviewed). Passed as 1
-  through rasterio's `reproject(..., XSCALE=1, YSCALE=1)`, the two options turn the widening off: GDAL's bilinear
-  then equals a point-sampled bilinear to 4e-10 on a synthetic 0.762 m raster (the session's probe with rasterio
-  1.5.2 and GDAL 3.12.2, not reviewed).
+  through rasterio's `reproject(..., XSCALE=1, YSCALE=1)`, the two options turn the widening off: GDAL's
+  bilinear, cubic and Lanczos then equal the plain kernels at single points (rasterio 1.5.2, GDAL 3.12.2;
+  reviewed: [GDAL's methods without the widened kernel](#gdals-methods-without-the-widened-kernel-2026-11-26-reviewed)).
 - **The coordinate transform is approximated** to within 0.125 source pixel by default (library docs: `-et`;
   rasterio's `tolerance`); 0 gives the exact transform. The app does not set it. Measured (not reviewed): against
   the exact transform the default moves heights by up to 3 mm (1.0 m pixels) and 34 mm (0.762 m) when the survey's
@@ -577,11 +579,69 @@ positions merged into distinct places within 25 m, the reviewer's count):
   widened kernels and the columns of the splines, kriging and the monotone cubic are point samplers: not like for
   like. At 0.91 m the widening is smaller and was not set apart. At 1.0 m there is none: the point-sampling
   bilinear equals GDAL's there (0.03 mm; the same spots in 12 of 12 runs). Nearest takes one pixel in either case.
-  GDAL's cubic and Lanczos without the widening were not searched in this round: round 6 does it (the warp
-  options `XSCALE=1` and `YSCALE=1`).
+  GDAL's cubic and Lanczos without the widening are in the next section.
 - Weak, as before, and: nothing was measured between 0.762 and 0.914 m, where the monotone cubic's false spots
   go from 11 and 21 to none; the 1° turn only at 1.0 m; the simulated surveys are the 1 m truth resampled, so they
   hold no detail finer than 1 m, and what the widening does with real detail of a 0.76 m survey is not measured.
+
+### GDAL's methods without the widened kernel (2026-11-26, reviewed)
+
+The user's question after the section above ("So that means that presented billear results are not the best
+ones? Does that appply to other methods as well?"). GDAL's bilinear, cubic and Lanczos through the app's own
+path with the warp options `XSCALE=1` and `YSCALE=1`, at 0.762 and 0.914 m, three positions, both models, the six
+cells: 216 searches. Every count was recomputed by the reviewer and is equal.
+
+- **The options give the plain kernels at single points**: on a synthetic 0.762 m raster (one CRS, no turn, exact
+  transform) GDAL's bilinear, cubic and Lanczos with the options equal a bilinear, a cubic convolution
+  (a = −0.5, 4 by 4) and a normalised Lanczos (radius 3) written out by hand to 1e-11 (Lanczos: 99.9th percentile
+  9e-12, 38 of 176,400 pixels above 1e-4 of a field of ±100, cause not looked into). Without the options all three
+  differ from the plain kernels: the widening is on by default for all three. In the searches the bilinear with
+  the options equals the point-sampling bilinear of the section above in every count.
+- **At 1.0 m the options change nothing**: the raster is the same bit for bit (bilinear and cubic, unturned and
+  turned 3°, two cells; Lanczos and the other cells not compared).
+
+True spots found, and false spots (S2), summed over the six cells and three positions (228 true spots in the
+formula model, 354 with sag); "widened" is GDAL's default, as in every table above:
+
+| Pixel, model | Bilinear widened | single points | Cubic widened | single points | Lanczos widened | single points |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.762 m, formula | 159, 3 | 201, 7 | 207, 6 | 217, 12 | 210, 7 | 218, 13 |
+| 0.762 m, sag | 264, 9 | 310, 15 | 308, 14 | 337, 27 | 313, 14 | 337, 28 |
+| 0.914 m, formula | 133, 0 | 141, 0 | 155, 0 | 164, 0 | 165, 0 | 168, 1 |
+| 0.914 m, sag | 236, 0 | 241, 0 | 269, 0 | 276, 1 | 276, 0 | 279, 0 |
+
+- **At 0.76 m, by the rule fixed before round 4**: bilinear at single points finds more and invents more than
+  the widened bilinear, and reads "the same" as the widened cubic (201 and 310 against 207 and 308; false 7 and
+  15 against 6 and 14). Cubic at single points finds more than the widened cubic (the formula model's +10 is
+  exactly the margin) and invents more: its false spots double. Lanczos at single points reads "the same" in
+  found as the widened Lanczos (+8, two under the margin) and invents more.
+- **At 0.91 m** every method at single points reads "the same" as its widened form: 3 to 9 more true spots, no
+  or one false spot. Cubic's gain over bilinear is unchanged (+22 and +33 widened, +23 and +35 at single points).
+- **With every method at single points, at 0.76 m** (found; false):
+
+  | | Bilinear | Monotone cubic | Cubic | Lanczos | Spline 3 |
+  | --- | --- | --- | --- | --- | --- |
+  | Formula | 201; 7 | 217; 11 | 217; 12 | 218; 13 | 219; 15 |
+  | Sag | 310; 15 | 335; 21 | 337; 27 | 337; 28 | 338; 30 |
+
+  In found, bilinear stands apart and the other four read the same. In false, bilinear has the fewest and the
+  monotone cubic is next (each of the three others invents more than it by the rule, cubic only by the sag sum);
+  cubic, Lanczos and the spline cannot be told apart. Cubic's gain over bilinear is smaller in found than between
+  the widened forms (+16 and +27 against +48 and +44) and comes with more false spots (+5 and +12).
+- **The false spots sit in few cells**: with sag 61–89 % of every method's are in one cell; in the formula model
+  the rise from widened to single points sits mostly in a second one. Without those two cells the false spots
+  are 4 to 6 per method in the formula model (no order left) and 0 for bilinear against 2 to 4 with sag.
+- **Error against the truth** at 0.76 m: single points are nearer the truth for bilinear (99.9th percentile lower
+  by 0.10–0.18 m) and for cubic (within 0.03 m), farther for Lanczos (by 0.04–0.05 m). This cannot rank the forms
+  for real lidar: the simulated survey is the 1 m truth averaged onto 0.76 m pixels, it holds no detail finer than
+  1 m, so a kernel that smooths at the 1 m scale is rewarded by how the bench is built.
+- **In the app** the two options would go into `mosaic.WARP_KWARGS` (which feeds every warp) or be set per method
+  or layer. Not measured: what they do to average and nearest, to sources coarser than the grid, to real
+  sub-metre files, and which pinned results would move.
+- Weak, as before, and: the surveys of this round are tied to the earlier rounds' only in part (the rebuilt
+  bilinear at 0.762 m repeats round 4's statistics to the last digit, and the spline's export at 1.0 m repeats
+  round 4's; the widened cubic and Lanczos at 0.762 m and every survey at 0.914 m are tied to nothing: the same
+  code, not shown to be the same rasters).
 
 ## Decisions
 
@@ -600,14 +660,17 @@ files finer than 0.75 m are averaged as the rule says.
 
 - **The method for surveys of 0.75 to 1.0 m that are not on the grid.** The user chose cubic on 2026-11-24
   ("Cubic, 0.75 to 1.0 m"), then, shown the existing nearest rule for a neighbour's data, asked for nearest to be
-  compared with cubic, then for the literature's methods to be added, then for a monotone cubic. These
-  comparisons are in (the three sections above); the choice is the user's and is open. With it: whether the choice is for the USA's
+  compared with cubic, then for the literature's methods to be added, then for a monotone cubic, then whether
+  the widened kernel hid something. These comparisons are in (the four sections above); the choice is the user's
+  and is open, and it has two parts now: the method, and for files finer than the grid whether GDAL's widening
+  stays (it matters at 0.76 m, hardly at 0.91 m, not at 1.0 m). With it: whether the choice is for the USA's
   surveys only or also replaces nearest at borders (which would move existing results and needs the border study
   run again first).
-- **GDAL's cubic and Lanczos without the widened kernel** at 0.76 and 0.91 m: the user asked (2026-11-26) whether
-  what the point-sampling bilinear showed applies to the other methods. Round 6 measures it. If the app were to
-  turn the widening off, the question after it is for which data (it would move every result where a source finer
-  than the grid is interpolated and not averaged).
+- **If the widening were turned off in the app: for which data.** It would move every result where a source finer
+  than the grid is interpolated and not averaged (0.75 to 1.0 of the grid's pixel); what the options do to average
+  and nearest and to sources coarser than the grid is not measured.
+- **Real sub-metre lidar**: every survey of these rounds is 1 m data resampled, without detail finer than 1 m. What
+  the widening, or its absence, does with the real detail of a 0.76 m survey is not measured.
 - **Sizes between 0.76 and 0.91 m**: the false spots of the point samplers go from some to none between the two;
   where is not measured.
 - **How 3 m data enter a 1 m search** (the 1/9″ DEM, the last step of the USA's order): resampled they find almost
