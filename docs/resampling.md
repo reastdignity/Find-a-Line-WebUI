@@ -577,7 +577,7 @@ positions merged into distinct places within 25 m, the reviewer's count):
   cubic's 14, 15 of the monotone cubic's 21, 18 of the spline's 30).
 - **What this says about the tables above**: at 0.76 m the columns of bilinear, cubic and Lanczos are GDAL's
   widened kernels and the columns of the splines, kriging and the monotone cubic are point samplers: not like for
-  like. At 0.91 m the widening is smaller and was not set apart. At 1.0 m there is none: the point-sampling
+  like. At 0.91 m the widening is smaller (set apart in the next section). At 1.0 m there is none: the point-sampling
   bilinear equals GDAL's there (0.03 mm; the same spots in 12 of 12 runs). Nearest takes one pixel in either case.
   GDAL's cubic and Lanczos without the widening are in the next section.
 - Weak, as before, and: nothing was measured between 0.762 and 0.914 m, where the monotone cubic's false spots
