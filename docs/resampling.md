@@ -24,11 +24,10 @@ Every statement carries where it comes from:
 
 ## State
 
-Last change: 2026-11-26 (the user asked for a monotone cubic in the comparison, and what a search on several grid
-resolutions would take: [A search on several grids](#a-search-on-several-grids)). Open: the method for files of
-0.75 to 1.0 m that are not on the grid ([Open questions](#open-questions)), put to the user with the numbers
-below. Running: round 5 of the comparison (a monotone cubic by scipy's PCHIP, and the point-sampling bilinear at
-0.76 m as a control); its numbers are not in this file yet.
+Last change: 2026-11-26 (round 5 of the comparison and its review are in: a monotone cubic, and a point-sampling
+bilinear at 0.76 m; and what a search on several grid resolutions would take). Open: the method for files of
+0.75 to 1.0 m that are not on the grid ([Open questions](#open-questions)). Running: round 6 (GDAL's bilinear,
+cubic and Lanczos without the widened kernel at 0.76 and 0.91 m); its numbers are not in this file yet.
 
 ## Summary
 
@@ -50,8 +49,13 @@ below. Running: round 5 of the comparison (a monotone cubic by scipy's PCHIP, an
 - **Lanczos** finds a few more spots than cubic at every size with the same false spots: "the same as cubic" by
   the margin fixed before the runs. It overshoots more than cubic at a step.
 - **The literature's methods** (splines of order 3 and 5, kriging) equal cubic at 0.91 and 1.0 m; at 0.76 m they
-  find more and invent more, probably because they sample single points where GDAL's kernels widen. GDAL's cubic
-  spline finds a third to a half fewer spots than cubic: it smooths.
+  find more and invent more. GDAL's cubic spline finds a third to a half fewer spots than cubic: it smooths.
+- **A monotone cubic** (PCHIP) never overshoots. It equals cubic at 0.91 and 1.0 m; at 0.76 m it finds a little
+  more and invents a little more than cubic, and less than the spline of order 3.
+- **At 0.76 m the methods were not compared like for like**: GDAL's bilinear, cubic and Lanczos widen their
+  kernels there (a little averaging), the methods outside GDAL sample single points. A bilinear that samples
+  single points finds as much as GDAL's cubic (201 against 207 of 228) with as few false spots (7 against 6). At
+  1.0 m there is no widening and the comparison is like for like.
 - **Average** is the right method for data clearly finer than the grid; at the grid's own size it equals bilinear;
   on data coarser than the grid it invents (11 % false spots at 3 m in a patch).
 - **Coarser data resampled to a finer grid lose many of their lines**: 3 m data in a 1 m search find 62–68 % of the
@@ -185,7 +189,8 @@ What each does to a search, in short:
 - **Shape-preserving (monotone) cubics**: cannot overshoot. The mathematics is standard; no terrain study was
   found. Not a method of GDAL's warp; scipy has it as `RegularGridInterpolator(method="pchip")`, a tensor product
   of one-dimensional PCHIP (Fritsch-Carlson), whose value stays within the four pixels around the position
-  (library docs). Being measured since 2026-11-26 (round 5).
+  (library docs). Measured on 2026-11-26:
+  [A monotone cubic, and point sampling at 0.76 m](#a-monotone-cubic-and-point-sampling-at-076-m-2026-11-26-reviewed).
 - **Breakline and edge-preserving methods, constrained triangulations**: for building a DEM from points, not for
   resampling a finished raster.
 - **No resampling**: a search on the data's own grid. It is what the app does for every source in its own CRS, and
@@ -243,7 +248,11 @@ What applies to all three:
   for downsampling). So GDAL's bilinear, cubic and Lanczos at 0.76 m onto 1 m already average a little, and a
   point sampler such as scipy's spline does not. Measured (not reviewed): at 0.762 m a point-sampling bilinear
   differs from GDAL's by up to 1.3–3.5 m at single pixels (99.9th percentile 0.3 m); at 1.0 m the two are equal to
-  0.03 mm.
+  0.03 mm. What it does to a search at 0.76 m is measured (reviewed):
+  [point sampling at 0.76 m](#a-monotone-cubic-and-point-sampling-at-076-m-2026-11-26-reviewed). Passed as 1
+  through rasterio's `reproject(..., XSCALE=1, YSCALE=1)`, the two options turn the widening off: GDAL's bilinear
+  then equals a point-sampled bilinear to 4e-10 on a synthetic 0.762 m raster (the session's probe with rasterio
+  1.5.2 and GDAL 3.12.2, not reviewed).
 - **The coordinate transform is approximated** to within 0.125 source pixel by default (library docs: `-et`;
   rasterio's `tolerance`); 0 gives the exact transform. The app does not set it. Measured (not reviewed): against
   the exact transform the default moves heights by up to 3 mm (1.0 m pixels) and 34 mm (0.762 m) when the survey's
@@ -500,6 +509,80 @@ or by more than three in a size's sum. By that rule:
   the same places three times; the surveys are the 1 m truth averaged; one turned angle of 1° and one of 3°, the
   1° only at 1.0 m.
 
+### A monotone cubic, and point sampling at 0.76 m (2026-11-26, reviewed)
+
+The user's request ("Can you try Shape-preserving (monotone) cubic?"), on the bench of the two sections above: 120
+searches of the monotone cubic (three sizes, three positions and the 1° turn at 1.0 m, both models, six cells) and
+36 of a point-sampling bilinear at 0.762 m, the control the review of the round before had named. Every count
+below was recomputed by the reviewer and is equal.
+
+- **The method as measured**: PCHIP (Fritsch-Carlson) as a tensor product on the 4 by 4 survey pixels around a
+  position, along the columns of each of the four rows first, then along the rows. It equals scipy's
+  `RegularGridInterpolator(method="pchip")` to 2.3e-13 m, at random positions and at hard ones (the steepest
+  pixels, slope sign changes, equal neighbours). The library's own call is too slow for a raster (about 281 s,
+  an estimate), so the rasters were made by the same formula per point: about 2 s a raster against 1.2–1.6 s for
+  the spline of order 3 (not reviewed; measured beside other work).
+- **No overshoot**: not one pixel outside the range of the 2 by 2 survey pixels around its position.
+- **Error against the truth** at 1.0 m, unturned: 99.9th percentile 0.26–0.41 m, at or under cubic's
+  (0.26–0.43 m). Its largest error is above cubic's in three of the six cells: a few pixels where the survey's
+  averaging cut a crest and a method that cannot leave the range of its neighbours cannot reach it (shown against
+  the spline of order 3; for cubic by analogy).
+
+True spots found, and false spots (S2), summed over the six cells and three positions (228 true spots in the
+formula model, 354 with sag):
+
+| Pixel, model | Bilinear | Cubic | Lanczos | Nearest | Spline 3 | Monotone cubic |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.762 m, formula | 159, 3 | 207, 6 | 210, 7 | 211, 45 | 219, 15 | 217, 11 |
+| 0.762 m, sag | 264, 9 | 308, 14 | 313, 14 | 336, 68 | 338, 30 | 335, 21 |
+| 0.914 m, formula | 133, 0 | 155, 0 | 165, 0 | 208, 81 | 166, 1 | 167, 0 |
+| 0.914 m, sag | 236, 0 | 269, 0 | 276, 0 | 329, 112 | 278, 1 | 277, 0 |
+| 1.0 m, formula | 128, 0 | 149, 0 | 163, 0 | 173, 19 | 156, 0 | 158, 0 |
+| 1.0 m, sag | 213, 0 | 249, 0 | 260, 0 | 276, 33 | 254, 0 | 254, 0 |
+
+- **Read against cubic by the rule fixed before round 4**: "the same as cubic" at 0.914 and 1.0 m (a few more
+  true spots, no false one); at 0.762 m "finds more" and "invents more", both thin: the formula model's +10 is
+  exactly the rule's margin, and of its +5 false spots one cell gives +3.
+- **Turned 1° at 1.0 m**: 57 of 76 and 91 of 118 found, nothing false (cubic 55 and 88).
+- **Against the spline of order 3** it finds the same and invents less at 0.762 m (11 and 21 against 15 and 30).
+- Under the strict rule (S1) it has 111 false spots, 103 of them at 0.762 m and none at 1.0 m: 71 near misses,
+  26 between two true spots, 14 with nothing within 100 m (cubic: 77, as 49, 18 and 10).
+- **In the app** it would be a read path of its own beside the warp (exact positions, a footprint without empty
+  pixels, the formula in numpy); no new dependency.
+
+**Point sampling at 0.76 m.** GDAL widens its kernels when the survey's pixel is finer than the grid's
+([Settings of the warp](#settings-of-the-warp)); the methods built outside GDAL sample single points. The control
+sets the two apart (0.762 m; found and false S2 in the formula model / with sag; the false spots of the three
+positions merged into distinct places within 25 m, the reviewer's count):
+
+| Method at 0.762 m | Found | False | Distinct false places |
+| --- | --- | --- | --- |
+| Bilinear, GDAL's widened kernel (the app's) | 159 / 264 | 3 / 9 | 2 / 2 |
+| Bilinear, single points | 201 / 310 | 7 / 15 | 3 / 4 |
+| Cubic, GDAL's widened kernel | 207 / 308 | 6 / 14 | 3 / 3 |
+| Spline of order 3, single points | 219 / 338 | 15 / 30 | 10 / 11 |
+| Monotone cubic, single points | 217 / 335 | 11 / 21 | 6 / 8 |
+
+- **Found**: sampling single points lifts bilinear by 42 and 46 true spots, to cubic's level; the higher order
+  under the widened kernel lifts it by 48 and 44; both together by 60 and 74. Either cause alone gives nearly all
+  of it.
+- **False**: neither cause alone adds much (4 and 6; 3 and 5); together they add 12 and 21. The "invents more" of
+  the splines and of kriging at 0.76 m comes from the two together.
+- **Overshoot is not needed for it**: the monotone cubic has none and is above cubic and above the point-sampling
+  bilinear; with overshoot absent the excess is about half the spline's (an estimate on small counts). Which
+  property of the kernels makes the difference cannot be told.
+- With sag one cell holds most of every method's false spots (12 of the point-sampling bilinear's 15, 12 of
+  cubic's 14, 15 of the monotone cubic's 21, 18 of the spline's 30).
+- **What this says about the tables above**: at 0.76 m the columns of bilinear, cubic and Lanczos are GDAL's
+  widened kernels and the columns of the splines, kriging and the monotone cubic are point samplers: not like for
+  like. At 0.91 m the widening is smaller and was not set apart. At 1.0 m there is none: the point-sampling
+  bilinear equals GDAL's there (0.03 mm; the same spots in 12 of 12 runs). Nearest takes one pixel in either case.
+  GDAL's cubic and Lanczos without the widening were not searched in this round: round 6 does it (the warp
+  options `XSCALE=1` and `YSCALE=1`).
+- Weak, as before, and: nothing was measured between 0.762 and 0.914 m, where the monotone cubic's false spots
+  go from 11 and 21 to none; the 1° turn only at 1.0 m; the simulated surveys are the 1 m truth resampled, so they
+  hold no detail finer than 1 m, and what the widening does with real detail of a 0.76 m survey is not measured.
+
 ## Decisions
 
 | Date | Decision | By |
@@ -517,12 +600,16 @@ files finer than 0.75 m are averaged as the rule says.
 
 - **The method for surveys of 0.75 to 1.0 m that are not on the grid.** The user chose cubic on 2026-11-24
   ("Cubic, 0.75 to 1.0 m"), then, shown the existing nearest rule for a neighbour's data, asked for nearest to be
-  compared with cubic, and then for the literature's methods to be added. Both comparisons are in (the two
-  sections above); the choice is the user's and is being asked. With it: whether the choice is for the USA's
+  compared with cubic, then for the literature's methods to be added, then for a monotone cubic. These
+  comparisons are in (the three sections above); the choice is the user's and is open. With it: whether the choice is for the USA's
   surveys only or also replaces nearest at borders (which would move existing results and needs the border study
   run again first).
-- **Whether the splines' and kriging's false spots at 0.76 m come from point sampling**: a point-sampling bilinear
-  at 0.762 m (36 searches) would tell. It matters only if a point-sampling method is wanted.
+- **GDAL's cubic and Lanczos without the widened kernel** at 0.76 and 0.91 m: the user asked (2026-11-26) whether
+  what the point-sampling bilinear showed applies to the other methods. Round 6 measures it. If the app were to
+  turn the widening off, the question after it is for which data (it would move every result where a source finer
+  than the grid is interpolated and not averaged).
+- **Sizes between 0.76 and 0.91 m**: the false spots of the point samplers go from some to none between the two;
+  where is not measured.
 - **How 3 m data enter a 1 m search** (the 1/9″ DEM, the last step of the USA's order): resampled they find almost
   nothing away from cliffs, on their own grid they invent on some ground. Not decided, not planned.
 - **The warp's error threshold**: whether the exact transform changes a search's results, and what it costs in time.
