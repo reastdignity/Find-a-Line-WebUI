@@ -28,8 +28,7 @@ Last change: 2026-11-26 (rounds 5 and 6 of the comparison and their reviews are 
 methods with and without the widened kernel at 0.76 and 0.91 m; and what a search on several grid resolutions
 would take; the user chose cubic for the USA's lidar files of 0.75 to 1.0 m that are not on the grid, and a
 point in the roadmap for the general rule). Open: whether GDAL's widening stays for those files
-([Open questions](#open-questions)). Running: a check that the surveys rebuilt for round 6 are the ones round 3
-searched (eight searches).
+([Open questions](#open-questions)). No measurement is running.
 
 ## Summary
 
@@ -640,10 +639,11 @@ formula model, 354 with sag); "widened" is GDAL's default, as in every table abo
 - **In the app** the two options would go into `mosaic.WARP_KWARGS` (which feeds every warp) or be set per method
   or layer. Not measured: what they do to average and nearest, to sources coarser than the grid, to real
   sub-metre files, and which pinned results would move.
-- Weak, as before, and: the surveys of this round are tied to the earlier rounds' only in part (the rebuilt
-  bilinear at 0.762 m repeats round 4's statistics to the last digit, and the spline's export at 1.0 m repeats
-  round 4's; the widened cubic and Lanczos at 0.762 m and every survey at 0.914 m are tied to nothing: the same
-  code, not shown to be the same rasters).
+- **The surveys rebuilt for this round are the ones the earlier rounds searched**: the widened cubic rebuilt at
+  0.762 and 0.914 m (unturned and turned 3°, two cells) and searched again gives round 3's exports byte for byte,
+  8 of 8 (the worker's check, the checksums compared a second time by the session; no reviewer). Lanczos and the
+  other four cells were not searched again.
+- Weak, as before.
 
 ## Decisions
 
