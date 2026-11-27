@@ -14,6 +14,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(REPO, "tests", "data")
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "tools"))
+import start_view  # noqa: E402  (the pin of the place map's first view)
 import today_page  # noqa: E402  (the pin of today's page)
 import messages  # noqa: E402
 from jobs import Jobs, Scheduler  # noqa: E402
@@ -1441,8 +1442,9 @@ try { for (const name of ["search", "result"]) localStorage.setItem("findaline.i
 """
 
 # Loaded first on a test page: records every violation of the Content-Security-Policy and
-# writes them into <pre id="csp"> after 30 s (virtual time); the intros put away (INTROS_SEEN)
-CSP_STUB = INTROS_SEEN + """
+# writes them into <pre id="csp"> after 30 s (virtual time); the intros put away (INTROS_SEEN); the place map's
+# first view pinned to Żabi Koń at zoom 13 (tools/start_view.py: before the remembered view its only start)
+CSP_STUB = INTROS_SEEN + start_view.SCRIPT + """
 window.CSP_VIOLATIONS = [];
 document.addEventListener("securitypolicyviolation", (e) => CSP_VIOLATIONS.push(
   e.violatedDirective + " " + e.blockedURI + " " + (e.sample || "")));
