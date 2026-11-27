@@ -1918,10 +1918,12 @@ def quick_reach(data_dir: str, request: Dict, limits: Optional[Limits] = None) -
 
 
 def quick_place(data_dir: str, request: Dict, limits: Optional[Limits] = None) -> Dict:
-    """The places of a name (/api/place: {"q": name}) for the app's place box; Nominatim through
-    osm.places (cached, counted by nominatim_quota)."""
+    """The places of a name (/api/place: {"q": name}) for the app's place box, or with {"areas": true} the areas
+    of a name for its two area pickers; Nominatim through osm.places / osm.areas (cached, counted by
+    nominatim_quota). Both answer {"places": [...]}."""
     import osm
-    return {"places": osm.places(request["q"], os.path.join(data_dir, "cache"))}
+    lookup = osm.areas if request.get("areas") is True else osm.places
+    return {"places": lookup(request["q"], os.path.join(data_dir, "cache"))}
 
 
 def exports_folder(data_dir: str) -> str:
