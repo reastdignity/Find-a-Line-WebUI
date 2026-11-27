@@ -731,7 +731,8 @@ SOURCES: List[Source] = [
         nmt=MG_DTM, countries=("jp",), regions=("jp-04",), crs=MG_CRS, credits=(MG_CREDIT,),
         listing=ReadmeRow("Miyagi (JP), where it has lidar", "Miyagi point cloud grid 1 m (2023)", "–", "–"),
         offline=MG_BOXES, sample=(38.2955, 140.5330),  # Banji-iwa (R98)
-        # Where no sheet lies within 2 km of the centre (the eastern plain, Kinkasan), --source auto takes europe
+        # Where no sheet lies within 2 km of the centre (Wakabayashi's and the Natori plain; Kinkasan's eastern
+        # half, while its western half lies within 2 km of the Oshika peninsula's sheets), --source auto takes europe
         instead_without_data="europe",
         note="Data: Miyagi Prefecture 3D point cloud data, CC BY 4.0 (approved under the Survey Act by the GSI, "
              "R6JHs966). Terrain only (no surface model: trees and buildings are not in the data). The whole "

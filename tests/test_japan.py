@@ -2300,3 +2300,58 @@ def test_check_source_reads_miyagi_rows(miyagi, http_server, tmp_path, code):
                                                                                equal_nan=True)
     with pytest.raises(RuntimeError, match="5 expected"):
         cs._csv_values(b"1,2.5,3.5,4\r\n2,3.5,3.5,4\r\n", profile)
+
+
+def test_check_source_reads_an_xyz_sheet_once(miyagi, http_server, tmp_path):
+    """check_source's text branch on a sheet of "x y z" lines (Shizuoka's kind) reads it through GDAL's XYZ driver
+    from the bytes it downloaded: one request to the ZIP, under the host's slot, and the cached tile equals it."""
+    import check_source as cs
+    code = "10QD3312"
+    layer = miyagi({code: (6,)})
+    i, j = japan.jp_quad_cell(10, code)
+    left, top = i * 1000, (j + 1) * 750
+    lines = [f"{left + 0.5 + c:.3f} {top - 0.5 - r:.3f} {900 + r + c / 1000:.3f}"
+             for r in range(10) for c in range(1000)]
+    text = ("\r\n".join(lines) + "\r\n").encode()
+    http_server.add(f"/2024/1mcsv/06/{code}.zip", _zip(f"{code.lower()}_1g.txt", text), "application/x-zip-compressed")
+    cache_dir = str(tmp_path)
+    grid = _mg_grid(code)
+    _mg_search(layer, grid, cache_dir)
+    before = len(http_server.requests(f"/2024/1mcsv/06/{code}.zip"))
+    slots, host_slot = [], src.net.host_slot
+
+    import contextlib
+
+    @contextlib.contextmanager
+    def counted(cache, url):
+        with host_slot(cache, url):
+            slots.append(url)  # held while the request runs
+            yield
+    import unittest.mock
+    with unittest.mock.patch.object(src.net, "host_slot", counted):
+        check = cs.check_files(layer, grid, cache_dir, 1)
+    assert len(http_server.requests(f"/2024/1mcsv/06/{code}.zip")) == before + 1  # one download, no second by GDAL
+    assert [u.rsplit("/", 3)[-2:] for u in slots] == [["06", f"{code}.zip"]]  # under the host's slot
+    assert check["status"] == cs.PASS and check["tiles"][0]["max_abs_m"] <= 0.006, check["text"]
+
+
+def test_check_source_composes_a_sheet_of_two_files(miyagi, http_server, tmp_path):
+    """A sheet of two files (10PE0822 in folders 02 and 03): check_source composes them as the layer does (the fuller
+    first, the other filling its holes), so the cached tile passes; compared with one file it would differ by 10 m."""
+    import check_source as cs
+    code = "10PE0822"
+    layer = miyagi({code: (2, 3)})
+    http_server.add(f"/2024/1mcsv/02/{code}.zip", _zip(f"{code.lower()}_1g.txt", _mg_text(code, 50.0, range(0, 10))),
+                    "application/x-zip-compressed")
+    http_server.add(f"/2024/1mcsv/03/{code}.zip", _zip(f"{code.lower()}_1g.txt", _mg_text(code, 60.0, range(5, 750))),
+                    "application/x-zip-compressed")
+    cache_dir = str(tmp_path)
+    grid = _mg_grid(code)
+    _mg_search(layer, grid, cache_dir)
+    check = cs.check_files(layer, grid, cache_dir, 1)
+    assert check["status"] == cs.PASS and check["tiles"][0]["max_abs_m"] <= 0.006, check["text"]
+    assert "02/10PE0822.zip + " in check["tiles"][0]["file"] and check["tiles"][0]["file"].endswith("03/10PE0822.zip")
+    assert cs._sheet_files(src.SOURCES["tokyo"].nmt, japan.jp_cell(9, "09KD8388")) == [
+        (f"{japan.TK_BUCKET}/2024/dig/grd50/09KD8388.zip", 2024),
+        (f"{japan.TK_BUCKET}/2023/dig/grd50/09KD8388.zip", 2023)]
+    assert cs._sheet_files(src.SOURCES["czechia"].nmt, None) == []
