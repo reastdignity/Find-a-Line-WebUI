@@ -40,10 +40,16 @@ export function fromRequest(request: SearchRequest | null | undefined, byName: R
     buffer: Number(p.buffer ?? byName.buffer?.default ?? 100),
     preset: area?.startsWith("osm:") ? "osm" : area || "cliffs",
     osmName: area?.startsWith("osm:") ? area.slice(4) : "",
-    within: (p.within as string) || "",
+    within: withinText((p.within as string) || ""),
     name: (p.name as string) || "",
     values,
   };
+}
+
+/** Limit to's text of a request's --within: a name without its "osm:" (Enter looks the name up), where withinValue
+ *  gives the same value back (the request stays byte for byte as it was); else as it is. */
+export function withinText(within: string): string {
+  return within.startsWith("osm:") && withinValue(within.slice(4)) === within ? within.slice(4) : within;
 }
 
 /** --within as the server takes it: an OSM name gets "osm:", a box S,W,N,E stays. */

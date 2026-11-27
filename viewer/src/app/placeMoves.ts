@@ -1,25 +1,38 @@
 // The place map's moves for the search panel's two area pickers (map-start, Part B; docs/code-map/viewer.md): a fit
 // to a picked match's box, to a typed box or to the estimate's outline, and the signal of the user's own moves, which
 // drops a move still waiting for an estimate (useSearch's fit-once rule). Every move is Leaflet's fit, as "Go to a
-// place" moves (the user's P7 b: no fly), up to zoom 15. They take the Leaflet map (PlaceMap's `map`), so the search
-// code calls no `L` itself; PlaceMap.ts is the start view's and the drawing's.
+// place" moves (the user's P7 b: no fly), up to zoom 15, with the mock-up's room around it (24 px on the desktop, 12 px
+// on a phone). A fit asked while Leaflet animates a zoom (whose setView then returns without moving) waits for that
+// animation's end. They take the Leaflet map (PlaceMap's `map`), so the search code calls no `L` itself; PlaceMap.ts
+// is the start view's and the drawing's.
 
 import type { GeoJSON } from "geojson";
 import L from "leaflet";
+import { DESKTOP } from "../ui/components";
 
 export const FIT_MAX_ZOOM = 15;  // as "Go to a place" (PlaceBox)
-const PADDING: L.PointExpression = [16, 16];  // px around a fitted box: its edge stays clear of the map's frame
+/** px around a fitted box, clear of the map's frame: the mock-up's 24 on the desktop, 12 on a phone (NewSearch's not
+ *  wide). */
+export const fitPadding = () => typeof matchMedia === "function" && !matchMedia(DESKTOP).matches ? 12 : 24;
+
+/** Fits the map to these bounds, now or, while a zoom animation runs (Leaflet's `_animatingZoom`: its setView would
+ *  drop the move), once at that animation's end. */
+function fit(map: L.Map, bounds: L.LatLngBoundsExpression) {
+  const go = () => map.fitBounds(bounds, {maxZoom: FIT_MAX_ZOOM, padding: [fitPadding(), fitPadding()]});
+  if ((map as unknown as {_animatingZoom?: boolean})._animatingZoom) map.once("zoomend", go);
+  else go();
+}
 
 /** Fits the map to a box S, W, N, E (degrees). */
 export function fitBox(map: L.Map, s: number, w: number, n: number, e: number) {
-  map.fitBounds([[s, w], [n, e]], {maxZoom: FIT_MAX_ZOOM, padding: PADDING});
+  fit(map, [[s, w], [n, e]]);
 }
 
 /** Fits the map to an outline (the estimate's area); false when it has no extent (nothing to fit). */
 export function fitArea(map: L.Map, area: GeoJSON): boolean {
   const bounds = L.geoJSON(area as any).getBounds();
   if (!bounds.isValid()) return false;
-  map.fitBounds(bounds, {maxZoom: FIT_MAX_ZOOM, padding: PADDING});
+  fit(map, bounds);
   return true;
 }
 
@@ -27,7 +40,7 @@ export function fitArea(map: L.Map, area: GeoJSON): boolean {
 const MOVE_KEYS = /^(Arrow(Up|Down|Left|Right)|\+|-|=|_)$/;
 
 /** Calls `onMove` on each of the user's own moves of the map: a drag (Leaflet's dragstart), the wheel, the arrow, +
- *  and - keys on the map, a zoom button, a double click, a two-finger touch. A programmatic move (a fit) fires none of
+ *  and - keys on the map, a zoom button, a double click, a box zoom (Shift and a drag), a two-finger touch. A programmatic move (a fit) fires none of
  *  them. Returns the function that stops listening. */
 export function watchUserMoves(map: L.Map, onMove: () => void): () => void {
   const box = map.getContainer();
@@ -37,6 +50,7 @@ export function watchUserMoves(map: L.Map, onMove: () => void): () => void {
   const pinch = (e: TouchEvent) => { if (e.touches.length > 1) onMove(); };
   map.on("dragstart", onMove);
   map.on("dblclick", onMove);
+  map.on("boxzoomend", onMove);
   box.addEventListener("wheel", wheel, {passive: true});
   box.addEventListener("keydown", key);
   box.addEventListener("click", zoom, true);
@@ -44,6 +58,7 @@ export function watchUserMoves(map: L.Map, onMove: () => void): () => void {
   return () => {
     map.off("dragstart", onMove);
     map.off("dblclick", onMove);
+    map.off("boxzoomend", onMove);
     box.removeEventListener("wheel", wheel);
     box.removeEventListener("keydown", key);
     box.removeEventListener("click", zoom, true);

@@ -9,7 +9,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api, type Field as SchemaField, type Usage, type UsageItem } from "../app/api";
-import { parseValue, readsAsBox, withValue } from "../app/request";
+import { boxOf, parseValue, withValue } from "../app/request";
 import { errorText, label, parts as textParts, t } from "../i18n";
 import { Button, Field, Hint, Progress, Range, RangePair, Segmented, TOUCH, useMedia, type Option } from "../ui/components";
 import { Icon } from "../ui/icons";
@@ -68,13 +68,16 @@ function BufferField({s}: {s: SearchState}) {
   </Field>;
 }
 
+/** Enter in Limit to commits a valid box at once (P6 a); any other text is looked up, as the mock-up does. */
+const isBox = (text: string) => boxOf(text) !== null;
+
 /** An area picker of Where ("Named OSM area", "Limit to"): NameBox listing only areas (/api/place's "areas"), its
  *  text committed when the field is left (useSearch), the kind first in a row's second line (P1 c), no icon (P2 a). */
 function AreaPicker({s, field, id, phone, children}:
                     {s: SearchState; field: PickerField; id: string; phone?: boolean; children?: ComponentChildren}) {
   return <NameBox id={id} text={field === "osm" ? s.osmText : s.withinText} setText={(text) => s.setText(field, text)}
                   lookup={(q) => api.places(q, true).then((r) => r.places)} onPick={(m) => s.pick(field, m)}
-                  onCommit={() => s.commit(field)} commitsOnEnter={field === "within" ? readsAsBox : undefined}
+                  onCommit={() => s.commit(field)} commitsOnEnter={field === "within" ? isBox : undefined}
                   placeholder={t("ui.search.osm_placeholder")} placeholderTouch={t("ui.search.osm_placeholder_touch")}
                   listLabel={t("ui.search.area_list")} nothingText={t("ui.search.no_area")} detail={areaDetail}
                   phone={phone} onList={(state) => s.setList(field, state)} class={field === "within" ? "s-within" : ""}>

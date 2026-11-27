@@ -61,6 +61,7 @@ function topLimit(): number {
 }
 
 const GAP = 4;  // px between the field and a list opened above it (R7's grid)
+const UP_MIN = 96;  // px: the least height of a list opened above its field (the mock-up's floor: about two rows)
 
 export function NameBox(props: NameBoxProps) {
   const {id, text, setText, lookup, onPick, onCommit, commitsOnEnter, icon, phone, onList} = props;
@@ -132,7 +133,7 @@ export function NameBox(props: NameBoxProps) {
       const r = box.getBoundingClientRect();
       const page = document.documentElement.clientHeight;  // the layout viewport, which `position: fixed` is in
       Object.assign(ul.style, {left: `${r.left}px`, width: `${r.width}px`, bottom: `${page - r.top + GAP}px`,
-                               maxHeight: `${Math.max(0, r.top - GAP - topLimit())}px`});
+                               maxHeight: `${Math.max(UP_MIN, r.top - GAP - topLimit())}px`});
     };
     place();
     const form = box.closest(".c-form, .s-c-form");
@@ -146,6 +147,8 @@ export function NameBox(props: NameBoxProps) {
       view?.removeEventListener("resize", place);
       view?.removeEventListener("scroll", place);
       window.removeEventListener("resize", place);
+      // the same list in the desktop's layout (a window grown past it) lies under its field again
+      Object.assign(ul.style, {left: "", width: "", bottom: "", maxHeight: ""});
     };
   }, [up, found]);
 
@@ -158,7 +161,11 @@ export function NameBox(props: NameBoxProps) {
                role="combobox" list={undefined} aria-expanded={open} aria-controls={`${id}-list`}
                aria-activedescendant={open ? `${id}-${active}` : undefined} autocomplete="off" enterkeyhint="search"
                spellcheck={false} onInput={(e) => onInput(e.currentTarget.value)} onKeyDown={onKey}
-               onBlur={() => { setFound(null); onCommit?.(text); }} />
+               onBlur={() => {  // closes the list, drops a lookup on its way (no list under a field left)
+                 setFound(null);
+                 if (busy) { asked.current++; setBusy(false); }
+                 onCommit?.(text);
+               }} />
       </div>
       {props.children}
     </div>

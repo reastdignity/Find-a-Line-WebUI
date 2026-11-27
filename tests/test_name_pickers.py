@@ -33,7 +33,8 @@ PIN = ("try { localStorage.setItem('findaline.map.view', JSON.stringify({lat: 50
 KEYBOARD = {"iPhone 13": 291, "Pixel 7": 280}  # px of the page an on-screen keyboard takes (the mock-up's, F4)
 T = {k: v for k, v in json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                                   "locales", "en.json"), encoding="utf-8")).items()
-     if k.startswith(("ui.search.name_", "ui.search.no_area", "error.need_osm_name", "ui.search.osm_placeholder"))}
+     if k.startswith(("ui.search.name_", "ui.search.no_area", "error.need_osm_name", "ui.search.osm_placeholder",
+                      "hint.area_name.help", "field.within.help", "ui.search.looking_up"))}
 
 GOZO_BOX = [35.98, 14.18, 36.09, 14.35]
 # The areas a name lists (the server's osm.areas: only areas, the kind as Nominatim's addresstype)
@@ -70,11 +71,16 @@ window.AREAS = %(areas)s;
 window.OUTLINES = %(outlines)s;
 window.PLACE_ASKS = []; window.ESTIMATES = []; window.JOBS = [];
 window.HOLD = false;            // estimates wait for release() while true
+window.PLACE_MS = 50;           // the lookup's answer time
+window.ESTIMATE_MS = 80;        // the estimate's answer time
+window.ANSWERED_ANIMATING = []; // at each estimate's answer: whether Leaflet was animating a zoom
 window.REFUSE_ONCE = new Set(); // names whose first estimate is refused (400)
 const held = [];
 window.release = () => { window.HOLD = false; held.splice(0).forEach((go) => go()); };
 const answer = (body, status = 200) => new Response(JSON.stringify(body), {status, headers: {"content-type": "application/json"}});
-const later = (make, ms) => new Promise((done) => { const go = () => setTimeout(() => done(make()), ms); if (window.HOLD) held.push(go); else go(); });
+const later = (make, ms) => new Promise((done) => {
+  const go = () => setTimeout(() => { ANSWERED_ANIMATING.push(!!window.FINDALINE_PLACE.map._animatingZoom); done(make()); }, ms);
+  if (window.HOLD) held.push(go); else go(); });
 const realFetch = window.fetch;
 window.fetch = (url, init) => {
   const u = String(url);
@@ -84,7 +90,7 @@ window.fetch = (url, init) => {
     const list = body.areas ? (AREAS[body.q.toLowerCase()] || [])  // "Go to a place": five places, the first Kraków
       : ["Kraków, Polska", "Kraków, Gmina X", "Krakow am See, Deutschland", "Kraków Street, USA", "Krakowiany, Polska"]
         .map((name, i) => ({name, lat: 50.06 - i, lon: 19.94 + i, bbox: [49.97 - i, 19.79 + i, 50.13 - i, 20.22 + i], type: "city"}));
-    return new Promise((done) => setTimeout(() => done(answer({places: list})), 50));
+    return new Promise((done) => setTimeout(() => done(answer({places: list})), window.PLACE_MS));
   }
   if (u.startsWith("/api/estimate")) {
     const body = JSON.parse(init.body), p = body.params;
@@ -94,7 +100,7 @@ window.fetch = (url, init) => {
     if (name && REFUSE_ONCE.has(name)) {
       REFUSE_ONCE.delete(name);
       return later(() => answer({detail: {message: "OpenStreetMap has no area by the name " + name + ". Check the name or use another one.",
-                                          code: "osm_not_found", params: {name}}}, 400), 80);
+                                          code: "osm_not_found", params: {name}}}, 400), window.ESTIMATE_MS);
     }
     let area = name ? (OUTLINES[name] || null) : null;
     if (!name && typeof p.within === "string") {
@@ -102,7 +108,7 @@ window.fetch = (url, init) => {
       area = {type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]]};
     }
     return later(() => answer({source: "test", resolution: 1, km2: 12, tiles: 1, download_mb: 3, work_gb: 0,
-                               reasons: [], messages: [], area}), 80);
+                               reasons: [], messages: [], area}), window.ESTIMATE_MS);
   }
   if (u === "/api/jobs" && init && init.method === "POST") {
     JOBS.push(JSON.parse(init.body));
@@ -112,6 +118,7 @@ window.fetch = (url, init) => {
   if (edit) {
     const request = edit[1] === "edit-osm" ? {params: {area: "osm:Gozo"}, geometry: null}
       : edit[1] === "edit-limit" ? {params: {area: "cliffs", within: "osm:Gozo"}, geometry: null}
+      : edit[1] === "edit-spaced" ? {params: {area: "cliffs", within: "osm: Gozo"}, geometry: null}
       : {params: {area: "cliffs", within: "36.0,14.15,36.1,14.35"}, geometry: null};
     return Promise.resolve(answer({id: edit[1], title: "Edited", status: "done", request}));
   }
@@ -186,8 +193,9 @@ def _open(site, browser, hash_="#new", context=DESKTOP, mode=None):
         page.click(".s-where [role=radio]:text-is('Area')")
         page.click(".s-where [role=radio]:text-is('Named OSM area')")
         page.wait_for_selector(OSM, timeout=WAIT)
-    elif mode == "cliffs":
-        page.click(".s-where [role=radio]:text-is('Along cliffs')")
+    elif mode == "cliffs":  # "Cliffs" on a phone
+        page.click(".s-where [role=radio]:text-is('%s')" % ("Cliffs" if page.evaluate("() => innerWidth < 768")
+                                                             else "Along cliffs"))
         page.wait_for_selector(WITHIN, timeout=WAIT)
     return page
 
@@ -233,7 +241,12 @@ def test_enter_lists_areas_and_a_pick_fits(site, edge):
     bar_open = page.evaluate(BAR)
     _quiet(page)
     assert len(_estimates(page)) == before  # the open list asks no estimate
+    page.keyboard.press("ArrowUp")  # from the first row up: the last
+    wrapped = page.evaluate("(sel) => document.querySelector(sel).getAttribute('aria-activedescendant')", OSM)
+    page.keyboard.press("ArrowUp")
     page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")  # 4, 3, 4, 0, 1
     active = page.evaluate("(sel) => document.querySelector(sel).getAttribute('aria-activedescendant')", OSM)
     view0 = page.evaluate(VIEW)
     page.keyboard.press("Enter")
@@ -265,6 +278,7 @@ def test_enter_lists_areas_and_a_pick_fits(site, edge):
     assert (combobox, expanded, listbox, name, hint, kind) == ("combobox", "true", "listbox", "Areas by that name",
                                                               "search", "text"), aria
     assert descendant.endswith("-0") and active.endswith("-1") and placeholder == T["ui.search.osm_placeholder"], aria
+    assert wrapped.endswith("-4"), wrapped
     assert bar_open == {"estimate": "incomplete", "problem": T["ui.search.name_listed"], "start": True}, bar_open
     assert field == "Jura, Schweiz/Suisse/Svizzera/Svizra"
     assert first["params"]["area"] == "osm:Jura, Schweiz/Suisse/Svizzera/Svizra", first
@@ -312,13 +326,15 @@ def test_typed_name_commit_and_one_fit(site, edge):
     assert errors == []
 
 
-@pytest.mark.parametrize("cancel", ["pan", "go to a place", "refusal"])
+@pytest.mark.parametrize("cancel", ["pan", "wheel", "key", "zoom button", "double click", "box zoom", "go to a place",
+                                    "refusal"])
 def test_waiting_move_dropped(site, edge, cancel):
-    """The move to a typed name's outline waits for its estimate; the user's own pan (a real drag) or "Go to a place"
-    (P13 a) before the answer drops it, and so does a refusal: the later estimate that answers with the outline (after
-    a change of the settings) moves nothing."""
+    """The move to a typed name's outline waits for its estimate; the user's own move before the answer drops it: a
+    real drag, the wheel, an arrow key on the map, a zoom button, a double click, a box zoom (Shift and a drag), "Go to
+    a place" (P13 a); and so does a refusal: the later estimate that answers with the outline (after a change of the
+    settings) moves nothing."""
     page = _open(site, edge, mode="osm")
-    name = {"pan": "Gozo", "go to a place": "Comino", "refusal": "Flaky"}[cancel]
+    name = {"go to a place": "Comino", "refusal": "Flaky"}.get(cancel, "Gozo")
     if cancel == "refusal":
         page.evaluate("(name) => REFUSE_ONCE.add(name)", name)
     else:
@@ -327,14 +343,34 @@ def test_waiting_move_dropped(site, edge, cancel):
     page.fill(OSM, name)
     page.keyboard.press("Tab")
     _wait_estimates(page, before + 1)
-    if cancel == "pan":
-        box = page.locator(".c-newmap").bounding_box()
-        x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    box = page.locator(".c-newmap").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    ends = page.evaluate("() => window.ENDS")
+    if cancel in ("pan", "box zoom"):
+        if cancel == "box zoom":
+            page.keyboard.down("Shift")
         page.mouse.move(x, y)
         page.mouse.down()
         page.mouse.move(x + 60, y + 40, steps=6)
         page.mouse.move(x + 120, y + 80, steps=6)
         page.mouse.up()
+        if cancel == "box zoom":
+            page.keyboard.up("Shift")
+        page.wait_for_function(SETTLED, arg=ends, timeout=WAIT)
+    elif cancel == "wheel":
+        page.mouse.move(x, y)
+        page.mouse.wheel(0, -300)
+        page.wait_for_function(SETTLED, arg=ends, timeout=WAIT)
+    elif cancel == "key":
+        page.focus(".c-newmap")
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_function(SETTLED, arg=ends, timeout=WAIT)
+    elif cancel == "zoom button":
+        page.click(".c-newmap .leaflet-control-zoom-in")
+        page.wait_for_function(SETTLED, arg=ends, timeout=WAIT)
+    elif cancel == "double click":
+        page.mouse.dblclick(x, y)
+        page.wait_for_function(SETTLED, arg=ends, timeout=WAIT)
     elif cancel == "go to a place":
         page.fill(".s-placebox input", "Kraków")
         page.keyboard.press("Enter")
@@ -356,6 +392,188 @@ def test_waiting_move_dropped(site, edge, cancel):
     page.context.close()
     assert view1["moves"] == view0["moves"], (cancel, view0, view1)
     assert errors == []
+
+
+@pytest.mark.parametrize("how", ["leave", "type"])
+def test_a_lookup_on_its_way_is_dropped(site, edge, how):
+    """A lookup still on its way when the field is left (Tab) or its text changed opens no list: no list under a field
+    without the focus, none for a text no longer there."""
+    page = _open(site, edge, mode="osm")
+    page.evaluate("() => { window.PLACE_MS = 600; }")
+    page.fill(OSM, "Jura")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".s-namebox [role=status]:text-is('%s')" % T["ui.search.looking_up"], timeout=WAIT)
+    if how == "leave":
+        page.keyboard.press("Tab")
+    else:
+        page.keyboard.type("x")
+    page.wait_for_function("() => PLACE_ASKS.length === 1", timeout=WAIT)
+    page.wait_for_timeout(1200)  # past the answer (600 ms): a list would be open by now
+    state = page.evaluate("""(sel) => [document.querySelectorAll('.s-placebox-list [role=option]').length,
+        document.querySelector(sel).getAttribute('aria-expanded'), !!document.querySelector('.s-namebox [role=status]')]""",
+                          OSM)
+    page.context.close()
+    assert state == [0, "false", False], (how, state)
+
+
+@pytest.mark.parametrize("what", ["pick", "box", "outline"])
+def test_a_fit_asked_while_the_map_zooms(site, edge, what):
+    """A fit asked while Leaflet animates a zoom (here a scripted zoom: no user's move) is not lost: a pick, a typed box
+    and a typed name's outline all bring the map there once the animation ends."""
+    page = _open(site, edge, mode="cliffs" if what == "box" else "osm")
+    zoom = "() => { window.FINDALINE_PLACE.map.zoomIn(); }"
+    animating = "() => !!window.FINDALINE_PLACE.map._animatingZoom"
+    if what == "pick":
+        page.fill(OSM, "Jura")
+        page.keyboard.press("Enter")
+        page.wait_for_selector(LIST, timeout=WAIT)
+        page.evaluate(zoom)
+        page.wait_for_function(animating, timeout=WAIT)
+        page.keyboard.press("Enter")
+        target = [46.26, 5.25, 47.31, 6.21]
+    elif what == "box":
+        page.fill(WITHIN, "36.0,14.15,36.1,14.35")
+        page.evaluate(zoom)
+        page.wait_for_function(animating, timeout=WAIT)
+        page.keyboard.press("Enter")
+        target = [36.0, 14.15, 36.1, 14.35]
+    else:
+        page.evaluate("() => { window.HOLD = true; window.ESTIMATE_MS = 0; }")
+        page.fill(OSM, "Gozo")
+        page.keyboard.press("Tab")
+        page.wait_for_function("() => ESTIMATES.length > 0", timeout=WAIT)
+        page.evaluate(zoom)
+        page.wait_for_function(animating, timeout=WAIT)
+        page.evaluate("() => window.release()")
+        target = GOZO_BOX
+    page.wait_for_function("(t) => { const b = window.FINDALINE_PLACE.map.getBounds();"
+                           " return b.contains([t[0], t[1]]) && b.contains([t[2], t[3]]); }", arg=target, timeout=5000)
+    during = page.evaluate("() => ANSWERED_ANIMATING")
+    page.context.close()
+    if what == "outline":
+        assert during[-1] is True, during  # the answer came while the zoom ran
+
+
+def test_the_phone_list_back_under_the_field(site, edge):
+    """A list opened above its field in the phone's layout (a narrow window) lies under the field again, without the
+    phone's placement, once the window is wide enough for the desktop's layout."""
+    page = _open(site, edge, mode="osm", context={"viewport": {"width": 700, "height": 800}})
+    page.fill(OSM, "Jura")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".s-placebox-list.s-up", timeout=WAIT)
+    page.set_viewport_size({"width": 1400, "height": 900})
+    page.wait_for_selector(".s-placebox-list:not(.s-up)", timeout=WAIT)
+    found = page.evaluate("""() => { const l = document.querySelector('.s-placebox-list'), f = document.querySelector('.c-form');
+      return {style: l.getAttribute('style') || '', width: l.getBoundingClientRect().width, column: f.getBoundingClientRect().width,
+              below: l.getBoundingClientRect().top >= document.querySelector('.s-namebox .s-name-row').getBoundingClientRect().bottom}; }""")
+    page.context.close()
+    assert found["style"].strip() == "" and found["width"] <= found["column"] and found["below"], found
+
+
+def test_phone_list_keeps_its_least_height(site):
+    """On a phone a list opened above its field keeps at least the mock-up's 96 px when little room is left above the
+    field (the visual viewport's top just over it, as when a phone scrolls the page for its keyboard)."""
+    p = site[0]
+    browser = p.chromium.launch()
+    try:
+        context = {k: v for k, v in p.devices["Pixel 7"].items() if k != "default_browser_type"}
+        page = _open(site, browser, mode="osm", context=context)
+        page.fill(OSM, "Jura")
+        page.evaluate("""(sel) => { const top = document.querySelector(sel).closest('.s-name-row').getBoundingClientRect().top;
+          Object.defineProperty(window.visualViewport, 'offsetTop', {get: () => top - 40, configurable: true}); }""", OSM)
+        page.keyboard.press("Enter")
+        page.wait_for_selector(".s-placebox-list.s-up", timeout=WAIT)
+        height = page.evaluate("() => document.querySelector('.s-placebox-list').getBoundingClientRect().height")
+        page.context.close()
+    finally:
+        browser.close()
+    assert height >= 96, height
+
+
+def test_limit_to_looks_up_a_text_that_is_no_box(site, edge):
+    """Enter in "Limit to" on a text of numbers that is no valid box ("12,3") looks it up, as any name (the mock-up's
+    rule); only a valid S,W,N,E commits at once."""
+    page = _open(site, edge, mode="cliffs")
+    page.fill(WITHIN, "12,3")
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => PLACE_ASKS.length === 1", timeout=WAIT)
+    asked = page.evaluate("() => PLACE_ASKS[0]")
+    page.context.close()
+    assert asked == {"q": "12,3", "areas": True}, asked
+
+
+# The padding of a fit (the mock-up's: 24 px on the desktop, 12 on a phone): a flat box `delta` px wider than the map less
+# the expected padding on both sides, at zoom 12; 4 px narrower it fits at 12 (the padding is at most the expected),
+# 4 px wider at 11 (at least the expected). The bundle exposes no `L`: the bounds go as an array
+PADDED_BOX = """([pad, delta]) => { const m = window.FINDALINE_PLACE.map, size = m.getSize(), z = 12, c = m.project(m.getCenter(), z);
+  const half = (size.x - 2 * pad + delta) / 2, sw = m.unproject([c.x - half, c.y + 5], z), ne = m.unproject([c.x + half, c.y - 5], z);
+  return {box: [sw.lat, sw.lng, ne.lat, ne.lng].map((v) => v.toFixed(7)).join(','),
+          zoom: m.getBoundsZoom([[sw.lat, sw.lng], [ne.lat, ne.lng]], false, [2 * pad, 2 * pad])}; }"""
+
+
+@pytest.mark.parametrize("device", [None, "Pixel 7"])
+def test_fit_padding(site, edge, device):
+    """A box's fit (as a pick's) leaves the mock-up's room around it, no more and no less: 24 px on the desktop, 12 px on
+    a phone."""
+    p = site[0]
+    context = DESKTOP if device is None else {k: v for k, v in p.devices[device].items() if k != "default_browser_type"}
+    browser = edge if device is None else p.chromium.launch()
+    pad, found = 24 if device is None else 12, []
+    try:
+        page = _open(site, browser, mode="cliffs", context=context)
+        for delta in (-4, 4):
+            made = page.evaluate(PADDED_BOX, [pad, delta])
+            moves = page.evaluate("() => window.MOVES")
+            page.fill(WITHIN, made["box"])
+            page.keyboard.press("Enter")
+            page.wait_for_function("(n) => window.MOVES > n && !window.FINDALINE_PLACE.map._animatingZoom", arg=moves,
+                                   timeout=WAIT)
+            found.append([made["zoom"], page.evaluate("() => window.FINDALINE_PLACE.map.getZoom()")])
+        page.context.close()
+    finally:
+        if device is not None:
+            browser.close()
+    assert found == [[12, 12], [11, 11]], (device, found)  # [the zoom with the expected padding, the fit's]
+
+
+def test_sea_cliffs_limit_at_once_and_no_move(site, edge):
+    """The "Sea cliffs" goal takes the visible map as Limit to: a commit, so its estimate is asked at once (under the
+    0.8 s pause), and the map does not move."""
+    page = _open(site, edge)
+    before = len(_estimates(page))
+    view0 = page.evaluate(VIEW)
+    clicked_at = page.evaluate("() => performance.now()")
+    page.click(".s-card[data-goal=sea]")
+    _wait_estimates(page, before + 1)
+    first = _estimates(page)[before]
+    _ready(page)
+    view1 = page.evaluate(VIEW)
+    page.context.close()
+    assert first["params"]["area"] == "coast" and len(first["params"]["within"].split(",")) == 4, first
+    assert first["at"] - clicked_at < AT_ONCE, (first, clicked_at)
+    assert view1["moves"] == view0["moves"], (view0, view1)
+
+
+def test_clear_forgets_the_fit(site, edge):
+    """"Clear the place" also forgets the fit-once state: a picked name typed again after it moves the map to its
+    outline once more."""
+    page = _open(site, edge, mode="osm")
+    page.fill(OSM, "Gozo")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(LIST, timeout=WAIT)
+    page.keyboard.press("Enter")  # the island picked: "Għawdex, Malta", the map at its box
+    _ready(page)
+    page.click("button:text-is('Clear the place')")
+    page.evaluate("() => window.FINDALINE_PLACE.map.setView([50.0, 20.0], 10, {animate: false})")
+    view0 = page.evaluate(VIEW)
+    page.fill(OSM, "Għawdex, Malta")
+    ends = page.evaluate("() => window.ENDS")
+    page.keyboard.press("Tab")
+    page.wait_for_function("(n) => window.MOVES > n", arg=view0["moves"], timeout=5000)
+    page.wait_for_function(SETTLED, arg=ends, timeout=WAIT)
+    view1 = page.evaluate(VIEW)
+    page.context.close()
+    assert _inside(view1["box"], [35.5, 13.5, 36.6, 15.0]), (view0, view1)
 
 
 def test_start_right_after_typing_sends_the_typed_name(site, edge):
@@ -449,9 +667,33 @@ def test_edit_and_run_again_fits(site, edge, edit):
                            " return b.contains([t[0], t[1]]) && b.contains([t[2], t[3]]); }", arg=target, timeout=WAIT)
     _ready(page)
     state = page.evaluate("() => [window.FINDALINE_SEARCH.osmName, window.FINDALINE_SEARCH.within, ESTIMATES.length]")
+    sent = page.evaluate("() => ESTIMATES[ESTIMATES.length - 1].params")
+    looked = None
+    if edit == "edit-limit":  # the name in the field, without "osm:": Enter looks the name up
+        page.focus(WITHIN)
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => PLACE_ASKS.length === 1", timeout=WAIT)
+        looked = page.evaluate("() => PLACE_ASKS[0]")
     page.context.close()
-    assert state[:2] == {"edit-osm": ["Gozo", ""], "edit-limit": ["", "osm:Gozo"],
+    assert state[:2] == {"edit-osm": ["Gozo", ""], "edit-limit": ["", "Gozo"],
                          "edit-box": ["", "36.0,14.15,36.1,14.35"]}[edit], state
+    # the request as before, byte for byte (the round trip of the field's text)
+    assert {k: sent[k] for k in ("area", "within") if k in sent} == {
+        "edit-osm": {"area": "osm:Gozo"}, "edit-limit": {"area": "cliffs", "within": "osm:Gozo"},
+        "edit-box": {"area": "cliffs", "within": "36.0,14.15,36.1,14.35"}}[edit], sent
+    if edit == "edit-limit":
+        assert looked == {"q": "Gozo", "areas": True}, looked
+
+
+def test_edit_keeps_an_odd_limit_as_it_was(site, edge):
+    """A named limit whose name would not come back the same without its "osm:" ("osm: Gozo", a space after the colon)
+    stays in the field as it was, and the request sends it byte for byte as before."""
+    page = _open(site, edge, hash_="#new&edit=edit-spaced")
+    page.wait_for_function("() => window.FINDALINE_SEARCH && ESTIMATES.length > 0", timeout=WAIT)
+    found = page.evaluate("(sel) => [document.querySelector(sel).value, ESTIMATES[ESTIMATES.length - 1].params.within]",
+                          WITHIN)
+    page.context.close()
+    assert found == ["osm: Gozo", "osm: Gozo"], found
 
 
 def _bar_lines(page) -> dict:
@@ -486,13 +728,27 @@ def _bar_lines(page) -> dict:
     return lines
 
 
+def _helps(page) -> list:
+    """The "?" texts of Named OSM area and of Limit to (the page left in Named OSM area)."""
+    tip = "(sel) => document.querySelector(sel).closest('.u-field').querySelector('[role=tooltip]').textContent"
+    out = [page.evaluate(tip, OSM)]
+    page.click(".s-where [role=radio]:text-is('%s')" % ("Cliffs" if page.evaluate("() => innerWidth < 768") else "Along cliffs"))
+    page.wait_for_selector(WITHIN, timeout=WAIT)
+    out.append(page.evaluate(tip, WITHIN))
+    page.click(".s-where [role=radio]:text-is('Area')")
+    page.wait_for_selector(OSM, timeout=WAIT)
+    return out
+
+
 def test_bar_lines(site, edge):
     """The bar's lines on a desktop: T5, T12, T14, and once the field is emptied "Type the name…" with Start off; while
     a changed name is not yet left the outline and the area go (P4 a) and come back when the field is left with the
     committed name, without a new estimate."""
     page = _open(site, edge, mode="osm")
     lines = _bar_lines(page)
+    helps = _helps(page)
     page.context.close()
+    assert helps == [T["hint.area_name.help"], T["field.within.help"]], helps
     assert lines["shown"] == [True, True, 12], lines
     assert lines["hidden"] == [False, False, None], lines
     assert lines["back"] == [True, True, 12, 0], lines
@@ -547,6 +803,7 @@ def test_phone_lists_open_above_the_field(site, device, engine, capsys):
             page.keyboard.press("Escape")
             page.wait_for_selector(LIST, state="detached", timeout=WAIT)
         lines = _bar_lines(page)
+        helps = _helps(page)
         page.click(".s-where [role=radio]:text-is('Cliffs')")
         page.wait_for_selector(WITHIN, timeout=WAIT)
         page.evaluate(PLACE_FIELD, [WITHIN, kbd])
@@ -574,3 +831,4 @@ def test_phone_lists_open_above_the_field(site, device, engine, capsys):
     assert lines["none"]["problem"] == T["ui.search.name_none_touch"], lines
     assert placeholder == T["ui.search.osm_placeholder_touch"] and errors == [], (placeholder, errors)
     assert tapped["job"]["params"]["area"] == "osm:Comino", tapped
+    assert helps == [T["hint.area_name.help_touch"], T["field.within.help_touch"]], helps
