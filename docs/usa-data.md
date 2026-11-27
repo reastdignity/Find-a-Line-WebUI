@@ -132,12 +132,12 @@ the 357 drawn by a fixed seed; raw numbers in the task's local notes):
 
 | Rule | Right | Wrong | Undecided | Requests a survey (median) |
 | --- | --- | --- | --- | --- |
-| one window at the middle file's centre | 37 | 0 | 8 | 6 |
+| one window at the middle file's centre | 37 | 0 | 8 | 6.5 |
 | three files, majority | 32 | 0 | 13 | 13 |
 | three files, every deciding window agrees | 42 | 0 | 3 | 13 |
 | five windows at the steepest 200 m by the 10 m DEM | 38 | 0 | 7 | 10 |
 | five windows at the highest 200 m by the 10 m DEM | 37 | 0 | 8 | 10 |
-| five windows at each file's highest ground by its own overview | 44 | 0 | 1 | 8 |
+| five windows at each file's highest ground by its own overview | 44 | 0 | 1 | 8.5 |
 | **as built** (highest ground and fixed points; `make_record` replayed on the final code) | **40** | **0** | **0** | **10** (3.1 s) |
 
 As built, the other 5 of the 45 (`MI_MuskegonCo_2013`, `HI_Oahu_2012`, `IL_District4_Peoria_2014`,
@@ -176,12 +176,16 @@ holds 6 to 18 MB more a block (GDAL's cache of its decoded tiles).
 **`check_source`'s "files" check** compares each sampled block with its file read by the method the file's own
 header takes, times its survey's factor (fix round 1). Before that it read the file by nearest and without the
 factor: 15 m off at the cove (a 0.5 m pixel against the block's 2 x 2 mean at a cliff) and 2,044 m in Montana
-(heights in feet against metres) on 2026-11-27. It still says WARN (2026-11-27, against `EQUAL_M` 1 cm): max
-0.51 m at the cove (1.5 % of pixels equal) and 0.31 m in Montana (0.4 %). It warps each file alone and the reader
-warps the joined window, so they differ near a file's edge, where the method has no neighbours: within 4 pixels of
-an edge up to 4.9 m at the cove (a cliff) and 0.42 m in Montana; elsewhere the cove's blocks equal the files to the
-cache's 5 mm and Montana's (cubic, feet) to 9 cm at most, 99.9 % within 3 cm (GDAL's approximate transformer in the
-check's `WarpedVRT`). Reading the blocks again by `compose_opr` gives the cached tiles to 5 mm.
+(heights in feet against metres) on 2026-11-27. It still says WARN (2026-11-27): max 0.51 m at the cove and
+0.31 m in Montana, "equal" 1.5 % and 0.4 %. "Equal" counts exact equality, which tiles kept within LERC's 5 mm
+seldom show: 99.96 to 100 % of the cove's sampled pixels and 83 to 99 % of Montana's are within 1 cm. Each maximum
+lies on the edge row of the one file the check compares with, where the check warps that file alone and the reader
+warps the joined window. Inside a file, the cove's blocks (average) equal it to 5 mm. Montana's 2018 survey
+(0.9144 m, cubic) differs inside by up to 4.9 cm, because GDAL's warper takes the kernel's scale from each chunk's
+source window. A file warped alone has a window cut to the file, so it gets another scale than the joined window.
+With the scale fixed (`XSCALE`, `YSCALE` 0.9144) the two are equal, and the reader's block lies within 8.4 mm of
+that. The error threshold plays no part (6e-5 m). `compose_opr` run again gives the cached tiles to 5 mm. Whether the
+reader should fix the kernel's scale is not decided.
 
 **Not every OPR survey is in the TNM index.** At `CA_E_SanDiegoCo_2016`'s files (2.5 ft, State Plane) the index's OPR
 answer names three other surveys (`CA_SanDiegoCo_1_D24`, `CA_CaliforniaGaps_4_B23`, `CA_SanDiego_2015_C17_1`) and
