@@ -22,14 +22,14 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_web import CSP_STUB, EDGE, WAIT, _playwright, _server  # noqa: E402
+import start_view  # noqa: E402  (tools/, on the path through test_web: the pin of the place map's first view)
 
 pytestmark = pytest.mark.skipif(not _playwright(), reason="needs Playwright (group ui)")
 
 DESKTOP = {"viewport": {"width": 1400, "height": 900}}
-# The start view (map-start's contract: W-A's tools/start_view.py takes this over at the merge) and the intros away
-PIN = ("try { localStorage.setItem('findaline.map.view', JSON.stringify({lat: 50.1559508, lon: 19.7562722, zoom: 13}));"
-       " localStorage.setItem('findaline.intro.search', 'seen'); localStorage.setItem('findaline.layer.coverage', '0');"
-       " } catch (e) {}")
+# The start view pinned to Żabi Koń (tools/start_view.py) and the intros away
+PIN = start_view.SCRIPT + ("try { localStorage.setItem('findaline.intro.search', 'seen');"
+                           " localStorage.setItem('findaline.layer.coverage', '0'); } catch (e) {}")
 KEYBOARD = {"iPhone 13": 291, "Pixel 7": 280}  # px of the page an on-screen keyboard takes (the mock-up's, F4)
 T = {k: v for k, v in json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                                   "locales", "en.json"), encoding="utf-8")).items()

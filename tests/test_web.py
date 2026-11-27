@@ -2614,6 +2614,7 @@ wait(() => window.FINDALINE_PLACE && $(".s-panel"), () => {
         const input = $(".s-where input[type=text]");
         input.value = "Gozo";
         input.dispatchEvent(new Event("input", {bubbles: true}));
+        input.dispatchEvent(new FocusEvent("blur"));  // the name reaches the request once its field is left (D12)
         wait(() => last().params.area === "osm:Gozo", () => {
           say("osm", last());
           button("Along cliffs").click();
@@ -3099,12 +3100,12 @@ def test_search_form_words_and_corners_by_device(tmp_path):
                 page.click(".s-where [role=radio]:text-is('Area')")
                 page.click(".s-where [role=radio]:text-is('Named OSM area')")
                 r[f"{kind}_area_empty"] = page.evaluate(FOCUS_JS)[4]
-                page.fill(".s-where input[placeholder='e.g. Gozo']", "Gozo")
+                page.fill(".s-where .s-namebox input", "Gozo")
                 page.wait_for_selector(BUTTON % "Clear the place", timeout=WAIT)
                 page.focus(BUTTON % "Clear the place")
                 page.keyboard.press("Enter")
                 page.wait_for_selector(BUTTON % "Clear the place", state="detached", timeout=WAIT)
-                r[f"{kind}_area"] = [page.input_value(".s-where input[placeholder='e.g. Gozo']"), page.evaluate(FOCUS_JS)]
+                r[f"{kind}_area"] = [page.input_value(".s-where .s-namebox input"), page.evaluate(FOCUS_JS)]
                 page.close()
         finally:
             browser.close()

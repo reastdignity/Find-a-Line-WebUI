@@ -309,6 +309,27 @@ folders its children leave; the command line and the web worker do not (the work
 folders later). A fix would release the grids (drop the references, close the views) before the removal, or remove
 the folder after the exception has been handled.
 
+## Near the antimeridian a point or area east of 180° is drawn off screen
+
+Seen 2026-11-27 by map-start's code review of the place map (`app/PlaceMap.ts`). A longitude a place map hands on is
+wrapped into ±180 (`startView.wrapLon`), so a request is valid, and `worldCopyJump` brings the view back to the main
+copy after a pan across 180°. Two cases stay:
+- at the zoom-6 start for Pacific/Fiji (its centre west of 180°), a click east of 180° without a drag draws the marker
+  on the main copy, about 15 600 px off screen;
+- after a far `setView` at the same zoom (e.g. "Go to a place"), a drag across 180° does not jump: Leaflet recomputes
+  the jump's world offset only on `zoomend` and when the map is ready.
+The request and the estimate are right; only the marker, its circle and the estimate's outline are drawn on the other
+copy. A fix draws them on the copy nearest the view's centre.
+
+## Four CLDR spellings of time zones give the account's country of a neighbour
+
+Seen 2026-11-27 by map-start's code review: `accounts._zones` maps a browser's time zone to a country through
+tzdata's links, and four spellings Chromium and Edge report link to a zone merged into another country's:
+America/Coral_Harbour (Canada) → Panama, Africa/Asmera (Eritrea) → Kenya, Pacific/Truk and Pacific/Ponape
+(Micronesia) → Papua New Guinea and the Solomon Islands. The account's country (`users.country`, the statistics of
+where users come from) is then the neighbour's. The place map's zone table has the same links mended by its own
+table (`tools/zone_places.py` `OWN_ZONE`); `accounts.py` could take that table.
+
 ## The end zone's 25 % cap is one step too long on some diagonal lines
 
 Seen 2026-11-08 by the truth check: `helpers.zone_steps` takes the `ceil` of `min(end_zone, ZONE_CAP·L)·steps/L`.
