@@ -282,31 +282,47 @@ def _read_zip(layer: src.ZippedTiles, url: str, profile: Dict) -> np.ndarray:
 
 
 def _read_lem(url: str, profile: Dict) -> np.ndarray:
-    """A sheet ZIP of fixed-width ".lem" heights (Kanagawa's MESH grids) by the check's own rules, not the layer's
-    parser (sources.readers.sheetfile._lem_grid) nor its sheet code: the place from the ZIP's cp932 CSV header (the
-    corners in cm, X northward, Y eastward; the counts and the spacing), each line split into 5-character integers
-    after its 10-character record number, -9999 and -1111 as no data, 0.1 m; placed on the cached tile's pixels."""
-    from rasterio.transform import Affine
-    from rasterio.warp import reproject
+    """A sheet ZIP of fixed-width ".lem" heights (Kanagawa's MESH grids), downloaded and read by _lem_values."""
     response = src.net._get(url, binary_types=("zip", "octet"))
     if response is None:
         raise RuntimeError(f"{cache.clean_url(url)}: not found")
-    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-        names = archive.namelist()
-        lem = next(n for n in names if n.lower().endswith(".lem"))
-        header = dict(line.split(",", 1) for line in archive.read(next(n for n in names if n.lower().endswith(".csv")))
-                      .decode("cp932").splitlines() if "," in line)
-        lines = archive.read(lem).decode("ascii").splitlines()
-    columns, rows = int(header["東西方向の点数"]), int(header["南北方向の点数"])
-    step = float(header["東西方向のデータ間隔"])
-    left, top = int(header["区画左下Y座標"]) / 100, int(header["区画右上X座標"]) / 100
-    codes = np.array([[int(line[10 + 5 * k:15 + 5 * k]) for k in range(columns)] for line in lines[:rows]],
-                     dtype=np.float64)
+    return _lem_values(response.content, profile)
+
+
+def _lem_values(data: bytes, profile: Dict) -> np.ndarray:
+    """A ".lem" sheet ZIP by the check's own rules, not the layer's parser (sources.readers.sheetfile._lem_grid) nor
+    its sheet code: the place from the ZIP's cp932 CSV header (the corners in cm, X northward, Y eastward; the counts
+    and the spacing), each line split into 5-character integers after its 10-character record number, -9999 and
+    -1111 as no data, 0.1 m; placed on the cached tile's pixels. RuntimeError (check_files' WARN line) for a ZIP
+    without its .lem or .csv member, a header without a key it needs, a byte that is not text or a line that is
+    not the header's count of integers."""
+    from rasterio.transform import Affine
+    from rasterio.warp import reproject
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = archive.namelist()
+            lem = next((n for n in names if n.lower().endswith(".lem")), None)
+            csv = next((n for n in names if n.lower().endswith(".csv")), None)
+            if lem is None or csv is None:
+                raise RuntimeError(f"no .lem and .csv members in {names[:5]}")
+            header = dict(line.split(",", 1) for line in archive.read(csv).decode("cp932").splitlines() if "," in line)
+            lines = archive.read(lem).decode("ascii").splitlines()
+        columns, rows = int(header["東西方向の点数"]), int(header["南北方向の点数"])
+        step = float(header["東西方向のデータ間隔"])
+        left, top = int(header["区画左下Y座標"]) / 100, int(header["区画右上X座標"]) / 100
+        if len(lines) < rows or any(len(line) < 10 + 5 * columns for line in lines[:rows]):
+            raise RuntimeError(f"{len(lines)} lines, {rows} of {10 + 5 * columns} characters expected")
+        codes = np.array([[int(line[10 + 5 * k:15 + 5 * k]) for k in range(columns)] for line in lines[:rows]],
+                         dtype=np.float64)
+    except KeyError as e:
+        raise RuntimeError(f"the header has no {e}") from None
+    except ValueError as e:  # UnicodeDecodeError too
+        raise RuntimeError(f"not a .lem sheet ({e})") from None
     heights = np.where((codes == -9999) | (codes == -1111), np.nan, codes / 10).astype(np.float32)
     values = np.full((profile["height"], profile["width"]), np.nan, dtype=np.float32)
-    reproject(heights, values, src_transform=Affine(step, 0, left, 0, -step, top),
-                            src_crs=profile["crs"], dst_transform=profile["transform"], dst_crs=profile["crs"],
-                            src_nodata=np.nan, dst_nodata=np.nan, resampling=Resampling.nearest)
+    reproject(heights, values, src_transform=Affine(step, 0, left, 0, -step, top), src_crs=profile["crs"],
+              dst_transform=profile["transform"], dst_crs=profile["crs"], src_nodata=np.nan, dst_nodata=np.nan,
+              resampling=Resampling.nearest)
     return values
 
 

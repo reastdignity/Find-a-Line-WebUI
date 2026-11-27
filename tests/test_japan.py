@@ -10,6 +10,7 @@ header as published (a CRS without an EPSG code, AREA_OR_POINT=Point, nodata -32
 sheets toushobu/12/3636/1637.pbf (the islands' set, Mikurajima)."""
 
 import glob
+import hashlib
 import io
 import math
 import os
@@ -484,6 +485,12 @@ def _zip(member: str, text: bytes) -> bytes:
     return buffer.getvalue()
 
 
+def _etag(data: bytes) -> str:
+    """A fake object's ETag: the MD5 of its bytes, as S3 gives a single-part upload's (fixed across processes, unlike
+    hash(): a file's cached name ends in its ETag)."""
+    return hashlib.md5(data).hexdigest()
+
+
 def _bucket(http_server, objects, modified=None):
     """A bucket answering ListObjectsV2 (prefix, delimiter) and GET of its keys (LastModified from modified, by
     key)."""
@@ -500,7 +507,7 @@ def _bucket(http_server, objects, modified=None):
                 body += "".join(f"<CommonPrefixes><Prefix>{escape(p)}</Prefix></CommonPrefixes>" for p in folders)
             else:
                 body += "".join(f"<Contents><Key>{escape(k)}</Key><LastModified>"
-                                f"{modified.get(k, '2026-11-04T07:00:00.000Z')}</LastModified><ETag>&quot;{abs(hash(objects[k])) % 10 ** 12:012x}&quot;</ETag>"
+                                f"{modified.get(k, '2026-11-04T07:00:00.000Z')}</LastModified><ETag>&quot;{_etag(objects[k])}&quot;</ETag>"
                                 f"<Size>{len(objects[k])}</Size></Contents>" for k in keys)
             return Answer(200, (body + "</ListBucketResult>").encode(), {"Content-Type": "application/xml"})
         key = request.path.lstrip("/")
@@ -1461,7 +1468,7 @@ def _paged_bucket(http_server, objects):
                 body = (f"<ListBucketResult xmlns='{NS}'><IsTruncated>{'true' if more else 'false'}</IsTruncated>"
                         + (f"<NextContinuationToken>{start + size}</NextContinuationToken>" if more else "")
                         + "".join(f"<Contents><Key>{escape(k)}</Key><LastModified>2025-12-11T08:12:45.000Z"
-                                  f"</LastModified><ETag>&quot;{abs(hash(objects[k])) % 10 ** 12:012x}&quot;</ETag>"
+                                  f"</LastModified><ETag>&quot;{_etag(objects[k])}&quot;</ETag>"
                                   f"<Size>{len(objects[k])}</Size></Contents>" for k in page))
             return Answer(200, (body + "</ListBucketResult>").encode(), {"Content-Type": "application/xml"})
         key = request.path.lstrip("/")
@@ -1735,39 +1742,102 @@ def test_lem_grid():
             _lem_grid(broken, (2, 4))
 
 
+def _kg_header_box(data, code):
+    """The box (left, bottom, right, top in m) a recorded sheet's cp932 CSV header gives (区画左下X/Y, 区画右上X/Y in cm,
+    X northward), read here by the test's own lines, not the app's."""
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        rows = dict(line.split(",", 1) for line in z.read(f"{code.lower()}_0.5g.csv").decode("cp932").splitlines()
+                    if "," in line)
+    return (int(rows["区画左下Y座標"]) / 100, int(rows["区画左下X座標"]) / 100, int(rows["区画右上Y座標"]) / 100,
+            int(rows["区画右上X座標"]) / 100)
+
+
 @pytest.mark.parametrize("code, year, valid", [("09MC9132", 2024, 330), ("09MD5023", 2021, 0)])
 def test_kanagawa_recorded_sheets(kanagawa, http_server, tmp_path, code, year, valid):
-    """The publisher's sheets (recorded 2026-11-27): mid Lake Ashi (-9999 but 330 cells at 725 m) is composed on its
-    box (2000 x 1500 px of 0.5 m in EPSG:6677) with the .lem's heights; a sheet without a valid cell (-1111 and
-    -9999 only) is recorded as without data, never an error and never asked again; the cp932 header is not read."""
-    from sources.readers.sheetfile import _lem_grid
+    """The publisher's sheets (recorded 2026-11-27; the numbers measured then by a parser of their own): mid Lake Ashi
+    has 330 valid cells, all at 725.0-725.3 m, composed on its box (2000 x 1500 px of 0.5 m in EPSG:6677), the box
+    the code gives equal to the corners in the sheet's own header; a sheet without a valid cell (-1111 and -9999
+    only) is recorded as without data, never an error and never asked again."""
     data = _kg_recorded(code)
     _bucket(http_server, {_kg_key(code, year): data})
     cache_dir = str(tmp_path)
     grid = _kg_grid(code)
     _search(kanagawa, grid, cache_dir)
     (sheet,) = kanagawa.tiles(grid)
-    with zipfile.ZipFile(io.BytesIO(data)) as z:
-        heights = _lem_grid(z.read(f"{code.lower()}_0.5g.lem"), (1500, 2000))
-    assert np.count_nonzero(~np.isnan(heights)) == valid
+    left, bottom, right, top = japan.KG_LEVELS["q"].edges(japan.jp_quad_cell(9, code))
+    assert _kg_header_box(data, code) == (left, bottom, right, top)
     path = kanagawa.tile_path(cache_dir, sheet)
     if valid:
         assert path.replace(os.sep, "/").split("/kanagawa/grid-mesh/q/")[1].startswith(
             f"{code[2:4]}/{code[4:6]}/{year}_{code}_")
-        left, bottom, right, top = japan.KG_LEVELS["q"].edges(japan.jp_quad_cell(9, code))
         with rio.open(path) as tile:
             values = tile.read(1)
             assert tile.crs.to_epsg() == 6677 and tile.shape == (1500, 2000)
             assert tile.transform.almost_equals(from_origin(left, top, 0.5, 0.5))
-        assert np.array_equal(np.isnan(values), np.isnan(heights))
-        assert np.allclose(values, heights, atol=0.006, equal_nan=True)
-        assert 725.0 <= np.nanmin(values) and np.nanmax(values) <= 725.31
+        assert np.count_nonzero(~np.isnan(values)) == valid
+        assert 725.0 - 0.006 <= np.nanmin(values) and np.nanmax(values) <= 725.3 + 0.006
         assert kanagawa.used(grid, cache_dir)["credit"]["data"] == japan.KG_CREDIT.data
     else:
         assert not os.path.exists(path) and not cache.due(cache_dir, path)  # recorded: no data
         assert kanagawa.files(grid, cache_dir) == []
     _search(kanagawa, grid, cache_dir)
     assert _zips(http_server) == 1  # the second search asks nothing for the sheet, with or without data
+
+
+def test_kanagawa_rows_north_and_west_first(kanagawa, http_server, tmp_path):
+    """A .lem's first line is the sheet's northern row and each line's first field its western column: a sheet whose
+    first row, last row and first column differ lands so on the sheet's box."""
+    code = "09NC1222"
+    codes = np.full((1500, 2000), 500, dtype=np.int64)
+    codes[0, :], codes[-1, :], codes[:, 0] = 1000, 2000, 3000
+    _bucket(http_server, {_kg_key(code): _lem_zip(code, codes)})
+    cache_dir = str(tmp_path)
+    grid = _kg_grid(code)
+    _search(kanagawa, grid, cache_dir)
+    (path,) = kanagawa.files(grid, cache_dir)
+    left, bottom, right, top = japan.KG_LEVELS["q"].edges(japan.jp_quad_cell(9, code))
+    with rio.open(path) as tile:
+        values = tile.read(1)
+        assert tile.transform.almost_equals(from_origin(left, top, 0.5, 0.5))
+    assert np.allclose(values[0, 1:], 100.0, atol=0.006) and np.allclose(values[-1, 1:], 200.0, atol=0.006)
+    assert np.allclose(values[:, 0], 300.0, atol=0.006) and np.allclose(values[1:-1, 1:], 50.0, atol=0.006)
+
+
+def test_kanagawa_empty_member_is_no_data(kanagawa, http_server, tmp_path):
+    """An empty .lem member is no data, never an error: the sheet is composed from the older survey."""
+    code = "09NC1222"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(f"{code.lower()}_0.5g.csv", "測量年,2024\r\n".encode("cp932"))
+        z.writestr(f"{code.lower()}_0.5g.lem", b"")
+    _bucket(http_server, {_kg_key(code): buffer.getvalue(), _kg_key(code, 2019): _lem_zip(code, _kg_codes(2019))})
+    cache_dir = str(tmp_path)
+    grid = _kg_grid(code)
+    _search(kanagawa, grid, cache_dir)
+    (path,) = kanagawa.files(grid, cache_dir)
+    with rio.open(path) as tile:
+        assert np.allclose(tile.read(1), 201.9, atol=0.006)
+    assert [y for _, y, _ in gave_pixels(path)] == [2019]
+
+
+@pytest.mark.parametrize("fuller", ["01", "02"])
+def test_kanagawa_one_year_fuller_first(kanagawa, http_server, tmp_path, fuller):
+    """The two folders of 2020 are one year: their files go the fuller first (SheetSetFile), whichever folder it is
+    in, the other filling its holes; KG_FOLDERS' order of 02 before 01 decides nothing."""
+    code = "09NC1222"
+    other = "02" if fuller == "01" else "01"
+    objects = {_kg_key(code, 2020, fuller): _lem_zip(code, _kg_codes(4000 + int(fuller), slice(0, 10))),
+               _kg_key(code, 2020, other): _lem_zip(code, _kg_codes(4000 + int(other), slice(20, None)))}
+    _bucket(http_server, objects)
+    cache_dir = str(tmp_path)
+    grid = _kg_grid(code)
+    _search(kanagawa, grid, cache_dir)
+    (path,) = kanagawa.files(grid, cache_dir)
+    with rio.open(path) as tile:
+        values = tile.read(1)
+    assert np.allclose(values[:10], 400.0 + int(other) / 10, atol=0.006)  # the fuller's hole, filled by the other
+    assert np.allclose(values[10:], 400.0 + int(fuller) / 10, atol=0.006)
+    assert [p for _, _, p in gave_pixels(path)] == [1490 * 2000, 10 * 2000]
 
 
 def test_kanagawa_folders_newest_first(kanagawa, http_server, tmp_path):
@@ -1835,6 +1905,9 @@ def test_kanagawa_catalogue_entry():
     assert japan.KG_DTM.credit is japan.KG_CREDIT and not japan.KG_DTM.credits_by_pixels
     assert "データ提供：（神奈川県環境農政局緑政部森林再生課）" in japan.KG_CREDIT.attribution
     assert japan.KG_CREDIT.licence == "CC BY 4.0" and japan.KG_RECORDS in japan.KG_CREDIT.notice
+    # the conditions quoted stand on the records of 2019-2022, not on the 2024 record (its `restriction` is empty)
+    assert japan.KG_RECORDS.endswith("kanagawa-2019-pointcloud")
+    assert f"(the 2024 record, {japan.KG_RECORD_2024}, states none)" in japan.KG_CREDIT.notice
     assert src.net.HOST_SLOTS_OF["kanagawa-pointcloud.s3.ap-northeast-1.amazonaws.com"] == 2
     assert source.neighbours == ("tokyo", "shizuoka", "yamanashi")
     for other in source.neighbours:
@@ -1863,7 +1936,7 @@ def test_kanagawa_offline_boxes():
     ours = unary_union([box(w, s, e, n) for _, (s, n, w, e) in source.offline])
     km2 = {k: g.intersection(ours).area * 111.32 ** 2 * math.cos(math.radians(35.3)) for k, g in outlines.items()}
     # measured 2026-11-27 (the boxes of the cells): a box grown or moved by a cell (about 5 km²) changes one of them
-    assert km2 == {"jp-14": pytest.approx(2280.37, abs=1.0), "jp-13": pytest.approx(29.63, abs=1.0),
+    assert km2 == {"jp-14": pytest.approx(2281.68, abs=1.0), "jp-13": pytest.approx(29.63, abs=1.0),
                    "jp-19": pytest.approx(10.72, abs=1.0), "jp-22": pytest.approx(9.32, abs=1.0)}, km2
 
     def offline(lat, lon):
@@ -1912,3 +1985,59 @@ def test_tokyo_gap_filled_from_kanagawa_as_a_seam(kanagawa, http_server, tmp_pat
         assert not np.isnan(result).any()
     finally:
         src.mosaic.used_data.clear()
+
+
+@pytest.mark.parametrize("code", ["09MC9132", "09MD5023"])
+def test_check_source_reads_a_lem_sheet(code):
+    """tools/check_source.py's own reader of a .lem sheet (placed by its CSV header's corners, not the code) gives the
+    app's parser's heights on the sheet's pixels, for both recorded sheets."""
+    import check_source as cs
+    from sources.readers.sheetfile import _lem_grid
+    data = _kg_recorded(code)
+    left, bottom, right, top = japan.KG_LEVELS["q"].edges(japan.jp_quad_cell(9, code))
+    profile = {"crs": japan.KG_CRS, "transform": from_origin(left, top, 0.5, 0.5), "width": 2000, "height": 1500}
+    values = cs._lem_values(data, profile)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        heights = _lem_grid(z.read(f"{code.lower()}_0.5g.lem"), (1500, 2000))
+    assert np.array_equal(np.isnan(values), np.isnan(heights)) and np.allclose(values, heights, equal_nan=True)
+
+
+def _lem_variant(code, drop=None, header=None, lem=None):
+    """A recorded sheet's ZIP with a member left out, its header replaced or its .lem replaced."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(_kg_recorded(code))) as source, \
+            zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as out:
+        for name in source.namelist():
+            if drop and name.endswith(drop):
+                continue
+            data = source.read(name)
+            if header is not None and name.endswith(".csv"):
+                data = header
+            if lem is not None and name.endswith(".lem"):
+                data = lem
+            out.writestr(name, data)
+    return buffer.getvalue()
+
+
+def test_check_source_lem_broken_is_a_warning(kanagawa, http_server, tmp_path):
+    """A .lem sheet check_source cannot read (no .csv member, a header without a corner, a byte that is not ASCII)
+    is a RuntimeError of _lem_values, so check_files says WARN with the reason instead of ending in a traceback; the
+    recorded sheet itself passes."""
+    import check_source as cs
+    code = "09MC9132"
+    profile = {"crs": japan.KG_CRS, "transform": from_origin(0, 0, 0.5, 0.5), "width": 2000, "height": 1500}
+    lem = _lem_text(_kg_codes(500))
+    for broken, match in ((_lem_variant(code, drop=".csv"), "no .lem and .csv members"),
+                          (_lem_variant(code, header="測量年,2024\r\n".encode("cp932")), "the header has no"),
+                          (_lem_variant(code, lem=lem[:20] + b"\xe9" + lem[21:]), "not a .lem sheet")):
+        with pytest.raises(RuntimeError, match=match):
+            cs._lem_values(broken, profile)
+    objects = {_kg_key(code): _kg_recorded(code)}
+    _bucket(http_server, objects)
+    cache_dir = str(tmp_path)
+    grid = _kg_grid(code)
+    _search(kanagawa, grid, cache_dir)
+    assert cs.check_files(kanagawa, grid, cache_dir, 1)["status"] == cs.PASS
+    objects[_kg_key(code)] = _lem_variant(code, drop=".csv")  # the source file read again is now broken
+    check = cs.check_files(kanagawa, grid, cache_dir, 1)
+    assert check["status"] == cs.WARN and "no .lem and .csv members" in check["text"], check["text"]

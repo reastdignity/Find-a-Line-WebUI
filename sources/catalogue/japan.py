@@ -503,8 +503,8 @@ KG_CRS = "EPSG:6677"
 KG_ZONE = 9
 # The year folders and their subfolders of the 0.5 m MESH grid, newest first: a sheet's files go by year (the
 # order of the years here); the two subfolders of 2020 are one year, so their files go the fuller first
-# (SheetSetFile), not in the order of the tuple (on 09LC8521, 2026-11-27: 57 242 cells, 2024's holes, have both,
-# differing by up to 3.7 m; 2020/02 the fuller there)
+# (SheetSetFile) and the order inside a year's tuple decides nothing (on 09LC8521, 2026-11-27: 57 242 cells, 2024's
+# holes, have both, differing by up to 3.7 m; 2020/02 the fuller there)
 KG_FOLDERS: Dict[int, Tuple[str, ...]] = {2024: ("01",), 2022: ("01",), 2021: ("01",), 2020: ("02", "01"),
                                           2019: ("01",)}
 _KG_KEY = re.compile(r"(\d{4})/(\d\d)/LP/Grid/MESH/09/([A-Z]{2})/(\d\d)/(09[A-Z]{2}\d{4})\.zip")
@@ -539,13 +539,15 @@ KG_LEVELS = {"q": MetricCellTiling(KG_CRS, f"{KG_FOLDER}/q", SHEET_QUAD,
 # entry (kanagawa_pointcloud.yaml) say CC BY 4.0. No request limits published (the records, the README, the
 # registry entry, the prefecture's catalogue terms https://www.pref.kanagawa.jp/documents/37447/riyoukiyaku.pdf of
 # 2024-02, which no record links); the bucket is in AWS Open Data: two connections at once as a courtesy
-KG_RECORDS = "https://www.geospatial.jp/ckan/dataset/kanagawa-2024-pointcloud"
+KG_RECORDS = "https://www.geospatial.jp/ckan/dataset/kanagawa-2019-pointcloud"  # one of the five with the conditions
+KG_RECORD_2024 = "https://www.geospatial.jp/ckan/dataset/kanagawa-2024-pointcloud"
 KG_CREDIT = Credit("Kanagawa Prefecture 3D point cloud data, 0.5 m grids 2019-2024 (Kanagawa Prefecture)",
                    "神奈川県 3次元点群データ（令和元年度～令和6年度）グリッドデータ、神奈川県、CC BY 4.0。"
                    "データ提供：（神奈川県環境農政局緑政部森林再生課）", *CC_BY,
-                   notice=f"Kanagawa Prefecture 3D point cloud data (G-Spatial Information Center, e.g. {KG_RECORDS}); "
-                          "the records' conditions: not to be used for crime or other wrongful acts; Kanagawa "
-                          "Prefecture is not liable for any damage arising from the use of the data")
+                   notice=f"Kanagawa Prefecture 3D point cloud data (G-Spatial Information Center): {KG_RECORDS} "
+                          f"and the records of 2020-2022 state these conditions: not to be used for crime or other "
+                          f"wrongful acts; Kanagawa Prefecture is not liable for any damage arising from the use of the "
+                          f"data (the 2024 record, {KG_RECORD_2024}, states none)")
 # bytes_per_tile: the mean listed ZIP of the six folders (7.99 GB / 4 649, 2026-11-27); the listed bytes of a
 # sheet's newest file are the estimate where a listing is at hand
 KG_DTM = S3SheetSets("Kanagawa point cloud grid 0.5 m (terrain)", KG_BUCKET, r"\d{4}/", kg_prefixes, kg_key,
@@ -554,10 +556,13 @@ KG_DTM = S3SheetSets("Kanagawa point cloud grid 0.5 m (terrain)", KG_BUCKET, r"\
 # Offline boxes (south, north, west, east): made as Yamanashi's, bands of 0.05 degrees cut into columns of 0.01
 # degree, a cell kept when a listed sheet's box meets it (a sheet is 1 km wide: a centre leaves every tenth column
 # empty) and Kanagawa's land (the coverage map's outlines, Natural Earth's admin-1) is at least each neighbour's there,
-# runs of kept cells a box (the listing of 2026-11-27). They hold 2 277 of Kanagawa's 2 422 km² (most of the rest
-# on Tokyo Bay's coast of Kawasaki and Yokohama, 55 km², where no sheet is listed, and in cells along the borders
-# its neighbours' land wins: Machida's side 18 km², Lake Yamanaka's south 18 km²) against 50 km² of the neighbours' land
-# (Tokyo 30, Yamanashi 11, Shizuoka 9). Tokyo's and Shizuoka's boxes hold some of Kanagawa's land and Yamanashi's
+# runs of kept cells a box (the listing of 2026-11-27), and one box more for 1.2 km² of Tanzawa's north with sheets,
+# 1.2 km from Yamanashi, that its cell's rule left out (35.50-35.51 N). They hold 2 282 of Kanagawa's 2 423 km²; of the
+# 144 km² left out (5.9 %), 60 km² have no sheet (Tokyo Bay's coast of Kawasaki and Yokohama 55, the column of
+# Odawara's town 4.4, Oiso's coast 0.7) and 84 km² (3.5 %) lie in cells along the borders where a neighbour's land
+# wins (Machida's side 18, Lake Yamanaka's south 18, Kawasaki's bank of the Tama 8.5, the Chitose river at Yugawara
+# 7.4, Doshi 5.8, and 26 more in pieces under 5.5). Against 50 km² of the neighbours' land (Tokyo 30, Yamanashi 11,
+# Shizuoka 9). Tokyo's and Shizuoka's boxes hold some of Kanagawa's land and Yamanashi's
 # 13 km² of it: `kanagawa` comes first in SOURCES. KG_BORDER_BOXES, the whole bands of the sheets, hold the rest along
 # the borders (the neighbours' gap filling only), two of them grown east over Kawasaki's coast to 139.80 (no sheet
 # there, but Tokyo's border strip asks: tools/border_study.py boxes 93 % without it, 2026-11-27)
@@ -567,8 +572,8 @@ KG_BOXES = tuple(("jp-14", box) for box in (
     (35.25, 35.30, 138.99, 139.17), (35.25, 35.30, 139.18, 139.31), (35.25, 35.30, 139.40, 139.43),
     (35.25, 35.30, 139.47, 139.50), (35.25, 35.30, 139.51, 139.76), (35.30, 35.35, 139.00, 139.68),
     (35.35, 35.40, 138.99, 139.68), (35.40, 35.45, 138.92, 139.70), (35.45, 35.50, 139.00, 139.66),
-    (35.50, 35.55, 139.09, 139.43), (35.50, 35.55, 139.47, 139.71), (35.55, 35.60, 139.11, 139.30),
-    (35.55, 35.60, 139.48, 139.62), (35.60, 35.65, 139.12, 139.18)))
+    (35.50, 35.51, 139.06, 139.09), (35.50, 35.55, 139.09, 139.43), (35.50, 35.55, 139.47, 139.71),
+    (35.55, 35.60, 139.11, 139.30), (35.55, 35.60, 139.48, 139.62), (35.60, 35.65, 139.12, 139.18)))
 KG_BORDER_BOXES = (
     (35.10, 35.15, 139.02, 139.70), (35.15, 35.20, 138.97, 139.70), (35.20, 35.25, 138.96, 139.76),
     (35.25, 35.30, 138.96, 139.76), (35.30, 35.35, 138.99, 139.68), (35.35, 35.40, 138.90, 139.68),
@@ -592,7 +597,8 @@ SOURCES: List[Source] = [
         note="Data: Kanagawa Prefecture 3D point cloud data, CC BY 4.0. Terrain only (no surface model: trees and "
              "buildings are not in the data). Surveyed for the forests (2019-2024), most of the prefecture: parts of "
              "towns and harbours, national forests and the areas around military bases have no data, nor have "
-             "lakes, rivers and the sea; there the fallback model fills the gaps.",
+             "lakes, rivers and the sea; the sea is filled at 0 m within the search's sea zone, the other gaps "
+             "(lakes and rivers too) from the fallback model as land.",
         coverage=Coverage(provider="Kanagawa Prefecture", added="2026-11-27", partial=True, survey="2019–2024")),
     ym_source(YM_SURFACE, YM_DSM),
     Source(

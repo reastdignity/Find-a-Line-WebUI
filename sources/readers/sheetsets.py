@@ -83,14 +83,14 @@ class SheetSetFile(Reader):
         def grid(name: str, data: bytes, member_res: float, crs: str, where: str):
             if name.lower().endswith((".tif", ".tiff", ".asc")):
                 return _member_grid(name, data, member_res, crs, where)
+            if not data.strip(BOM + b" \t\r\n"):
+                print(f"{where}: an empty member; no data")
+                return None
             if name.lower().endswith(".lem"):  # heights only, on the sheet's own pixels (Kanagawa's MESH grids)
                 try:
                     return _lem_grid(data, (rows, cols)), at
                 except RuntimeError as e:
                     raise RuntimeError(f"{where}: {e}") from e
-            if not data.strip(BOM + b" \t\r\n"):
-                print(f"{where}: an empty member; no data")
-                return None
             try:
                 xyz = _xyz_points(data, where)
             except (ValueError, RuntimeError) as e:
