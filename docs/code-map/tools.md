@@ -320,9 +320,13 @@ runs at every load of a document, so a reload opens at Żabi Koń again while a 
 Run by hand after a tzdata upgrade: the place map's time-zone table, `viewer/src/app/zonePlaces.json` (`{zone: [lat,
 lon]}`, 0.01°, one zone per line in sorted order, LF by `.gitattributes`), read by startView.ts for a first visit (the
 browser's zone at zoom 6). From the installed tzdata package: `zone.tab`'s coordinates (ISO 6709, `±DDMM±DDDMM` or
-`±DDMMSS±DDDMMSS`) and the links of `tzdata.zi` to those zones, as `accounts._zones` takes them (tzdata 2026.5: 418
-zones and 131 of its 253 links, 549 names; UTC and the Etc zones have no place). `tests/test_zone_places.py` compares
-the committed file with a fresh table byte for byte; rebuild `viewer/dist` after it (the table is bundled into
+`±DDMMSS±DDDMMSS`) and the links of `tzdata.zi` to those zones (tzdata 2026.5: 418 zones and 131 of its 253 links,
+549 names; UTC and the Etc zones have no place), but `OWN_ZONE`'s names at their own zone: CLDR's spellings a browser
+reports (Africa/Asmera, America/Coral_Harbour, Pacific/Truk, Pacific/Ponape; Pacific/Yap) whose tzdata link leads to
+the zone they were merged into, in another country (`accounts._zones` still takes those links). `sources()` names
+each entry's zone.tab zone. Standard library and tzdata only. `tests/test_zone_places.py` compares the committed file
+with a fresh table byte for byte and checks every name Edge reports (`Intl.supportedValuesOf`) against ICU's country
+of it (`Intl.Locale` `getTimeZones`); rebuild `viewer/dist` after it (the table is bundled into
 `app.js`: 17.6 KB raw and 6.7 KB gzipped on its own; with startView.ts app.js grew by 18.7 and 7.4 KB).
 
 ## `tools/view_numbers.py`
