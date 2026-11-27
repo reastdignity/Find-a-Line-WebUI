@@ -78,7 +78,10 @@ def test_old_names_through_links():
 
 def test_every_zone_edge_reports_lands_in_its_country():
     """Every zone name Edge reports (Intl.supportedValuesOf: CLDR's spellings) is in the table, at a zone.tab zone of the
-    country ICU gives that name (Intl.Locale's getTimeZones per region of tzdata's iso3166.tab)."""
+    country ICU gives that name (Intl.Locale's getTimeZones per region of tzdata's iso3166.tab).
+
+    It reads the installed Edge's time-zone data (its ICU), which Edge's own updates change: a zone Edge adds or
+    reassigns can fail it with no change of code. Then look at OWN_ZONE (and run the tool after a tzdata upgrade)."""
     from importlib import resources
     from test_web import EDGE, _playwright
     if not os.path.exists(EDGE) or not _playwright():
