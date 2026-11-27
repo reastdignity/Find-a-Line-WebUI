@@ -190,7 +190,8 @@ Where's two area pickers, "Named OSM area" and "Limit to" (`/api/place` with `"a
 second line the kind first, `areaDetail`); the commit rule in `useSearch`: each picker holds a typed and a committed
 text and only the committed one reaches the request (no estimate while typing; a pick, leaving the field, Enter on a
 box, "Use the map view", the "Sea cliffs" goal's limit and Start commit; a commit asks the estimate at once through
-`useEstimate`'s `immediate`, the other changes after `DEBOUNCE_MS`), while a text is not yet left `held` (the bar's
+`useEstimate`'s `immediate`, the other changes after `DEBOUNCE_MS`; a state of the request before reads as waiting, so
+an old name's refusal never turns Start off for the new one), while a text is not yet left `held` (the bar's
 `heldLine`, T5/T12/T14 and their touch twins; no outline, no km²; Start uses the typed text), and the fit-once rule
 (`placeKey`: a pick or a typed box moves the map at once, a name left without a pick once when its estimate answers
 with an outline; a refusal, a pause, no answer, the user's own move, "Go to a place" drop the waiting move; an edit of
