@@ -157,33 +157,37 @@ def test_shipped_table():
     assert ne4.mask[22, 71] and not ne4.mask[23, 71]  # 45 valid pixels (1 877 bytes) beside an empty tile (1 626)
 
 
+STRIPS = {"10NB1": 5, "10NC4": 20, "10PB3": 15, "03QE1": 28, "03QE3": 13, "03QG2": 30, "05MB4": 1}  # cells with data
+
+
 def test_shipped_table_of_stage_two():
     """The records of stage 2 in the table (tools/forest_files.py, 2026-11-28, the mask read from the files): Shonai
-    17 files in zone X (three one-row strip files, masked strip by strip), Inadani 23 in zone VIII (40 000 x 30 000 px),
-    Noto's r6 21 in zone VII and 11 in zone VIII; each CRS from the tags, every file on the blocks' pixels, nothing of
-    Aichi, Oita or Tokushima; the sources take their zone's files only. h30 (the July 2018 rains): 24 files in zone III
-    (three one-row Deflate strip files) and 41 in zone V (05MB4 an uncompressed strip file of 4 rows a strip, data in
-    every strip); no file in both zones."""
+    17 files in zone X, Inadani 23 in zone VIII (40 000 x 30 000 px), Noto's r6 21 in zone VII and 11 in zone VIII;
+    each CRS from the tags, every file on the blocks' pixels, nothing of Aichi, Oita or Tokushima; the sources take
+    their zone's files only. h30 (the July 2018 rains): 24 files in zone III and 41 in zone V, no file in both zones.
+    The seven strip files (Shonai's 10NB1, 10NC4, 10PB3; h30's 03QE1, 03QE3, 03QG2, one-row Deflate, and 05MB4,
+    uncompressed) read whole (--strips, 36.6 MB) and masked on cells of 512 px: 112 cells with data where the strip
+    rule had marked 15 292 strips, 62 blocks of 500 m meeting data where it had marked 435."""
     rows = jf.rf_table()
     by = {rec: [r for r in rows if r.record == rec] for rec in ("syounai", "inatani", "r6", "h30")}
     assert {r.record for r in rows} == {"kitaise", "syounai", "inatani", "r6", "h30"}
     h3, h5 = jf.rf_rows(("h30",), 3), jf.rf_rows(("h30",), 5)
     assert len(h3) == 24 and len(h5) == 41 and len(by["h30"]) == 65 and not {r.code for r in h3} & {r.code for r in h5}
-    assert sorted(r.code for r in by["h30"] if r.tile_w == r.width) == ["03QE1", "03QE3", "03QG2", "05MB4"]
-    mb4 = next(r for r in h5 if r.code == "05MB4")
-    assert mb4.tile_h == 4 and mb4.mask.shape == (38, 1) and mb4.mask.all()
-    assert sum(int(r.mask.sum()) for r in h3 if r.tile_w != r.width) == 47_988
-    assert sum(int(r.mask.sum()) for r in h5 if r.tile_w != r.width) == 112_122
+    strips = {r.code: r for r in rows if r.code in STRIPS}
+    assert {code: int(r.mask.sum()) for code, r in strips.items()} == STRIPS
+    assert all((r.tile_w, r.tile_h) == (512, 512) and r.mask.shape == (-(-r.height // 512), -(-r.width // 512))
+               for r in strips.values())
+    assert strips["05MB4"].mask.tolist() == [[True]] and (strips["05MB4"].width, strips["05MB4"].height) == (432, 150)
+    assert sum(int(r.mask.sum()) for r in h3 if r.code not in STRIPS) == 47_988
+    assert sum(int(r.mask.sum()) for r in h5 if r.code not in STRIPS) == 112_122
     assert len(by["syounai"]) == 17 and {r.epsg for r in by["syounai"]} == {6678}
-    strips = sorted(r.code for r in by["syounai"] if r.tile_w == r.width)
-    assert strips == ["10NB1", "10NC4", "10PB3"]
-    assert all(r.tile_h == 1 and r.mask.shape == (r.height, 1) for r in by["syounai"] if r.code in strips)
     assert len(by["inatani"]) == 23 and {r.epsg for r in by["inatani"]} == {6676}
     assert {(r.width, r.height) for r in by["inatani"]} >= {(40_000, 30_000)}
     assert sorted(r.epsg for r in by["r6"]).count(6675) == 21 and len(by["r6"]) == 32
     assert all(r.on_pixels for r in rows) and all(r.mask is not None for r in rows)
+    assert all(r.tile_w == r.tile_h == 512 for r in rows)  # no strip file left masked strip by strip
     assert [r.code for r in jf.rf_rows(("r6",), 8)] == sorted(r.code for r in by["r6"] if r.epsg == 6676)
-    assert sum(int(r.mask.sum()) for r in by["syounai"] if r.code not in strips) == 18_401
+    assert sum(int(r.mask.sum()) for r in by["syounai"] if r.code not in STRIPS) == 18_401
 
 
 def _row(record, code, mask, size=1000, etag="e"):
@@ -843,7 +847,8 @@ def test_tool_strips_reads_only_the_strip_files_whole(http_server, monkeypatch, 
     forest_files.main(["--strips", "--out", out, "--data-dir", data])
     table = {r.code: r for r in jf.load_table(out)}
     assert table["06NE4"].mask.tolist() == [[True, False, False]] and table["06NE4"].tile_w == 512
-    assert table["06NE2"].mask.tolist() == [[True, False]] and len(http_server.requests("/a/dem_06ne2_2025.tif")) == asked
+    assert table["06NE2"].mask.tolist() == [[True, False]]
+    assert len(http_server.requests("/a/dem_06ne2_2025.tif")) == asked
     assert "a 06NE4: read whole" in capsys.readouterr().out
     monkeypatch.setattr(forest_files, "STRIP_WHOLE_BYTES", 0)
     forest_files.main(["--out", out, "--data-dir", data])

@@ -75,8 +75,9 @@ def rf_box(code: str) -> Tuple[int, float, float, float, float]:
 class RfFile(NamedTuple):
     """A file of the table (tools/forest_files.py): its record and quarter, its key in the bucket, what the bucket
     said of it (size, ETag, Last-Modified), what its tags say (EPSG code, pixel size a and e, the corner c and f,
-    width and height, the tile size: 0 for strips), its data mask (True: the tile holds data; None for strips), the
-    edition in its name and whether every block over it reads its own pixels (windows._coincide)."""
+    width and height, the mask's cell in px: a tiled file's tiles, 512 x 512 px cells for a strip file read whole, a
+    strip across the file for a larger one), its data mask (True: the cell holds data), the edition in its name and
+    whether every block over it reads its own pixels (windows._coincide)."""
     record: str
     code: str
     key: str
@@ -106,7 +107,7 @@ class RfFile(NamedTuple):
         return (c1, r1, c2, r2) if c1 < c2 and r1 < r2 else None
 
     def has_data(self, box: Tuple[float, float, float, float]) -> bool:
-        """Whether a tile under a box holds data by the mask (a file without a mask, strips: never)."""
+        """Whether a cell of the mask under a box holds data (a file without a mask: never)."""
         found = self.window(box)
         if found is None or self.mask is None:
             return False
@@ -153,9 +154,10 @@ def rf_stamp(record: str) -> str:
 
 def rf_rows(records: Sequence[str], zone: int) -> List[RfFile]:
     """The files of the records in a zone (EPSG:6668 + zone by their tags), the records in their order; a strip file
-    is one too (its mask's cells are its strips; a 500 m block of it reads 1 000 rows across the file: 0.06-0.13 MB at
-    the median, 4.7 MB at most). A file whose blocks would not read its own pixels (on_pixels False: Tokushima's,
-    0.49999987 m with corners 1-2 cm off) is refused: ValueError, until its source says how such files are read."""
+    is one too (its mask on cells of 512 px from its pixels; a 500 m block of it reads 1 000 rows across the file:
+    0.06-0.13 MB at the median, 4.7 MB at most). A file whose blocks would not read its own pixels (on_pixels False:
+    Tokushima's, 0.49999987 m with corners 1-2 cm off) is refused: ValueError, until its source says how such files
+    are read."""
     order = {r: k for k, r in enumerate(records)}
     found = sorted((r for r in rf_table() if r.record in order and r.epsg == 6668 + zone and r.mask is not None),
                    key=lambda r: order[r.record])
@@ -297,9 +299,9 @@ KS_BOXES = tuple(("jp-24", box) for box in (
 # 2026-09-08): the lidar the Agency received from Yamagata Prefecture's forestry division and Shonai town (the notes'
 # 「山形県森林ノミクス課及び庄内町農林課」), surveyed in FY2022 (令和4年度: the record's data sheet, read by the research of
 # 2026-11-26; the notes name no year). 17 DEM files in zone X (EPSG:6678), 2.05 GB, three of them one-row strip files
-# (10NB1, 10NC4, 10PB3); the data are the planning area's private forests (the Dewa hills, the Asahi range's north-west
-# foot, Chokai's and Gassan's lower slopes; the national forests of the high ranges have none), 1 230 km² of data
-# cells. Tobishima's (10MB3) lie off the coast. No neighbour source: Miyagi's sheets lie 21 km from Shonai's data
+# (10NB1, 10NC4, 10PB3: read whole for their masks, 13.8 MB); the data are the planning area's private forests (the
+# Dewa hills, the Asahi range's north-west foot, Chokai's and Gassan's lower slopes; the national forests of the high
+# ranges have none), 1 192 km² of data cells. Tobishima's (10MB3) lie off the coast. No neighbour source: Miyagi's sheets lie 21 km from Shonai's data
 # (gate 5, the masks against miyagi_sheets.npz)
 SY_RECORD = "https://www.geospatial.jp/ckan/dataset/028_syounai"
 SY_ZONE = 10
@@ -314,8 +316,9 @@ SY_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Shonai (terrain)",
                   f"yamagata/syounai-dem/{RF_EDITION}-{rf_stamp('syounai')}", ("syounai",), SY_ZONE, SY_YEARS,
                   bytes_per_tile=0.6e6, credit=SY_CREDIT)
 # Offline boxes: made as mie's, cells of 0.05 x 0.01 degree meeting a cell of data, kept where Yamagata's land is at
-# least each neighbouring prefecture's (or none: the sea, Tobishima), runs of kept cells a box
-# (FA2/scripts/offline_boxes2.py). They hold 1 897 of Yamagata's 9 244 km² and 12 km² of Niigata's and Akita's land
+# least each neighbouring prefecture's (or none: the sea, Tobishima), runs of kept cells a box. They hold 1 752 of
+# Yamagata's 9 244 km² and 12 km² of Niigata's and Akita's land, where Shonai's files hold data: online (Nominatim) a
+# centre there is Niigata's or Akita's and runs on europe; offline (the boxes, the first holding it) on yamagata
 SY_BOXES = tuple(("jp-06", box) for box in (
     (38.40, 38.45, 139.74, 139.80), (38.45, 38.50, 139.70, 139.72), (38.45, 38.50, 139.74, 139.83),
     (38.50, 38.55, 139.61, 139.74), (38.50, 38.55, 139.75, 139.92), (38.50, 38.55, 139.96, 140.04),
@@ -324,9 +327,9 @@ SY_BOXES = tuple(("jp-06", box) for box in (
     (38.70, 38.75, 139.90, 140.01), (38.70, 38.75, 140.03, 140.06), (38.75, 38.80, 139.70, 139.80),
     (38.75, 38.80, 139.95, 140.09), (38.80, 38.85, 139.76, 139.82), (38.80, 38.85, 139.96, 140.12),
     (38.85, 38.90, 139.78, 139.84), (38.85, 38.90, 139.93, 140.13), (38.90, 38.95, 139.80, 139.85),
-    (38.90, 38.95, 139.93, 140.30), (38.95, 39.00, 139.82, 139.88), (38.95, 39.00, 139.93, 140.30),
+    (38.90, 38.95, 139.93, 140.15), (38.95, 39.00, 139.82, 139.88), (38.95, 39.00, 139.93, 140.15),
     (39.00, 39.05, 139.84, 139.89), (39.00, 39.05, 139.90, 140.13), (39.05, 39.10, 139.86, 139.98),
-    (39.05, 39.10, 140.00, 140.06), (39.10, 39.15, 139.86, 139.89), (39.15, 39.20, 139.52, 139.68),
+    (39.05, 39.10, 140.00, 140.06), (39.10, 39.15, 139.86, 139.89), (39.15, 39.20, 139.52, 139.57),
     (39.20, 39.25, 139.54, 139.57)))
 
 
@@ -346,8 +349,10 @@ SY_BOXES = tuple(("jp-06", box) for box in (
 # filling the holes of the ones above: then Inadani's pixels give way where the 2021-22 set has data (its coverage of
 # the alps is not known), and its holes (6.7 % at the research's sheet 08KC9523) are filled from the 2013 set instead
 # of the 30 m model. This layer and its folder are named by the record, so the stack can hold it as it is.
-# Neighbours: yamanashi and shizuoka (both ways): Inadani's data reach their offline boxes (08KD2, 08KD3; 08LD3,
-# 08MC2-08MC4, 08MD1 at 0 m: FA2/scripts/inadani_2km.py), so a border gap of either is filled from the other
+# Neighbours: yamanashi and shizuoka (both ways): Inadani's data cells meet their offline boxes (which stand for
+# where their sheets are; measured on the masks, 2026-11-28): Yamanashi's at 0 m in 08KD2 and 08KD3, 73 km² of cells
+# within 2 km; Shizuoka's at 0 m in 08LD3, 08MC2-08MC4 and 08MD1, 159 km² within 2 km; so a border gap of either is
+# filled from the other
 INA_RECORD = "https://www.geospatial.jp/ckan/dataset/inatani_067"
 INA_ZONE = 8
 INA_CRS = "EPSG:6676"
@@ -361,9 +366,12 @@ INA_CREDIT = rf_credit("Forestry Agency DEM 0.5 m, Inadani forest planning area 
 INA_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Inadani (terrain)",
                    f"nagano/inatani-dem/{RF_EDITION}-{rf_stamp('inatani')}", ("inatani",), INA_ZONE, INA_YEARS,
                    bytes_per_tile=0.75e6, credit=INA_CREDIT)
-# Offline boxes: as Yamagata's (FA2/scripts/offline_boxes2.py): 3 986 of Nagano's 13 695 km², 36 km² of the
-# neighbours' land (Shizuoka 13, Yamanashi 11, Aichi 8, Gifu 4). Border boxes: Nagano's land within 5 km of
-# Yamanashi and Shizuoka in bands of 0.05 degree (FA2/scripts/border_boxes.py), for their gap filling only
+# Offline boxes: as Yamagata's: 3 986 of Nagano's 13 695 km², 36 km² of the neighbours' land (Shizuoka 13,
+# Yamanashi 11, Aichi 8, Gifu 4). Offline, the first box holding a point wins and the japan family comes first, so
+# Yamanashi's and Shizuoka's boxes (cut when Nagano had no source) take some of Nagano's land: on a lattice of 0.005
+# degree, points at least 300 m inside Nagano, 478 go to shizuoka and 60 to yamanashi, 23 of Yamanashi's to nagano
+# (2026-11-28). Border boxes: Nagano's land within 5 km of Yamanashi and Shizuoka in bands of 0.05 degree, for their
+# gap filling only
 INA_BOXES = tuple(("jp-20", box) for box in (
     (35.20, 35.25, 137.54, 137.86), (35.25, 35.30, 137.55, 137.94), (35.30, 35.35, 137.57, 138.04),
     (35.35, 35.40, 137.62, 138.11), (35.40, 35.45, 137.61, 138.09), (35.45, 35.50, 137.62, 138.07),
@@ -389,12 +397,14 @@ INA_BORDER_BOXES = (
 # the notes name, 林野庁 and 岡山県, the same wording for both sources (one record). The survey year is the title's, 2018
 # (the notes name none). 65 files, 26.32 GB: 24 in zone III (EPSG:6671) over Hiroshima, 41 in zone V (EPSG:6673) over
 # Okayama (by the files' tags; the record's list suggests 21 and 44), of them four strip files (03QE1, 03QE3, 03QG2
-# one-row Deflate in zone III; 05MB4 uncompressed in zone V, data in every strip).
+# one-row Deflate in zone III; 05MB4 uncompressed in zone V), read whole for their masks (22.9 MB, 2026-11-28).
 # Zone V's files reach into Tottori (about 230 km² of data cells) and Hyogo (about 57): `okayama` holds all 41, so a
-# search centred in Okayama reads the data across those borders; a centre in Tottori or Hyogo is not okayama's (no
-# source there yet: the user's question). Kojima's water (05PD1, the lake west of the bay's dike) is in the data, flat
-# at -0.2 to 0.0 m: a search centred on it (radius 400 m, 2026-11-28) found no anchor on the water and no line, 61.5 %
-# of its area from the source (the files' tiles without data at sea filled from the fallback model).
+# search centred in Okayama reads the data across those borders; online (Nominatim) a centre in Tottori or Hyogo is
+# not okayama's (no source there yet: the user's question) and runs on europe, offline (the boxes) a centre in the
+# 110 km² of their and Hiroshima's land inside okayama's boxes runs on okayama. Kojima's water (05PD1, the lake west
+# of the bay's dike) is in the data, flat at -0.2 to 0.0 m: a search centred on it (radius 400 m, 2026-11-28) found no
+# anchor on the water and no line, 61.5 % of its area from the source (the files' tiles without data at sea filled
+# from the fallback model).
 # The table's run of 2026-11-28: 65 files, 3 762 requests and 30.4 MB; 12 331 empty-sized tiles
 # and strips beside data read, none data; every file on the blocks' pixels
 H30_RECORD = "https://www.geospatial.jp/ckan/dataset/h30_7_gouu"
@@ -415,11 +425,11 @@ OK_DTM = RfBlocks("Forestry Agency DEM 0.5 m, July 2018 rains, Okayama (terrain)
                   f"okayama/h30-dem/{RF_EDITION}-{rf_stamp('h30')}", ("h30",), OK_ZONE, H30_YEARS,
                   bytes_per_tile=0.7e6, credit=H30_CREDIT)
 # Offline boxes, as Yamagata's (cells meeting data, kept where the prefecture's land is at least each other's):
-# Hiroshima's: 3 451 of its 8 301 km², none of the neighbours' land
+# Hiroshima's: 3 431 of its 8 301 km², none of the neighbours' land
 HI_BOXES = tuple(("jp-34", box) for box in (
     (34.00, 34.05, 132.51, 132.54), (34.05, 34.10, 132.44, 132.57), (34.10, 34.15, 132.38, 132.60),
-    (34.15, 34.20, 132.29, 132.58), (34.15, 34.20, 132.63, 132.65), (34.20, 34.25, 132.29, 132.50),
-    (34.20, 34.25, 132.51, 132.78), (34.25, 34.30, 132.29, 132.80), (34.25, 34.30, 132.83, 132.87),
+    (34.15, 34.20, 132.38, 132.58), (34.15, 34.20, 132.63, 132.65), (34.20, 34.25, 132.38, 132.50),
+    (34.20, 34.25, 132.51, 132.78), (34.25, 34.30, 132.37, 132.80), (34.25, 34.30, 132.83, 132.87),
     (34.30, 34.35, 132.41, 132.46), (34.30, 34.35, 132.47, 133.09), (34.35, 34.40, 132.46, 133.30),
     (34.40, 34.45, 132.31, 133.30), (34.45, 34.50, 132.30, 133.25), (34.50, 34.55, 132.33, 133.27),
     (34.55, 34.60, 132.37, 133.28), (34.60, 34.65, 132.39, 132.50), (34.60, 34.65, 132.51, 132.53),
@@ -449,10 +459,10 @@ OK_BOXES = tuple(("jp-33", box) for box in (
 # notes are the Agency's own variant (出典：林野庁（当該ページの URL）、PDL1.0（規約原文ページの URL）). The notes' sentence
 # 「公共測量に用いる場合は、別途、国土地理院が保有する成果の使用承認を得てください。」 concerns use in a public survey, not a credit.
 # The survey year is the title's, 2024. 32 files: 21 in zone VII (EPSG:6675) over Noto and Kaga's north, of which about
-# 490 km² of data cells lie in Toyama (07GD3, 07GD4, 07HD1, 07HD2, 07HD3: `ishikawa` holds them, a centre in Toyama is
-# not ishikawa's), and 11 in zone VIII (EPSG:6676) over Niigata's Chuetsu, which no source uses yet (the user's
-# question). The table's run: 32 files, 2 003 requests and 11.4 MB; 3 582 empty-sized tiles beside data
-# read, none data; every file on the blocks' pixels
+# 490 km² of data cells lie in Toyama (07GD3, 07GD4, 07HD1, 07HD2, 07HD3: `ishikawa` holds them; online a centre in
+# Toyama is not ishikawa's, offline one in the 7 km² of Toyama inside ishikawa's boxes is), and 11 in zone VIII
+# (EPSG:6676) over Niigata's Chuetsu, which no source uses yet (the user's question). The table's run: 32 files, 2 003
+# requests and 11.4 MB; 3 582 empty-sized tiles beside data read, none data; every file on the blocks' pixels
 R6_RECORD = "https://www.geospatial.jp/ckan/dataset/r6_noto-peninsula-earthquake"
 R6_YEARS = {"r6": 2024}
 R6_CREDIT = rf_agency_credit("Forestry Agency DEM 0.5 m, the Noto Peninsula earthquake of 2024 (the Agency's survey "
@@ -549,8 +559,8 @@ SOURCES: List[Source] = [
         note="Data: Forestry Agency (processed) from its own lidar after the July 2018 rains and Okayama Prefecture's "
              "grid data, PDL 1.0. Terrain only (no surface model: trees and buildings are not in the data). Surveyed "
              "in 2018; the data reach into Tottori and Hyogo along the borders. Parts of the coast, the towns and "
-             "the sea have no data and are filled from the fallback model; the water of Kojima's lake is in the data at "
-             "about 0 m.",
+             "the sea have no data and are filled from the fallback model; the water of Kojima's lake is in the data "
+             "at about 0 m.",
         coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2018")),
     Source(
         id="ishikawa", name="Ishikawa (Forestry Agency lidar 0.5 m, Noto)",

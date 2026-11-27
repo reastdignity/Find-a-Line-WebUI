@@ -2806,7 +2806,7 @@
       "filled_from": "FABDEM + Copernicus DEM",
       "coastline": "no sea in the area"
     },
-    "notes": "added 2026-11-28: --source auto picks yamagata (JP-06); the centre on the largest tile of the record's 10PB2 (the roughest ground by the files' headers, FA2/scripts/rough_tiles.py), 100 % of the area from the source; a second try at Chokai's south foot (39.1161, 140.0133) gave 336 lines in 7 spots but 27.5 % of its area filled from FABDEM, so the first place is kept; the first search asked gsic-opendata 12 times (GDAL reads)",
+    "notes": "added 2026-11-28: --source auto picks yamagata (JP-06); the centre on the largest tile of the record's 10PB2 (the roughest ground by the tiles' byte counts in the files' headers), 100 % of the area from the source; a second try at Chokai's south foot (39.1161, 140.0133) gave 336 lines in 7 spots but 27.5 % of its area filled from FABDEM, so the first place is kept; the first search asked gsic-opendata 12 times (GDAL reads)",
     "seconds": 2.4
   },
   "R102": {
@@ -2833,7 +2833,7 @@
       "source": "Hiroshima (Forestry Agency lidar 0.5 m)",
       "coastline": "no sea in the area"
     },
-    "notes": "added 2026-11-28: --source auto picks hiroshima (JP-34); 100 % of the area from the source; the lines (45 in 1 spot, 20-48 m) span a rectangular pit about 40 x 15 m on the river's flat floor, its bottom at 58.3 m and the ground beside it at 67.5-71.5 m (9-13 m deep walls): man-made ground in the data, not a file's edge or a hole (FA2/r102_check.png, r102_zoom.png); whether such a pit makes a fit entry is the coordinator's question; the steep valley sides around it give no line at these lengths; two earlier tries on the record's largest tiles (34.6332, 133.1886 and 34.6057, 133.1631, quarter 03PG1) found no line; the third place came from a screen of Copernicus GLO-30 slopes inside the data (FA2/scripts/steep_screen.py); the first search asked gsic-opendata 16 times (GDAL reads)",
+    "notes": "added 2026-11-28: --source auto picks hiroshima (JP-34); 100 % of the area from the source; the lines (45 in 1 spot, 20-48 m) span a man-made rectangular pit of about 40 x 15 m beside the Ota river, on the valley's flat floor, its bottom at 58.3 m and the ground beside it at 67.5-71.5 m (walls of 9-13 m); no anchor on a file's edge or beside a hole; the steep valley sides around it give no line at these lengths; two earlier tries on the record's largest tiles (34.6332, 133.1886 and 34.6057, 133.1631, quarter 03PG1) found no line; the third place came from a screen of Copernicus GLO-30 slopes inside the data; the first search asked gsic-opendata 16 times (GDAL reads)",
     "seconds": 2.3
   },
   "R103": {
@@ -2860,7 +2860,7 @@
       "source": "Okayama (Forestry Agency lidar 0.5 m)",
       "coastline": "no sea in the area"
     },
-    "notes": "added 2026-11-28: --source auto picks okayama (JP-33); 100 % of the area from the source; the first try, the steepest window of a screen of Copernicus GLO-30 slopes inside the data (FA2/scripts/steep_screen.py: 405 pixels over 40 degrees in 800 m, 452 m of relief); the lines (7 in 2 spots) sit on the scarps of a broken slope below the dam, the anchors at a median 81 degrees, none on a file's edge or beside a hole (FA2/r103_check.png); the first search asked gsic-opendata 12 times (GDAL reads)",
+    "notes": "added 2026-11-28: --source auto picks okayama (JP-33); 100 % of the area from the source; the first try, the steepest window of a screen of Copernicus GLO-30 slopes inside the data (405 pixels over 40 degrees in 800 m, 452 m of relief); the lines (7 in 2 spots) sit on the scarps of a broken slope below the dam, the anchors at a median 81 degrees, none on a file's edge or beside a hole; the first search asked gsic-opendata 12 times (GDAL reads)",
     "seconds": 2.3
   },
   "R104": {
@@ -2888,7 +2888,7 @@
       "sea_km2": 0.35,
       "coastline": "OpenStreetMap water polygons (world file)"
     },
-    "notes": "added 2026-11-28: --source auto picks ishikawa (JP-17); the first try, the steepest window of a screen of Copernicus GLO-30 slopes inside the data (FA2/scripts/steep_screen.py; the research's Sosogi and Ganmon coasts, 07ED4 and 07FC4, ranked lower); 96.6 % of the area from the source, the sea without data; the one line spans a gully of the coastal cliff, its anchors at 74 degrees, 40-60 m from the sea's edge of the data, none on a file's edge (FA2/r104_check.png, r104_zoom.png); the first search asked gsic-opendata 16 times (GDAL reads)",
+    "notes": "added 2026-11-28: --source auto picks ishikawa (JP-17); the first try, the steepest window of a screen of Copernicus GLO-30 slopes inside the data (the research's Sosogi and Ganmon coasts, 07ED4 and 07FC4, ranked lower); 96.6 % of the area from the source, the sea without data; the one line spans a gully of the coastal cliff, its anchors at 74 degrees, 40-60 m from the sea's edge of the data, none on a file's edge; the first search asked gsic-opendata 16 times (GDAL reads)",
     "seconds": 2.8
   },
   "R105": {

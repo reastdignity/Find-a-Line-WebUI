@@ -37,7 +37,7 @@ from . import belgium
 # holds Monterrey, Mexico's keep clear of US land; Cyprus and Estonia anywhere before the global ones; Portugal
 # (Madeira) before Spain: Spain's offline box holds Madeira; Brazil (Rio de Janeiro) anywhere before the global ones;
 # Japan (Kanagawa, Yamanashi, Tokyo, Shizuoka, Miyagi; Kanagawa and Yamanashi first within it: their offline boxes
-# overlap the others' over their own land) anywhere before the global ones; Japan's Forestry Agency sources (Mie, Yamagata, Nagano)
+# overlap the others' over their own land) anywhere before the global ones; Japan's Forestry Agency sources (Mie, Yamagata, Nagano, Hiroshima, Okayama, Ishikawa)
 # right after it (their own family, importing the sheet scheme of japan); Hong Kong anywhere before the global ones;
 # Belgium (Wallonia) after Luxembourg: Luxembourg's offline box holds Arlon and Martelange, which stay Luxembourg's
 # offline (Wallonia's own offline boxes keep off France, Flanders, the Netherlands and Germany)
