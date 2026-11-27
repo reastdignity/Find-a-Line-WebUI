@@ -470,7 +470,7 @@ def _file_pixels(place, rel_name, transform, shape):
     """A local copy's pixels under a block whose pixels coincide with the file's (copy: bit for bit)."""
     path = next(str(p) for p in (place.tmp / "files").rglob(rel_name + ".tif"))
     with rio.open(path) as f:
-        col, row = ~f.transform * (transform.c, transform.f)
+        col, row = ~f.transform @ (transform.c, transform.f)
         return f.read(1, window=rio.windows.Window(round(col), round(row), shape[1], shape[0])).astype(np.float32)
 
 
