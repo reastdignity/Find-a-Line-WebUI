@@ -5152,12 +5152,12 @@
      "MDS05 (trees, buildings) Spain"
     ]
    },
-   "spain/mdt05/live": {
+   "spain/mdt05-zeros-nodata/live": {
     "files": {
-     "spain/mdt05/live/epsg25830-5m-2000px-asc/28_396.tif": "03d15157c6afc686554522723e25aee507e52ed515743e5fe7168f049d26507a",
-     "spain/mdt05/live/epsg25830-5m-2000px-asc/28_397.tif": "94045f1ed631ca4c77942768635388ff46eb65cce280015d4bcb0ba2573c2590",
-     "spain/mdt05/live/epsg25830-5m-2000px-asc/29_396.tif": "f2d7cacc5306ef0bf50fd47d9ebcc6455022bb17f27a0668e9d528da9dce93e6",
-     "spain/mdt05/live/epsg25830-5m-2000px-asc/29_397.tif": "e7774a330386b1d089e9ba2c1f6090019b8e120072a44f3dd921d6ea37c03e3c"
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/28_396.tif": "03d15157c6afc686554522723e25aee507e52ed515743e5fe7168f049d26507a",
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/28_397.tif": "94045f1ed631ca4c77942768635388ff46eb65cce280015d4bcb0ba2573c2590",
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/29_396.tif": "f2d7cacc5306ef0bf50fd47d9ebcc6455022bb17f27a0668e9d528da9dce93e6",
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/29_397.tif": "e7774a330386b1d089e9ba2c1f6090019b8e120072a44f3dd921d6ea37c03e3c"
     },
     "layers": [
      "MDT05 (terrain) Spain"
