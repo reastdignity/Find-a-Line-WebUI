@@ -232,7 +232,8 @@ def _package():
 
 def test_tool_rows_of_a_listing():
     """dem_resources: the DEM GeoTIFFs of a record's resources (not the DCHM, not the PDF), their keys in the bucket
-    (CKAN's download link becomes ckan/resources/<id>/<file>), codes upper case, the edition from the name."""
+    (CKAN's download link becomes ckan/resources/<id>/<file>), codes upper case, the edition from the name; a DEM
+    file behind CKAN's own download name (www.geospatial.jpdem_...) is left out and named (skipped_dems)."""
     import forest_files
     assert forest_files.dem_resources(_package()) == [
         ("06NE2", "ckan/resources/f32fcb50-0c82-4c9a-ae21-a2011b96e198/dem_06ne2_2025.tif", 2025),
@@ -242,6 +243,10 @@ def test_tool_rows_of_a_listing():
         forest_files.dem_resources(other)
     national = {"resources": [{"id": "x", "url": f"{forest_files.BUCKET}/national-gov/a/b/dem_06OE2_2025.tif"}]}
     assert forest_files.dem_resources(national) == [("06OE2", "national-gov/a/b/dem_06OE2_2025.tif", 2025)]
+    assert forest_files.skipped_dems(_package()) == []
+    behind = {"resources": [{"id": "y", "name": "dem_04FE4_2025", "url": "https://www.geospatial.jp/ckan/dataset/d/"
+                             "resource/y/download/www.geospatial.jpdem_04fe4_2025.tif"}]}  # Yoshinokawa's 14
+    assert forest_files.dem_resources(behind) == [] and forest_files.skipped_dems(behind) == ["dem_04FE4_2025"]
 
 
 def test_tool_row_from_a_recorded_header():
@@ -303,8 +308,8 @@ def test_data_mask_rule_on_a_written_file(tmp_path):
     """data_mask on a file GDAL writes as the Agency's are: the empty tiles of each class (full, last row, last
     column) found empty by decoding the class's smallest tile, a tile with 3 valid pixels and the full ones found
     holding data, the corner's one tile (data) too. A tile of one constant height compresses about as small as an
-    empty one (here smaller): when it is its class's smallest, the whole class counts as data (a request rather than
-    a lost tile)."""
+    empty one (2 009 against 2 011 bytes with this GDAL): it counts as data whatever its size, and when it is its
+    class's smallest the whole class does (a request rather than a lost tile)."""
     import forest_files
     band = np.full((1100, 1300), -9999.0, dtype=np.float32)
     band[600:603, 10] = 412.5          # three pixels in tile (0, 1)
@@ -318,16 +323,42 @@ def test_data_mask_rule_on_a_written_file(tmp_path):
                          for y in range(3)])
     assert np.array_equal(mask, expected), (mask, expected)
     assert empties[(512, 512)] is not None and empties[(512, 276)] is not None and empties[(76, 276)] is None
-    band[0:512, 512:1024] = 300.0  # one constant height: smaller than the empty tile
+    band[0:512, 512:1024] = 300.0  # one constant height
     data = _written(path, band)
     with rio.open(path) as f:
         mask, empties = forest_files.data_mask(f, lambda o, n: data[o:o + n], True)
-    assert empties[(512, 512)] is None and mask[:2, :2].all()
+        constant = int(f.get_tag_item("BLOCK_SIZE_1_0", "TIFF", bidx=1))
+        smallest = min(int(f.get_tag_item(f"BLOCK_SIZE_{x}_{y}", "TIFF", bidx=1)) for x, y in ((0, 0), (1, 1)))
+    assert mask[expected].all() and mask[0, 1]  # no tile with data lost, the constant one among them
+    if constant < smallest:  # this build: the class's smallest is the constant tile, so all of the class is data
+        assert empties[(512, 512)] is None and mask[:2, :2].all()
     data = _written(path, band, sparse_ok=True)  # the empty tiles not written: offset and byte count 0
     with rio.open(path) as f:
         assert f.get_tag_item("BLOCK_OFFSET_2_0", "TIFF", bidx=1) in (None, "0")
         mask, empties = forest_files.data_mask(f, lambda o, n: data[o:o + n], True)
     assert np.array_equal(mask[:, 2], [False, False, True]) and np.array_equal(mask[2], [False, False, True])
+
+
+def test_tool_reads_more_when_the_header_is_cut(tmp_path):
+    """A header cut before its directory or tile entries (GDAL writes a file's directory at its end): file_row asks
+    the file's first MAX_HEAD_BYTES once and makes the row from them; without a way to read more it refuses."""
+    import forest_files
+    band = np.full((1100, 1300), -9999.0, dtype=np.float32)
+    band[600:700, 10:400] = 412.5 + np.arange(390, dtype=np.float32) * 0.01
+    path = str(tmp_path / "f.tif")
+    data = _written(path, band)
+    asked = []
+
+    def more(n):
+        asked.append(n)
+        return data[:n], len(data), "e", "m"
+    row = forest_files.file_row("kitaise", "06NE4", "k", 2025, (data[:200], len(data), "e", "m"),
+                                lambda o, n: data[o:o + n], more)
+    assert asked == [forest_files.MAX_HEAD_BYTES] and row["epsg"] == 6674 and row["mask"][1, 0]
+    assert int(row["mask"].sum()) == 1
+    with pytest.raises(ValueError, match="does not fit"):
+        forest_files.file_row("kitaise", "06NE4", "k", 2025, (data[:200], len(data), "e", "m"),
+                              lambda o, n: data[o:o + n])
 
 
 def test_tool_save_load_and_changes(tmp_path):

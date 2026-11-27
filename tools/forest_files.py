@@ -87,6 +87,16 @@ def dem_resources(package: dict) -> List[Tuple[str, str, int]]:
     return sorted(found)
 
 
+def skipped_dems(package: dict) -> List[str]:
+    """The names of a record's resources that look like DEM files (dem_..._<year>) but whose address dem_resources
+    does not take: Yoshinokawa's 14 files behind CKAN's own download (www.geospatial.jpdem_04fe4_2025.tif, answering
+    500 and absent from the bucket's listing on 2026-11-27)."""
+    taken = {code for code, _, _ in dem_resources(package)}
+    return sorted(r["name"] for r in package["resources"]
+                  if re.fullmatch(r"dem_\w+_\d{4}(\.tiff?)?", r.get("name") or "", re.I)
+                  and r["name"].split("_")[1].upper() not in taken)
+
+
 def _classes(src) -> Dict[Tuple[int, int], List[Tuple[int, int, int, int]]]:
     """The tiles of an open tiled file by the shape of their valid pixels: (rows, cols) -> [(x, y, offset, size)];
     a tile GDAL names no offset or size for gets 0 (a sparse tile, or one whose entries lie beyond the bytes at hand:
@@ -296,6 +306,9 @@ class Fetcher:
 def record_rows(record: str, package: dict, get: RangeGet, report=print) -> List[Dict]:
     """The rows of a record's DEM files (its package_show "result"), each file asked through get(url, first, last)."""
     rows = []
+    skipped = skipped_dems(package)
+    if skipped:
+        report(f"{record}: {len(skipped)} DEM files without a plain address in the bucket, left out: {skipped}")
     for code, key, edition in dem_resources(package):
         url = f"{BUCKET}/{key}"
         head = get(url, 0, HEAD_BYTES - 1)

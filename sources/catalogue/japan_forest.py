@@ -246,7 +246,7 @@ KS_BOXES = tuple(("jp-24", box) for box in (
 SOURCES: List[Source] = [
     Source(
         id="mie", name="Mie (Forestry Agency lidar 0.5 m)",
-        description="Mie Prefecture, the Kitaise forest planning area (北伊勢): the Forestry Agency's DEM 0.5 m "
+        description="Mie Prefecture, the Kitaise forest planning area: the Forestry Agency's DEM 0.5 m "
                     "(terrain) of the local bodies' lidar surveys of 2013-2023, JGD2011 / Japan Plane Rectangular "
                     "CS VI; the forests only, no surface model",
         nmt=KS_DTM, countries=("jp",), regions=("jp-24",), crs=KS_CRS, credits=(KS_CREDIT,),

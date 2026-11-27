@@ -235,8 +235,8 @@ HOST_SLOTS_OF: Dict[str, int] = {
     # G-Spatial's bucket gsic-opendata (the Forestry Agency's DEM files, read by windows: Mie's) and its CKAN (one
     # package_show per record, asked by tools/forest_files.py only): no published limits (the records' notes, the
     # Agency's important-notes PDF, PDL1.0 and G-Spatial's terms https://front.geospatial.jp/about/, whose Art. 6
-    # forbids obstructing the servers without a number, read 2026-11-27); who pays the bucket's egress is not stated
-    # (no AWS Open Data entry): two at once, each block read range by range (serial: one connection per slot)
+    # forbids obstructing the servers without a number, read 2026-11-27); who pays the bucket's egress is not stated:
+    # two at once, each block read range by range (serial: one connection per slot)
     "gsic-opendata.s3.ap-northeast-1.amazonaws.com": 2,
     "www.geospatial.jp": 2,
     # The CSDI Portal's bulk-data host (CEDD's 2020 lidar sheets of Hong Kong) and the portal (the FeatureServer of
