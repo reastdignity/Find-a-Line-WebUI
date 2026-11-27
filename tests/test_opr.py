@@ -1071,6 +1071,167 @@ def test_a_failed_survey_changes_no_block(place, tmp_path, monkeypatch):
     assert not glob.glob(os.path.join(folder, before[0]))
 
 
+# A survey that cannot be measured (the user's decision of 2026-11-27: "Wait 3 days, then skip it")
+
+def _clock(monkeypatch):
+    """oprsurveys' clock, moved by the test: [now]."""
+    from datetime import datetime, timezone
+    clock = [datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)]
+    monkeypatch.setattr(ops, "_now_utc", lambda: clock[0])
+    return clock
+
+
+def test_a_survey_failing_three_days_is_skipped(place, tmp_path, monkeypatch, capsys):
+    """Days 1 and 2: the answer fails (SurveyNotRead), one measurement a day, failed.json counts them. The third
+    failed measurement (a day after the second) gives a "not read" record naming the last error and the date from
+    which it is measured again (28 days on): the answer is read without the survey, the older survey's block made,
+    the survey named once. Within the 28 days nothing of it is asked; after them one measurement: still failing, it
+    is skipped another 28 days at once (no raise); the host back after those, the survey returns and its block gets a
+    new key."""
+    from datetime import timedelta
+    cache_dir = str(tmp_path / "cache")
+    place.wesm = [wesm_row("W_BAD", end="2021/06/30"), wesm_row("W_GOOD", project="O_2015", end="2015/09/09")]
+    bad = place.add_file("W_BAD", "b0", ZONE, X0 - 10, Y0 + 1010, 1.0, 1020)
+    place.add_file("W_GOOD", "g0", ZONE, X0 - 20, Y0 + 1020, 1.0, 1040, project="O_2015")
+    path = "/" + bad.split("/", 3)[3]
+    broken = [True]
+    place.server.fault(path, "close", when=lambda n, r: broken[0], plain=True)
+    clock = _clock(monkeypatch)
+    layer = place.layer()
+    grid = make_grid((X0 + 100, Y0 + 100, X0 + 900, Y0 + 900), 1.0, ZONE)
+    tile = _tile_of(grid)
+    failed = ops.record_path(cache_dir, "W_BAD")[:-len(".json")] + ".failed.json"
+    names = lambda: {i["name"] for i in layer.index.answers(cache_dir, *tile)}  # noqa: E731
+    for day in (1, 2):
+        with pytest.raises(tnm.SurveyNotRead, match="survey W_BAD: its record could not be made"):
+            names()
+        with open(failed, encoding="utf-8") as f:
+            assert json.load(f)["count"] == day
+        asked = len(place.server.requests(path))
+        with pytest.raises(tnm.SurveyNotRead, match="its measurement failed at"):  # the same day: not measured
+            names()
+        assert len(place.server.requests(path)) == asked
+        clock[0] += timedelta(days=1, minutes=1)
+    assert names() == {"g0"} and not os.path.exists(failed)  # day 3: skipped
+    record = ops.read_record(ops.record_path(cache_dir, "W_BAD"))
+    retry = (clock[0] + timedelta(days=28)).replace(microsecond=0)
+    assert not record["read"] and record["retry_after"] == retry.isoformat()
+    assert record["reason"].startswith("could not be measured on 3 days, last: ")
+    assert record["reason"].endswith(f"; measured again from {retry:%Y-%m-%d}")
+    assert capsys.readouterr().out.count("survey W_BAD left out: could not be measured on 3 days") == 1
+    layer._use(cache_dir)
+    block = next(b for b in layer.tiles(grid) if (b.i, b.j) == (500, 4400))
+    assert [n for n, _, _ in block.files] == ["g0"]
+    asked = len(place.server.requests(path))
+    clock[0] += timedelta(days=27)
+    assert names() == {"g0"} and len(place.server.requests(path)) == asked  # within the 28 days: nothing asked
+    assert "W_BAD" not in capsys.readouterr().out  # named once per run
+    clock[0] += timedelta(days=1, hours=1)
+    assert names() == {"g0"} and len(place.server.requests(path)) > asked  # after them: measured once, no raise
+    record = ops.read_record(ops.record_path(cache_dir, "W_BAD"))
+    assert record["retry_after"] == (clock[0] + timedelta(days=28)).replace(microsecond=0).isoformat()
+    assert record["reason"].startswith("could not be measured again after its skip, last: ")
+    broken[0] = False
+    clock[0] += timedelta(days=28, hours=1)
+    layer = place.layer()
+    layer._use(cache_dir)
+    again = next(b for b in layer.tiles(grid) if (b.i, b.j) == (500, 4400))
+    assert [n for n, _, _ in again.files] == ["b0", "g0"] and again.key != block.key
+    assert ops.readable(ops.read_record(ops.record_path(cache_dir, "W_BAD")))
+
+
+def test_a_success_clears_the_failed_count(place, tmp_path, monkeypatch):
+    """A success between failures starts the count again: a failure on day 1, the host back on day 2 (the record
+    written, failed.json removed); its record made again later (WESM corrects its date) with the host failing:
+    count 1, the answer fails as on a first day."""
+    from datetime import timedelta
+    cache_dir = str(tmp_path / "cache")
+    place.wesm = [wesm_row("W_ONE", end="2021/06/30")]
+    url = place.add_file("W_ONE", "o0", ZONE, X0 - 10, Y0 + 1010, 1.0, 1020)
+    broken = [True]
+    place.server.fault("/" + url.split("/", 3)[3], "close", when=lambda n, r: broken[0], plain=True)
+    clock = _clock(monkeypatch)
+    layer = place.layer()
+    tile = _tile_of(make_grid((X0 + 100, Y0 + 100, X0 + 900, Y0 + 900), 1.0, ZONE))
+    failed = ops.record_path(cache_dir, "W_ONE")[:-len(".json")] + ".failed.json"
+    with pytest.raises(tnm.SurveyNotRead):
+        layer.index.answers(cache_dir, *tile)
+    broken[0] = False
+    clock[0] += timedelta(days=1, minutes=1)
+    assert [i["name"] for i in layer.index.answers(cache_dir, *tile)] == ["o0"] and not os.path.exists(failed)
+    place.wesm[0] = wesm_row("W_ONE", end="2021/09/30")
+    place.etag = '"v2"'
+    os.remove(ops.wesm_path(cache_dir))
+    cache.forget(cache_dir, [ops.wesm_path(cache_dir)])
+    broken[0] = True
+    with pytest.raises(tnm.SurveyNotRead):
+        layer.index.answers(cache_dir, *tile)
+    with open(failed, encoding="utf-8") as f:
+        assert json.load(f)["count"] == 1
+
+
+def test_a_measurement_without_a_connection_is_not_counted(tmp_path, monkeypatch):
+    """A measurement whose every failed request found no connection (MeasurementNotReached: this machine's network)
+    is remembered for the day but not counted towards the three."""
+    from datetime import timedelta
+    clock = _clock(monkeypatch)
+    row = wesm_row("W_NET")
+    calls = []
+
+    def unreachable(*args, **kwargs):
+        calls.append(1)
+        raise ops.MeasurementNotReached("5 requests failed, no connection (simulated)")
+    monkeypatch.setattr(ops, "make_record", unreachable)
+    cache_dir = str(tmp_path / "cache")
+    for _ in range(4):
+        with pytest.raises(ops.MeasurementNotReached):
+            ops.survey_record(cache_dir, row, ["http://h/x.tif"], None)
+        clock[0] += timedelta(days=1, minutes=1)
+    with open(ops.record_path(cache_dir, "W_NET")[:-len(".json")] + ".failed.json", encoding="utf-8") as f:
+        assert json.load(f)["count"] == 0
+    assert len(calls) == 4 and ops.read_record(ops.record_path(cache_dir, "W_NET")) is None
+
+
+def test_two_processes_on_the_third_day(place, tmp_path, monkeypatch):
+    """Two processes reading a survey's record on its third failing day at once: one measures (as many requests as
+    one measurement), both get the "not read" record (the second waits for the record's lock and reads it)."""
+    import subprocess
+    from datetime import timedelta
+    cache_dir = str(tmp_path / "cache")
+    url = place.add_file("W_TWO_P", "t0", ZONE, X0 - 10, Y0 + 1010, 1.0, 1020)
+    path = "/" + url.split("/", 3)[3]
+    place.server.fault(path, "close", when=lambda n, r: True, plain=True)
+    clock = _clock(monkeypatch)
+    row = wesm_row("W_TWO_P")
+    reference = ops.reference_url(tnm.OprIndex.reference)
+    counts = []
+    for _ in range(2):
+        before = len(place.server.requests(path))
+        with pytest.raises(RuntimeError):
+            ops.survey_record(cache_dir, row, [url], reference)
+        counts.append(len(place.server.requests(path)) - before)
+        clock[0] += timedelta(days=1, minutes=1)
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ref = place.server.url("/ref/ref.tif")
+    code = (f"import sys, json\nsys.path.insert(0, {repo!r})\nfrom datetime import datetime\n"
+            "import sources as src\nfrom sources.layers import oprsurveys as ops\n"
+            "src.net._sleep = lambda attempt: None\n"
+            f"ops._now_utc = lambda: datetime.fromisoformat({clock[0].isoformat()!r})\n"
+            f"class Ref:\n    url = staticmethod(lambda name: {ref!r})\n"
+            f"r = ops.survey_record({cache_dir!r}, json.loads({json.dumps(row)!r}), [{url!r}], ops.reference_url(Ref()))\n"
+            "print('RECORD', r['read'], r['reason'][:31])\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("ESRI_API_KEY", "DATAFORDELER_API_KEY")}
+    env["PYTHONIOENCODING"] = "utf-8"
+    before = len(place.server.requests(path))
+    procs = [subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              env=env) for _ in range(2)]
+    outs = [p.communicate(timeout=180) for p in procs]
+    for (out, err), p in zip(outs, procs):
+        assert p.returncode == 0, err
+        assert out.strip().splitlines()[-1] == "RECORD False could not be measured on 3 days", out
+    assert counts[0] == counts[1] == len(place.server.requests(path)) - before
+
+
 def _blocks_before(items, bounds, size):
     """ComposedBlocks._blocks as it was before wave B-1 (main 0d70d67c), without the outline: the 1 m DEM's and
     IfSAR's blocks must stay these, byte for byte."""

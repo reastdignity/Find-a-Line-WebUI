@@ -204,8 +204,9 @@ class OprIndex(CachedIndex):
     answer stays what the index said (an item without year or token), so a survey's new record or a changed method
     gives its blocks another key, and nothing else. What is read for a file is kept by URL in `rules` for the reader
     (windows.Windows(opr=)): its factor, its survey's sampled methods, its survey and the sampled horizontal units.
-    A survey left out is named once per run; one whose record cannot be made now (its measurement failed: for a
-    day) fails the whole answer (SurveyNotRead). Every reader of the files goes through answers() or read_items():
+    A survey left out is named once per run; one whose record cannot be made now (its measurement failed, on its
+    first and second day) fails the whole answer (SurveyNotRead); after its third failed day it is a survey not read
+    until its retry date (oprsurveys.survey_record). Every reader of the files goes through answers() or read_items():
     ComposedBlocks.query, has_data_near, and update_tile (a fresh answer read before it is written)."""
 
     # The 1/3 arc-second DEM's layer against which a survey's unit is told (a DegreeBlocks: its url of a 1° tile);
@@ -244,9 +245,11 @@ class OprIndex(CachedIndex):
 
 
 class SurveyNotRead(IndexUnavailable):
-    """A survey of an answer has no record now because its measurement failed (oprsurveys.survey_record: for a day):
-    the answer counts as failed, as an index that cannot be asked does (a search uses the cached blocks, `cache update`
-    fails the tile and writes nothing), never as an answer without that survey (the second code review's N4)."""
+    """A survey of an answer has no record now because its measurement failed (oprsurveys.survey_record: on its first
+    and second failed day; the third gives a "not read" record until its retry date, the user's decision of
+    2026-11-27): the answer counts as failed, as an index that cannot be asked does (a search uses the cached blocks,
+    `cache update` fails the tile and writes nothing), never as an answer without that survey (the second code
+    review's N4)."""
 
 
 # methods_for's answer per (survey, zone, the record's sampled headers): once in a process, not per item (the second

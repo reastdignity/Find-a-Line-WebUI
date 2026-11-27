@@ -375,7 +375,9 @@ survey left out named once; one whose record cannot be made now raises `SurveyNo
 (`_verdict`, `_reference_on`), the pixel of the sampled files, `MAX_PIXEL_M`; sampled files in two horizontal
 units: not read, `_distinct_units`; every record carries `headers`), `methods_for` (the sorted methods the
 sampled headers take onto a zone's blocks, CRSs compared by `_same_crs`), a measurement that failed
-remembered a day (`<work unit>.failed.json`), `name_once`; imported only when an answer is read), `tnmbucket.py` (the 1 m files of USGS's bucket the TNM index does not list: `make_unlisted`
+remembered a day (`<work unit>.failed.json`, its `count` in a row; `MeasurementNotReached` not counted), after
+`RECORD_FAILED_TIMES` (3) a "not read" record with `retry_after` (`_skipped_record`, `RECORD_SKIP_DAYS` = the OPR
+answers' 28 days; `_retry_due`), `name_once`; imported only when an answer is read), `tnmbucket.py` (the 1 m files of USGS's bucket the TNM index does not list: `make_unlisted`
 lists the bucket's projects (`bucket_files`, `s3listing` with a host slot and a `PageBudget`), the index over the
 USA and its territories (`tnm_listed`, `REGIONS` split in four above `SPLIT_ABOVE`, a short page asked again, an
 empty page before `total` a dropped page, a 429 or 503 backing off longer, another 4xx at once an error), each part

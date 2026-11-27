@@ -44,7 +44,7 @@ import math
 import os
 import re
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -369,14 +369,26 @@ def read_record(path: str) -> Optional[Dict]:
 
 def survey_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str], reference: Callable[[float, float], str],
                   top: str = OPR_TOP) -> Dict:
-    """The record of a survey: the cached one while its WESM row's fingerprint and the rule are the same, else made
-    now from these of its files (make_record) and written atomically (under the record's lock: two processes make
-    it once)."""
+    """The record of a survey: the cached one while its WESM row's fingerprint and the rule are the same (and, for a
+    survey skipped after failed measurements, until its retry date), else made now from these of its files
+    (make_record) and written atomically (under the record's lock: two processes make it once).
+
+    A measurement that fails is remembered in <work unit>.failed.json with the count of failed measurements in a row
+    and not repeated for RECORD_FAILED_RETRY_DAYS; each failure raises (tnm.SurveyNotRead: its answers fail, nothing
+    cached is touched). The RECORD_FAILED_TIMES-th failure in a row (each a day after the one before, no success
+    between) writes a "not read" record instead (the user's decision of 2026-11-27, "Wait 3 days, then skip it"):
+    its reason names the last error and the date from which it is measured again, RECORD_SKIP_DAYS later (the OPR
+    answers' update_ttl_days, one constant); from then on its answers are read without it, as for any survey not
+    read. The first read after that date measures once: a success writes its record (its items return), a failure
+    the "not read" record for another RECORD_SKIP_DAYS at once, without raising. A measurement none of whose failed
+    requests found a connection (MeasurementNotReached: this machine's network, the same host as WESM's and the
+    reference's) is remembered for the day but not counted."""
     path = record_path(cache_dir, row["workunit"], top)
 
     def current(record):
         return (record is not None and record.get("wesm") == fingerprint(row) and record.get("rule") == RULE
-                and "headers" in record)  # records of before the headers were kept (fix round 1) are made again
+                and "headers" in record  # records of before the headers were kept (fix round 1) are made again
+                and not _retry_due(record))
     record = read_record(path)
     if current(record):
         return record
@@ -384,15 +396,27 @@ def survey_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str], refe
         record = read_record(path)
         if current(record):
             return record
-        failed = _record_failed_recently(path)
+        skipped = record is not None and record.get("retry_after") is not None  # a retry after the skip
+        failed = None if skipped else _record_failed_recently(path)
         if failed is not None:  # the code review's F5: a measurement that failed is not repeated for a day
             raise RuntimeError(f"its measurement failed at {failed['at']:%Y-%m-%d %H:%M} UTC ({failed['error'][:150]});"
                                f" tried again after {RECORD_FAILED_RETRY_DAYS:g} day")
         try:
             record = make_record(cache_dir, row, urls, reference)
-        except Exception as e:  # noqa: BLE001 (any failure: remembered, the survey left out this time)
-            _write_json(_failed_path(path), {"at": _now_utc().isoformat(timespec="seconds"),
-                                             "error": cache.clean_error(e)[:500]})
+        except Exception as e:  # noqa: BLE001 (any failure: remembered, counted, the survey left out this time)
+            error = cache.clean_error(e)[:500]
+            before = (_read_json(_failed_path(path)) or {}) if not skipped else {}
+            count = int(before.get("count", 1)) if before else 0
+            if not isinstance(e, MeasurementNotReached):
+                count += 1
+            if skipped or count >= RECORD_FAILED_TIMES:
+                record = _skipped_record(row, error, count if not skipped else None)
+                _write_json(path, record)
+                with contextlib.suppress(OSError):
+                    os.remove(_failed_path(path))
+                return record
+            _write_json(_failed_path(path), {"at": _now_utc().isoformat(timespec="seconds"), "error": error,
+                                             "count": count})
             raise
         _write_json(path, record)
         with contextlib.suppress(OSError):
@@ -401,10 +425,43 @@ def survey_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str], refe
 
 
 RECORD_FAILED_RETRY_DAYS = 1.0  # a survey whose measurement failed is not measured again within this (as the list's)
+RECORD_FAILED_TIMES = 3  # failed measurements in a row (a day apart) before the survey is skipped (the user's 3 days)
+RECORD_SKIP_DAYS = cache.TTL_DAYS["usgs-1m-index"]  # 28: a skipped survey measured again after (tnm.OprBlocks' TTL)
+
+
+class MeasurementNotReached(RuntimeError):
+    """make_record could not decide because every request that failed found no connection to the host
+    (net.connect_failed): this machine's network, not the survey (its files share their host with WESM and the
+    reference DEM). Not counted towards RECORD_FAILED_TIMES."""
+
+
+def _retry_due(record: Dict) -> bool:
+    """Whether a skipped survey's record (retry_after) has reached its retry date."""
+    when = record.get("retry_after")
+    if not when:
+        return False
+    try:
+        return _now_utc() >= datetime.fromisoformat(when)
+    except (TypeError, ValueError):
+        return True
+
+
+def _skipped_record(row: Dict[str, str], error: str, count: Optional[int]) -> Dict:
+    """The "not read" record of a survey whose measurement kept failing (count failures in a row; None: a retry after
+    the skip failed), measured again from RECORD_SKIP_DAYS on."""
+    now = _now_utc()
+    retry = (now + timedelta(days=RECORD_SKIP_DAYS)).replace(microsecond=0)
+    record = _new_record(row)
+    record["retry_after"] = retry.isoformat()
+    done = f"on {count} days" if count is not None else "again after its skip"
+    record["reason"] = (f"could not be measured {done}, last: {error[:200]}; measured again from "
+                        f"{retry:%Y-%m-%d}")
+    return record
 
 
 def _failed_path(path: str) -> str:
-    """A record's failure beside it (<work unit>.failed.json: {"at", "error"}, as the bucket list's failed.json)."""
+    """A record's failure beside it (<work unit>.failed.json: {"at", "error", "count"}: the failed measurements in a
+    row, as the bucket list's failed.json)."""
     return path[:-len(".json")] + ".failed.json"
 
 
@@ -481,19 +538,25 @@ def methods_for(record: Dict, crs: str) -> Tuple[str, ...]:
     return tuple(sorted(found))
 
 
+def _new_record(row: Dict[str, str]) -> Dict:
+    """A survey's record before anything is measured: "not read", no reason yet."""
+    return {"workunit": row["workunit"], "project": row.get("project", ""), "collect_end": collect_date(row),
+            "year": int(collect_date(row)[:4]) if collect_date(row) else 0, "wesm": fingerprint(row), "rule": RULE,
+            "made_at": cache.now_iso(), "read": False, "unit": None, "factor": None, "pixel_m": None, "crs": None,
+            "on_metres": False, "files": [], "windows": [], "reason": "",
+            # in every record, those left out early too (not lidar, cut at 4 GB, no readable file): survey_record
+            # takes a record without it as one of before fix round 1 and makes it again (the second code review's N1)
+            "headers": []}
+
+
 def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
                 reference: Callable[[float, float], str]) -> Dict:
     """A survey's record, measured on its files (urls, sorted by name; the rule: the module's docstring). Requests
     that fail are left out of the verdict (a window that cannot be read gives none); a survey none of whose windows
     could be read is undecided this time, and its record is made again only when its WESM row changes or by hand
-    (the record deleted)."""
-    record = {"workunit": row["workunit"], "project": row.get("project", ""), "collect_end": collect_date(row),
-              "year": int(collect_date(row)[:4]) if collect_date(row) else 0, "wesm": fingerprint(row), "rule": RULE,
-              "made_at": cache.now_iso(), "read": False, "unit": None, "factor": None, "pixel_m": None, "crs": None,
-              "on_metres": False, "files": [], "windows": [], "reason": "",
-              # in every record, those left out early too (not lidar, cut at 4 GB, no readable file): survey_record
-              # takes a record without it as one of before fix round 1 and makes it again (the second code review's N1)
-              "headers": []}
+    (the record deleted). A failed request with nothing decided raises: MeasurementNotReached when none of the
+    failed requests found a connection, else RuntimeError."""
+    record = _new_record(row)
     method = (row.get("p_method") or "").lower()
     if "ifsar" in method or "lidar" not in method:
         record["reason"] = f"not lidar ({row.get('p_method') or 'no method'})"
@@ -509,6 +572,7 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
     # review's F5: such a survey was measured again at every answer read)
     deterministic = (rio.errors.CRSError, ValueError, pyproj.exceptions.ProjError)
     failed: List[str] = []  # requests that failed: a record made without them is not written (raised below)
+    connected = []  # per failed request: whether a connection was made (net.connect_failed tells it apart)
     with _Files(cache_dir) as opened:
         # the headers of every sampled file (the pixel and the CRS that count are those of all of them), then the
         # windows until one decides
@@ -522,6 +586,7 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
             except failures as e:
                 files[url] = {"error": cache.clean_error(e)[:200]}
                 failed.append(files[url]["error"])
+                connected.append(not (isinstance(e, net.Unreachable) or net.connect_failed(e)))
         units = _distinct_units(f["unit"] for f in files.values() if not f.get("error") and f.get("unit"))
         windows: Dict[str, List] = {}
         for k, i in enumerate(picks):
@@ -543,6 +608,7 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
             except failures as e:
                 verdict = {"file": url.rsplit("/", 1)[-1], "verdict": "not read", "error": cache.clean_error(e)[:200]}
                 failed.append(verdict["error"])
+                connected.append(not (isinstance(e, net.Unreachable) or net.connect_failed(e)))
             record["windows"].append(verdict)
             if verdict.get("verdict") in ("metre", "foot"):
                 break
@@ -557,6 +623,8 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
         return record
     if failed and decided is None and len(units) <= 1:
         # never a survey left out for good because of a request that failed: no record, made again next time
+        if not any(connected):  # no connection at all: this machine's network (not counted: survey_record)
+            raise MeasurementNotReached(f"{len(failed)} requests failed, no connection ({failed[0]})")
         raise RuntimeError(f"{len(failed)} requests failed ({failed[0]})")
     good = [f for f in files.values() if not f.get("error")]
     if not good:

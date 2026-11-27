@@ -164,10 +164,20 @@ guard, fix round 3): the foot and the US survey foot (2e-6 apart) are one unit, 
 rounded 0.3048006, so a survey mixing State Plane CRSs in "ft" and in "ftUS" is read as before round 2 (its height
 factor is measured, and every file is placed by its own CRS).
 
-**A survey whose measurement failed.** Its failure is kept for a day (`<work unit>.failed.json` beside the records)
-and it is not measured again within it. During that day an answer naming it counts as failed, as an index that
-cannot be asked (`tnm.SurveyNotRead`): a search uses the cached blocks, `cache update` fails the tile and writes
-nothing (not its answer, not a block without that survey, no prune), so the tile is still due the next day.
+**A survey whose measurement failed.** Its failure is kept for a day (`<work unit>.failed.json` beside the records,
+with the count of failed measurements in a row) and it is not measured again within it. During that day an answer
+naming it counts as failed, as an index that cannot be asked (`tnm.SurveyNotRead`): a search uses the cached blocks,
+`cache update` fails the tile and writes nothing (not its answer, not a block without that survey, no prune), so the
+tile is still due the next day. **After the third failed measurement in a row** (each a day after the one before, no
+success between; the user's decision of 2026-11-27, "Wait 3 days, then skip it") the survey gets a "not read" record
+("could not be measured on 3 days, last: <the error>; measured again from <date>"): from then on its answers are read
+without it, as for any survey not read (the tile's other surveys are read, the survey is named once per run,
+`cache update` works again and makes the blocks under it from what is left). 28 days later (the OPR answers'
+`update_ttl_days`, one constant: `oprsurveys.RECORD_SKIP_DAYS`) the first answer read measures it once more: a
+success writes its record (its items return, the blocks under it get new keys and are read again), a failure skips
+it another 28 days at once. A measurement none of whose failed requests found a connection (this machine's network:
+the survey's files share their host with WESM and the reference DEM; `MeasurementNotReached`) is kept for the day but
+not counted.
 
 **A block's files** are those listed in the index tiles its square grown by 5 m meets, whose box projected into the
 zone meets that square: one rule for a search, for every kind of grid, and for `cache update`, which checks every
