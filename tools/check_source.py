@@ -24,7 +24,8 @@ layer's own path into the cache of --data-dir:
    against the files after its geoid's correction, as it caches them; a member of a remote ZIP
    (ZipMemberTiles, PackageTiles) read again by Range and opened by GDAL, with the layer's floor rule applied, in
    the tile's own CRS when it names one; a ".lem" sheet by the check's own parser, placed by its CSV header).
-   n/a for WCS tiles and local files. Both sides as the provider gave them: a floor or a height offset applied where the tiles are read onto the grid (Layer.floor_of,
+   n/a for WCS tiles and local files. Both sides as the provider gave them: a floor or a height offset applied
+   where the tiles are read onto the grid (Layer.floor_of,
    Layer.height_offset) is on neither.
 4. alignment: the cached tiles' pixel edges against Source.grid_origin, their pixel size and CRS.
 5. precision: the share of whole-metre and whole-centimetre heights; WARN above 90% whole metres.

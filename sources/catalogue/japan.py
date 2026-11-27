@@ -476,8 +476,9 @@ def ym_source(surface: str, nmpt: Optional[S3SheetSets] = None) -> Source:
 # -2020-1-, -2020-2-, -2021-, -2022- and -2024-pointcloud, the prefecture's デジタル戦略本部室): airborne lidar for its
 # forest resources (4 points/m² or more), the forests surveyed in parts from 2019 to 2024 (令和元年度-令和6年度); the
 # records' `quality`: no data were taken over towns and harbours without forest, nor over national forests and the
-# areas of military bases (yet central Yokohama has data: 95.4 % of a 300 m circle at its station, 2026-11-27). Its 0.5 m ground grid (「グリッドデータ（メッシュ形式）」) is one ZIP per quadrant sheet of zone
-# IX (1000 x 750 m, EPSG:6677) in AIGID's bucket kanagawa-pointcloud (AWS Open Data) at
+# areas of military bases (yet central Yokohama has data: 95.4 % of a 300 m circle at its station, 2026-11-27). Its
+# 0.5 m ground grid (「グリッドデータ（メッシュ形式）」) is one ZIP per quadrant sheet of zone IX (1000 x 750 m, EPSG:6677)
+# in AIGID's bucket kanagawa-pointcloud (AWS Open Data) at
 # <year>/<nn>/LP/Grid/MESH/09/<1/50000 letters>/<1/5000 digits>/<sheet>.zip: a `.lem` member (_lem_grid: 1 500 rows of
 # 2 000 heights in 0.1 m; -9999 no ground: the water of the sea, of lakes and rivers and an unexplained block at
 # Owakudani; -1111 outside the survey; heights below 0 m are real, down to -0.5 m at Jogashima) and a `.csv` header
@@ -550,8 +551,9 @@ KG_DTM = S3SheetSets("Kanagawa point cloud grid 0.5 m (terrain)", KG_BUCKET, r"\
 # Offline boxes (south, north, west, east): made as Yamanashi's, bands of 0.05 degrees cut into columns of 0.01
 # degree, a cell kept when a listed sheet's box meets it (a sheet is 1 km wide: a centre leaves every tenth column
 # empty) and Kanagawa's land (the coverage map's outlines, Natural Earth's admin-1) is at least each neighbour's there,
-# runs of kept cells a box (the listing of 2026-11-27). They hold 2 277 of Kanagawa's 2 422 km² (towns without a
-# sheet stay out: Fujisawa, Chigasaki, Kawasaki's and Yokohama's centres) against 50 km² of the neighbours' land
+# runs of kept cells a box (the listing of 2026-11-27). They hold 2 277 of Kanagawa's 2 422 km² (most of the rest
+# on Tokyo Bay's coast of Kawasaki and Yokohama, 55 km², where no sheet is listed, and in cells along the borders
+# its neighbours' land wins: Machida's side 18 km², Lake Yamanaka's south 18 km²) against 50 km² of the neighbours' land
 # (Tokyo 30, Yamanashi 11, Shizuoka 9). Tokyo's and Shizuoka's boxes hold some of Kanagawa's land and Yamanashi's
 # 13 km² of it: `kanagawa` comes first in SOURCES. KG_BORDER_BOXES, the whole bands of the sheets, hold the rest along
 # the borders (the neighbours' gap filling only), two of them grown east over Kawasaki's coast to 139.80 (no sheet
