@@ -1046,6 +1046,23 @@
    "survey": "2019–2025",
    "trees": "no"
   },
+  "jp-24": {
+   "added": "2026-11-27",
+   "level": 1,
+   "notes": [
+    {
+     "code": "no_trees"
+    }
+   ],
+   "partial": true,
+   "provider": "Forestry Agency",
+   "res": [
+    1
+   ],
+   "source": "mie",
+   "survey": "2013–2023",
+   "trees": "no"
+  },
   "li": {
    "added": "2026-10-26",
    "level": 1,
@@ -1531,7 +1548,8 @@
    "jp-13",
    "jp-14",
    "jp-19",
-   "jp-22"
+   "jp-22",
+   "jp-24"
   ],
   "pt": [
    "pt-30",
