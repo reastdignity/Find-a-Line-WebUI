@@ -23,8 +23,8 @@ layer's own path into the cache of --data-dir:
    data (blocks: against the newest file with data there; a layer of heights above the ellipsoid
    against the files after its geoid's correction, as it caches them; a member of a remote ZIP
    (ZipMemberTiles, PackageTiles) read again by Range and opened by GDAL, with the layer's floor rule applied, in
-   the tile's own CRS when it names one). n/a for WCS tiles and local files. Both sides as the provider gave them:
-   a floor or a height offset applied where the tiles are read onto the grid (Layer.floor_of,
+   the tile's own CRS when it names one; a ".lem" sheet by the check's own parser, placed by its CSV header).
+   n/a for WCS tiles and local files. Both sides as the provider gave them: a floor or a height offset applied where the tiles are read onto the grid (Layer.floor_of,
    Layer.height_offset) is on neither.
 4. alignment: the cached tiles' pixel edges against Source.grid_origin, their pixel size and CRS.
 5. precision: the share of whole-metre and whole-centimetre heights; WARN above 90% whole metres.
@@ -280,6 +280,35 @@ def _read_zip(layer: src.ZippedTiles, url: str, profile: Dict) -> np.ndarray:
     return values
 
 
+def _read_lem(url: str, profile: Dict) -> np.ndarray:
+    """A sheet ZIP of fixed-width ".lem" heights (Kanagawa's MESH grids) by the check's own rules, not the layer's
+    parser (sources.readers.sheetfile._lem_grid) nor its sheet code: the place from the ZIP's cp932 CSV header (the
+    corners in cm, X northward, Y eastward; the counts and the spacing), each line split into 5-character integers
+    after its 10-character record number, -9999 and -1111 as no data, 0.1 m; placed on the cached tile's pixels."""
+    from rasterio.transform import Affine
+    from rasterio.warp import reproject
+    response = src.net._get(url, binary_types=("zip", "octet"))
+    if response is None:
+        raise RuntimeError(f"{cache.clean_url(url)}: not found")
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        names = archive.namelist()
+        lem = next(n for n in names if n.lower().endswith(".lem"))
+        header = dict(line.split(",", 1) for line in archive.read(next(n for n in names if n.lower().endswith(".csv")))
+                      .decode("cp932").splitlines() if "," in line)
+        lines = archive.read(lem).decode("ascii").splitlines()
+    columns, rows = int(header["東西方向の点数"]), int(header["南北方向の点数"])
+    step = float(header["東西方向のデータ間隔"])
+    left, top = int(header["区画左下Y座標"]) / 100, int(header["区画右上X座標"]) / 100
+    codes = np.array([[int(line[10 + 5 * k:15 + 5 * k]) for k in range(columns)] for line in lines[:rows]],
+                     dtype=np.float64)
+    heights = np.where((codes == -9999) | (codes == -1111), np.nan, codes / 10).astype(np.float32)
+    values = np.full((profile["height"], profile["width"]), np.nan, dtype=np.float32)
+    reproject(heights, values, src_transform=Affine(step, 0, left, 0, -step, top),
+                            src_crs=profile["crs"], dst_transform=profile["transform"], dst_crs=profile["crs"],
+                            src_nodata=np.nan, dst_nodata=np.nan, resampling=Resampling.nearest)
+    return values
+
+
 def _read_xyz(url: str, profile: Dict) -> np.ndarray:
     """A plain XYZ file of a GeoJsonTiles layer read by GDAL's XYZ driver (not the layer's own parser) on the
     pixels of a cached tile; its server needs net.verify (an incomplete TLS chain), so it is downloaded by
@@ -497,6 +526,8 @@ def check_files(layer, grid, cache_dir, samples: int) -> Check:
                     source = _read_member(layer, tile, profile)
                 elif isinstance(layer, src.InegiSheets):
                     source = _read_grid(layer, url, tile, profile)
+                elif getattr(layer, "members", None) == r"\.lem$":
+                    source = _read_lem(url, profile)
                 elif getattr(getattr(layer, "reader", None), "ranged", False) and url.startswith("http"):
                     source = _read_ranged(url, profile, resampling, cache_dir)
                 else:

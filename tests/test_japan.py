@@ -1383,8 +1383,8 @@ def test_yamanashi_catalogue_entry():
     assert japan.YM_DTM.credit is japan.YM_DSM.credit is japan.YM_CREDIT
     assert (japan.YM_DTM.bytes_per_tile(), japan.YM_DSM.bytes_per_tile()) == (0.95e6, 1.33e6)
     assert src.net.HOST_SLOTS_OF["japan-pointcloud.s3.ap-northeast-1.amazonaws.com"] == 2
-    assert source.neighbours == ("tokyo", "shizuoka")
-    assert src.SOURCES["tokyo"].neighbours == ("yamanashi",) and src.SOURCES["shizuoka"].neighbours == ("yamanashi",)
+    assert source.neighbours == ("tokyo", "shizuoka", "kanagawa")
+    assert src.SOURCES["tokyo"].neighbours == src.SOURCES["shizuoka"].neighbours == ("yamanashi", "kanagawa")
 
 
 def test_yamanashi_offline_boxes():
@@ -1420,13 +1420,13 @@ def test_yamanashi_offline_boxes():
         assert offline(lat, lon) == "jp-19", (lat, lon)
     # The neighbours' land next to Yamanashi's boxes (0.3-0.5 km outside them, at least 0.3 km inside the neighbour by
     # Natural Earth's admin-1 1:10m outlines, 2026-11-26): the cells its land did not win; a box grown over them takes
-    # them. Tokyo's and Shizuoka's keep their own boxes; Nagano's, Saitama's and Kanagawa's have none (Kanagawa's at
-    # Lake Yamanaka's south lies in a Shizuoka box, as before Yamanashi)
+    # them. Tokyo's, Shizuoka's and Kanagawa's (since 2026-11-27) keep their own boxes; Nagano's and Saitama's have
+    # none (Kanagawa's at Lake Yamanaka's south lies in a Shizuoka box, as before Yamanashi)
     for lat, lon, code in ((35.802, 138.972, "jp-13"), (35.676, 139.084, "jp-13"), (35.728, 139.004, "jp-13"),
                            (35.548, 138.228, "jp-22"), (35.348, 138.522, "jp-22"), (35.402, 138.228, "jp-22"),
                            (35.852, 138.198, None), (35.952, 138.328, None), (35.802, 138.178, None),  # Nagano
                            (35.854, 138.814, None), (35.854, 138.864, None), (35.904, 138.718, None),  # Saitama
-                           (35.548, 139.112, None), (35.398, 138.922, "jp-22"), (35.598, 139.122, None)):  # Kanagawa
+                           (35.548, 139.112, "jp-14"), (35.398, 138.922, "jp-22"), (35.598, 139.122, "jp-14")):  # Kanagawa
         assert offline(lat, lon) == code, (lat, lon, offline(lat, lon))
 
 
@@ -1621,5 +1621,294 @@ def test_yamanashi_gap_filled_from_tokyo_across_zones(tokyo, http_server, tmp_pa
         assert counts[0][1] == int(joined.sum()) > 0.5 * 400 * 300  # most of the gap under the sheets served
         assert np.allclose(result[joined], 120.0, atol=0.006) and np.allclose(result[:, :400], 100.0)
         assert not joined[:, :400].any() and np.isnan(result[:, 400:][~joined[:, 400:]]).all()
+    finally:
+        src.mosaic.used_data.clear()
+
+
+# --- Kanagawa ---------------------------------------------------------------------------------------------------------
+KG_RECORDED = os.path.join(HERE, "data", "recorded", "kanagawa")
+
+
+def _kg_key(code, year=2024, sub="01", kind="MESH"):
+    return f"{year}/{sub}/LP/Grid/{kind}/09/{code[2:4]}/{code[4:6]}/{code}.zip"
+
+
+def _kg_recorded(code):
+    with open(os.path.join(KG_RECORDED, f"{code}.zip"), "rb") as f:
+        return f.read()
+
+
+_LEM_ROWS = {}
+
+
+def _lem_text(codes) -> bytes:
+    """A .lem body as the publisher writes it (CRLF, a 10-character record number, 5-character integers in 0.1 m),
+    from one int code per pixel (rows north to south); each distinct row is formatted once."""
+    lines = []
+    for k, row in enumerate(np.asarray(codes)):
+        key = row.tobytes()
+        if key not in _LEM_ROWS:
+            _LEM_ROWS[key] = "".join(f"{v:5d}" for v in row.tolist())
+        lines.append(f"{k + 1:10d}{_LEM_ROWS[key]}")
+    return ("\r\n".join(lines) + "\r\n").encode("ascii")
+
+
+def _lem_zip(code, codes) -> bytes:
+    """A MESH sheet's ZIP: <code>_0.5g.lem and a cp932 header <code>_0.5g.csv (never read)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(f"{code.lower()}_0.5g.csv", "測量年,2024\r\n東西方向の点数,2000\r\n".encode("cp932"))
+        z.writestr(f"{code.lower()}_0.5g.lem", _lem_text(codes))
+    return buffer.getvalue()
+
+
+def _kg_codes(value, holes=None):
+    """1500 x 2000 codes of one height (0.1 m), -1111 on the rows `holes` (a slice)."""
+    codes = np.full((1500, 2000), value, dtype=np.int64)
+    if holes is not None:
+        codes[holes] = -1111
+    return codes
+
+
+@pytest.fixture
+def kanagawa(http_server, monkeypatch):
+    """The catalogue's Kanagawa layer on the local server."""
+    layer = japan.KG_DTM
+    monkeypatch.setattr(layer, "bucket", http_server.base)
+    monkeypatch.setattr(layer.index.listing, "url", http_server.base)
+    layer.index._listed.clear()
+    monkeypatch.setattr(src.net, "_sleep", lambda attempt: None)
+    return layer
+
+
+def _kg_grid(code, margin=1.0):
+    left, bottom, right, top = japan.KG_DTM.levels["q"].edges(japan.jp_quad_cell(9, code))
+    return make_grid((left + margin, bottom + margin, right - margin, top - margin), 0.5, japan.KG_CRS)
+
+
+def test_kanagawa_keys_and_prefixes():
+    """The catalogue's key parser takes the MESH sheets of KG_FOLDERS only (the quadrant sheets of zone IX: 09NC1222
+    is x -69 000..-68 000, y -93 750..-93 000), never 2022/02 (the 1 m grid), 2019/02, the CSV variant, the DSM or a
+    year set by hand later; a box asks one prefix per subfolder and 1/50000 sheet, none for another year."""
+    cell = japan.jp_quad_cell(9, "09NC1222")
+    assert cell == (-69, -125) and japan.KG_LEVELS["q"].edges(cell) == (-69_000, -93_750, -68_000, -93_000)
+    assert japan.jp_quad_sheet(9, *cell) == "09NC1222" and japan.jp_quad_cell(9, "09NC1225") is None
+    for year, subs in japan.KG_FOLDERS.items():
+        for sub in subs:
+            assert japan.kg_key(_kg_key("09NC1222", year, sub)) == (year, "q", cell)
+    assert list(japan.KG_FOLDERS) == [2024, 2022, 2021, 2020, 2019] and japan.KG_FOLDERS[2020] == ("02", "01")
+    for key in (_kg_key("09NC1222", 2022, "02"), _kg_key("09NC1222", 2019, "02"), _kg_key("09NC1222", 2026),
+                _kg_key("09NC1222", kind="CSV"), "2021/01/LP/DSM/TXT/09/LD/75/09LD7541.zip",
+                _kg_key("09NC1222").replace("/12/09NC", "/13/09NC"), _kg_key("08NC1222"),
+                _kg_key("09NC1222").replace(".zip", "_2.zip")):
+        assert japan.kg_key(key) is None, key
+    assert japan.kg_key(_kg_key("09LD7541", 2022)) == (2022, "q", japan.jp_quad_cell(9, "09LD7541"))
+    box = (-69_000, -93_750, -68_000, -93_000)
+    assert japan.kg_prefixes("2020/", box) == ["2020/02/LP/Grid/MESH/09/NC/", "2020/01/LP/Grid/MESH/09/NC/"]
+    assert japan.kg_prefixes("2024/", (-81_000, -93_750, -79_000, -93_000)) == \
+        ["2024/01/LP/Grid/MESH/09/NB/", "2024/01/LP/Grid/MESH/09/NC/"]
+    assert japan.kg_prefixes("2023/", box) == [] and japan.kg_prefixes("doc/", box) == []
+
+
+def test_lem_grid():
+    """The .lem parser (sheetfile._lem_grid): heights in 0.1 m, rows north to south; -9999 and -1111 no data, a height
+    below 0 m real, a five-digit height filling its field; CRLF or LF; a short line, a field that is no integer, a
+    missing row or a record out of order is an error."""
+    from sources.readers.sheetfile import _lem_grid
+    codes = np.array([[55, -9999, -1111, -5], [10927, 0, -1, 7]])
+    text = _lem_text(codes)
+    assert text.splitlines()[0] == b"         1   55-9999-1111   -5"
+    for body in (text, text.replace(b"\r\n", b"\n"), text.rstrip(b"\r\n")):
+        heights = _lem_grid(body, (2, 4))
+        assert heights.dtype == np.float32
+        assert np.array_equal(np.isnan(heights), [[False, True, True, False], [False, False, False, False]])
+        assert np.allclose(heights[~np.isnan(heights)], [5.5, -0.5, 1092.7, 0.0, -0.1, 0.7])
+    first, second = text.split(b"\r\n")[:2]
+    for broken, match in ((first + b"\r\n" + second[:-1], "line 2 has 29 characters, 30 expected"),
+                          (first + b"\r\n" + second.replace(b"    0", b"  0 0"), "not an integer"),
+                          (first + b"\r\n" + second.replace(b"    0", b"   0-"), "not an integer"),
+                          (first + b"\r\n" + second.replace(b"    0", b"     "), "not an integer"),
+                          (first + b"\r\n" + second.replace(b"    0", b"    x"), "not an integer"),
+                          (first, "1 lines, 2 expected"),
+                          (second + b"\r\n" + first, "line 1 holds record 2")):
+        with pytest.raises(RuntimeError, match=match):
+            _lem_grid(broken, (2, 4))
+
+
+@pytest.mark.parametrize("code, year, valid", [("09MC9132", 2024, 330), ("09MD5023", 2021, 0)])
+def test_kanagawa_recorded_sheets(kanagawa, http_server, tmp_path, code, year, valid):
+    """The publisher's sheets (recorded 2026-11-27): mid Lake Ashi (-9999 but 330 cells at 725 m) is composed on its
+    box (2000 x 1500 px of 0.5 m in EPSG:6677) with the .lem's heights; a sheet without a valid cell (-1111 and
+    -9999 only) is recorded as without data, never an error and never asked again; the cp932 header is not read."""
+    from sources.readers.sheetfile import _lem_grid
+    data = _kg_recorded(code)
+    _bucket(http_server, {_kg_key(code, year): data})
+    cache_dir = str(tmp_path)
+    grid = _kg_grid(code)
+    _search(kanagawa, grid, cache_dir)
+    (sheet,) = kanagawa.tiles(grid)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        heights = _lem_grid(z.read(f"{code.lower()}_0.5g.lem"), (1500, 2000))
+    assert np.count_nonzero(~np.isnan(heights)) == valid
+    path = kanagawa.tile_path(cache_dir, sheet)
+    if valid:
+        assert path.replace(os.sep, "/").split("/kanagawa/grid-mesh/q/")[1].startswith(
+            f"{code[2:4]}/{code[4:6]}/{year}_{code}_")
+        left, bottom, right, top = japan.KG_LEVELS["q"].edges(japan.jp_quad_cell(9, code))
+        with rio.open(path) as tile:
+            values = tile.read(1)
+            assert tile.crs.to_epsg() == 6677 and tile.shape == (1500, 2000)
+            assert tile.transform.almost_equals(from_origin(left, top, 0.5, 0.5))
+        assert np.array_equal(np.isnan(values), np.isnan(heights))
+        assert np.allclose(values, heights, atol=0.006, equal_nan=True)
+        assert 725.0 <= np.nanmin(values) and np.nanmax(values) <= 725.31
+        assert kanagawa.used(grid, cache_dir)["credit"]["data"] == japan.KG_CREDIT.data
+    else:
+        assert not os.path.exists(path) and not cache.due(cache_dir, path)  # recorded: no data
+        assert kanagawa.files(grid, cache_dir) == []
+    _search(kanagawa, grid, cache_dir)
+    assert _zips(http_server) == 1  # the second search asks nothing for the sheet, with or without data
+
+
+def test_kanagawa_folders_newest_first(kanagawa, http_server, tmp_path):
+    """09NC1222 in 2024 with a hole (rows 0-99 outside its survey) and in 2019 (whole): 2024 first, 2019 only for the
+    hole; 09NC1224 in 2024 whole: 2019 never downloaded; 09NC1311 in 2021 (rows 0-9 only), 2020/02 (whole) and 2020/01
+    (rows 0-19): 2021 first, then within 2020 the fuller (2020/02) fills and 2020/01 gives nothing; 2022/02's 1 m grid
+    is never listed. A sheet not listed (09NC1313) is never asked; the estimate counts each sheet's newest files."""
+    a, b, c = "09NC1222", "09NC1224", "09NC1311"
+    objects = {
+        _kg_key(a, 2024): _lem_zip(a, _kg_codes(2024, slice(0, 100))),
+        _kg_key(a, 2019): _lem_zip(a, _kg_codes(2019)),
+        _kg_key(b, 2024): _lem_zip(b, _kg_codes(3024)),
+        _kg_key(b, 2019): _lem_zip(b, _kg_codes(3019)),
+        _kg_key(c, 2021): _lem_zip(c, _kg_codes(4021, slice(10, None))),
+        _kg_key(c, 2020, "01"): _lem_zip(c, _kg_codes(4201, slice(20, None))),
+        _kg_key(c, 2020, "02"): _lem_zip(c, _kg_codes(4202)),
+        _kg_key(c, 2022, "02"): b"the 1 m grid",
+    }
+    _bucket(http_server, objects)
+    ia, ja = japan.jp_quad_cell(9, a)
+    assert japan.jp_quad_cell(9, b) == (ia, ja - 1) and japan.jp_quad_cell(9, c) == (ia + 1, ja)
+    grid = make_grid((ia * 1000 + 1, (ja - 1) * 750 + 1, (ia + 2) * 1000 - 1, (ja + 1) * 750 - 1), 1.0, japan.KG_CRS)
+    cache_dir = str(tmp_path)
+    tiles, todo, mb = kanagawa.estimate(grid, cache_dir, None)
+    newest = len(objects[_kg_key(a, 2024)]) + len(objects[_kg_key(b, 2024)]) + len(objects[_kg_key(c, 2021)])
+    assert tiles == todo == 3 and mb == pytest.approx(newest / 1e6)
+    _search(kanagawa, grid, cache_dir)
+    by_code = {os.path.basename(p).split("_")[1]: p for p in kanagawa.files(grid, cache_dir)}
+    assert sorted(by_code) == [a, b, c]
+    with rio.open(by_code[a]) as tile:
+        values = tile.read(1)
+    assert np.allclose(values[:100], 201.9, atol=0.006) and np.allclose(values[100:], 202.4, atol=0.006)
+    with rio.open(by_code[b]) as tile:
+        assert np.allclose(tile.read(1), 302.4, atol=0.006)
+    with rio.open(by_code[c]) as tile:
+        values = tile.read(1)
+    assert np.allclose(values[:10], 402.1, atol=0.006) and np.allclose(values[10:], 420.2, atol=0.006)
+    assert [(n.split("@")[0], y, p) for n, y, p in gave_pixels(by_code[c])] == \
+        [("2021_09NC1311", 2021, 10 * 2000), ("2020_09NC1311", 2020, 1490 * 2000)]
+    asked = {r.path.lstrip("/") for r in http_server.requests() if r.path.endswith(".zip")}
+    assert asked == {_kg_key(a, 2024), _kg_key(a, 2019), _kg_key(b, 2024), _kg_key(c, 2021), _kg_key(c, 2020, "01"),
+                     _kg_key(c, 2020, "02")}
+    prefixes = {dict(r.query).get("prefix") for r in http_server.requests() if r.path == "/"}
+    assert all(p == "" or p.startswith(("2024/01/LP/Grid/MESH/09/", "2022/01/", "2021/01/", "2020/02/", "2020/01/",
+                                        "2019/01/")) for p in prefixes)
+    assert kanagawa.used(grid, cache_dir)["survey_years"] == [2019, 2024]
+
+
+def test_kanagawa_catalogue_entry():
+    """The catalogue's own settings: region jp-14, zone IX, the MESH grid's .lem members of kanagawa-pointcloud, two
+    connections at once, the credit with the records' line, no surface model; neighbours on both sides (at most six
+    each, the country layer's most)."""
+    source = src.SOURCES["kanagawa"]
+    assert source.regions == ("jp-14",) and source.countries == ("jp",) and source.crs == "EPSG:6677"
+    assert source.nmt is japan.KG_DTM and source.nmpt is None and source.credits == (japan.KG_CREDIT,)
+    assert japan.KG_DTM.bucket == japan.KG_DTM.index.listing.url == \
+        "https://kanagawa-pointcloud.s3.ap-northeast-1.amazonaws.com"
+    assert japan.KG_DTM.folders_pattern == r"\d{4}/" and japan.KG_DTM.prefixes is japan.kg_prefixes
+    assert japan.KG_DTM.parse is japan.kg_key and japan.KG_DTM.members == r"\.lem$"
+    assert japan.KG_DTM.reader.sheet.members == r"\.lem$" and japan.KG_DTM.reader.sheet.listed
+    assert set(japan.KG_DTM.levels) == {"q"} and japan.KG_DTM.levels["q"].cell == japan.SHEET_QUAD
+    assert (japan.KG_DTM.folder, japan.KG_DTM.index.prefix, japan.KG_DTM.index.top) == \
+        ("kanagawa/grid-mesh", "grid-mesh", "kanagawa")
+    assert japan.KG_DTM.native_res == 0.5 and japan.KG_DTM.bytes_per_tile() == 1.72e6
+    assert japan.KG_DTM.credit is japan.KG_CREDIT and not japan.KG_DTM.credits_by_pixels
+    assert "データ提供：（神奈川県環境農政局緑政部森林再生課）" in japan.KG_CREDIT.attribution
+    assert japan.KG_CREDIT.licence == "CC BY 4.0" and japan.KG_RECORDS in japan.KG_CREDIT.notice
+    assert src.net.HOST_SLOTS_OF["kanagawa-pointcloud.s3.ap-northeast-1.amazonaws.com"] == 2
+    assert source.neighbours == ("tokyo", "shizuoka", "yamanashi")
+    for other in source.neighbours:
+        assert "kanagawa" in src.SOURCES[other].neighbours, other
+    assert all(len(s.neighbours) <= 6 for s in src.SOURCES.values())
+    assert source.sample == (35.1317, 139.6232) and source.border_boxes == japan.KG_BORDER_BOXES
+    assert src.SOURCES["tokyo"].border_boxes == japan.TK_BORDER_BOXES and len(japan.TK_BORDER_BOXES) == 2
+
+
+def test_kanagawa_offline_boxes():
+    """Kanagawa's offline boxes (region jp-14) come first among the Japanese sources (Tokyo's and Shizuoka's boxes
+    hold some of its land, Yamanashi's 13 km² of it) and keep off the neighbours' land: of the coverage map's outlines
+    they hold most of jp-14 and little of jp-13, jp-19 and jp-22; Kanagawa's places choose jp-14 offline and one
+    point on each neighbour's side next to its boxes keeps its own choice."""
+    import json
+    from shapely.geometry import box, shape
+    from shapely.ops import unary_union
+    from sources import choose
+    source = src.SOURCES["kanagawa"]
+    assert all(region == "jp-14" for region, _ in source.offline) and source.offline == japan.KG_BOXES
+    order = list(src.SOURCES)
+    assert order.index("kanagawa") < order.index("yamanashi") < order.index("tokyo") < order.index("shizuoka")
+    with open(os.path.join(os.path.dirname(HERE), "viewer", "src", "coverage", "shapes.json"), encoding="utf-8") as f:
+        outlines = {x["properties"]["id"]: shape(x["geometry"]) for x in json.load(f)["features"]
+                    if x["properties"]["id"] in ("jp-13", "jp-14", "jp-19", "jp-22")}
+    ours = unary_union([box(w, s, e, n) for _, (s, n, w, e) in source.offline])
+    km2 = {k: g.intersection(ours).area * 111.32 ** 2 * math.cos(math.radians(35.3)) for k, g in outlines.items()}
+    # measured 2026-11-27 (the boxes of the cells): a box grown or moved by a cell (about 5 km²) changes one of them
+    assert km2 == {"jp-14": pytest.approx(2280.37, abs=1.0), "jp-13": pytest.approx(29.63, abs=1.0),
+                   "jp-19": pytest.approx(10.72, abs=1.0), "jp-22": pytest.approx(9.32, abs=1.0)}, km2
+
+    def offline(lat, lon):
+        return next((region for region, (s, n, w, e) in choose.OFFLINE_BOXES if s <= lat <= n and w <= lon <= e),
+                    None)
+    # Makuiwa, Tanzawa (Hirugatake), Jogashima, Sagamiko, Yokohama's Kanazawa, Machida's south-east edge (Kanagawa's
+    # land inside Tokyo's box (35.48, 35.55, 139.42, 139.86))
+    for lat, lon in ((35.1532, 139.0856), (35.4605, 139.1595), (35.1340, 139.6200), (35.6120, 139.1800),
+                     (35.3400, 139.6200), (35.5200, 139.5000)):
+        assert offline(lat, lon) == "jp-14", (lat, lon)
+    # the neighbours' side next to Kanagawa's boxes: Tokyo (Machida, Hachioji), Yamanashi (Doshi), Shizuoka (Atami)
+    for lat, lon, code in ((35.5700, 139.4300, "jp-13"), (35.6600, 139.3000, "jp-13"),
+                           (35.4800, 138.9500, "jp-19"), (35.0950, 139.0700, "jp-22")):
+        assert offline(lat, lon) == code, (lat, lon, offline(lat, lon))
+
+
+def test_tokyo_gap_filled_from_kanagawa_as_a_seam(kanagawa, http_server, tmp_path):
+    """The neighbour fill of the catalogue's new pair: a Tokyo grid (zone IX) by the Kanagawa border at Machida,
+    two quadrant sheets wide, with no data in its eastern half gets Kanagawa's sheet there (its listing and its .lem
+    on the local bucket), counted as Kanagawa's and kept in the joined mask (a seam), never filled; its own data
+    stay."""
+    from rasterio.warp import transform
+    from shapely.geometry import box
+    assert "kanagawa" in src.SOURCES["tokyo"].neighbours and "tokyo" in src.SOURCES["kanagawa"].neighbours
+    xs, ys = transform("EPSG:4326", japan.KG_CRS, [139.40], [35.53])
+    i, j = int(xs[0] // 1000), int(ys[0] // 750)
+    grid = make_grid((i * 1000, j * 750, (i + 2) * 1000, (j + 1) * 750), 1.0, japan.KG_CRS)
+    grid.area_shape = box(*grid.bounds)
+    elevation = np.full((grid.height, grid.width), 100.0, np.float32)
+    elevation[:, grid.width // 2:] = np.nan
+    path = str(tmp_path / "nmt.npy")
+    np.save(path, elevation)
+    code = japan.jp_quad_sheet(9, i + 1, j)
+    _bucket(http_server, {_kg_key(code, 2020, "02"): _lem_zip(code, _kg_codes(1200))})
+    src.mosaic.used_data.clear()
+    try:
+        out = str(tmp_path / "joined.npy")
+        joined_path, counts = src.filling.fill_from_neighbours(path, None, grid, [src.SOURCES["kanagawa"]],
+                                                               str(tmp_path / "cache"), out)
+        result = np.load(path)
+        assert joined_path == out and [(s.id, n) for s, n in counts] == [("kanagawa", 1000 * 750)]
+        assert np.allclose(result[:, 1000:], 120.0, atol=0.006) and np.allclose(result[:, :1000], 100.0)
+        joined = np.load(out)
+        assert joined[:, 1000:].all() and not joined[:, :1000].any()
+        assert any(u.get("credit", {}).get("data") == japan.KG_CREDIT.data for u in src.mosaic.used_data)
+        assert not np.isnan(result).any()
     finally:
         src.mosaic.used_data.clear()

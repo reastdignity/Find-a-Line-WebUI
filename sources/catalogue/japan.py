@@ -1,6 +1,7 @@
-"""Japan: three prefectures' 0.5 m lidar grids, one ZIP per small map sheet of the plane rectangular grid: Tokyo's
-(the Tokyo Digital Twin's point cloud grids, GeoTIFF), Shizuoka's (VIRTUAL SHIZUOKA's LP grids, text) and
-Yamanashi's (its point cloud grids, GeoTIFF: terrain and a surface model)."""
+"""Japan: four prefectures' 0.5 m lidar grids, one ZIP per small map sheet of the plane rectangular grid: Tokyo's
+(the Tokyo Digital Twin's point cloud grids, GeoTIFF), Shizuoka's (VIRTUAL SHIZUOKA's LP grids, text), Yamanashi's
+(its point cloud grids, GeoTIFF: terrain and a surface model) and Kanagawa's (its point cloud data's MESH grids,
+fixed-width .lem text)."""
 
 import os
 import re
@@ -212,8 +213,9 @@ TK_ISLAND_BOXES = (
     (33.75, 34.15, 139.04, 139.65), (32.40, 33.20, 139.60, 139.90))
 TK_BOXES = tuple(("jp-13", box) for box in TK_MAINLAND_BOXES + TK_ISLAND_BOXES)
 # Tokyo's land along Yamanashi's border west of those boxes (they keep off Yamanashi's land), for Yamanashi's gap
-# filling only (tools/border_study.py boxes: 94 % without it, 2026-11-26)
-TK_BORDER_BOXES = ((35.60, 35.92, 138.90, 139.20),)
+# filling only (tools/border_study.py boxes: 94 % without it, 2026-11-26), and along Kanagawa's border south of
+# Hachioji and west of Machida (94 % without it, 2026-11-27)
+TK_BORDER_BOXES = ((35.60, 35.92, 138.90, 139.20), (35.55, 35.60, 139.22, 139.35))
 
 
 # --- Shizuoka ---------------------------------------------------------------------------------------------------
@@ -446,6 +448,7 @@ YM_BORDER_BOXES = (
     (35.75, 35.80, 138.17, 139.01), (35.80, 35.85, 138.18, 138.98), (35.85, 35.90, 138.21, 138.96),
     (35.90, 35.95, 138.31, 138.79), (35.95, 36.00, 138.34, 138.45))
 
+
 def ym_source(surface: str, nmpt: Optional[S3SheetSets] = None) -> Source:
     """The source `yamanashi` with the surface model of a sequence folder (YM_SURFACE's values): its layer (nmpt, or
     a new ym_layer) and every text naming it (description, README row, note) follow the one value."""
@@ -458,7 +461,7 @@ def ym_source(surface: str, nmpt: Optional[S3SheetSets] = None) -> Source:
         credits=(YM_CREDIT,),
         listing=ReadmeRow("Yamanashi (JP)", "Yamanashi point cloud grid 0.5 m (2019-2022)",
                           f"Yamanashi point cloud grid 0.5 m, {ym_product(surface).upper()} (2019-2022)", "–"),
-        offline=YM_BOXES, border_boxes=YM_BORDER_BOXES, neighbours=("tokyo", "shizuoka"),
+        offline=YM_BOXES, border_boxes=YM_BORDER_BOXES, neighbours=("tokyo", "shizuoka", "kanagawa"),
         sample=(35.8946, 138.5948),  # Mizugaki-yama, 300 m east of R95's centre
         note="Data: Yamanashi Prefecture point cloud data, CC BY 4.0. Airborne lidar of the whole prefecture "
              "(2019-2022; parts flown by MLIT's Fujikawa sabo office and by Tokyo). The surface model is "
@@ -466,8 +469,126 @@ def ym_source(surface: str, nmpt: Optional[S3SheetSets] = None) -> Source:
         coverage=Coverage(provider="Yamanashi Prefecture", added="2026-11-26", survey="2019–2022"))
 
 
-# Yamanashi first: its offline boxes overlap Tokyo's and Shizuoka's over its own land (YM_BOXES)
+
+
+# --- Kanagawa --------------------------------------------------------------------------------------------------
+# Kanagawa Prefecture's 3D point cloud data (神奈川県 3次元点群データ, six G-Spatial CKAN records kanagawa-2019-pointcloud,
+# -2020-1-, -2020-2-, -2021-, -2022- and -2024-pointcloud, the prefecture's デジタル戦略本部室): airborne lidar for its
+# forest resources (4 points/m² or more), the forests surveyed in parts from 2019 to 2024 (令和元年度-令和6年度); the
+# records' `quality`: no data were taken over towns and harbours without forest, nor over national forests and the
+# areas of military bases (yet central Yokohama has data: 95.4 % of a 300 m circle at its station, 2026-11-27). Its 0.5 m ground grid (「グリッドデータ（メッシュ形式）」) is one ZIP per quadrant sheet of zone
+# IX (1000 x 750 m, EPSG:6677) in AIGID's bucket kanagawa-pointcloud (AWS Open Data) at
+# <year>/<nn>/LP/Grid/MESH/09/<1/50000 letters>/<1/5000 digits>/<sheet>.zip: a `.lem` member (_lem_grid: 1 500 rows of
+# 2 000 heights in 0.1 m; -9999 no ground: the water of the sea, of lakes and rivers and an unexplained block at
+# Owakudani; -1111 outside the survey; heights below 0 m are real, down to -0.5 m at Jogashima) and a `.csv` header
+# in cp932 (the survey year, the counts, the corners: equal to the code's box on the seven sheets read, 2026-11-27;
+# not read). Lake Ashi is -9999 (its sheet 09MC9132 holds 330 valid cells of 3 000 000), the open sea -1111 and the
+# water along the shore -9999: a gap a search fills as land from the fallback, or as sea in its sea zone. Heights
+# T.P. (Tokyo Bay mean sea level); pixel edges on whole metres. The folders KG_FOLDERS are composed newest first,
+# the older only for holes (Shizuoka's rule): 2024/01 holds every sheet of 2019/01 and 384 of 2020/02's 385, newer
+# and with 27 000 more valid cells on 09NC1242 than 2019's; 2020/01 and 2020/02 (one year, two areas, 47 sheets in
+# both) go the fuller first (SheetSetFile). Not used: 2022/02 (a 1 m grid of 2022's area), 2019/02 (orthophotos),
+# the CSV variant (`n,x,y,z,flag`, 7.6 times the bytes, the water with interpolated heights), 2021's centimetre
+# DEM text and the DSM of 2022's area only (2021/01/LP/DSM: no surface model here). Versions (listed 2026-11-27):
+# every key of 2019-2022 carries one LastModified, 2025-12-08, and of 2024 2026-07-30, while the ZIPs' members are
+# dated 2020-03 to 2025-03: objects are uploaded again in place, so the bucket's listing decides what exists and the
+# ETag is part of each file's name (S3SheetSets, as Shizuoka's); a sheet that is not listed is never asked (the
+# bucket answers 404 NoSuchKey for a key it does not have), the 0.25° tile's listing kept
+# cache.TTL_DAYS["sheet-index"] days. A new year folder is set here by hand (KG_FOLDERS). Listed 2026-11-27: 4 649
+# keys of the six folders, 7.99 GB, 3 282 distinct sheets (1 268 in two to four folders); 39 KB is a sheet without a
+# valid cell (09MD5023: -1111 but 12 cells of -9999).
+KG_BUCKET = "https://kanagawa-pointcloud.s3.ap-northeast-1.amazonaws.com"
+KG_CRS = "EPSG:6677"
+KG_ZONE = 9
+# The year folders and their subfolders of the 0.5 m MESH grid, newest first (the order of a sheet's files)
+KG_FOLDERS: Dict[int, Tuple[str, ...]] = {2024: ("01",), 2022: ("01",), 2021: ("01",), 2020: ("02", "01"),
+                                          2019: ("01",)}
+_KG_KEY = re.compile(r"(\d{4})/(\d\d)/LP/Grid/MESH/09/([A-Z]{2})/(\d\d)/(09[A-Z]{2}\d{4})\.zip")
+
+
+def kg_prefixes(folder: str, box: Tuple[float, float, float, float]) -> List[str]:
+    """The prefixes of a year folder ("2020/") under which the MESH sheets of a box (left, bottom, right, top in
+    zone IX) lie: one per subfolder of KG_FOLDERS and 1/50000 sheet over the box; none for another year."""
+    year = int(folder[:4]) if re.fullmatch(r"\d{4}/", folder) else None
+    return [p for sub in KG_FOLDERS.get(year, ()) for p in block_prefixes(f"{folder}{sub}/LP/Grid/MESH/09/", box)]
+
+
+def kg_key(key: str) -> Optional[Tuple[int, str, Tuple[int, int]]]:
+    """(year, level "q", cell) of a MESH sheet's ZIP in one of KG_FOLDERS, None for any other key."""
+    match = _KG_KEY.fullmatch(key)
+    if not match or match.group(2) not in KG_FOLDERS.get(int(match.group(1)), ()) \
+            or match.group(3) != match.group(5)[2:4] or match.group(4) != match.group(5)[4:6]:
+        return None
+    cell = jp_quad_cell(KG_ZONE, match.group(5))
+    return None if cell is None else (int(match.group(1)), "q", cell)
+
+
+KG_FOLDER = "kanagawa/grid-mesh"
+KG_LEVELS = {"q": MetricCellTiling(KG_CRS, f"{KG_FOLDER}/q", SHEET_QUAD,
+                                   lambda i, j: sheet_name(jp_quad_sheet(KG_ZONE, i, j)),
+                                   lambda name: jp_quad_cell(KG_ZONE, code_of_name(name)))}
+
+# The records (package_show, 2026-11-27): license_id cc-by; 2019-2022 prescribe in `restriction` 「本データを利用した制作物
+# には「データ提供：（神奈川県環境農政局緑政部森林再生課）」と明示すること。」 beside two conditions (not for crime or other
+# wrongful acts; the prefecture is not liable for any damage); the 2024 record (神奈川県 令和6年度県西部、相模原3次元点群
+# データ) leaves `restriction` empty: its sheets carry the same line (our choice). AIGID's README and the AWS registry
+# entry (kanagawa_pointcloud.yaml) say CC BY 4.0. No request limits published (the records, the README, the
+# registry entry, the prefecture's catalogue terms https://www.pref.kanagawa.jp/documents/37447/riyoukiyaku.pdf of
+# 2024-02, which no record links); the bucket is in AWS Open Data: two connections at once as a courtesy
+KG_RECORDS = "https://www.geospatial.jp/ckan/dataset/kanagawa-2024-pointcloud"
+KG_CREDIT = Credit("Kanagawa Prefecture 3D point cloud data, 0.5 m grids 2019-2024 (Kanagawa Prefecture)",
+                   "神奈川県 3次元点群データ（令和元年度～令和6年度）グリッドデータ、神奈川県、CC BY 4.0。"
+                   "データ提供：（神奈川県環境農政局緑政部森林再生課）", *CC_BY,
+                   notice=f"Kanagawa Prefecture 3D point cloud data (G-Spatial Information Center, e.g. {KG_RECORDS}); "
+                          "the records' conditions: not to be used for crime or other wrongful acts; Kanagawa "
+                          "Prefecture is not liable for any damage arising from the use of the data")
+# bytes_per_tile: the mean listed ZIP of the six folders (7.99 GB / 4 649, 2026-11-27); the listed bytes of a
+# sheet's newest file are the estimate where a listing is at hand
+KG_DTM = S3SheetSets("Kanagawa point cloud grid 0.5 m (terrain)", KG_BUCKET, r"\d{4}/", kg_prefixes, kg_key,
+                     "grid-mesh", KG_FOLDER, KG_CRS, 0.5, KG_LEVELS, r"\.lem$", bytes_per_tile=1.72e6, credit=KG_CREDIT)
+
+# Offline boxes (south, north, west, east): made as Yamanashi's, bands of 0.05 degrees cut into columns of 0.01
+# degree, a cell kept when a listed sheet's box meets it (a sheet is 1 km wide: a centre leaves every tenth column
+# empty) and Kanagawa's land (the coverage map's outlines, Natural Earth's admin-1) is at least each neighbour's there,
+# runs of kept cells a box (the listing of 2026-11-27). They hold 2 277 of Kanagawa's 2 422 km² (towns without a
+# sheet stay out: Fujisawa, Chigasaki, Kawasaki's and Yokohama's centres) against 50 km² of the neighbours' land
+# (Tokyo 30, Yamanashi 11, Shizuoka 9). Tokyo's and Shizuoka's boxes hold some of Kanagawa's land and Yamanashi's
+# 13 km² of it: `kanagawa` comes first in SOURCES. KG_BORDER_BOXES, the whole bands of the sheets, hold the rest along
+# the borders (the neighbours' gap filling only), two of them grown east over Kawasaki's coast to 139.80 (no sheet
+# there, but Tokyo's border strip asks: tools/border_study.py boxes 93 % without it, 2026-11-27)
+KG_BOXES = tuple(("jp-14", box) for box in (
+    (35.10, 35.15, 139.07, 139.17), (35.10, 35.15, 139.60, 139.70), (35.15, 35.20, 138.99, 139.17),
+    (35.15, 35.20, 139.58, 139.70), (35.20, 35.25, 138.97, 139.16), (35.20, 35.25, 139.56, 139.76),
+    (35.25, 35.30, 138.99, 139.17), (35.25, 35.30, 139.18, 139.31), (35.25, 35.30, 139.40, 139.43),
+    (35.25, 35.30, 139.47, 139.50), (35.25, 35.30, 139.51, 139.76), (35.30, 35.35, 139.00, 139.68),
+    (35.35, 35.40, 138.99, 139.68), (35.40, 35.45, 138.92, 139.70), (35.45, 35.50, 139.00, 139.66),
+    (35.50, 35.55, 139.09, 139.43), (35.50, 35.55, 139.47, 139.71), (35.55, 35.60, 139.11, 139.30),
+    (35.55, 35.60, 139.48, 139.62), (35.60, 35.65, 139.12, 139.18)))
+KG_BORDER_BOXES = (
+    (35.10, 35.15, 139.02, 139.70), (35.15, 35.20, 138.97, 139.70), (35.20, 35.25, 138.96, 139.76),
+    (35.25, 35.30, 138.96, 139.76), (35.30, 35.35, 138.99, 139.68), (35.35, 35.40, 138.90, 139.68),
+    (35.40, 35.45, 138.90, 139.70), (35.45, 35.50, 138.92, 139.80), (35.50, 35.55, 139.03, 139.80),
+    (35.55, 35.60, 139.10, 139.69), (35.60, 35.65, 139.11, 139.66), (35.65, 35.70, 139.11, 139.23))
+
+
+# Kanagawa, then Yamanashi first: their offline boxes overlap Tokyo's and Shizuoka's (and Yamanashi's Kanagawa's)
+# over their own land (KG_BOXES, YM_BOXES); the first box holding a point wins
 SOURCES: List[Source] = [
+    Source(
+        id="kanagawa", name="Kanagawa (lidar 0.5 m)",
+        description="Kanagawa Prefecture: 3D point cloud data, airborne lidar grids 0.5 m (terrain) of its forests, "
+                    "surveys of 2019-2024 composed newest first, JGD2011 / Japan Plane Rectangular CS IX; no "
+                    "surface model; parts of towns and harbours, national forests and the areas of military bases "
+                    "were not surveyed; water is no data",
+        nmt=KG_DTM, countries=("jp",), regions=("jp-14",), crs=KG_CRS, credits=(KG_CREDIT,),
+        listing=ReadmeRow("Kanagawa (JP)", "Kanagawa point cloud grid 0.5 m (forests, 2019-2024)", "–", "–"),
+        offline=KG_BOXES, border_boxes=KG_BORDER_BOXES, neighbours=("tokyo", "shizuoka", "yamanashi"),
+        sample=(35.1317, 139.6232),  # Jogashima's south coast (R97's centre)
+        note="Data: Kanagawa Prefecture 3D point cloud data, CC BY 4.0. Terrain only (no surface model: trees and "
+             "buildings are not in the data). Surveyed for the forests (2019-2024), most of the prefecture: parts of "
+             "towns and harbours, national forests and the areas around military bases have no data, nor have "
+             "lakes, rivers and the sea; there the fallback model fills the gaps.",
+        coverage=Coverage(provider="Kanagawa Prefecture", added="2026-11-27", partial=True, survey="2019–2024")),
     ym_source(YM_SURFACE, YM_DSM),
     Source(
         id="tokyo", name="Tokyo (Digital Twin lidar 0.5 m)",
@@ -486,7 +607,7 @@ SOURCES: List[Source] = [
              "the fallback model.",
         coverage=Coverage(provider="Tokyo Metropolitan Government", added="2026-11-15", partial=True,
                           survey="2022–2023"),
-        neighbours=("yamanashi",), border_boxes=TK_BORDER_BOXES),
+        neighbours=("yamanashi", "kanagawa"), border_boxes=TK_BORDER_BOXES),
     Source(
         id="shizuoka", name="Shizuoka (VIRTUAL SHIZUOKA lidar 0.5 m)",
         description="Shizuoka Prefecture: VIRTUAL SHIZUOKA land lidar (LP) grids 0.5 m (terrain), surveys of "
@@ -501,5 +622,5 @@ SOURCES: List[Source] = [
              "model: trees and buildings are not in the data). In the centre, west and north-west the heights are "
              "given to the decimetre. The sea is left out; the bathymetric (ALB) grids are not used.",
         coverage=Coverage(provider="Shizuoka Prefecture", added="2026-11-15", survey="2019–2025"),
-        neighbours=("yamanashi",)),
+        neighbours=("yamanashi", "kanagawa")),
 ]
