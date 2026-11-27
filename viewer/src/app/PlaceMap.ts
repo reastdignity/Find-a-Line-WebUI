@@ -13,7 +13,8 @@
 // (the new search, Edit & run again, Search a cell, the OSM page, the highline layer), a programmatic move too (an
 // edit's fit, the layer fitting its country); the layer then sets its own first view in its effect, as before. At a
 // low zoom the world repeats: a click on a copy gives a longitude beyond ±180, so the point's click takes it wrapped
-// (startView.ts `wrapLon`).
+// (startView.ts `wrapLon`), a drag onto a copy jumps back to the main one (`worldCopyJump`), and `viewBox` gives a box
+// within ±180.
 
 import "@geoman-io/leaflet-geoman-free";
 import "@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css";
@@ -78,7 +79,10 @@ export class PlaceMap {
     this.controls = options.controls;
     element.classList.add("c-placemap");  // the controls' look (result/view/mapbar.css)
     const start = firstView();  // the kept view, the time zone's city or the world (startView.ts)
-    this.map = L.map(element, {center: start.center, zoom: start.zoom, maxZoom: MAX_ZOOM, zoomControl: false});
+    // worldCopyJump (as the coverage map): a drag onto a copy of the world jumps back to the main one, where the point,
+    // the drawn areas and the preview are drawn (their longitudes within ±180)
+    this.map = L.map(element, {center: start.center, zoom: start.zoom, maxZoom: MAX_ZOOM, zoomControl: false,
+                               worldCopyJump: true});
     keepView(this.map);
     // the zoom's buttons with the kit's icons, not the characters "+" and "−" (R9), as the result view's
     const icon = (name: "plus" | "minus") => `<svg class="u-ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -245,9 +249,21 @@ export class PlaceMap {
     if (area) this.preview.addData(area as any);
   }
 
-  /** The visible part of the map as S,W,N,E (for --within). */
+  /** The visible part of the map as S,W,N,E (for --within), a box on the globe (area.box_bounds): a view on a copy
+   *  of the world moved by whole turns so its centre lies in [-180, 180), an edge beyond ±180 held there (a view
+   *  across the antimeridian keeps the part on its centre's side), a view of a whole turn or more -180 to 180. A view
+   *  within ±180 gives its own edges, unchanged. */
   viewBox(): string {
     const b = this.map.getBounds();
-    return [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map((v) => v.toFixed(5)).join(",");
+    let west = b.getWest(), east = b.getEast();
+    if (east - west >= 360) {
+      west = -180;
+      east = 180;
+    } else {
+      const centre = (west + east) / 2, shift = wrapLon(centre) - centre;  // 0 for a centre within ±180
+      west = Math.max(-180, west + shift);
+      east = Math.min(180, east + shift);
+    }
+    return [b.getSouth(), west, b.getNorth(), east].map((v) => v.toFixed(5)).join(",");
   }
 }

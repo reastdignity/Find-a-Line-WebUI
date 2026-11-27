@@ -41,7 +41,7 @@ const blocked = {getItem() { throw new Error("blocked"); }, setItem() { throw ne
 const RealDTF = Intl.DateTimeFormat;
 const zoneIs = (zone) => { Intl.DateTimeFormat = function () { return {resolvedOptions: () => ({timeZone: zone})}; }; };
 const zoneThrows = () => { Intl.DateTimeFormat = function () { throw new Error("no Intl"); }; };
-const fakeMap = (lat, lng, zoom) => { const on = {}; return {on: (e, f) => { on[e] = f; }, fire: (e) => on[e](),
+const fakeMap = (lat, lng, zoom) => { const on = {}; return {on: (e, f) => { on[e] = f; }, fire: (e) => on[e] && on[e](),
   getCenter: () => ({lat, lng}), getZoom: () => zoom}; };
 """
 
@@ -91,8 +91,9 @@ console.log(JSON.stringify({
 @node
 def test_storage_and_intl_that_throw(tmp_path):
     """firstView reads the storage and the zone at each call: a kept view wins; with storage that throws the zone's
-    city (or the world when the zone is UTC or Intl throws); keepView writes on `moveend` a text parseKept takes again
-    (latitude and zoom held in range, the longitude wrapped) and throws nothing when the storage does."""
+    city (or the world when the zone is UTC or Intl throws); keepView writes at a move's `moveend` (after a
+    `movestart`: a resize's pan fires none) a text parseKept takes again (latitude and zoom held in range, the
+    longitude wrapped), never after the map's `unload`, and throws nothing when the storage does."""
     found = run_ts(tmp_path, "app/startView", STORAGE + """
 const out = {};
 globalThis.localStorage = memory;
@@ -114,17 +115,34 @@ Intl.DateTimeFormat = RealDTF;
 globalThis.localStorage = memory;
 const map = fakeMap(86, 370, 0);
 m.keepView(map);
+map.fire("movestart");
 map.fire("moveend");
 out.written = stored[m.VIEW_KEY];
 out.readBack = m.parseKept(out.written);
 const plain = fakeMap(50.5, -1.25, 7.5);
 m.keepView(plain);
+delete stored[m.VIEW_KEY];
+plain.fire("moveend");  // a resize's pan: moveend without movestart
+out.settle = stored[m.VIEW_KEY] ?? null;
+plain.fire("movestart");
 plain.fire("moveend");
 out.plain = m.parseKept(stored[m.VIEW_KEY]);
+delete stored[m.VIEW_KEY];
+plain.fire("moveend");  // the same move's moveend once more (a late one): nothing
+out.again = stored[m.VIEW_KEY] ?? null;
 globalThis.localStorage = blocked;
 let threw = false;
-try { plain.fire("moveend"); } catch (e) { threw = true; }
+try { plain.fire("movestart"); plain.fire("moveend"); } catch (e) { threw = true; }
 out.blockedWrite = threw;
+globalThis.localStorage = memory;
+const gone = fakeMap(10, 10, 5);
+gone.getCenter = () => { throw new TypeError("the map is removed"); };
+m.keepView(gone);
+gone.fire("movestart");
+gone.fire("unload");
+threw = false;
+try { gone.fire("moveend"); } catch (e) { threw = true; }
+out.afterUnload = [threw, stored[m.VIEW_KEY] ?? null];
 console.log(JSON.stringify(out));""")
     assert found["empty"] == {"center": [40.71, -74.01], "zoom": 6}
     assert found["kept"] == {"center": [47.1, 11.2], "zoom": 9}
@@ -136,7 +154,9 @@ console.log(JSON.stringify(out));""")
     assert json.loads(found["written"]) == {"lat": 85, "lon": 10, "zoom": 1}
     assert found["readBack"] == {"center": [85, 10], "zoom": 1}
     assert found["plain"] == {"center": [50.5, -1.25], "zoom": 7.5}
+    assert found["settle"] is None and found["again"] is None  # only a move (movestart, then moveend) is kept
     assert found["blockedWrite"] is False
+    assert found["afterUnload"] == [False, None]  # never after the map's unload (a late, debounced moveend)
 
 
 @node
@@ -168,6 +188,15 @@ NO_OSM = json.dumps({"regions": [], "extracts": []})
 SIZED = """() => { const p = window.FINDALINE_PLACE; if (!p) return false; const s = p.map.getSize(), c = p.map.getContainer();
   return c.clientWidth > 0 && s.x === c.clientWidth && s.y === c.clientHeight; }"""
 FRAMES = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))"
+# Once the place map is built, a 1 px transparent border on its right and bottom (the CSSOM, which the CSP allows): its
+# size settles after the build, and an odd size becomes even (window.BUILT: the size it was built at)
+FLIP = """new MutationObserver(() => { const m = document.querySelector('.c-newmap.leaflet-container');
+  if (!m || m.dataset.flip) return; m.dataset.flip = '1'; window.BUILT = [m.clientWidth, m.clientHeight];
+  m.style.borderRight = m.style.borderBottom = '1px solid transparent'; })
+  .observe(document, {childList: true, subtree: true, attributes: true, attributeFilter: ['class']});"""
+CELL = {"params": {"min_length": 20, "max_length": 100, "resolution": 2.0},
+        "geometry": {"type": "Polygon", "coordinates": [[[19.75, 50.15], [19.77, 50.15], [19.77, 50.16], [19.75, 50.16],
+                                                         [19.75, 50.15]]]}}
 
 
 @pytest.fixture(scope="module")
@@ -201,7 +230,8 @@ def site(tmp_path_factory):
 def _context(site, zone: str = "Europe/Warsaw", script: str = "", **extra):
     """A fresh context in time zone `zone` (`script` run before the page's), the OSM page's lookup answered with none."""
     browser = site[0]
-    ctx = browser.new_context(viewport={"width": 1400, "height": 900}, timezone_id=zone, reduced_motion="reduce", **extra)
+    ctx = browser.new_context(**{"viewport": {"width": 1400, "height": 900}, **extra}, timezone_id=zone,
+                              reduced_motion="reduce")
     if script:
         ctx.add_init_script(script)
     ctx.route("**/api/osm?*", lambda route: route.fulfill(status=200, content_type="application/json", body=NO_OSM))
@@ -224,8 +254,10 @@ def _near(view, lat: float, lon: float, zoom: float, within: float = 0.02) -> bo
 
 
 def _move(page, lat: float, lon: float, zoom: int):
-    """The map moved (a programmatic move, as a fit), and kept: waits for the key to hold the new view."""
-    page.evaluate(f"() => window.FINDALINE_PLACE.map.setView([{lat}, {lon}], {zoom}, {{animate: false}})")
+    """The map moved (a programmatic move, as a fit), and kept: waits for the key to hold the new view. Away first: a
+    setView to the view the map already shows is no move (no movestart), and keeps nothing."""
+    page.evaluate(f"""() => {{ const m = window.FINDALINE_PLACE.map;
+        m.setView([{lat}, {lon} + 1], {zoom}, {{animate: false}}); m.setView([{lat}, {lon}], {zoom}, {{animate: false}}); }}""")
     page.wait_for_function(f"""() => {{ const k = JSON.parse(localStorage.getItem('findaline.map.view') || 'null');
         return !!k && Math.abs(k.lat - {lat}) < 0.02 && Math.abs(k.lon - {lon}) < 0.02 && k.zoom === {zoom}; }}""",
                            timeout=WAIT)
@@ -285,27 +317,124 @@ def test_moved_view_kept_for_the_new_search_and_the_osm_page(site):
 @browser_test
 @pytest.mark.parametrize("device", ["desktop", "phone"])
 def test_kept_view_holds_over_reloads(site, device):
-    """The kept view does not creep from load to load (the map's size settling pans it by a pixel's fraction at most
-    once): the kept text after the fourth reload is the first's, on a desktop and a phone's frame."""
-    extra = {} if device == "desktop" else {"viewport": {"width": 390, "height": 664}, "device_scale_factor": 3,
-                                            "is_mobile": True, "has_touch": True}
+    """The kept view does not creep from load to load: a map whose size settles after it was built (here forced: a
+    1 px border once it is built, odd sizes made even) pans by the difference of the rounded half sizes, a `moveend`
+    with no `movestart`, which keeps nothing. The kept text after each of six reloads is the move's, to the byte, on a
+    desktop and a phone's frame."""
+    extra = {"viewport": {"width": 1401, "height": 901}} if device == "desktop" else {
+        "viewport": {"width": 391, "height": 665}, "device_scale_factor": 3, "is_mobile": True, "has_touch": True}
     browser = site[0]
-    ctx = browser.new_context(**({"viewport": {"width": 1400, "height": 900}} | extra), timezone_id="Europe/Warsaw",
-                              reduced_motion="reduce")
+    ctx = browser.new_context(**extra, timezone_id="Europe/Warsaw", reduced_motion="reduce")
+    ctx.add_init_script(FLIP)
     try:
         page = _open(ctx, site, "#new")
+        page.wait_for_function(SIZED, timeout=WAIT)
         _move(page, 47.05, 11.35, 9)
-        kept = []
-        for _ in range(4):
+        moved = page.evaluate(KEPT)
+        kept, sizes = [], []
+        for _ in range(6):
             page.reload()
             page.wait_for_function(SIZED, timeout=WAIT)  # its ResizeObserver's invalidateSize done
             page.evaluate(FRAMES)
             kept.append(page.evaluate(KEPT))
+            sizes.append(page.evaluate("() => [window.BUILT, [window.FINDALINE_PLACE.map.getSize().x, "
+                                       "window.FINDALINE_PLACE.map.getSize().y]]"))
         errors = page.errors
     finally:
         ctx.close()
-    assert kept[0] == kept[-1], kept
-    assert _near([json.loads(kept[-1])[k] for k in ("lat", "lon", "zoom")], 47.05, 11.35, 9), kept
+    assert all(built != settled for built, settled in sizes), sizes  # the size did settle after the build
+    assert kept == [moved] * 6, (moved, kept)
+    assert errors == [], errors
+
+
+@browser_test
+def test_resize_then_leaving_the_map_throws_nothing(site):
+    """A window resized (Leaflet's own handler: invalidateSize with its moveend 200 ms later) and the map left at once
+    (Home: NewSearch removes the map): the late moveend keeps nothing and throws nothing."""
+    ctx = _context(site)
+    try:
+        page = _open(ctx, site, "#new")
+        page.wait_for_function(SIZED, timeout=WAIT)
+        _move(page, 47.05, 11.35, 9)
+        moved = page.evaluate(KEPT)
+        page.set_viewport_size({"width": 1301, "height": 857})
+        page.evaluate(FRAMES)  # Leaflet's resize handler ran (its frame), its moveend waits 200 ms
+        page.evaluate("() => { location.hash = '#home'; }")
+        page.wait_for_function("() => !document.querySelector('.c-placemap')", timeout=WAIT)
+        page.evaluate("() => new Promise((done) => setTimeout(done, 600))")  # past the late moveend
+        kept, errors = page.evaluate(KEPT), page.errors
+    finally:
+        ctx.close()
+    assert errors == [], errors
+    assert kept == moved, (moved, kept)
+
+
+@browser_test
+@pytest.mark.parametrize("zone, size", [("UTC", (1920, 1080)), ("Pacific/Fiji", (1400, 900)),
+                                        ("Pacific/Auckland", (1920, 1080))])
+def test_map_view_box_is_a_box_on_the_globe(site, zone, size):
+    """"Use the map view" and "Sea cliffs" take PlaceMap.viewBox: at the world start on a wide screen and at a zoom-6
+    start across the antimeridian (Fiji, Auckland) its box is one area.box_bounds takes (the centre moved into
+    [-180, 180), both edges held within ±180; a view of 360° or more is -180 to 180)."""
+    import area
+    ctx = _context(site, zone, viewport={"width": size[0], "height": size[1]})
+    try:
+        page = _open(ctx, site, "#new")
+        page.wait_for_function(SIZED, timeout=WAIT)
+        page.wait_for_selector(".s-card[data-goal=sea]", timeout=WAIT)
+        view = page.evaluate(VIEW)
+        box = page.evaluate("() => window.FINDALINE_PLACE.viewBox()")
+        bounds = page.evaluate("() => { const b = window.FINDALINE_PLACE.map.getBounds(); return [b.getWest(), b.getEast()]; }")
+        page.click(".s-card[data-goal=sea]")
+        page.wait_for_function("() => window.FINDALINE_SEARCH && window.FINDALINE_SEARCH.mode === 'cliffs'", timeout=WAIT)
+        limit = page.locator(".s-within input").input_value()
+        errors = page.errors
+    finally:
+        ctx.close()
+    assert view[2] == (2 if zone == "UTC" else 6), view
+    assert bounds[0] < -180 or bounds[1] > 180, bounds  # the map's own view crosses ±180 here
+    south, west, north, east = area.box_bounds(box)  # raises box_range when not a box on the globe
+    assert area.box_bounds(limit) == (south, west, north, east), (limit, box)
+    if bounds[1] - bounds[0] >= 360:
+        assert (west, east) == (-180, 180), box
+    else:  # the view's centre moved by whole turns, an edge beyond ±180 held there
+        centre = (bounds[0] + bounds[1]) / 2
+        turns = round(((centre + 180) % 360 - 180 - centre) / 360)
+        assert abs(west - max(-180, bounds[0] + 360 * turns)) < 1e-4 and abs(east - min(180, bounds[1] + 360 * turns)) < 1e-4, (box, bounds)
+    assert errors == [], errors
+
+
+@browser_test
+def test_click_after_a_pan_across_the_antimeridian(site):
+    """A drag across the antimeridian at zoom 4 jumps back to the main copy of the world (worldCopyJump, as the
+    coverage map): a click then sets the marker under the pointer, inside the map's box, at a longitude within ±180."""
+    ctx = _context(site, "UTC")
+    try:
+        page = _open(ctx, site, "#new")
+        page.wait_for_selector(".s-panel", timeout=WAIT)
+        page.wait_for_function(SIZED, timeout=WAIT)
+        _move(page, 0, 170, 4)
+        box = page.evaluate("() => { const r = window.FINDALINE_PLACE.map.getContainer().getBoundingClientRect();"
+                            " return [r.left, r.top, r.width, r.height]; }")
+        y = box[1] + box[3] / 2
+        page.mouse.move(box[0] + box[2] - 30, y)
+        page.mouse.down()
+        page.mouse.move(box[0] + 30, y, steps=25)  # about 880 px west: the view's centre goes about 77° east
+        page.mouse.up()
+        page.wait_for_function(f"""() => {{ const k = JSON.parse(localStorage.getItem('findaline.map.view') || 'null');
+            return !!k && Math.abs(k.lon - 170) > 30; }}""", timeout=WAIT)
+        centre = page.evaluate(VIEW)
+        page.mouse.click(box[0] + box[2] / 2 + 40, y + 20)
+        page.wait_for_function("() => !!window.FINDALINE_PLACE.marker", timeout=WAIT)
+        marker = page.evaluate("""() => { const m = window.FINDALINE_PLACE.map, ll = window.FINDALINE_PLACE.marker.getLatLng(),
+            p = m.latLngToContainerPoint(ll), s = m.getSize(); return [ll.lat, ll.lng, p.x, p.y, s.x, s.y]; }""")
+        errors = page.errors
+    finally:
+        ctx.close()
+    assert -180 <= centre[1] < 180, centre  # jumped back to the main copy
+    lat, lng, x, y, width, height = marker
+    assert -180 <= lng < 180 and 0 <= x <= width and 0 <= y <= height, marker
+    assert abs(x - (width / 2 + 40)) < 3 and abs(y - (height / 2 + 20)) < 3, marker  # under the pointer
     assert errors == [], errors
 
 
@@ -382,6 +511,34 @@ def test_edit_moves_as_before_with_a_kept_zoom_of_six(site):
     assert abs(at_drawn[0] - 49.235) < 0.01 and abs(at_drawn[1] - 19.975) < 0.01 and at_drawn[2] > 10, at_drawn
     assert holds == [True] * 4, holds
     assert errors == [], errors
+
+
+@browser_test
+def test_edit_and_search_a_cell_keep_their_view(site):
+    """Edit & run again and Search a cell keep the view they move to (D9): with Lisbon kept, the point's edit keeps its
+    point at zoom 14, the drawn area's edit its fit, Search a cell (#new&cell=, its request answered) the cell's fit."""
+    _, _, ids, _ = site
+    keeps = """([lat, lon, zoom]) => { const k = JSON.parse(localStorage.getItem('findaline.map.view') || 'null');
+        return !!k && Math.abs(k.lat - lat) < 0.01 && Math.abs(k.lon - lon) < 0.01 && (zoom ? k.zoom === zoom : k.zoom > 10); }"""
+    ctx = _context(site)
+    ctx.route("**/api/countries/*/request*", lambda route: route.fulfill(status=200, content_type="application/json",
+                                                                        body=json.dumps(CELL)))
+    found = {}
+    try:
+        page = _open(ctx, site, "#new")
+        for name, hash_, wanted in (("point", f"#new&edit={ids['point']}", [49.2, 20.07, 14]),
+                                    ("drawn", f"#new&edit={ids['drawn']}", [49.235, 19.975, 0]),
+                                    ("cell", "#new&cell=slovakia:S:8:3:4", [50.155, 19.76, 0])):
+            page.evaluate("() => localStorage.setItem('findaline.map.view', '{\"lat\": 38.72, \"lon\": -9.14, \"zoom\": 8}')")
+            edit = _open(ctx, site, hash_)  # opens at Lisbon, then moves (Lisbon kept before each)
+            edit.wait_for_function(keeps, arg=wanted, timeout=WAIT)
+            found[name] = [json.loads(edit.evaluate(KEPT)), edit.evaluate(VIEW), edit.errors]
+            edit.close()
+    finally:
+        ctx.close()
+    for name, (kept, view, errors) in found.items():
+        assert abs(kept["lat"] - view[0]) < 0.001 and abs(kept["lon"] - view[1]) < 0.001 and kept["zoom"] == view[2], name
+        assert errors == [], (name, errors)
 
 
 @browser_test

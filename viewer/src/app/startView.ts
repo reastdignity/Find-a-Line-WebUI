@@ -77,11 +77,22 @@ export function firstView(): View {
   return startView(keptView(), browserZone());
 }
 
-/** Keeps the map's view on every `moveend` (a user's move and a programmatic one: an edit's fit, the layer's
- *  country), written at once: no timer that a reload would lose or that would run after the map is removed. */
+/** Keeps the map's view at the end of every move (a user's and a programmatic one: an edit's fit, the layer's
+ *  country), written at once: no timer that a reload would lose. Only a `moveend` after a `movestart` is a move:
+ *  invalidateSize's pan (the map's size settling) fires none, so a settle keeps nothing (it would creep a pixel per
+ *  load where the size changes by an odd number), and nothing after the map's `unload` (Leaflet's debounced moveend
+ *  of a resize comes after remove(), on a map whose panes are gone). */
 export function keepView(map: Pick<L.Map, "on" | "getCenter" | "getZoom">) {
+  let moving = false;
+  let gone = false;
+  map.on("movestart", () => { moving = true; });
+  map.on("unload", () => { gone = true; });
   map.on("moveend", () => {
-    const c = map.getCenter();
-    try { localStorage.setItem(VIEW_KEY, keptText(c.lat, c.lng, map.getZoom())); } catch { /* not kept */ }
+    if (!moving || gone) return;
+    moving = false;
+    try {
+      const c = map.getCenter();
+      localStorage.setItem(VIEW_KEY, keptText(c.lat, c.lng, map.getZoom()));
+    } catch { /* not kept */ }
   });
 }
