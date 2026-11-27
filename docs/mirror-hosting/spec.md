@@ -859,8 +859,8 @@ tool from the task's branch: `deploy/mirror/` is copied to the home server from 
    `docker compose port sftp 2222`; one mount for `<root>`, U34); `mirror_check.sh --live`
    with an empty public folder; E1. `--live`'s cap check through the real SWAG (LV15: eight requests at once from
    one address) needs a tile of 1 MB or more, so it runs after the first publish (Madeira's tiles are about
-   1.8 MB); LV17 (held downloads: SWAG streams instead of buffering) needs tiles of 16 MB, which no dataset has
-   today (M4).
+   1.8 MB); LV17 (held downloads: SWAG streams instead of buffering) needs tiles of 16 MB, which no dataset had
+   then (M4; Wallonia's have them, LV17 passed on 2026-11-27).
 2. Publish Madeira (0.33 GB), check; then its islets Porto Santo, the Desertas and the Selvagens (U53, U55; 3.5 MB
    in all); then Valle d'Aosta, then Slovakia; `verify` on the remote after each. Step 1's cap
    check (LV15) keeps Madeira's tiles: no islet has a tile of 1 MB.
@@ -874,7 +874,7 @@ Follow-ups, not part of the build's definition of done:
 6. After a number of good days the user names: `/srv/findaline-mirror` removed from the VPS.
 7. Batch 6 (planned in its own task, 2026-11-15) with the same tool when its tiles are cut: datasets at a native
    0.5 m (a "0.5m" folder: A.2's pattern serves it; tiles of an estimated 22 MB, about 6 s at a visitor's rate and
-   still within the in-memory download; Wallonia's are, since 2026-11-26: U96), several products
+   still within the in-memory download; Wallonia's measured: up to 31.4 MB, about 8 s; Wallonia's are, since 2026-11-26: U96), several products
    under one dataset folder with one card, folders with a hyphen in their name. By that task's reading of the terms (2026-11-15): Wallonia, Valle d'Aosta's surface
    model, Saint Vincent, South Australia and the Australian Capital Territory can be published on a licence;
    New South Wales cannot be published
@@ -900,7 +900,8 @@ The build is done when every line below holds; each names its test or command.
       the mirror's files, the check script, its static test or the workflow change, and by hand: U49; at most 150
       minutes): every line PASS, and its self-test FAILs every check with the behaviour switched off.
 - [ ] `tests/mirror_check.sh --live https://<host>`: every line PASS (the cap through the real SWAG among them,
-      LV15, from 1 MB tiles); LV17 a SKIP until a dataset has tiles of 16 MB (M4).
+      LV15, from 1 MB tiles); LV17 with `MIRROR_LIVE_PRODUCTS='^wallonia/'`, whose tiles reach 16 MB (M4, closed
+      2026-11-27; a plain run SKIPs it).
 - [ ] On the home server the README's check commands: read-only root, no capability, no published port, no route
       out, no log file older than 14 days; SWAG attached (U42); the door's port on `PUBLISH_ADDRESS` only (`docker compose port sftp 2222`, U89).
 
