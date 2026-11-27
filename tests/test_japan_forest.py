@@ -35,6 +35,7 @@ from sources.readers.windows import BlockRequest, _coincide  # noqa: E402
 RECORDED = os.path.join(HERE, "data", "recorded", "forest")
 NE4_KEY = "ckan/resources/0ef7dcca-5f70-4090-a037-be6974385c14/dem_06ne4_2025.tif"
 BLOCK = (67, -236)  # x 33 500-34 000, y -118 000..-117 500 (the recorded tiles)
+LM = "Fri, 02 Oct 2026 07:41:47 GMT"  # a Last-Modified date of a written file's row
 
 
 def _pieces():
@@ -336,18 +337,17 @@ def _written(path, band, origin=(20_000, -105_000), block=512, **options):
         return f.read()
 
 
-def _masked(files, reads=None):
-    """Rows of written files ({code: bytes}), their masks made together by the tool (masks); reads collects the
-    asked ranges (code, first, last)."""
+def _masked(files, reads=None, kept=()):
+    """Rows of written files ({code: bytes}), their masks made together by the tool (masks, with the kept rows of
+    other records as seeds); reads collects the asked ranges (code, first, last)."""
     import forest_files
-    rows = [forest_files.file_row("t", code, code, 2025, (data, len(data), "e", "Fri, 02 Oct 2026 07:41:47 GMT"))
-            for code, data in files.items()]
+    rows = [forest_files.file_row("t", code, code, 2025, (data, len(data), "e", LM)) for code, data in files.items()]
 
     def read(row, first, last):
         if reads is not None:
             reads.append((row["code"], first, last))
         return files[row["code"]][first:last + 1]
-    counts = forest_files.masks(rows, read, report=lambda line: None)
+    counts = forest_files.masks(rows, read, report=lambda line: None, kept=kept)
     return {r["code"]: r for r in rows}, counts
 
 
@@ -424,6 +424,65 @@ def test_constant_tile_beside_data_in_the_next_file(tmp_path):
     assert rows["06NE4"]["mask"].tolist() == [[True, False, False, False]]
 
 
+def test_a_sea_at_zero_smaller_than_the_empty_tile(tmp_path):
+    """A tile of a sea flattened at 0.0 m compresses smaller than the empty tile (1 039 against 1 626 bytes at zlib 9):
+    the class's empty tile is still found (the next size up is tried), so the empty tiles stay empty and the sea tile
+    is data; without it every tile of the file would count as data."""
+    band = np.full((1024, 1536), -9999.0, dtype=np.float32)  # 2 x 3 full tiles
+    band[:512, :512] = 0.0                                    # tile (0, 0): a sea at 0.0 m
+    band[512:, 1024:] = 200.0 + np.arange(512, dtype=np.float32)  # tile (2, 1): a slope
+    rows, _ = _masked({"06NE4": _written(str(tmp_path / "f.tif"), band, zlevel=9)})
+    row = rows["06NE4"]
+    assert row["sizes"][0, 0] < row["sizes"][0, 1]  # the sea's tile smaller than the empty ones
+    assert row["mask"].tolist() == [[True, False, False], [False, False, True]]
+    assert row["empties"][(512, 512)] == row["sizes"][0, 1]
+
+
+def test_constant_tile_beside_data_of_a_kept_record(tmp_path):
+    """The search from data tiles starts from the rows kept from the table too (another record, made by an earlier
+    run): a constant tile of the empty size in the file read now, beside a kept record's data tile, is read and is
+    data (Tokushima beside Yoshinokawa, two --record runs)."""
+    import forest_files
+    h, size = _constant_height(str(tmp_path / "h.tif"))
+    west = np.full((512, 2048), -9999.0, dtype=np.float32)
+    west[:, 1536:] = 100.0 + np.arange(512, dtype=np.float32)
+    east = np.full((512, 2048), -9999.0, dtype=np.float32)
+    east[:, :512] = h
+    first, _ = _masked({"06NE3": _written(str(tmp_path / "w.tif"), west, origin=(18_976, -105_000), zlevel=9)})
+    table = str(tmp_path / "t.npz")
+    forest_files.save(table, [{**first["06NE3"], "record": "y"}])
+    kept = list(forest_files.load(table).values())
+    rows, counts = _masked({"06NE4": _written(str(tmp_path / "e.tif"), east, zlevel=9)}, kept=kept)
+    assert rows["06NE4"]["sizes"][0, 0] == size and counts["data"] == 1
+    assert rows["06NE4"]["mask"].tolist() == [[True, False, False, False]]
+
+
+def test_no_row_without_a_last_modified(tmp_path):
+    """A file whose answer gave no Last-Modified date (or one that is no date) gets no row: the catalogue reads every
+    date of the table when it is imported (the cache folder's stamp), so a table the tool makes never breaks it."""
+    import forest_files
+    data = _written(str(tmp_path / "f.tif"), np.full((512, 512), 100.0, dtype=np.float32))
+    for modified in ("", "yesterday"):
+        with pytest.raises(ValueError, match="no Last-Modified date"):
+            forest_files.file_row("t", "06NE4", "k", 2025, (data, len(data), "e", modified))
+    assert forest_files.file_row("t", "06NE4", "k", 2025, (data, len(data), "e", LM))["modified"] == LM
+
+
+def test_an_old_table_without_the_on_pixels_column(tmp_path, monkeypatch):
+    """A table written before the on_pixels column reads every file as off the blocks' pixels, so rf_rows refuses
+    them all (safe: nothing read through a resampling unseen)."""
+    import forest_files
+    path = str(tmp_path / "t.npz")
+    forest_files.save(path, [_row("a", "06NE4", np.ones((59, 79), dtype=bool))])
+    with np.load(path) as t:
+        arrays = {k: t[k] for k in t.files if k != "on_pixels"}
+    np.savez_compressed(path, **arrays)
+    monkeypatch.setattr(jf, "rf_table", lambda: jf.load_table(path))
+    assert jf.load_table(path)[0].on_pixels is False
+    with pytest.raises(ValueError, match="a 06NE4 would not read the files' own pixels"):
+        jf.rf_files(("a",), 6, {"a": 2020})(40, -211)
+
+
 def test_unnamed_tile_entries_are_an_error(tmp_path, monkeypatch):
     """Tile entries GDAL cannot name in the bytes read (a COG's arrays cut by the re-read's cap) are an error naming
     the file, never sparse tiles; read whole, unnamed entries are sparse."""
@@ -440,9 +499,9 @@ def test_unnamed_tile_entries_are_an_error(tmp_path, monkeypatch):
         assert forest_files._unnamed(src) > 0  # the open names its tags, not all its tiles
     monkeypatch.setattr(forest_files, "MAX_HEAD_BYTES", 2500)
     with pytest.raises(ValueError, match="06NE4: .* tile entries not named in the first 2500 bytes"):
-        forest_files.file_row("t", "06NE4", "k", 2025, (data[:2000], len(data), "e", "m"),
-                              lambda n: (data[:n], len(data), "e", "m"))
-    row = forest_files.file_row("t", "06NE4", "k", 2025, (data, len(data), "e", "m"))
+        forest_files.file_row("t", "06NE4", "k", 2025, (data[:2000], len(data), "e", LM),
+                              lambda n: (data[:n], len(data), "e", LM))
+    row = forest_files.file_row("t", "06NE4", "k", 2025, (data, len(data), "e", LM))
     assert (row["sizes"] > 0).all()
 
 
@@ -452,9 +511,9 @@ def test_quarter_slack_is_a_pixel_and_a_metre(tmp_path):
     band = np.full((512, 512), 100.0, dtype=np.float32)
     ok = _written(str(tmp_path / "a.tif"), band, origin=(39_745.0, -105_000))     # far edge 40 001.0
     far = _written(str(tmp_path / "b.tif"), band, origin=(39_746.0, -105_000))    # far edge 40 002.0
-    assert forest_files.file_row("t", "06NE4", "k", 2025, (ok, len(ok), "e", "m"))["epsg"] == 6674
+    assert forest_files.file_row("t", "06NE4", "k", 2025, (ok, len(ok), "e", LM))["epsg"] == 6674
     with pytest.raises(ValueError, match="does not lie on its quarter"):
-        forest_files.file_row("t", "06NE4", "k", 2025, (far, len(far), "e", "m"))
+        forest_files.file_row("t", "06NE4", "k", 2025, (far, len(far), "e", LM))
 
 
 def _wide(path, pixel, origin):
@@ -476,7 +535,7 @@ def test_on_pixels_by_the_readers_test(tmp_path):
                                           ("corner", 0.5, (20_000.013, -105_000), False),
                                           ("pixel", 0.49999987, (20_000.0, -105_000), False)):
         data = _wide(str(tmp_path / f"{name}.tif"), pixel, origin)
-        row = forest_files.file_row("t", "06NE4", "k", 2025, (data, len(data), "e", "m"))
+        row = forest_files.file_row("t", "06NE4", "k", 2025, (data, len(data), "e", LM))
         assert row["on_pixels"] is expected, name
 
 
@@ -493,10 +552,10 @@ def test_tool_reads_more_when_the_header_is_cut(tmp_path):
     def more(n):
         asked.append(n)
         return data[:n], len(data), "e", "m"
-    row = forest_files.file_row("kitaise", "06NE4", "k", 2025, (data[:200], len(data), "e", "m"), more)
+    row = forest_files.file_row("kitaise", "06NE4", "k", 2025, (data[:200], len(data), "e", LM), more)
     assert asked == [len(data)] and row["epsg"] == 6674 and row["sizes"][1, 0] > row["sizes"][0, 0]
     with pytest.raises(ValueError, match="does not fit"):
-        forest_files.file_row("kitaise", "06NE4", "k", 2025, (data[:200], len(data), "e", "m"))
+        forest_files.file_row("kitaise", "06NE4", "k", 2025, (data[:200], len(data), "e", LM))
 
 
 def test_tool_save_load_and_changes(tmp_path):

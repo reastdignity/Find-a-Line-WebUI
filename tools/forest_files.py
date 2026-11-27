@@ -17,18 +17,21 @@ be resampled bilinearly) unless its source says how such files are read.
 
 The data mask, one cell per tile (256 m at 0.5 m), comes from the files themselves, never from a byte count alone.
 Per file and class of tile (the tiles of one shape of valid pixels: full, the last row, the last column, the corner)
-the first tile of the class's smallest size is decoded (Deflate, predictor 1 or 2, float32; up to EMPTY_TRIES of
-that size in row order): all nodata, its bytes are the class's empty tile; none of them, every tile of the class is
-data. A tile whose byte count is not its class's empty size is data; a tile of the empty size is read and compared
-byte for byte with the empty tile when it is a neighbour (8 directions, across a file's edge too, between the files
-of one run) of a data tile, and one that differs is data and has its own neighbours read in turn, until nothing new
-is found (a tile of one constant height compresses to exactly the empty size: 1 757 of 6 000 heights at the Agency's
-zlib level 9, the code review of 2026-11-27). What stays possible: constant ground wholly enclosed by empty tiles is called empty (the 30 m source fills it). A tile without
-bytes (offset or count 0) is sparse and empty, but only when the file's tile entries were read whole: entries GDAL
-cannot name in fewer bytes than the file has are an error. A file of strips gets no mask: the layers leave it out.
+the class's empty tile is the first tile that decodes to nodata only (Deflate, predictor 1 or 2, float32), tried in
+ascending size up to EMPTY_SIZES distinct sizes, EMPTY_TRIES tiles of each (a flat tile can be as small as an empty
+one, or smaller); none found, every tile of the class is data. A tile whose byte count is not its class's empty size
+is data; a tile of the empty size is read and compared byte for byte with the empty tile when it is a neighbour (8
+directions, across a file's edge too) of a data tile, of the files read or of the rows kept from the table (other
+records), and one that differs is data and has its own neighbours read in turn, until nothing new is found (a tile
+of one constant height compresses to exactly the empty size: 1 757 of 6 000 heights at the Agency's zlib level 9,
+the code review of 2026-11-27). What stays possible: constant ground wholly enclosed by empty tiles is called empty
+(the 30 m source fills it). A tile without bytes (offset or count 0) is sparse and empty, but only when the file's
+tile entries were read whole: entries GDAL cannot name in fewer bytes than the file has are an error. A file of
+strips gets no mask: the layers leave it out.
 
 Requests: one at a time, under the host's slot in the data folder and its turn (net.host_slot, net.rate_turn), our
-User-Agent, every answer's length checked and capped; per file one header range (a second when needed), a tile per
+User-Agent, every answer's length checked and capped, a row without a Last-Modified date refused (the catalogue reads
+the dates when it is imported); per file one header range (a second when needed), a tile per
 class, and the empty-sized neighbours of data tiles, adjacent ones merged into one range of at most MAX_RUN_BYTES.
 The first 429 or 503 stops the run. Kitaise's run of 2026-11-27: the comment above japan_forest.KS_DTM.
 
@@ -72,7 +75,8 @@ MAX_HEAD_BYTES = 2 ** 20
 MAX_JSON_BYTES = 5_000_000
 MAX_TILE_BYTES = 2 ** 20  # a tile decoded to find a class's empty size (the smallest of its class: a few KB)
 MAX_RUN_BYTES = 2 ** 20   # adjacent empty-sized tiles read in one range up to this
-EMPTY_TRIES = 8           # tiles of a class's smallest size decoded, in row order, to find its empty tile
+EMPTY_TRIES = 8           # tiles of one size decoded, in row order, to find a class's empty tile
+EMPTY_SIZES = 4           # the class's smallest distinct sizes tried, ascending (a flat tile can be smaller)
 _NAME = re.compile(r"dem_(\d\d[A-Z][A-Z][1-4])_(\d{4})\.tiff?", re.I)
 
 # What a fetch gives: (bytes, total size of the file, ETag, Last-Modified)
@@ -148,23 +152,23 @@ def decode_tile(raw: bytes, shape: Tuple[int, int], tile: Tuple[int, int], predi
 
 
 def class_empty(row: Dict, shape: Tuple[int, int], read: Callable[[int, int], bytes]) -> Optional[bytes]:
-    """The empty tile of a class of a file's tiles: the bytes of the first tile of the class's smallest size (in row
-    order, up to EMPTY_TRIES of them: a tile of one constant height can have that size too), read(offset, size), that
-    decodes to the file's nodata only; else None (no empty tile: all of the class is data)."""
+    """The empty tile of a class of a file's tiles: the bytes of the first tile, read(offset, size), that decodes to the
+    file's nodata only, among the class's EMPTY_SIZES smallest distinct sizes in ascending order (a tile of one constant
+    height compresses as small as an empty one, a sea flattened at 0.0 m smaller: 1 039 bytes at zlib 9 against 1 626),
+    up to EMPTY_TRIES tiles of each size in row order; None when none of them is (no empty tile: every tile of the
+    class is data, more requests but none lost)."""
     cid = row["class_ids"][shape]
     present = sorted((int(row["sizes"][y, x]), int(y), int(x))
                      for y, x in zip(*np.nonzero((row["shapes"] == cid) & (row["sizes"] > 0))))
-    if not present:
-        return None
-    smallest = present[0][0]
-    if smallest > MAX_TILE_BYTES:
-        raise ValueError(f"{row['record']} {row['code']}: the smallest tile of class {shape} is {smallest} bytes")
     nodata = row["nodata"]
-    for size, y, x in [t for t in present if t[0] == smallest][:EMPTY_TRIES]:
-        raw = read(int(row["offsets"][y, x]), size)
-        values = decode_tile(raw, shape, (row["tile_h"], row["tile_w"]), row["predictor"], row["little"])
-        if np.isnan(values).all() if nodata is None or np.isnan(nodata) else (values == nodata).all():
-            return raw
+    for size in sorted({t[0] for t in present})[:EMPTY_SIZES]:
+        if size > MAX_TILE_BYTES:
+            break  # no empty tile is that large
+        for _, y, x in [t for t in present if t[0] == size][:EMPTY_TRIES]:
+            raw = read(int(row["offsets"][y, x]), size)
+            values = decode_tile(raw, shape, (row["tile_h"], row["tile_w"]), row["predictor"], row["little"])
+            if np.isnan(values).all() if nodata is None or np.isnan(nodata) else (values == nodata).all():
+                return raw
     return None
 
 
@@ -204,11 +208,13 @@ def _runs(row: Dict, tiles) -> List[List[Tuple[int, int]]]:
     return runs
 
 
-def masks(rows: Sequence[Dict], read: Callable[[Dict, int, int], bytes], report=print) -> Dict[str, int]:
+def masks(rows: Sequence[Dict], read: Callable[[Dict, int, int], bytes], report=print,
+          kept: Sequence[Dict] = ()) -> Dict[str, int]:
     """The data masks of the tiled rows of one run (row["mask"] and row["empties"] set in place), by the rule of the
     docstring: every class's empty tile decoded, then the empty-sized tiles beside data tiles read (adjacent ones in
     one range: read(row, first, last)) and compared byte for byte with their class's empty tile, across the files'
-    edges, until no new data tile is found. Returns the counts: tiles read, ranges asked, bytes, empty-sized tiles
+    edges, until no new data tile is found. The data tiles of kept rows (rows of other records kept from the table,
+    with their masks) seed the search too. Returns the counts: tiles read, ranges asked, bytes, empty-sized tiles
     that held data."""
     tiled = [r for r in rows if r["tile_w"]]
     counts = {"read": 0, "ranges": 0, "bytes": 0, "data": 0}
@@ -226,14 +232,16 @@ def masks(rows: Sequence[Dict], read: Callable[[Dict, int, int], bytes], report=
             if empty is not None:
                 decided[(r["shapes"] == cid) & (r["sizes"] == len(empty))] = -1
         state[k] = decided
-    queue = [(k, int(x), int(y)) for k in state for y, x in zip(*np.nonzero(state[k] == 1))]
+    queue = [(tiled[k], int(x), int(y)) for k in state for y, x in zip(*np.nonzero(state[k] == 1))]
+    queue += [(r, int(x), int(y)) for r in kept if r.get("tile_w") and r.get("mask") is not None
+              for y, x in zip(*np.nonzero(r["mask"]))]
     while queue:
         wanted: Dict[int, set] = {}
-        for k, x, y in queue:
-            left, bottom, right, top = _tile_box(tiled[k], x, y)
+        for seed, x, y in queue:
+            left, bottom, right, top = _tile_box(seed, x, y)
             grown = (left - 1.0, bottom - 1.0, right + 1.0, top + 1.0)
             for j, other in enumerate(tiled):
-                if other["epsg"] == tiled[k]["epsg"]:
+                if other["epsg"] == seed["epsg"]:
                     wanted.setdefault(j, set()).update(t for t in _tiles_meeting(other, grown)
                                                        if state[j][t[1], t[0]] == -1)
         queue = []
@@ -253,7 +261,7 @@ def masks(rows: Sequence[Dict], read: Callable[[Dict, int, int], bytes], report=
                     else:
                         state[j][y, x] = 1
                         counts["data"] += 1
-                        queue.append((j, x, y))
+                        queue.append((r, x, y))
     for k, r in enumerate(tiled):
         r["mask"] = state[k] == 1  # an empty-sized tile never read (no data tile beside it) is empty
         r["empties"] = {shape: (None if empty_of[k, cid] is None else len(empty_of[k, cid]))
@@ -286,8 +294,14 @@ def file_row(record: str, code: str, key: str, edition: int, head: Got,
     import rasterio
     from rasterio.io import MemoryFile
     from sources.catalogue.japan_forest import RF_BLOCK_M, RF_RES, rf_box
+    from email.utils import parsedate_to_datetime
     zone, left, bottom, right, top = rf_box(code)
     data, size, etag, modified = head
+    try:  # the table's stamp (japan_forest.rf_stamp, read when the catalogue is imported) needs every file's date
+        parsedate_to_datetime(modified)
+    except (TypeError, ValueError, IndexError):
+        raise ValueError(f"{record} {code}: no Last-Modified date in the answer ({modified!r}): not saved, so a table "
+                         f"made by the tool never breaks the catalogue's import")
     while True:
         try:
             with warnings.catch_warnings(), rasterio.Env(), MemoryFile(data) as mem:
@@ -489,11 +503,11 @@ def main(argv=None):
     for record in records:
         package = fetch.json(f"{CKAN}?id={urllib.parse.quote(RECORDS[record])}")["result"]
         rows += record_rows(record, package, fetch.range)
-    masks(rows, lambda row, first, last: fetch.range(f"{BUCKET}/{row['key']}", first, last)[0])
-    for row in rows:
-        print(describe(row))
     old = load(args.out)
     kept = [row for (record, _), row in old.items() if record not in records]
+    masks(rows, lambda row, first, last: fetch.range(f"{BUCKET}/{row['key']}", first, last)[0], kept=kept)
+    for row in rows:
+        print(describe(row))
     new = {(r["record"], r["code"]): r for r in rows + kept}
     print(f"kept from the table: {len(kept)} rows of the records not read")
     for line in changes(old, new):
