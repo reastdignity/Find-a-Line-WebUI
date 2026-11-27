@@ -2833,8 +2833,8 @@
       "source": "Hiroshima (Forestry Agency lidar 0.5 m)",
       "coastline": "no sea in the area"
     },
-    "notes": "added 2026-11-28: --source auto picks hiroshima (JP-34); 100 % of the area from the source; the lines (45 in 1 spot) sit on the walls of a rectangular pit about 40 x 15 m on the river's flat floor, man-made ground in the data, not a file's edge or a hole (FA2/r102_check.png, r102_zoom.png); the steep valley sides around it give no line at these lengths; two earlier tries on the record's largest tiles (34.6332, 133.1886 and 34.6057, 133.1631, quarter 03PG1) found no line; the third place came from a screen of Copernicus GLO-30 slopes inside the data (FA2/scripts/steep_screen.py); the first search asked gsic-opendata 16 times (GDAL reads)",
-    "seconds": 47.3
+    "notes": "added 2026-11-28: --source auto picks hiroshima (JP-34); 100 % of the area from the source; the lines (45 in 1 spot, 20-48 m) span a rectangular pit about 40 x 15 m on the river's flat floor, its bottom at 58.3 m and the ground beside it at 67.5-71.5 m (9-13 m deep walls): man-made ground in the data, not a file's edge or a hole (FA2/r102_check.png, r102_zoom.png); whether such a pit makes a fit entry is the coordinator's question; the steep valley sides around it give no line at these lengths; two earlier tries on the record's largest tiles (34.6332, 133.1886 and 34.6057, 133.1631, quarter 03PG1) found no line; the third place came from a screen of Copernicus GLO-30 slopes inside the data (FA2/scripts/steep_screen.py); the first search asked gsic-opendata 16 times (GDAL reads)",
+    "seconds": 2.3
   },
   "R103": {
     "place": "Below the Nariwa river's reservoir at Bitchu-cho Hirakawa (Takahashi, JP-33): the Forestry Agency's DEM 0.5 m of its lidar after the July 2018 rains (the record h30), read in blocks of 500 m from the quarter file 05OB2 in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS V",
@@ -2861,7 +2861,7 @@
       "coastline": "no sea in the area"
     },
     "notes": "added 2026-11-28: --source auto picks okayama (JP-33); 100 % of the area from the source; the first try, the steepest window of a screen of Copernicus GLO-30 slopes inside the data (FA2/scripts/steep_screen.py: 405 pixels over 40 degrees in 800 m, 452 m of relief); the lines (7 in 2 spots) sit on the scarps of a broken slope below the dam, the anchors at a median 81 degrees, none on a file's edge or beside a hole (FA2/r103_check.png); the first search asked gsic-opendata 12 times (GDAL reads)",
-    "seconds": 13.8
+    "seconds": 2.3
   },
   "R104": {
     "place": "The coast at Kami-Ozawa (Wajima, Noto, JP-17): the Forestry Agency's DEM 0.5 m of its lidar after the Noto Peninsula earthquake of 2024 (the record r6), read in blocks of 500 m from the quarter file 07ED3 in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS VII",
@@ -2889,7 +2889,7 @@
       "coastline": "OpenStreetMap water polygons (world file)"
     },
     "notes": "added 2026-11-28: --source auto picks ishikawa (JP-17); the first try, the steepest window of a screen of Copernicus GLO-30 slopes inside the data (FA2/scripts/steep_screen.py; the research's Sosogi and Ganmon coasts, 07ED4 and 07FC4, ranked lower); 96.6 % of the area from the source, the sea without data; the one line spans a gully of the coastal cliff, its anchors at 74 degrees, 40-60 m from the sea's edge of the data, none on a file's edge (FA2/r104_check.png, r104_zoom.png); the first search asked gsic-opendata 16 times (GDAL reads)",
-    "seconds": 27.8
+    "seconds": 2.8
   },
   "R105": {
     "place": "The Central Alps' east slope above Komagane (Nagano, JP-20): the Forestry Agency's DEM 0.5 m of the Inadani forest planning area (the prefecture's lidar of 2013), read in blocks of 500 m from the quarter file 08KC4 in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS VIII",
