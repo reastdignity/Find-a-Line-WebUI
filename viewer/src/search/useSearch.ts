@@ -21,7 +21,7 @@ import { countAreas } from "../app/areas";
 import { COUNTRY_EVENT } from "../app/timeZone";
 import { readAreaFile } from "../app/files";
 import type { Mode, PlaceMap } from "../app/PlaceMap";
-import { fitArea, fitBox, FIT_MAX_ZOOM, watchUserMoves } from "../app/placeMoves";
+import { dropWaitingFit, fitArea, fitBox, FIT_MAX_ZOOM, watchUserMoves } from "../app/placeMoves";
 import { boxOf, buildRequest, fromRequest, valueProblem, withinValue, withValue, type AreaFile, type Place } from "../app/request";
 import { t } from "../i18n";
 import {
@@ -618,7 +618,7 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
     differs: (key) => key in base && !same(resolved[key], base[key]),  // basic.differing, per field
     mode, setMode, seaBefore: where.before, areaKind, setAreaKind, coastKind, setCoastKind, point, radius, setRadius,
     buffer, setBuffer, osmName, within, osmText: textOf("osm"), withinText: textOf("within"), setText, commit, pick,
-    takeMapView, placeMoved: () => { pending.current = null; }, setList, held, list: field ? lists[field] : "",
+    takeMapView, placeMoved: () => { pending.current = null; dropWaitingFit(place.map); }, setList, held, list: field ? lists[field] : "",
     name, setName, file, fileKey, readFile, shapes, areas,
     values, value, setValue: (key, v) => { if (byName[key]) setAdvValues((now) => withValue(now, byName[key], v)); },
     setValues: setAdvValues, problems, preset, applyPreset, request, estimate, km2, canStart, busy, error, start, clear,
