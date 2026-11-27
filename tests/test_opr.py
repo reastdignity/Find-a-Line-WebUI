@@ -896,7 +896,7 @@ def test_methods_once_per_survey_and_zone(tmp_path, monkeypatch):
     monkeypatch.setattr(tnm, "_METHODS", {})
     out = tnm.opr_items(index, cache_dir, items, _Table(row))
     assert len(out) == 2000 and calls == [ZONE]
-    assert {i["opr"] for i in out} == {"x1:cubic2:2019-06-30:u0.3048006096"}
+    assert {i["opr"] for i in out} == {"x1:cubic2:2019-06-30:u0.3048"}  # the feet's class (fix round 4)
     tnm.opr_items(index, cache_dir, items, _Table(row))
     assert calls == [ZONE]
     tnm.opr_items(index, cache_dir, [dict(items[0], crs="EPSG:26912")], _Table(row))
@@ -910,7 +910,7 @@ def test_methods_once_per_survey_and_zone(tmp_path, monkeypatch):
 def test_a_survey_in_two_units_is_not_read(place, tmp_path):
     """A survey whose sampled files are in metres and in feet (a mosaic in metres beside State Plane tiles in US
     survey feet) is not read: one height factor cannot serve both; nothing of it is measured. The foot and the US
-    survey foot count as two units (as the reader's guard compares them: relative 1e-9)."""
+    survey foot count as one unit (relative UNIT_REL_TOL, 1e-5, as the reader's guard compares them: fix round 3)."""
     cache_dir = str(tmp_path / "cache")
     metres = place.add_file("W_TWO", "m0", ZONE, X0, Y0 + 600, 0.5, 1200)
     left, top = sp(X0 + 600, Y0 + 600)
@@ -1182,6 +1182,7 @@ def test_a_measurement_without_a_connection_is_not_counted(tmp_path, monkeypatch
         calls.append(1)
         raise ops.MeasurementNotReached("5 requests failed, no connection (simulated)")
     monkeypatch.setattr(ops, "make_record", unreachable)
+    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{_closed_port()}/wesm.csv")  # WESM's host unreachable too
     cache_dir = str(tmp_path / "cache")
     for _ in range(4):
         with pytest.raises(ops.MeasurementNotReached):
@@ -1190,6 +1191,99 @@ def test_a_measurement_without_a_connection_is_not_counted(tmp_path, monkeypatch
     with open(ops.record_path(cache_dir, "W_NET")[:-len(".json")] + ".failed.json", encoding="utf-8") as f:
         assert json.load(f)["count"] == 0
     assert len(calls) == 4 and ops.read_record(ops.record_path(cache_dir, "W_NET")) is None
+
+
+def _closed_port():
+    """A port of the loopback nothing listens on (bound, then closed): a connection there is refused."""
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.mark.parametrize("case", ["one file refused", "every file refused, WESM's host up", "a dropped connection",
+                                  "a TLS failure", "nothing reachable"])
+def test_which_failures_count(place, tmp_path, monkeypatch, case):
+    """The fourth code review's finding 1: a failed measurement is not counted only when nothing of it answered and
+    one probe of WESM's host finds no connection either; a survey's own unreachable file, every file unreachable
+    while WESM's host answers, a dropped connection and a TLS failure after connecting all count. On the test server
+    and a closed port of the loopback; the count after two failed days."""
+    from datetime import timedelta
+    cache_dir = str(tmp_path / "cache")
+    clock = _clock(monkeypatch)
+    closed = f"http://127.0.0.1:{_closed_port()}"
+    rel = f"{PROJECT}/P_2019/W_C/TIFF"
+    flat = place.add_file("W_C", "flat", ZONE, COAST + 500, Y0 + 600, 1.0, 600)  # answers, decides nothing
+    hilly = place.add_file("W_C", "hilly", ZONE, X0, Y0 + 600, 1.0, 600)
+    urls = {"one file refused": [flat, f"{closed}/{rel}/gone.tif"],
+            "every file refused, WESM's host up": [f"{closed}/{rel}/a.tif", f"{closed}/{rel}/b.tif"],
+            "a dropped connection": [hilly],
+            "a TLS failure": [hilly.replace("http://", "https://")],
+            "nothing reachable": [f"{closed}/{rel}/a.tif", f"{closed}/{rel}/b.tif"]}[case]
+    if case == "a dropped connection":
+        place.server.fault("/" + hilly.split("/", 3)[3], "close", when=lambda n, r: True, plain=True)
+    if case == "nothing reachable":
+        monkeypatch.setattr(ops, "WESM_URL", f"{closed}/wesm.csv")
+    reference = ops.reference_url(tnm.OprIndex.reference)
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            ops.survey_record(cache_dir, wesm_row("W_C"), urls, reference)
+        clock[0] += timedelta(days=1, minutes=1)
+    with open(ops.record_path(cache_dir, "W_C")[:-len(".json")] + ".failed.json", encoding="utf-8") as f:
+        assert json.load(f)["count"] == (0 if case == "nothing reachable" else 2)
+
+
+def test_a_retry_without_a_network_keeps_the_skip_a_day(tmp_path, monkeypatch):
+    """The fourth code review's finding 2: a retry after the skip that is not counted (nothing reachable, WESM's host
+    neither) keeps the "not read" record and tries again a day later, not 28 days; one that counts skips 28 more."""
+    from datetime import timedelta
+    clock = _clock(monkeypatch)
+    cache_dir = str(tmp_path / "cache")
+    row = wesm_row("W_R")
+    ops._write_json(ops.record_path(cache_dir, "W_R"), ops._skipped_record(row, "HTTP 503", 3))
+    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{_closed_port()}/wesm.csv")
+    monkeypatch.setattr(ops, "make_record", lambda *a, **k: (_ for _ in ()).throw(
+        ops.MeasurementNotReached("2 requests failed, no connection (simulated)")))
+    clock[0] += timedelta(days=28, hours=1)
+    record = ops.survey_record(cache_dir, row, ["http://h/x.tif"], None)
+    retry = (clock[0] + timedelta(days=1)).replace(microsecond=0)
+    assert record["retry_after"] == retry.isoformat() and record["reason"].endswith(f"from {retry:%Y-%m-%d}")
+    assert record["reason"].startswith("could not be measured on 3 days")
+    clock[0] += timedelta(days=1, minutes=1)
+    monkeypatch.setattr(ops, "make_record", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("HTTP 503")))
+    record = ops.survey_record(cache_dir, row, ["http://h/x.tif"], None)
+    assert record["retry_after"] == (clock[0] + timedelta(days=28)).replace(microsecond=0).isoformat()
+
+
+def test_failures_months_apart_do_not_add_up(tmp_path, monkeypatch):
+    """The fourth code review's point 3: a failure more than RECORD_SKIP_DAYS after the one before starts the count
+    again (two failures on 27 November and a third in June: count 1, the answer fails, no skip)."""
+    from datetime import timedelta
+    clock = _clock(monkeypatch)
+    cache_dir = str(tmp_path / "cache")
+    row = wesm_row("W_M")
+    monkeypatch.setattr(ops, "make_record", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("HTTP 503")))
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            ops.survey_record(cache_dir, row, ["http://h/x.tif"], None)
+        clock[0] += timedelta(days=1, minutes=1)
+    clock[0] += timedelta(days=200)
+    with pytest.raises(RuntimeError):
+        ops.survey_record(cache_dir, row, ["http://h/x.tif"], None)
+    with open(ops.record_path(cache_dir, "W_M")[:-len(".json")] + ".failed.json", encoding="utf-8") as f:
+        assert json.load(f)["count"] == 1
+    assert ops.read_record(ops.record_path(cache_dir, "W_M")) is None
+
+
+def test_the_token_writes_the_units_by_class():
+    """The fourth code review's finding 3: the units in the key's token by the guard's classes: ft, ftUS, both, a
+    truncated header: one text; metres "1" (R110's), the foot "0.3048" (R111's: its 3 ft header gave the scale
+    0.9144 exactly, the international foot), the texts the round-3 code wrote for them, so their block names stay."""
+    assert ops.unit_class_texts([ops.FOOT]) == ops.unit_class_texts([ops.US_FOOT]) == \
+        ops.unit_class_texts([ops.FOOT, ops.US_FOOT]) == ops.unit_class_texts([0.30480061]) == ["0.3048"]
+    assert ops.unit_class_texts([1.0]) == ["1"] and ops.unit_class_texts([1.0, ops.FOOT]) == ["0.3048", "1"]
+    for unit in (1.0, ops.FOOT):  # round 3's text (f"{u:.10g}") of R110's and R111's units, unchanged
+        assert ops.unit_class_texts([unit]) == [f"{unit:.10g}"]
 
 
 def test_two_processes_on_the_third_day(place, tmp_path, monkeypatch):

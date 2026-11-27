@@ -158,8 +158,10 @@ leaves out a file whose horizontal CRS's linear unit is not among those of the f
 names it (`windows._opr_file`, `oprsurveys.units_of`). It is a heuristic: a file in feet horizontally with heights in
 metres beside files in metres would be left out too. Its limit: a survey whose sampled files are themselves in
 metres and in feet is not read at all ("its files are in metres and in US survey feet, one height factor cannot
-serve both", fix round 2), and the sampled units are in the blocks' key, so a record made again with other units
-reads its blocks again. Units are compared at a relative 1e-5 (`windows.UNIT_REL_TOL`, in the record and in the
+serve both", fix round 2), and the sampled units' classes are in the blocks' key ("1" for metres, "0.3048" for the
+foot and the US survey foot alike: `oprsurveys.unit_class_texts`, fix round 4), so a record made again with another
+class of units reads its blocks again, and two caches whose samples of a mixed-feet survey differ name its blocks
+alike (its factor, the first deciding window's file's foot, may differ by 2 ppm between them). Units are compared at a relative 1e-5 (`windows.UNIT_REL_TOL`, in the record and in the
 guard, fix round 3): the foot and the US survey foot (2e-6 apart) are one unit, and so is a header that stores a
 rounded 0.3048006, so a survey mixing State Plane CRSs in "ft" and in "ftUS" is read as before round 2 (its height
 factor is measured, and every file is placed by its own CRS).
@@ -168,16 +170,21 @@ factor is measured, and every file is placed by its own CRS).
 with the count of failed measurements in a row) and it is not measured again within it. During that day an answer
 naming it counts as failed, as an index that cannot be asked (`tnm.SurveyNotRead`): a search uses the cached blocks,
 `cache update` fails the tile and writes nothing (not its answer, not a block without that survey, no prune), so the
-tile is still due the next day. **After the third failed measurement in a row** (each a day after the one before, no
-success between; the user's decision of 2026-11-27, "Wait 3 days, then skip it") the survey gets a "not read" record
-("could not be measured on 3 days, last: <the error>; measured again from <date>"): from then on its answers are read
-without it, as for any survey not read (the tile's other surveys are read, the survey is named once per run,
-`cache update` works again and makes the blocks under it from what is left). 28 days later (the OPR answers'
-`update_ttl_days`, one constant: `oprsurveys.RECORD_SKIP_DAYS`) the first answer read measures it once more: a
-success writes its record (its items return, the blocks under it get new keys and are read again), a failure skips
-it another 28 days at once. A measurement none of whose failed requests found a connection (this machine's network:
-the survey's files share their host with WESM and the reference DEM; `MeasurementNotReached`) is kept for the day but
-not counted.
+tile is still due the next day. The rule as built (the user's decision of 2026-11-27, "Wait 3 days, then skip it"):
+the first and the second failed measurement block the survey's tiles (each at least a day after the one before);
+**the third failed measurement in a row** (no success between, none more than 28 days after the one before) records
+the survey as not read at once, so its tiles are unavailable for about two days. Its record says "could not be
+measured on 3 days, last: <the error>; measured again from <date>": from then on its answers are read without it, as
+for any survey not read (the tile's other surveys are read, the survey is named once per run, `cache update` works
+again and makes the blocks under it from what is left). 28 days later (the OPR answers' `update_ttl_days`, one
+constant: `oprsurveys.RECORD_SKIP_DAYS`) the first answer read that names it (a search's, a renewal's or `cache
+update`'s) measures it once more: a success writes its record (its items return, the blocks under it get new keys and
+are read again), a failure skips it another 28 days at once. A failed measurement is not counted only when nothing of
+it answered, none of its requests could connect, and one probe of WESM's host (a HEAD) cannot connect either: this
+machine without a network (`MeasurementNotReached`, `_wesm_host_reached`); it is kept for the day, and at a retry
+after the skip it keeps the skip and tries again a day later. A survey's own file on a host this machine cannot reach
+while WESM's host answers counts (the fourth code review's finding 1). Left: USGS's bucket itself unreachable from
+this machine for weeks counts nothing, and nothing of OPR can be read then anyway.
 
 **A block's files** are those listed in the index tiles its square grown by 5 m meets, whose box projected into the
 zone meets that square: one rule for a search, for every kind of grid, and for `cache update`, which checks every

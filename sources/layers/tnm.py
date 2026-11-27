@@ -302,7 +302,7 @@ def opr_items(index: OprIndex, cache_dir: str, items: List[Dict], wesm) -> List[
             # reader's guard: a record made again with other units gives another key)
             methods = _methods(record, workunit, item["crs"])
             token = (f"x{record['factor']:.10g}:{'+'.join(f'{m}{OPR_METHODS[m]}' for m in methods)}:"
-                     f"{record['collect_end']}:u{'+'.join(f'{u:.10g}' for u in units)}")
+                     f"{record['collect_end']}:u{'+'.join(ops.unit_class_texts(units))}")
             index.rules[item["url"]] = (record["factor"], methods, workunit, units)
             out.append(dict(item, year=record["year"] or item["year"], published=record["collect_end"],
                             survey=workunit, opr=token))
