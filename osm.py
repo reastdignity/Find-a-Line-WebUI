@@ -574,7 +574,10 @@ def stored_answer(cache_dir: str, table: str, key: str) -> Dict:
 
 
 AREA_TYPES = ("Polygon", "MultiPolygon")  # an outline that makes a search area (a peak or a bus stop is a point)
-AREAS_KEY = "areas:"   # the rows of areas() in the table "places", apart from places()' own
+# The rows of areas() in the table "places", apart from places()' own: a prefix that starts with a tab, which a key of
+# places() never holds (_folded strips the name and makes every run of whitespace one space), so no name typed into the
+# place box ("areas:gozo") reads or writes an areas row. (WHOLE_KEY, "whole:" in the table "search", has no such guard.)
+AREAS_KEY = "\tareas:"
 AREAS_LIMIT = 10       # matches areas() asks for: most of a name's matches are points, which it leaves out
 # The outline's tolerance (degrees) of areas()' request: only its type is read, so a coarse one keeps the answer
 # small (Gate 0 of map-start, 2026-11-26: a country 3-7 KB, Jura's 7 matches 20.6 KB; a small park stays a Polygon)

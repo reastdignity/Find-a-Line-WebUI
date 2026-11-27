@@ -112,7 +112,7 @@ def test_areas_and_search_share_the_test_of_an_area(tmp_path, monkeypatch):
 
 
 def test_areas_have_their_own_rows(tmp_path, monkeypatch):
-    """osm.areas' answers are rows of the table "places" under the key "areas:" and the folded name, apart from
+    """osm.areas' answers are rows of the table "places" under AREAS_KEY and the folded name, apart from
     osm.places' rows of the same name (each asks Nominatim once) and from osm.search's table; a cached answer asks
     nothing; a name without areas is stored as {} and asked again after FAILED_DAYS."""
     import osm
@@ -126,20 +126,52 @@ def test_areas_have_their_own_rows(tmp_path, monkeypatch):
     db = sqlite3.connect(os.path.join(cache_dir, "osm", "nominatim.sqlite"))
     try:
         rows = dict(db.execute("SELECT query, answer FROM places").fetchall())
-        assert set(rows) == {"jura", "areas:jura"}
-        assert json.loads(rows["areas:jura"]) == {"places": listed}
+        assert set(rows) == {"jura", osm.AREAS_KEY + "jura"} and osm.AREAS_KEY == "\tareas:"
+        assert json.loads(rows[osm.AREAS_KEY + "jura"]) == {"places": listed}
         assert db.execute("SELECT COUNT(*) FROM search").fetchone() == (0,)
     finally:
         db.close()
     assert osm.areas("Nowhere", cache_dir) == [] and osm.areas("nowhere", cache_dir) == [] and len(asked) == 3
     db = sqlite3.connect(os.path.join(cache_dir, "osm", "nominatim.sqlite"))
     try:
-        assert db.execute("SELECT answer FROM places WHERE query = 'areas:nowhere'").fetchone() == ("{}",)
+        nowhere = osm.AREAS_KEY + "nowhere"
+        assert db.execute("SELECT answer FROM places WHERE query = ?", (nowhere,)).fetchone() == ("{}",)
         with db:  # stored longer ago than FAILED_DAYS
-            db.execute("UPDATE places SET fetched_at = '2020-01-01T00:00:00+00:00' WHERE query = 'areas:nowhere'")
+            db.execute("UPDATE places SET fetched_at = '2020-01-01T00:00:00+00:00' WHERE query = ?", (nowhere,))
     finally:
         db.close()
     assert osm.areas("nowhere", cache_dir) == [] and len(asked) == 4
+
+
+@pytest.mark.parametrize("first", ["places", "areas"])
+def test_place_box_text_never_reaches_the_areas_rows(tmp_path, monkeypatch, first):
+    """A name typed into "Go to a place" that spells the areas' prefix ("areas:gozo") neither writes the row of the
+    pickers' areas of "Gozo" (before them: they still ask Nominatim for "gozo" and list the island) nor reads it (after
+    them: it asks Nominatim for its own text). The prefix starts with a tab, which a folded name never holds."""
+    import osm
+    cache_dir = str(tmp_path)
+    asked = _fake_nominatim(monkeypatch, {"gozo": GOZO, "areas:gozo": []})
+    if first == "places":
+        assert osm.places("areas:gozo", cache_dir) == []
+        assert [m["osm_id"] for m in osm.areas("Gozo", cache_dir)] == [9353903]
+    else:
+        assert [m["osm_id"] for m in osm.areas("Gozo", cache_dir)] == [9353903]
+        assert osm.places("areas:gozo", cache_dir) == []
+    assert sorted(a["q"] for a in asked) == ["areas:gozo", "gozo"], asked
+    assert [m["osm_id"] for m in osm.areas("gozo", cache_dir)] == [9353903] and len(asked) == 2
+
+
+def test_cli_text_of_a_name_without_an_area(tmp_path, monkeypatch):
+    """A search of a name with no area (area.region, the worker's and the command line's) says it as the page does (the
+    user's T16, error.osm_not_found): "by the name", the name given."""
+    import area
+    import messages
+    _fake_nominatim(monkeypatch, {})
+    with pytest.raises(messages.UserError) as raised:
+        area.region("osm:Nowhere Land", str(tmp_path))
+    assert str(raised.value) == "OpenStreetMap has no area by the name Nowhere Land. Check the name or use another one."
+    assert (raised.value.code, raised.value.params) == ("osm_not_found", {"name": "Nowhere Land"})
+    assert str(raised.value) == messages.text("error.osm_not_found", name="Nowhere Land")
 
 
 def test_areas_quota_only_for_a_request(tmp_path, monkeypatch):

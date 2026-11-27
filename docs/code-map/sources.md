@@ -725,7 +725,8 @@ old code as the reference)
 
 OSM themes in 0.25° tiles (`coastline`, `cliff`) from Overpass or the extracts, cached Nominatim answers
 (`nominatim.sqlite`: `search` areas (`whole=True`: a large outline never simplified, on a row of its own keyed by
-`WHOLE_KEY`: the country layer's), `places` of the place box and, under `AREAS_KEY` ("areas:"), of the web app's
+`WHOLE_KEY`: the country layer's), `places` of the place box and, under `AREAS_KEY` (a tab and "areas:", a prefix no
+folded name holds), of the web app's
 two area pickers (`areas`: only the matches with an outline, `has_area`, the test `search` keeps; at most
 `PLACES_MAX` with the full name, box, type, addresstype, OSM type and id, never an outline; asked with the coarse
 `AREAS_TOLERANCE`), `reverse`; schema steps in `MIGRATIONS`); the shared
