@@ -1202,7 +1202,7 @@ def _closed_port():
 
 
 @pytest.mark.parametrize("case", ["one file refused", "every file refused, WESM's host up", "a dropped connection",
-                                  "a TLS failure", "nothing reachable"])
+                                  "a TLS failure", "nothing reachable", "one file refused, WESM's host down"])
 def test_which_failures_count(place, tmp_path, monkeypatch, case):
     """The fourth code review's finding 1: a failed measurement is not counted only when nothing of it answered and
     one probe of WESM's host finds no connection either; a survey's own unreachable file, every file unreachable
@@ -1219,10 +1219,12 @@ def test_which_failures_count(place, tmp_path, monkeypatch, case):
             "every file refused, WESM's host up": [f"{closed}/{rel}/a.tif", f"{closed}/{rel}/b.tif"],
             "a dropped connection": [hilly],
             "a TLS failure": [hilly.replace("http://", "https://")],
-            "nothing reachable": [f"{closed}/{rel}/a.tif", f"{closed}/{rel}/b.tif"]}[case]
+            "nothing reachable": [f"{closed}/{rel}/a.tif", f"{closed}/{rel}/b.tif"],
+            # one file answered: counted although WESM's host is down too (the `answered` condition decides)
+            "one file refused, WESM's host down": [flat, f"{closed}/{rel}/gone.tif"]}[case]
     if case == "a dropped connection":
         place.server.fault("/" + hilly.split("/", 3)[3], "close", when=lambda n, r: True, plain=True)
-    if case == "nothing reachable":
+    if case in ("nothing reachable", "one file refused, WESM's host down"):
         monkeypatch.setattr(ops, "WESM_URL", f"{closed}/wesm.csv")
     reference = ops.reference_url(tnm.OprIndex.reference)
     for _ in range(2):
@@ -1273,6 +1275,50 @@ def test_failures_months_apart_do_not_add_up(tmp_path, monkeypatch):
     with open(ops.record_path(cache_dir, "W_M")[:-len(".json")] + ".failed.json", encoding="utf-8") as f:
         assert json.load(f)["count"] == 1
     assert ops.read_record(ops.record_path(cache_dir, "W_M")) is None
+
+
+def test_a_changed_row_offline_waits_a_day(tmp_path, monkeypatch):
+    """Review 4b's finding 1: a skipped survey whose WESM row changed is measured again at once; offline (not
+    counted) it keeps the skip a day under the new row's fingerprint, so the next read the same day measures nothing."""
+    from datetime import timedelta
+    clock = _clock(monkeypatch)
+    cache_dir = str(tmp_path / "cache")
+    ops._write_json(ops.record_path(cache_dir, "W_W"), ops._skipped_record(wesm_row("W_W"), "HTTP 503", 3))
+    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{_closed_port()}/wesm.csv")
+    calls = []
+
+    def offline(*args, **kwargs):
+        calls.append(1)
+        raise ops.MeasurementNotReached("1 requests failed, no connection (simulated)")
+    monkeypatch.setattr(ops, "make_record", offline)
+    changed = wesm_row("W_W", end="2019/12/01")
+    clock[0] += timedelta(days=2)
+    record = ops.survey_record(cache_dir, changed, ["http://h/x.tif"], None)
+    assert record["wesm"] == ops.fingerprint(changed) and calls == [1]
+    assert record["retry_after"] == (clock[0] + timedelta(days=1)).replace(microsecond=0).isoformat()
+    ops.survey_record(cache_dir, changed, ["http://h/x.tif"], None)
+    assert calls == [1]
+
+
+def test_an_offline_try_does_not_move_the_gap(tmp_path, monkeypatch):
+    """Review 4b's finding 2: the count's gap is measured from the last counted failure: two counted failures, offline
+    tries every 20 days (not counted) until day 200, a counted failure on day 201.5: count 1, not a skip."""
+    from datetime import timedelta
+    clock = _clock(monkeypatch)
+    cache_dir = str(tmp_path / "cache")
+    row = wesm_row("W_G")
+    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{_closed_port()}/wesm.csv")
+    start = clock[0]
+    offline = [(day, ops.MeasurementNotReached("no connection")) for day in range(20, 201, 20)]
+    for day, error in [(0, RuntimeError("HTTP 503")), (1.01, RuntimeError("HTTP 503"))] + offline + \
+            [(201.5, RuntimeError("HTTP 503"))]:
+        clock[0] = start + timedelta(days=day)
+        monkeypatch.setattr(ops, "make_record", lambda *a, e=error, **k: (_ for _ in ()).throw(e))
+        with pytest.raises(RuntimeError):
+            ops.survey_record(cache_dir, row, ["http://h/x.tif"], None)
+    with open(ops.record_path(cache_dir, "W_G")[:-len(".json")] + ".failed.json", encoding="utf-8") as f:
+        assert json.load(f)["count"] == 1
+    assert ops.read_record(ops.record_path(cache_dir, "W_G")) is None
 
 
 def test_the_token_writes_the_units_by_class():

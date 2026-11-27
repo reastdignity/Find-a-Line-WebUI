@@ -160,8 +160,9 @@ metres beside files in metres would be left out too. Its limit: a survey whose s
 metres and in feet is not read at all ("its files are in metres and in US survey feet, one height factor cannot
 serve both", fix round 2), and the sampled units' classes are in the blocks' key ("1" for metres, "0.3048" for the
 foot and the US survey foot alike: `oprsurveys.unit_class_texts`, fix round 4), so a record made again with another
-class of units reads its blocks again, and two caches whose samples of a mixed-feet survey differ name its blocks
-alike (its factor, the first deciding window's file's foot, may differ by 2 ppm between them). Units are compared at a relative 1e-5 (`windows.UNIT_REL_TOL`, in the record and in the
+class of units reads its blocks again, and two caches whose samples of a mixed-feet survey differ write the same
+units text. Its height factor is in the key too (x0.3048 or x0.3048006096, the first deciding window's file's foot),
+so two such caches may still name its blocks differently, their heights 2 ppm apart. Units are compared at a relative 1e-5 (`windows.UNIT_REL_TOL`, in the record and in the
 guard, fix round 3): the foot and the US survey foot (2e-6 apart) are one unit, and so is a header that stores a
 rounded 0.3048006, so a survey mixing State Plane CRSs in "ft" and in "ftUS" is read as before round 2 (its height
 factor is measured, and every file is placed by its own CRS).

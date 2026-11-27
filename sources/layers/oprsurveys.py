@@ -418,22 +418,23 @@ def survey_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str], refe
             not_counted = isinstance(e, MeasurementNotReached) and not _wesm_host_reached()
             if skipped:
                 if not_counted:  # this machine offline at the retry: the skip stays, tried again a day later
-                    record = _retry_later(old, timedelta(days=RECORD_FAILED_RETRY_DAYS))
+                    record = _retry_later(old, row, timedelta(days=RECORD_FAILED_RETRY_DAYS))
                 else:
                     record = _skipped_record(row, error, None)
                 _write_json(path, record)
                 return record
-            count = _failed_count(path)
+            count, counted_at = _failed_count(path)
             if not not_counted:
-                count += 1
+                count, counted_at = count + 1, _now_utc().isoformat(timespec="seconds")
             if count >= RECORD_FAILED_TIMES:
                 record = _skipped_record(row, error, count)
                 _write_json(path, record)
                 with contextlib.suppress(OSError):
                     os.remove(_failed_path(path))
                 return record
+            # "at": the last try (the day's wait); "counted_at": the last counted failure (the count's gap)
             _write_json(_failed_path(path), {"at": _now_utc().isoformat(timespec="seconds"), "error": error,
-                                             "count": count})
+                                             "count": count, "counted_at": counted_at})
             raise
         _write_json(path, record)
         with contextlib.suppress(OSError):
@@ -467,28 +468,35 @@ def _wesm_host_reached() -> bool:
         return not net.connect_failed(e)
 
 
-def _failed_count(path: str) -> int:
-    """The failed measurements in a row before this one (failed.json's count; a file without it: 1), 0 when the last
-    failure lies more than RECORD_SKIP_DAYS back or cannot be read (three in a row are never made of failures months
-    apart: the fourth code review)."""
+def _failed_count(path: str) -> Tuple[int, Optional[str]]:
+    """The failed measurements in a row before this one (failed.json's count; a file without it: 1) and the time of
+    the last counted one ("counted_at"; a file without it: "at"); (0, None) when that failure lies more than
+    RECORD_SKIP_DAYS back or cannot be read (three in a row are never made of failures months apart: the fourth code
+    review; a not-counted try between does not move the time: its review 4b)."""
     before = _read_json(_failed_path(path))
     if not before:
-        return 0
+        return 0, None
     try:
-        at = datetime.fromisoformat(before["at"])
+        count = int(before.get("count", 1))
+        when = before.get("counted_at") or before["at"]
+        if not count or not when:
+            return 0, None
+        at = datetime.fromisoformat(when)
         if at.tzinfo is None or (_now_utc() - at).total_seconds() > RECORD_SKIP_DAYS * 86400:
-            return 0
-        return int(before.get("count", 1))
+            return 0, None
+        return count, when
     except (KeyError, TypeError, ValueError):
-        return 0
+        return 0, None
 
 
-def _retry_later(record: Dict, wait: timedelta) -> Dict:
-    """A skipped survey's record kept, its retry date (and the reason's date) wait from now."""
+def _retry_later(record: Dict, row: Dict[str, str], wait: timedelta) -> Dict:
+    """A skipped survey's record kept, its retry date (and the reason's date) wait from now, and its WESM fingerprint
+    and RULE those of now, so a retry set off by a changed row or rule waits too (review 4b: it was measured at every
+    read)."""
     retry = (_now_utc() + wait).replace(microsecond=0)
     reason = re.sub(r"measured again from \d{4}-\d{2}-\d{2}$", f"measured again from {retry:%Y-%m-%d}",
                     record.get("reason") or "")
-    return dict(record, retry_after=retry.isoformat(), reason=reason)
+    return dict(record, retry_after=retry.isoformat(), reason=reason, wesm=fingerprint(row), rule=RULE)
 
 
 def _retry_due(record: Dict) -> bool:
@@ -576,9 +584,9 @@ def unit_class_texts(units) -> List[str]:
     """The sampled units as the key's token writes them (tnm.opr_items): one text per class of units the guard takes
     as one (UNIT_REL_TOL), whatever the sample and its history: "1" for metres, "0.3048" for the foot and the US survey
     foot alike (and a header's rounded 0.3048006), else the unit to 5 significant digits; sorted. A survey sampled in
-    ft, in ftUS or in both gets the same token; its height factor is the first deciding window's file's foot
-    (make_record), so two caches whose records sampled other files may differ by 2 ppm (8 mm at 4,000 m) while naming
-    its blocks alike."""
+    ft, in ftUS or in both gets the same units text. Its height factor, also in the token (x0.3048 or x0.3048006096),
+    is the first deciding window's file's foot (make_record), so two caches whose records decided on files of the
+    other foot may still name a mixed-feet survey's blocks differently (and differ by 2 ppm, 8 mm at 4,000 m)."""
     texts = set()
     for u in units:
         if math.isclose(u, 1.0, rel_tol=UNIT_REL_TOL):
