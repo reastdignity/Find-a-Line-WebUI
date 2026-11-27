@@ -164,6 +164,10 @@ VIEW = "() => { const m = window.FINDALINE_PLACE.map, c = m.getCenter(); return 
 KEPT = "() => { try { return localStorage.getItem('findaline.map.view'); } catch (e) { return 'blocked'; } }"
 BLOCKED = "Object.defineProperty(window, 'localStorage', {get() { throw new Error('blocked'); }});"
 NO_OSM = json.dumps({"regions": [], "extracts": []})
+# The place map at its box's size (Leaflet keeps the size it last read until invalidateSize), and two frames drawn
+SIZED = """() => { const p = window.FINDALINE_PLACE; if (!p) return false; const s = p.map.getSize(), c = p.map.getContainer();
+  return c.clientWidth > 0 && s.x === c.clientWidth && s.y === c.clientHeight; }"""
+FRAMES = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))"
 
 
 @pytest.fixture(scope="module")
@@ -279,6 +283,51 @@ def test_moved_view_kept_for_the_new_search_and_the_osm_page(site):
 
 
 @browser_test
+@pytest.mark.parametrize("device", ["desktop", "phone"])
+def test_kept_view_holds_over_reloads(site, device):
+    """The kept view does not creep from load to load (the map's size settling pans it by a pixel's fraction at most
+    once): the kept text after the fourth reload is the first's, on a desktop and a phone's frame."""
+    extra = {} if device == "desktop" else {"viewport": {"width": 390, "height": 664}, "device_scale_factor": 3,
+                                            "is_mobile": True, "has_touch": True}
+    browser = site[0]
+    ctx = browser.new_context(**({"viewport": {"width": 1400, "height": 900}} | extra), timezone_id="Europe/Warsaw",
+                              reduced_motion="reduce")
+    try:
+        page = _open(ctx, site, "#new")
+        _move(page, 47.05, 11.35, 9)
+        kept = []
+        for _ in range(4):
+            page.reload()
+            page.wait_for_function(SIZED, timeout=WAIT)  # its ResizeObserver's invalidateSize done
+            page.evaluate(FRAMES)
+            kept.append(page.evaluate(KEPT))
+        errors = page.errors
+    finally:
+        ctx.close()
+    assert kept[0] == kept[-1], kept
+    assert _near([json.loads(kept[-1])[k] for k in ("lat", "lon", "zoom")], 47.05, 11.35, 9), kept
+    assert errors == [], errors
+
+
+@browser_test
+def test_tools_pin_the_start(site):
+    """The screenshot and walk tools' contexts (ui_shots.pass_context, so ui_metrics too; ui_walks._context, a first
+    visit too) open the place map at Żabi Koń, zoom 13, whatever the machine's time zone (on this unpinned page)."""
+    import ui_shots
+    import ui_walks
+    browser, url = site[0], site[1]
+    origin = url.split("/runs/")[0]
+    found = {}
+    for name, (ctx, *_) in (("ui_shots", (ui_shots.pass_context(browser, None, "desktop", "light"),)),
+                            ("ui_walks", ui_walks._context(None, {"chromium": browser}, "desktop", "first", None, origin))):
+        try:
+            found[name] = _open(ctx, site, "#new").evaluate(VIEW)
+        finally:
+            ctx.close()
+    assert all(_near(view, 50.1559508, 19.7562722, 13, within=0.001) for view in found.values()), found
+
+
+@browser_test
 def test_layer_keeps_its_view_and_opens_at_its_own(site):
     """The highline layer opens at its own view (the country's fit; the address's view), not at the kept one, and
     keeps the view it shows for the next new search."""
@@ -290,7 +339,8 @@ def test_layer_keeps_its_view_and_opens_at_its_own(site):
         layer = _open(ctx, site, "#layer")
         layer.wait_for_function("""() => { const k = JSON.parse(localStorage.getItem('findaline.map.view') || 'null');
             return !!k && Math.abs(k.lat - 38.72) > 1; }""", timeout=WAIT)
-        fitted, kept = layer.evaluate(VIEW), json.loads(layer.evaluate(KEPT))
+        fitted, kept = layer.evaluate(f"() => [({VIEW})(), ({KEPT})()]")  # one moment: the page may still settle
+        kept = json.loads(kept)
         addressed = _open(ctx, site, "#layer&view=48.9,19.4,9")
         addressed.wait_for_function("() => Math.abs(window.FINDALINE_PLACE.map.getCenter().lat - 48.9) < 0.02", timeout=WAIT)
         addressed.wait_for_function("""() => { const k = JSON.parse(localStorage.getItem('findaline.map.view') || 'null');

@@ -323,7 +323,7 @@ browser's zone at zoom 6). From the installed tzdata package: `zone.tab`'s coord
 `±DDMMSS±DDDMMSS`) and the links of `tzdata.zi` to those zones, as `accounts._zones` takes them (tzdata 2026.5: 418
 zones and 131 of its 253 links, 549 names; UTC and the Etc zones have no place). `tests/test_zone_places.py` compares
 the committed file with a fresh table byte for byte; rebuild `viewer/dist` after it (the table is bundled into
-`app.js`: 18.7 KB raw, 7.4 KB gzipped).
+`app.js`: 17.6 KB raw and 6.7 KB gzipped on its own; with startView.ts app.js grew by 18.7 and 7.4 KB).
 
 ## `tools/view_numbers.py`
 
