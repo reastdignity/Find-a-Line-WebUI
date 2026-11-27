@@ -72,4 +72,8 @@ def main():
 
 
 if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, HERE)
+    from progress import utf8_output
+    utf8_output()  # redirected output in UTF-8, not the Windows code page (a path may hold any letter)
     main()
