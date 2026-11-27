@@ -440,19 +440,19 @@
      "Copernicus water body mask"
     ]
    },
-   "spain/mds05/live": {
+   "spain/mds05-zeros-nodata/live": {
     "files": {
-     "spain/mds05/live/epsg25830-5m-2000px-asc/89_461.tif": "6602d5d0d117a2496f1f8bc8b2f8d8957e41a9fcbc02833bf3ed3f4bb3a16f82",
-     "spain/mds05/live/epsg25830-5m-2000px-asc/90_461.tif": "cba795e967956063154433c0975e65bb3a215c3e1d2b805d25282358b1bfdbf4"
+     "spain/mds05-zeros-nodata/live/epsg25830-5m-2000px-asc/89_461.tif": "6602d5d0d117a2496f1f8bc8b2f8d8957e41a9fcbc02833bf3ed3f4bb3a16f82",
+     "spain/mds05-zeros-nodata/live/epsg25830-5m-2000px-asc/90_461.tif": "cba795e967956063154433c0975e65bb3a215c3e1d2b805d25282358b1bfdbf4"
     },
     "layers": [
      "MDS05 (trees, buildings) Spain"
     ]
    },
-   "spain/mdt05/live": {
+   "spain/mdt05-zeros-nodata/live": {
     "files": {
-     "spain/mdt05/live/epsg25830-5m-2000px-asc/89_461.tif": "29105d20ec8b762bf40c1dd82b0998f50ea9132a2831a50899cf269620d7bc4c",
-     "spain/mdt05/live/epsg25830-5m-2000px-asc/90_461.tif": "c4565ce95abbc60b6ba6ec5f72413e84d708bc3aac53e79659929f1ff550fb49"
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/89_461.tif": "29105d20ec8b762bf40c1dd82b0998f50ea9132a2831a50899cf269620d7bc4c",
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/90_461.tif": "c4565ce95abbc60b6ba6ec5f72413e84d708bc3aac53e79659929f1ff550fb49"
     },
     "layers": [
      "MDT05 (terrain) Spain"
