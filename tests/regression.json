@@ -2664,5 +2664,37 @@
     },
     "notes": "added 2026-11-26: --source auto picks yamanashi (JP-19); the centre on the steep pixels of a 1 m slope map of the cached sheets (61 467 over 70 degrees within 700 m of the source's sample, their centroid 299 m W, 32 m N of it); the surface model is DSM2 (YM_SURFACE), so most short lines on the towers' ledges cross trees",
     "seconds": 133.0
+  },
+  "R97": {
+    "place": "Jogashima, Miura, Kanagawa (JP-14): the sea cliffs of the island's south coast, Kanagawa Prefecture's 0.5 m lidar ground grid (2021) from its quadrant sheets of 1000 x 750 m (MESH .lem, the water -9999 and the open sea -1111 no data) in AIGID's kanagawa-pointcloud bucket, JGD2011 / Japan Plane Rectangular CS IX",
+    "args": "--lat 35.1317 --lon 139.6232 --radius 300 --min-length 15 --max-length 80",
+    "sets": [
+      "sources",
+      "jp"
+    ],
+    "expected": {
+      "anchors": 14842,
+      "open": 977,
+      "checked": 1277,
+      "lines": 353,
+      "spots": 10,
+      "csv_sha256": "5ae8c8f48e010bdea68c4965c040272a059cfa0849ba2350f3331e22a38e7708",
+      "length_km": 16.093,
+      "clearance_min": 0.0,
+      "clearance_mean": 1.825,
+      "clearance_max": 6.48,
+      "over_trees": 0,
+      "coverage": 55.93,
+      "empty_tiles": 0,
+      "source": "Kanagawa (lidar 0.5 m)",
+      "filled_km2": 0.0,
+      "filled_from": "FABDEM + Copernicus DEM",
+      "sea_km2": 0.93,
+      "water_lines": 114,
+      "water_spots": 5,
+      "coastline": "OpenStreetMap water polygons (world file)"
+    },
+    "notes": "added 2026-11-27: --source auto picks kanagawa (JP-14); the brief's place, Yugawara Makuiwa (35.1532, 139.0856), gave no line (radius 400 m: 61 205 anchors, none with an open direction; radius 1 200 m: 2 candidate pairs, 0 lines), nor did Hirugatake (radius 700 m: 98 pairs, 0 lines); the centre on the steep pixels of the cached 2021 sheets (8 036 over 70 degrees within 300 m of the lines of the natural cliffs, their centroid), the radius 300 m keeping the harbour's moles 330 m to the north-east out (at 400 m they gave 4 of the 15 spots, anchors on the water's no-data edge); many lines cross the sea filled at 0 m below the cliffs, as R85's",
+    "seconds": 7.9
   }
 }
