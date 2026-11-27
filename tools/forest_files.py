@@ -27,7 +27,10 @@ of one constant height compresses to exactly the empty size: 1 757 of 6 000 heig
 the code review of 2026-11-27). What stays possible: constant ground wholly enclosed by empty tiles is called empty
 (the 30 m source fills it). A tile without bytes (offset or count 0) is sparse and empty, but only when the file's
 tile entries were read whole: entries GDAL cannot name in fewer bytes than the file has are an error. A file of
-strips gets no mask: the layers leave it out.
+strips (Shonai's 10NB1, 10NC4, 10PB3; h30's 03QE1, 03QE3, 03QG2, one row each, Deflate) is masked by the same rule
+with a strip as its cell (its strips are the tiles of one class, a cell the strip's rows across the whole file); an
+uncompressed file (h30's 05MB4, 432 x 150 px of 4-row strips: every strip the same size) gets a mask of data in every
+cell, since sizes cannot tell it (more requests, none lost).
 
 Requests: one at a time, under the host's slot in the data folder and its turn (net.host_slot, net.rate_turn), our
 User-Agent, every answer's length checked and capped, a row without a Last-Modified date refused (the catalogue reads
@@ -224,6 +227,9 @@ def masks(rows: Sequence[Dict], read: Callable[[Dict, int, int], bytes], report=
         decided = np.ones(r["sizes"].shape, dtype=np.int8)
         decided[r["sizes"] <= 0] = 0  # sparse
         for shape, cid in r["class_ids"].items():
+            empty_of[k, cid] = None
+            if r["compression"] != "DEFLATE":  # uncompressed: every cell the same size, data in every cell
+                continue
             asked = []
             empty = class_empty(r, shape, lambda offset, size, r=r: asked.append(size) or read(r, offset,
                                                                                                offset + size - 1))
@@ -332,14 +338,12 @@ def file_row(record: str, code: str, key: str, edition: int, head: Got,
                     st = src.tags(ns="IMAGE_STRUCTURE")
                     row = {"record": record, "code": code, "key": key, "edition": edition, "size": size,
                            "etag": etag, "modified": modified, "epsg": epsg, "transform": (t.a, t.e, t.c, t.f),
-                           "width": src.width, "height": src.height, "tile_w": tw if tiled else 0,
-                           "tile_h": th if tiled else 0, "mask": None, "empties": {},
+                           "width": src.width, "height": src.height, "tile_w": tw,
+                           "tile_h": th, "mask": None, "empties": {},
                            "strip_rows": None if tiled else th, "compression": st.get("COMPRESSION"),
                            "tiled": tiled, "on_pixels": on_pixels(src, RF_BLOCK_M)}
-                    if not tiled:
-                        return row
-                    if st.get("COMPRESSION") != "DEFLATE" or st.get("PREDICTOR", "1") not in ("1", "2") \
-                            or src.dtypes[0] != "float32":
+                    if st.get("COMPRESSION", "NONE") not in ("DEFLATE", "NONE") \
+                            or st.get("PREDICTOR", "1") not in ("1", "2") or src.dtypes[0] != "float32":
                         raise ValueError(f"{record} {code}: no mask rule for {st.get('COMPRESSION')}, predictor "
                                          f"{st.get('PREDICTOR')}, {src.dtypes[0]}")
                     ny, nx = -(-src.height // th), -(-src.width // tw)
@@ -482,7 +486,8 @@ def describe(row: Dict) -> str:
             f"bytes, {'on' if row['on_pixels'] else 'OFF'} the blocks' pixels, "
             + (f"tiles {row['tile_w']} x {row['tile_h']}, {int(row['mask'].sum())} of {row['mask'].size} with data, "
                f"empty sizes {dict(sorted(row['empties'].items()))}" if row["mask"] is not None
-               else f"strips of {row['strip_rows']} rows, {row['compression']}: no mask"))
+               else f"strips of {row['strip_rows']} rows, {row['compression']}: no mask")
+            + ("" if row["tiled"] else f" (strips of {row['strip_rows']} rows, {row['compression']})"))
 
 
 def main(argv=None):

@@ -152,10 +152,10 @@ def rf_stamp(record: str) -> str:
 
 
 def rf_rows(records: Sequence[str], zone: int) -> List[RfFile]:
-    """The tiled files of the records in a zone (EPSG:6668 + zone by their tags), the records in their order. A strip
-    file (no mask) is left out: windows of it cost about 20 MB (stage 2 decides). A file whose blocks would not read
-    its own pixels (on_pixels False: Tokushima's, 0.49999987 m with corners 1-2 cm off) is refused: ValueError, until
-    its source says how such files are read (stage 2)."""
+    """The files of the records in a zone (EPSG:6668 + zone by their tags), the records in their order; a strip file
+    is one too (its mask's cells are its strips; a 500 m block of it reads 1 000 rows across the file: 0.06-0.13 MB at
+    the median, 4.7 MB at most). A file whose blocks would not read its own pixels (on_pixels False: Tokushima's,
+    0.49999987 m with corners 1-2 cm off) is refused: ValueError, until its source says how such files are read."""
     order = {r: k for k, r in enumerate(records)}
     found = sorted((r for r in rf_table() if r.record in order and r.epsg == 6668 + zone and r.mask is not None),
                    key=lambda r: order[r.record])

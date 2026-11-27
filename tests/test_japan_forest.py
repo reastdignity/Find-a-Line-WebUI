@@ -483,6 +483,61 @@ def test_an_old_table_without_the_on_pixels_column(tmp_path, monkeypatch):
         jf.rf_files(("a",), 6, {"a": 2020})(40, -211)
 
 
+def _strips(path, band, rows=1, compress="deflate", origin=(20_000, -105_000)):
+    """A strip file as Shonai's and h30's small ones: one-row strips, Deflate with predictor 2 (or rows-row strips
+    without compression, as h30's 05MB4), float32, nodata -9999; its bytes."""
+    options = {"compress": compress, "predictor": 2} if compress else {}
+    with rio.open(path, "w", driver="GTiff", width=band.shape[1], height=band.shape[0], count=1, dtype="float32",
+                  crs="EPSG:6674", transform=from_origin(*origin, 0.5, 0.5), tiled=False, blockysize=rows,
+                  nodata=-9999, **options) as dst:
+        dst.write(band, 1)
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def test_strip_files_masked_by_their_strips(tmp_path):
+    """A strip file's mask has a strip as its cell (its strips are the tiles of one class): the strips with data are
+    data, the empty-sized strips beside them read and found empty, the rest empty; an uncompressed file (h30's 05MB4:
+    every strip of one size) is data in every cell, so sizes never hide data."""
+    band = np.full((40, 600), -9999.0, dtype=np.float32)
+    band[10:14, 100:300] = 250.0 + np.arange(200, dtype=np.float32)  # rows 10-13
+    rows, counts = _masked({"06NE4": _strips(str(tmp_path / "s.tif"), band)})
+    row = rows["06NE4"]
+    assert not row["tiled"] and (row["tile_w"], row["tile_h"]) == (600, 1) and row["mask"].shape == (40, 1)
+    assert np.flatnonzero(row["mask"][:, 0]).tolist() == [10, 11, 12, 13]
+    assert counts["read"] >= 2 and counts["data"] == 0  # strips 9 and 14 read, empty
+    plain = _strips(str(tmp_path / "u.tif"), band, rows=4, compress=None)
+    row = _masked({"06NE4": plain})[0]["06NE4"]
+    assert row["compression"] in (None, "NONE") and row["mask"].shape == (10, 1) and row["mask"].all()
+
+
+def test_block_of_a_strip_file_through_the_catalogue_layer(http_server, monkeypatch, tmp_path):
+    """A block of a strip file (one-row Deflate strips, and an uncompressed one of 4-row strips) read through the
+    catalogue's own layer from the local host on the file's own pixels: the file's values within LERC's 5 mm."""
+    import forest_files
+    band = np.full((1200, 1100), -9999.0, dtype=np.float32)
+    band[100:900, 50:1000] = 300.0 + np.add.outer(np.arange(800), np.arange(950)).astype(np.float32) * 0.05
+    monkeypatch.setattr(jf, "RF_BUCKET", http_server.base)
+    monkeypatch.setattr(src.net, "_sleep", lambda attempt: None)
+    for name, data in (("deflate", _strips(str(tmp_path / "d.tif"), band)),
+                       ("plain", _strips(str(tmp_path / "p.tif"), band, rows=4, compress=None))):
+        rows, _ = _masked({"06NE4": data})
+        table = str(tmp_path / f"{name}.npz")
+        forest_files.save(table, [{**rows["06NE4"], "record": "kitaise", "key": f"k/{name}.tif"}])
+        monkeypatch.setattr(jf, "rf_table", lambda table=table: jf.load_table(table))
+        http_server.add(f"/k/{name}.tif", data, "image/tiff")
+        cache_dir = str(tmp_path / f"cache-{name}")
+        grid = make_grid((20_001, -105_499, 20_499, -105_001), 0.5, jf.KS_CRS)
+        assert jf.KS_DTM.tiles(grid) == [(40, -211)]
+        jf.KS_DTM.download(grid, cache_dir, None, "terrain")
+        with rio.open(jf.KS_DTM.tile_path(cache_dir, (40, -211))) as block:
+            values = block.read(1)
+        expected = band[:1000, :1000].copy()
+        expected[expected == -9999] = np.nan
+        assert np.array_equal(np.isnan(values), np.isnan(expected)), name
+        assert np.allclose(values[np.isfinite(values)], expected[np.isfinite(expected)], atol=0.0051), name
+
+
 def test_unnamed_tile_entries_are_an_error(tmp_path, monkeypatch):
     """Tile entries GDAL cannot name in the bytes read (a COG's arrays cut by the re-read's cap) are an error naming
     the file, never sparse tiles; read whole, unnamed entries are sparse."""
