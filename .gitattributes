@@ -14,3 +14,5 @@ deploy/** text eol=lf
 tests/data/recorded/** -text
 # The regression baselines' data records are written with LF and compared byte for byte (tests/regression.py write_data)
 tests/regression-data.json text eol=lf
+# The place map's time-zone table is compared byte for byte with a fresh one (tests/test_zone_places.py)
+viewer/src/app/zonePlaces.json text eol=lf

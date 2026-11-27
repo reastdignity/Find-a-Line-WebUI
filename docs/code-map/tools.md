@@ -282,7 +282,7 @@ gets a quarter of its limit for the rest of the pass, a step that raises fails o
 the first; exit code 1 after a timeout or a failed step (a page whose click finds nothing after a wait timed out is
 "timed out", not "left out"); a whole page too tall at the device's pixel ratio (WebKit's
 32767 px) is taken at one pixel per CSS pixel, a note. For a caller that measures the prepared pages: `shoot_all` (the
-passes' loop, rows kept as made, `on_row` called with each), `pass_context` (a pass's context, the caller's options passed on) and `shoot_page`'s
+passes' loop, rows kept as made, `on_row` called with each), `pass_context` (a pass's context, the caller's options passed on, the place map's first view pinned: `tools/start_view.py`) and `shoot_page`'s
 `act` (in place of the screenshot, its dict in the row). A `--data-dir` used before can be used again: its marker
 `ui-shots.json` (the clip run shown and `data_key`, a sha256 of the root `*.py`, the tool, the cubes' test module, the
 clip's files and the checkout's path, which the clip run's files name) keeps the clip run and the cubes while the key is the same (`--fresh` makes them anew and removes the
@@ -346,6 +346,31 @@ script that leaves "today" in the browser's `findaline.view`, so every load of t
 `VIEW` (the other answer, "b"), `today(url)` (`view=today` in the address's query, for a browser started on an address,
 headless Edge's `--dump-dom`, or a page whose storage is blocked) and `view_default()` (`SpotColumns.tsx`
 `VIEW_DEFAULT` as the source has it). Both answers are the page's own: no new query word or key.
+
+## `tools/start_view.py`
+
+The place map's first view pinned, for the tests and tools that open a page with it (the new search, Edit & run again,
+Search a cell, the OSM page, the highline layer, the kit's search page): `KEY` (`findaline.map.view`, startView.ts
+`VIEW_KEY`), `VIEW` (Żabi Koń at zoom 13, the map's start before the remembered view) and `SCRIPT` (an init script that
+leaves `VIEW` under `KEY`, in try/catch). Unpinned, a fresh profile opens at its time zone's city at zoom 6 (Warsaw on
+this PC) or at the whole world (CI's UTC). It stands in `tests/test_web.py`'s `CSP_STUB` (every stub page of the app
+derives from it), `tools/ui_shots.py`'s `pass_context` (so `ui_metrics.py` too) and `tools/ui_walks.py`'s context; it
+runs at every load of a document, so a reload opens at Żabi Koń again while a hash change keeps a moved view.
+`tests/test_start_view.py` checks that the page reads its JSON as Żabi Koń at zoom 13; its own page tests open unpinned.
+
+## `tools/zone_places.py`
+
+Run by hand after a tzdata upgrade: the place map's time-zone table, `viewer/src/app/zonePlaces.json` (`{zone: [lat,
+lon]}`, 0.01°, one zone per line in sorted order, LF by `.gitattributes`), read by startView.ts for a first visit (the
+browser's zone at zoom 6). From the installed tzdata package: `zone.tab`'s coordinates (ISO 6709, `±DDMM±DDDMM` or
+`±DDMMSS±DDDMMSS`) and the links of `tzdata.zi` to those zones (tzdata 2026.5: 418 zones and 131 of its 253 links,
+549 names; UTC and the Etc zones have no place), but `OWN_ZONE`'s names at their own zone: CLDR's spellings a browser
+reports (Africa/Asmera, America/Coral_Harbour, Pacific/Truk, Pacific/Ponape; Pacific/Yap) whose tzdata link leads to
+the zone they were merged into, in another country (`accounts._zones` still takes those links). `sources()` names
+each entry's zone.tab zone. Standard library and tzdata only. `tests/test_zone_places.py` compares the committed file
+with a fresh table byte for byte and checks every name Edge reports (`Intl.supportedValuesOf`) against ICU's country
+of it (`Intl.Locale` `getTimeZones`); rebuild `viewer/dist` after it (the table is bundled into
+`app.js`: 17.6 KB raw and 6.7 KB gzipped on its own; with startView.ts app.js grew by 18.7 and 7.4 KB).
 
 ## `tools/view_numbers.py`
 
@@ -442,7 +467,8 @@ favourite is refused (R4 saves a favourite, and Home then counts differently) (`
 `page` names the result page it opens ("today", the default: today's page pinned through `tools/today_page.py`, or
 "view"); `VIEW_WALKS` (`--view`: VR2, VF2, VR3, VR4, VR4 last as R4 is among today's) are today's result walks done in
 the view, each with `mirrors` naming today's walk it counts against; today's and the view's walks never run together,
-each needs a fresh data folder (`tests/test_ui_walks_view.py`)
+each needs a fresh data folder (`tests/test_ui_walks_view.py`). Every context has the place map's first view pinned
+(Żabi Koń, zoom 13: `tools/start_view.py`) whatever the walk's memory: the walks press the clip's place.
 
 ## `tools/perf_*.py`
 

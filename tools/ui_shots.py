@@ -1942,15 +1942,17 @@ def pass_context(browser, pw, device: str, theme: str, **extra):
     """A pass's browser context: the device's profile (DESKTOP for the desktop), the theme, HTTPS errors of the run's
     certificate ignored, Chromium's motion sensors as a phone that allows them ("view3d-motion"; WebKit has no such
     permission), and CONTEXT_SCRIPT: the theme, the intros put away (ui/Intro.tsx: the "-intro" pages open them),
-    the coverage page's choices and the place map's coverage layer as on a first visit. `extra` goes on to
-    new_context (a caller's `bypass_csp=True`)."""
+    the coverage page's choices and the place map's coverage layer as on a first visit; then the place map's first
+    view pinned to Żabi Koń at zoom 13 (tools/start_view.py: the same pictures on every machine, whatever its time
+    zone). `extra` goes on to new_context (a caller's `bypass_csp=True`)."""
+    import start_view
     engine, profile = DEVICES[device]
     options = dict(pw.devices[profile]) if profile else dict(DESKTOP)
     options.pop("default_browser_type", None)
     sensors = ["accelerometer", "gyroscope", "magnetometer"] if engine == "chromium" else []
     context = browser.new_context(**options, color_scheme=theme, ignore_https_errors=True, permissions=sensors,
                                   **extra)
-    context.add_init_script(CONTEXT_SCRIPT.format(theme=json.dumps(theme)))
+    context.add_init_script(CONTEXT_SCRIPT.format(theme=json.dumps(theme)) + start_view.SCRIPT)  # one script
     return context
 
 
