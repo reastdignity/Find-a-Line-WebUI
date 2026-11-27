@@ -25,9 +25,12 @@ SPAIN_ORTHO = OrthoService("Orthophoto PNOA (IGN Spain)", "https://www.ign.es/wm
 # nothing: the sea, and the land beyond their data, in rectangular blocks around Ceuta (the block ends north of
 # Fnideq) and Melilla, and at the borders (Portugal at Elvas, France at Banyuls: measured 2026-11-26). As heights they
 # made false walls of up to 322 m at the blocks' edges and the four best spots of a 5 km search at Ceuta false; as no
-# data the sea is filled as sea from the coastline and the land from France's data or the fallback, and where MDS05
-# held only zeros (Ceuta, Melilla) the surface model is missing, as it is. Land at exactly 0.000 m becomes a gap too
-# (48 pixels in Melilla). `spain_canarias` keeps its zeros (its sea is 0 m in the data; R10 rests on it).
+# data the sea is filled as sea from the coastline and the land from France's data or the fallback. Where MDS05 holds
+# only zeros over land MDT05 covers (Ceuta, Melilla) the surface stays empty (fallback_surface_with_terrain: the
+# fallback fills the surface only on the terrain's gaps, the user's decision of 2026-11-27): a line wholly over it is
+# "not measured" and the run warns; one that also crosses the sea is measured on its sea pixels only. Land at exactly
+# 0.000 m becomes a gap too (38 pixels in Melilla). `spain_canarias` keeps its zeros (its sea is 0 m in the data; R10
+# rests on it).
 # Its terrain tiles cached before (zeros as heights) are another processing, fetched again when a search needs them
 # (LERC keeps a zero only within 5 mm, so the zeros of a cached tile cannot be told from the land's millimetres).
 SPAIN_MDT_PROCESSING = 2
@@ -74,7 +77,8 @@ def _spain(canary: bool) -> Source:
         note="IGN Spain data is available at 5 m: lines shorter than about 30 m are not reliable." + ("" if canary else
              " Heights of exactly 0 m are taken as no data: the sea (filled as sea from the coastline) and the land "
              "beyond the data's edge around Ceuta and Melilla and along the borders (filled from France's data or "
-             "the 30 m models)."),
+             "the 30 m models). Around Ceuta and Melilla the surface model holds no data: trees and buildings are not "
+             "measured there."),
         coverage=Coverage(provider="IGN España", added="2026-10-23", areas=("es-cn",) if canary else (),
                           survey="pnoa", min_length=30),
         fallback_surface_with_terrain=not canary)
