@@ -56,7 +56,7 @@ A sample of 30 OPR files, the newest at every 12th point:
 
 ## WESM: USGS's table of surveys
 
-USGS keeps one table of every lidar and IfSAR survey of 3DEP, the "Work unit Extent Spatial Metadata" (WESM): a row per work unit, which is a survey or one block of a large one. Read in full on 2026-11-22; nothing in the app uses it yet.
+USGS keeps one table of every lidar and IfSAR survey of 3DEP, the "Work unit Extent Spatial Metadata" (WESM): a row per work unit, which is a survey or one block of a large one. Read in full on 2026-11-22; the OPR layer reads it since wave B-1 ("OPR read by the app" below).
 
 - **Where.** `https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/WESM.csv` (2.3 MB, 3308 rows) and, with the outlines, `WESM.gpkg` in the same folder (3.8 GB). Both carried that day's date: USGS says "A new WESM is written almost daily as more lidar projects are processed and published" (https://www.usgs.gov/ngp-standards-and-specifications/3dep-spatial-metadata).
 - **Which row a file belongs to.** An OPR file's URL lies under the row's `sourcedem_link`. Matching by the URL's folders (`/OPR/Projects/<project>/<workunit>/`) against `project` and `workunit` missed 13.5 % of the files of an Illinois box (hyphens in the names; one Montana survey has no work unit folder).
@@ -100,6 +100,62 @@ USGS keeps one table of every lidar and IfSAR survey of 3DEP, the "Work unit Ext
 **How the OPR DEMs are delivered** (one bucket listing per survey, all 357): 192 come as one or two files; 154 have a file over 1 GB, 62 over 4 GB, the largest 29.6 GB; 3 have no `.tif` under their link. They are tiled, so a window can still be read.
 
 **Alaska's lidar** covers 3.4 to 3.7 % of the state's land (55 216 km² by the boxes of its files, 2026-11-22), and the circle of the regression case at Mount Juneau lies wholly inside a survey of 2023 at 0.5 m. It is published as OPR only: 53 lidar rows with an OPR link, flown 2013 to 2025, at 0.5 m (22), 1 m (13), 3 feet (9) and 1.5 feet (7), two without a pixel size, QL 1 or QL 2 but for three. They cover Anchorage, the Fairbanks borough, the Matanuska-Susitna borough, Juneau and the south-east (Glacier Bay, Prince of Wales Island, the Tongass landslide surveys), blocks of the North Slope, the Yukon-Kuskokwim delta, Lake Peninsula, the west coast after typhoon Merbok, and native villages. Eleven older surveys (2007 to 2012) have no OPR link.
+
+## OPR read by the app (wave B-1, 2026-11-27)
+
+The source `usa_opr` (single searches, not on the public site) reads every lidar OPR DEM of 1 m or finer through the
+layer `OprBlocks` (`sources/layers/tnm.py`): the TNM index's OPR answers per 0.25° tile (`usa/sheet-index/opr/`), each
+file placed in the NAD83 / UTM zone under the centre of its box and cached as 1 km blocks of 1 m
+(`usa/3dep-opr/epsg269xx/...`), newest survey first (WESM's `collect_end`). Each file is brought onto the block by
+its own header's pixel (copied, averaged below 0.75 m, cubic from 0.75 to 1.001 m: docs/resampling.md, "When a
+block or a file is read"). `usa` itself does not read OPR yet (wave B-2).
+
+**WESM** is cached as `usa/sheet-index/wesm/WESM.csv` (fetched once by a search when none is cached; renewed after
+28 days by a renewal and `cache update usa`, asked with its ETag: 0 bytes when unchanged).
+
+**The survey record** (`usa/sheet-index/opr-surveys/<work unit>.json`, `sources/layers/oprsurveys.py`), made when an
+index answer naming the survey is first read: the year, the height unit and its factor or "undecided", the pixel
+of the sampled files, why it is not read. Rule "highest+fixed-5": the headers of up to five of the answer's files of
+the survey spread by name, then up to five windows of 200 m on them, each file's at its highest ground (its
+smallest overview, when at most 1024 px) and at fixed points by turns; the first window whose wrong reading (metres
+or feet against the 1/3″ DEM) is off by more than 3 m and five times the right one decides. A survey is left out
+and named once per run when its unit is undecided, its sampled pixel is coarser than 1.001 m, it is not lidar, its
+files have no projected CRS, or a file of it was cut at 4 GB (below).
+
+**The rule's choice** (gate B-1a, measured 2026-11-27 on the 45 surveys of gate 0 with a known unit and 20 more of
+the 357 drawn by a fixed seed; raw numbers in the task's local notes):
+
+| Rule | Right | Wrong | Undecided | Requests a survey (median) |
+| --- | --- | --- | --- | --- |
+| one window at the middle file's centre | 37 | 0 | 8 | 6 |
+| three files, majority | 32 | 0 | 13 | 13 |
+| three files, every deciding window agrees | 42 | 0 | 3 | 13 |
+| five windows at the steepest 200 m by the 10 m DEM | 38 | 0 | 7 | 10 |
+| five windows at the highest 200 m by the 10 m DEM | 37 | 0 | 8 | 10 |
+| five windows at each file's highest ground by its own overview | 44 | 0 | 1 | 8 |
+| **as built** (highest ground and fixed points; `make_record` replayed) | **45** | **0** | **0** | **10** (3.1 s) |
+
+The one-window and majority rules leave the cove's survey (coastal, its middle file at sea level) undecided; the
+built rule decides it in metres. The windows chosen by the 10 m DEM often land where the survey's file has no
+data. Of the 20 new surveys the built rule left two undecided (flat Louisiana coast). **Of the 357 surveys without a
+1 m DEM, about 201 are left out** (*est.*: about 180 have a pixel coarser than 1.001 m by the file's header, scaled
+from WESM's pixel classes with the sample's headers; about 21 more are undecided, 4 of the sample's 34 surveys of
+1 m or finer).
+
+**Files cut at 4 GB.** 15 of the 357 surveys have a largest file of 4,294,96x,xxx bytes, at the limit of a classic
+TIFF (`IL_12_County_KaneCo_2008`, `IL_JoDaviessCo_2008`, `IL_District4_Woodford_2014`, `IL_District4_Peoria_2014`,
+`IL_District4_Tazewell_2014`, `OK_Area1_1A_2011`, `KS_Lidar_1_B2_2013`, `KS_Lidar_1_B3_2013`, `KS_Lidar_1_B6_2013`,
+`MI_MuskegonCo_2013`, `HI_Oahu_2012`, `NC_Sandy_L15_2014`, `NC_Sandy_Lot8_2014`, `NC_Sandy_Lot10_2014`,
+`NC_Sandy_Lot11_2014`). `MI_MuskegonCo_2013`'s file holds its full-resolution tiles down to about the middle of the
+image and none after (offset 0: GDAL reads them as nodata without an error), while its overviews cover all. Such a
+survey is left out and named (`oprsurveys.cut_at_4gb`).
+
+**Reading blocks** (gate B-1a): a 1 km block costs 2-16 requests and 1-10 MB from tiles and from mosaics of 21.8 and
+29.6 GB alike, 2-7 s; the process grows by 45-80 MB at most while reading.
+
+**Not every OPR survey is in the TNM index.** At `CA_E_SanDiegoCo_2016`'s files (2.5 ft, State Plane) the index's OPR
+answer names three other surveys (`CA_SanDiegoCo_1_D24`, `CA_CaliforniaGaps_4_B23`, `CA_SanDiego_2015_C17_1`) and
+none of this one's 499 files: `usa_opr` does not see such a survey.
 
 ## Where the 1 m DEM is missing, and what could fill it
 

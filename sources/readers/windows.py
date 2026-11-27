@@ -751,7 +751,14 @@ def compose_opr(files: Sequence[Tuple[str, str, int]], crs: str, transform: Affi
     survey), its heights times its survey's factor after its nodata and floor; the files of one survey that share
     a lattice joined into one array before the one warp, so the kernel sees across the edge between two tiles; a
     group fills only the pixels still without data, and the next is read only while some remain. Returns the block
-    and its tags (sources, years) or None when no file had data."""
+    and its tags (sources, years) or None when no file had data.
+
+    The files are read as _read_block reads the 1 m DEM's (the same host, tiled files): GDAL's /vsicurl/ inside
+    _gdal_http, opened by net.open_gdal, net.gdal_errors checked around the open and the read (Incomplete: asked
+    again, GDAL's cache of the file dropped), windows by _read_masked (the directories scanned without the GIL),
+    reproject from arrays with one thread; the caller holds a slot of the host (ComposedLayer). GDAL's cache of
+    ranges serves the next block of the same file: 6-9 requests a block after the first on the mosaics of 21.8 and
+    29.6 GB, against 14-16 with a file opened through ranges.open_remote for each block (gate B-1a)."""
     block = np.full(shape, np.nan, dtype=np.float32)
     used, years = [], []
     group: List[_OprPart] = []
