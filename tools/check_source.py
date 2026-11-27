@@ -23,7 +23,8 @@ layer's own path into the cache of --data-dir:
    data (blocks: against the newest file with data there; a layer of heights above the ellipsoid
    against the files after its geoid's correction, as it caches them; a member of a remote ZIP
    (ZipMemberTiles, PackageTiles) read again by Range and opened by GDAL, with the layer's floor rule applied, in
-   the tile's own CRS when it names one; a ".lem" sheet by the check's own parser, placed by its CSV header).
+   the tile's own CRS when it names one; a ".lem" sheet by the check's own parser, placed by its CSV header;
+   "id,x,y,z,flag" rows by the check's own parser, every row kept).
    n/a for WCS tiles and local files. Both sides as the provider gave them: a floor or a height offset applied
    where the tiles are read onto the grid (Layer.floor_of,
    Layer.height_offset) is on neither.
@@ -326,6 +327,48 @@ def _lem_values(data: bytes, profile: Dict) -> np.ndarray:
     return values
 
 
+# A first line of five comma-separated numbers: "id,x,y,z,flag" rows (Miyagi's 1 m sheets, VIRTUAL SHIZUOKA's CSV)
+BOM = b"\xef\xbb\xbf"  # a UTF-8 byte order mark a text may start with
+_CSV_ROW =re.compile(rb"\s*-?\d+(\s*,\s*[-+.\deE]+){4}\s*$")
+
+
+def _read_text_sheet(url: str, profile: Dict, resampling: Resampling = Resampling.nearest,
+                     cache_dir: Optional[str] = None) -> np.ndarray:
+    """A sheet ZIP of text: "id,x,y,z,flag" rows by _csv_values (GDAL's XYZ driver would take id, x, y as the
+    columns), any other text through GDAL as before (_read_source)."""
+    response = src.net._get(url, binary_types=("zip", "octet"))
+    if response is None:
+        raise RuntimeError(f"{cache.clean_url(url)}: not found")
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        names = [n for n in archive.namelist() if n.lower().endswith(".txt")]
+        if not names:
+            raise RuntimeError(f"no .txt member in {archive.namelist()[:5]}")
+        data = archive.read(names[0])
+    first = data.lstrip(BOM).split(b"\n", 1)[0]
+    if not _CSV_ROW.match(first):
+        return _read_source(url, profile, resampling, cache_dir)
+    return _csv_values(data, profile)
+
+
+def _csv_values(data: bytes, profile: Dict) -> np.ndarray:
+    """The "id,x,y,z,flag" rows of a text sheet by the check's own rule: every row's z (whatever its flag) in the pixel of the cached
+    tile holding its x, y; NaN where no row lies. RuntimeError for rows that are not five numbers."""
+    try:
+        rows = np.loadtxt(io.BytesIO(data.lstrip(BOM)), delimiter=",", ndmin=2)
+    except ValueError as e:
+        raise RuntimeError(f"not id,x,y,z,flag rows ({e})") from None
+    if rows.shape[1] != 5:
+        raise RuntimeError(f"rows of {rows.shape[1]} columns, 5 expected")
+    t = profile["transform"]
+    values = np.full((profile["height"], profile["width"]), np.nan, dtype=np.float32)
+    cols = np.floor((rows[:, 1] - t.c) / t.a).astype(np.int64)
+    lines = np.floor((rows[:, 2] - t.f) / t.e).astype(np.int64)
+    inside = (cols >= 0) & (cols < profile["width"]) & (lines >= 0) & (lines < profile["height"])
+    values[lines[inside], cols[inside]] = rows[inside, 3]
+    values[values < -500] = np.nan  # as the layers clean their tiles (sources.layer.VALID_MIN)
+    return values
+
+
 def _read_xyz(url: str, profile: Dict) -> np.ndarray:
     """A plain XYZ file of a GeoJsonTiles layer read by GDAL's XYZ driver (not the layer's own parser) on the
     pixels of a cached tile; its server needs net.verify (an incomplete TLS chain), so it is downloaded by
@@ -545,6 +588,8 @@ def check_files(layer, grid, cache_dir, samples: int) -> Check:
                     source = _read_grid(layer, url, tile, profile)
                 elif getattr(layer, "members", None) == r"\.lem$":
                     source = _read_lem(url, profile)
+                elif getattr(layer, "members", None) == r"\.txt$" and url.lower().endswith(".zip"):
+                    source = _read_text_sheet(url, profile, resampling, cache_dir)
                 elif getattr(getattr(layer, "reader", None), "ranged", False) and url.startswith("http"):
                     source = _read_ranged(url, profile, resampling, cache_dir)
                 else:

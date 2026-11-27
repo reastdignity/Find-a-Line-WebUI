@@ -2041,3 +2041,262 @@ def test_check_source_lem_broken_is_a_warning(kanagawa, http_server, tmp_path):
     objects[_kg_key(code)] = _lem_variant(code, drop=".csv")  # the source file read again is now broken
     check = cs.check_files(kanagawa, grid, cache_dir, 1)
     assert check["status"] == cs.WARN and "no .lem and .csv members" in check["text"], check["text"]
+
+
+# --- Miyagi -----------------------------------------------------------------------------------------------------------
+MG_RECORDED = os.path.join(HERE, "data", "recorded", "miyagi")
+
+
+def _mg_recorded(name):
+    with open(os.path.join(MG_RECORDED, name), "rb") as f:
+        return f.read()
+
+
+@pytest.fixture
+def miyagi(http_server, monkeypatch):
+    """The catalogue's Miyagi layer reading its ZIPs from the local server, with the table `table` (code -> folders)."""
+    monkeypatch.setattr(japan, "MG_BUCKET", http_server.base)
+    monkeypatch.setattr(src.net, "_sleep", lambda attempt: None)
+
+    def use(table):
+        monkeypatch.setattr(japan, "_mg_table", lambda: table)
+        return japan.MG_DTM
+    return use
+
+
+def _mg_search(layer, grid, cache_dir):
+    layer.download(grid, cache_dir, None, "terrain")
+    layer.downloaded(grid, cache_dir)
+
+
+def _mg_grid(code, margin=1.0):
+    left, bottom, right, top = japan.MG_DTM.index.edges(japan.jp_quad_cell(10, code))
+    return make_grid((left + margin, bottom + margin, right - margin, top - margin), 1.0, japan.MG_CRS)
+
+
+def _mg_text(code, z, rows=None, flag=1):
+    """A sheet's "id,x,y,z,flag" rows as the publisher writes them (cell centres on .5 m, west to east from the
+    north-west corner), only the rows given (row numbers from the north; None: all 750)."""
+    i, j = japan.jp_quad_cell(10, code)
+    left, top = i * 1000, (j + 1) * 750
+    lines, n = [], 0
+    for r in (range(750) if rows is None else rows):
+        y = top - 0.5 - r
+        for c in range(1000):
+            n += 1
+            lines.append(f"{n},{left + 0.5 + c:.2f},{y:.2f},{z:.2f},{flag}")
+    return ("\r\n".join(lines) + "\r\n").encode()
+
+
+def test_miyagi_sheet_codes_and_files():
+    """Quadrant sheets of zone X (10PD6721 is x -10 000..-9 000, y -168 750..-168 000: the research's check against a
+    real file's points); the files of a sheet come from the shipped table, its region folder in the URL, both folders
+    for 10PE0822 (listed twice), none for a code the table lacks (Kinkasan's 10QF3522)."""
+    assert japan.jp_quad_cell(10, "10PD6721") == (-10, -225) and japan.jp_quad_sheet(10, -10, -225) == "10PD6721"
+    assert japan.MG_DTM.index.edges((-10, -225)) == (-10_000, -168_750, -9_000, -168_000)
+    assert japan.jp_quad_cell(9, "10PD6721") is None and japan.jp_quad_cell(10, "10PD6725") is None
+    bucket = "https://gic-miyagi.s3.ap-northeast-1.amazonaws.com"
+    assert japan.mg_files(-10, -225) == [("01_10PD6721", f"{bucket}/2024/1mcsv/01/10PD6721.zip", 2023)]
+    assert japan.mg_files(*japan.jp_quad_cell(10, "10PE0822")) == [
+        ("02_10PE0822", f"{bucket}/2024/1mcsv/02/10PE0822.zip", 2023),
+        ("03_10PE0822", f"{bucket}/2024/1mcsv/03/10PE0822.zip", 2023)]
+    assert japan.mg_files(*japan.jp_quad_cell(10, "10QF3522")) == []
+
+
+def test_miyagi_table_shipped():
+    """The table in the catalogue (tools/miyagi_sheets.py from the portal's list of 2026-11-27): 9 570 sheets in 9 571
+    rows, every code a quadrant sheet of zone X, the test places' sheets in their folders."""
+    table = japan._mg_table()
+    assert len(table) == 9570 and sum(len(f) for f in table.values()) == 9571
+    assert table["10PE0822"] == (2, 3) and table["10QD3312"] == (6,) and table["10QE3444"] == (1,)
+    assert all(japan.jp_quad_cell(10, code) is not None for code in table)
+    assert {f for folders in table.values() for f in folders} == {1, 2, 3, 4, 5, 6, 7}
+    assert "10QF3522" not in table  # Kinkasan: in the sheet index, no grid
+
+
+def test_miyagi_sheets_tool(tmp_path):
+    """tools/miyagi_sheets.py on the recorded rows of the portal's list: 10PE0822 in two folders, the table written and
+    read back; a re-published list says what it adds, removes and moves; a list with another header, a URL of
+    another bucket or a code that is no quadrant sheet of zone X stops it."""
+    import miyagi_sheets
+    text = _mg_recorded("grid_list_rows.csv").decode("utf-8")
+    found = miyagi_sheets.sheets(miyagi_sheets.rows(text))
+    assert found["10PE0822"] == {2, 3} and found["10QD3312"] == {6} and len(found) == 5
+    out = str(tmp_path / "t.npz")
+    miyagi_sheets.save(out, found)
+    assert miyagi_sheets.load(out) == found
+    assert miyagi_sheets.sheet_url(6, "10QD3312") == f"{miyagi_sheets.BUCKET}/2024/1mcsv/06/10QD3312.zip"
+    republished = {**{c: f for c, f in found.items() if c != "10QE3444"}, "10QD3312": {7}, "10QD3313": {6}}
+    lines = miyagi_sheets.changes(found, republished)
+    assert lines[0].startswith("sheets added: 1 ['10QD3313']") and lines[1].startswith("sheets removed: 1 ['10QE3444']")
+    assert lines[2] == "sheets in other folders: 1 [('10QD3312', [6], [7])]"
+    with pytest.raises(ValueError, match="not the grid list"):
+        miyagi_sheets.rows("a,b,c,d\r\n")
+    header = text.splitlines()[0]
+    with pytest.raises(ValueError, match="no sheet's address"):
+        miyagi_sheets.rows(header + "\r\nt,n,https://example.org/2024/1mcsv/01/10PD6721.zip,1\r\n")
+    with pytest.raises(ValueError, match="not a quadrant sheet of zone X"):
+        miyagi_sheets.rows(header + f"\r\nt,n,{miyagi_sheets.sheet_url(1, '10PD6725')},1\r\n")
+    with pytest.raises(ValueError, match="names no sheet"):
+        miyagi_sheets.rows(header + "\r\n")
+
+
+@pytest.mark.parametrize("code, rows, flagged", [("10QE3444", 183, 0), ("10QE1532", 578, 7)])
+def test_miyagi_recorded_sheets(miyagi, http_server, tmp_path, code, rows, flagged):
+    """The publisher's small sheets (recorded 2026-11-27): each row a pixel of the 1 m sheet (1000 x 750 px in
+    EPSG:6678 on the code's box), the rest no data; the rows flagged -9999 keep their heights (the user's decision of
+    2026-11-27: 10QE1532's first row, flagged -9999, at -0.40 m)."""
+    data = _mg_recorded(f"{code}.zip")
+    layer = miyagi({code: (1,)})
+    http_server.add(f"/2024/1mcsv/01/{code}.zip", data, "application/x-zip-compressed")
+    cache_dir = str(tmp_path)
+    grid = _mg_grid(code)
+    _mg_search(layer, grid, cache_dir)
+    (path,) = layer.files(grid, cache_dir)
+    assert path.replace(os.sep, "/").endswith(f"miyagi/1mcsv/2023/{code[2:4]}/{code[4:6]}/{code}.tif")
+    left, bottom, right, top = layer.index.edges(japan.jp_quad_cell(10, code))
+    with rio.open(path) as tile:
+        values = tile.read(1)
+        assert tile.crs.to_epsg() == 6678 and tile.shape == (750, 1000)
+        assert tile.transform.almost_equals(from_origin(left, top, 1.0, 1.0))
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        table = np.loadtxt(io.BytesIO(z.read(f"{code.lower()}_1g.txt")), delimiter=",")
+    assert len(table) == rows and int((table[:, 4] == -9999).sum()) == flagged
+    assert np.count_nonzero(~np.isnan(values)) == rows  # every row, the flagged ones too
+    for x, y, z_, flag in table[:, 1:5]:
+        assert abs(values[int(top - y), int(x - left)] - z_) < 0.006, (x, y, flag)
+    if flagged:
+        assert table[0, 4] == -9999 and abs(values[int(top - table[0, 2]), int(table[0, 1] - left)] + 0.40) < 0.006
+    _mg_search(layer, grid, cache_dir)
+    assert _zips(http_server) == 1  # a second search asks nothing
+
+
+def test_miyagi_flagged_rows_keep_their_heights(miyagi, http_server, tmp_path):
+    """A synthetic sheet whose northern rows are flagged -9999 (the provider's interpolated cells: a lake's level, a
+    block without ground): their heights are kept as the others, never no data."""
+    code = "10QD3312"
+    layer = miyagi({code: (6,)})
+    text = _mg_text(code, 945.2, range(0, 20), flag=-9999) + _mg_text(code, 900.0, range(20, 750))
+    http_server.add(f"/2024/1mcsv/06/{code}.zip", _zip(f"{code.lower()}_1g.txt", text), "application/x-zip-compressed")
+    cache_dir = str(tmp_path)
+    grid = _mg_grid(code)
+    _mg_search(layer, grid, cache_dir)
+    (path,) = layer.files(grid, cache_dir)
+    with rio.open(path) as tile:
+        values = tile.read(1)
+    assert np.allclose(values[:20], 945.2, atol=0.006) and np.allclose(values[20:], 900.0, atol=0.006)
+
+
+def test_miyagi_two_files_and_missing_keys(miyagi, http_server, tmp_path):
+    """10PE0822 listed in two folders: both read, the fuller first, the other filling its holes; a sheet the table
+    lacks is no tile and never asked; a listed key the bucket answers 403 for (its answer to a missing key) is an error
+    of its sheet, nothing recorded, asked again by the next search."""
+    code = "10PE0822"
+    i, j = japan.jp_quad_cell(10, code)
+    absent, broken = japan.jp_quad_sheet(10, i + 1, j), japan.jp_quad_sheet(10, i + 2, j)  # 10PE0911, 10PE0912
+    layer = miyagi({code: (2, 3), broken: (1,)})
+    http_server.add(f"/2024/1mcsv/02/{code}.zip", _zip(f"{code.lower()}_1g.txt", _mg_text(code, 50.0, range(0, 10))),
+                    "application/x-zip-compressed")
+    http_server.add(f"/2024/1mcsv/03/{code}.zip", _zip(f"{code.lower()}_1g.txt", _mg_text(code, 60.0, range(5, 750))),
+                    "application/x-zip-compressed")
+    http_server.add(f"/2024/1mcsv/01/{broken}.zip", b"<Error><Code>AccessDenied</Code></Error>", "application/xml",
+                    status=403)
+    cache_dir = str(tmp_path)
+    grid = make_grid((i * 1000 + 1, j * 750 + 1, (i + 3) * 1000 - 1, (j + 1) * 750 - 1), 1.0, japan.MG_CRS)
+    tiles = layer.tiles(grid)
+    assert sorted(tiles) == sorted([(i, j), (i + 2, j)])  # the absent sheet is no tile
+    layer._download_and_record((i, j), cache_dir)
+    with rio.open(layer.tile_path(cache_dir, (i, j))) as tile:
+        values = tile.read(1)
+    assert np.allclose(values[:5], 50.0, atol=0.006) and np.allclose(values[5:], 60.0, atol=0.006)
+    assert [n for n, _, _ in gave_pixels(layer.tile_path(cache_dir, (i, j)))] == ["03_10PE0822", "02_10PE0822"]
+    with pytest.raises(RuntimeError, match=broken):
+        layer._download_and_record((i + 2, j), cache_dir)
+    assert cache.due(cache_dir, layer.tile_path(cache_dir, (i + 2, j)))  # the 403: an error, nothing recorded
+    assert len(http_server.requests(f"/2024/1mcsv/01/{broken}.zip")) == 1  # a 403 is not retried
+    assert not any(absent in r.path for r in http_server.requests())
+
+
+def test_miyagi_auto_takes_europe_far_from_sheets(monkeypatch, tmp_path):
+    """--source auto in jp-04: a centre within 2 km of a sheet of the table (Banji-iwa, Sendai's station) takes miyagi,
+    one farther (Wakabayashi's plain 3.6 km, the Natori plain 2.6 km) europe (instead_without_data, the user's
+    decision of 2026-11-27); the table decides, no request is made."""
+    monkeypatch.setattr(src.choose, "country_code", lambda lat, lon, cache_dir: "jp")
+    monkeypatch.setattr(src.choose, "region_codes", lambda lat, lon, cache_dir, code: ("jp-04",))
+
+    def no_request(*args, **kwargs):
+        raise AssertionError("a request")
+    monkeypatch.setattr(src.net, "_get", no_request)
+    for lat, lon in ((38.2950, 140.5277), (38.2601, 140.8822)):
+        assert src.choose_source("auto", lat, lon, str(tmp_path))[0].id == "miyagi", (lat, lon)
+    for lat, lon in ((38.2380, 140.9500), (38.1700, 140.8900)):
+        assert src.choose_source("auto", lat, lon, str(tmp_path)) == (
+            src.SOURCES["europe"], "the centre is in JP-04, but miyagi has no terrain data near it"), (lat, lon)
+    assert japan.MG_DTM.has_data_near(38.2380, 140.9500, str(tmp_path)) is False
+    assert japan.MG_DTM.index.has_data_near(38.2380, 140.9500, str(tmp_path), metres=4000) is True
+
+
+def test_miyagi_catalogue_entry():
+    """The catalogue's own settings: region jp-04, zone X, the 1 m grid's text members from the prefecture's bucket by
+    the shipped table, two connections at once (the portal too), the credit with the portal's three items and the
+    approval sentence, no surface model, no neighbours, europe where no sheet lies near."""
+    source = src.SOURCES["miyagi"]
+    assert source.regions == ("jp-04",) and source.countries == ("jp",) and source.crs == "EPSG:6678"
+    assert source.nmt is japan.MG_DTM and source.nmpt is None and source.credits == (japan.MG_CREDIT,)
+    assert source.neighbours == () and source.border_boxes == () and source.instead_without_data == "europe"
+    assert source.default_resolution == 1.0 and japan.MG_DTM.native_res == 1.0
+    assert japan.MG_DTM.folder == "miyagi/1mcsv/2023" and japan.MG_DTM.members == r"\.txt$"
+    assert japan.MG_DTM.reader.sheet.listed and japan.MG_DTM.index.cell == japan.SHEET_QUAD
+    assert japan.MG_DTM.bytes_per_tile() == 5.1e6
+    assert japan.MG_BUCKET == "https://gic-miyagi.s3.ap-northeast-1.amazonaws.com"
+    for text in ("宮城県", "【宮城県】3次元点群データ_データ一覧_グリッドデータ_CSV_2023", japan.MG_RESOURCE,
+                 "測量法に基づく国土地理院長承認（使用）R6JHs966"):
+        assert text in japan.MG_CREDIT.attribution, text
+    assert japan.MG_TERMS in japan.MG_CREDIT.notice and japan.MG_CREDIT.licence == "CC BY 4.0"
+    assert src.net.HOST_SLOTS_OF["gic-miyagi.s3.ap-northeast-1.amazonaws.com"] == 2
+    assert src.net.HOST_SLOTS_OF["miyagi.dataeye.jp"] == 2
+    assert source.sample == (38.2955, 140.5330) and japan.MG_DTM.has_data_near(*source.sample, "") is True
+
+
+def test_miyagi_offline_boxes():
+    """Miyagi's offline boxes (region jp-04) hold its places and keep off its neighbours' (no source there: their
+    points choose no Japanese source offline)."""
+    from sources import choose
+    source = src.SOURCES["miyagi"]
+    assert all(region == "jp-04" for region, _ in source.offline) and source.offline == japan.MG_BOXES
+
+    def offline(lat, lon):
+        return next((region for region, (s, n, w, e) in choose.OFFLINE_BOXES if s <= lat <= n and w <= lon <= e),
+                    None)
+    for lat, lon in ((38.2955, 140.5330), (38.2601, 140.8822), (38.7450, 140.6800), (38.1350, 140.4450)):
+        assert offline(lat, lon) == "jp-04", (lat, lon)
+    # Yamagata city, Fukushima's Kunimi, Iwate's Ichinoseki: no box
+    for lat, lon in ((38.2550, 140.3400), (37.8770, 140.5500), (38.9340, 141.1270)):
+        assert offline(lat, lon) is None, (lat, lon)
+
+
+@pytest.mark.parametrize("code", ["10QE3444", "10QE1532"])
+def test_check_source_reads_miyagi_rows(miyagi, http_server, tmp_path, code):
+    """tools/check_source.py reads "id,x,y,z,flag" rows by its own rule (GDAL's XYZ driver took id, x, y as the
+    columns: "Ungridded dataset"): every row in the pixel holding it, the flagged ones too, equal to the tile the
+    layer cached; a text of four columns is a RuntimeError (check_files' WARN line)."""
+    import check_source as cs
+    data = _mg_recorded(f"{code}.zip")
+    layer = miyagi({code: (1,)})
+    http_server.add(f"/2024/1mcsv/01/{code}.zip", data, "application/x-zip-compressed")
+    cache_dir = str(tmp_path)
+    grid = _mg_grid(code)
+    _mg_search(layer, grid, cache_dir)
+    check = cs.check_files(layer, grid, cache_dir, 1)
+    assert check["status"] == cs.PASS and check["tiles"][0]["max_abs_m"] <= 0.006, check["text"]
+    left, bottom, right, top = layer.index.edges(japan.jp_quad_cell(10, code))
+    profile = {"crs": japan.MG_CRS, "transform": from_origin(left, top, 1.0, 1.0), "width": 1000, "height": 750}
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        text = z.read(f"{code.lower()}_1g.txt")
+    with rio.open(layer.tile_path(cache_dir, japan.jp_quad_cell(10, code))) as tile:
+        cached = tile.read(1)
+    values = cs._csv_values(text, profile)
+    assert np.array_equal(np.isnan(values), np.isnan(cached)) and np.allclose(values, cached, atol=0.006,
+                                                                               equal_nan=True)
+    with pytest.raises(RuntimeError, match="5 expected"):
+        cs._csv_values(b"1,2.5,3.5,4\r\n2,3.5,3.5,4\r\n", profile)
