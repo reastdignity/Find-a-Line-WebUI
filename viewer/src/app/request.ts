@@ -52,6 +52,20 @@ export function withinValue(text: string): string {
   return trimmed.startsWith("osm:") || /^[-\d.,\s]+$/.test(text) ? trimmed : "osm:" + trimmed;
 }
 
+/** Whether "Limit to"'s text reads as a box (withinValue keeps it as one, not as a name): Enter commits it with no
+ *  lookup (the user's P6 a). */
+export const readsAsBox = (text: string) => text.trim() !== "" && !withinValue(text).startsWith("osm:");
+
+/** A box S,W,N,E (degrees) of "Limit to"'s text as area.box_bounds takes it (-90 <= S < N <= 90, -180 <= W < E <=
+ *  180), or null: a name, or a text that reads as a box but is none (the estimate then says what is wrong). */
+export function boxOf(text: string): [number, number, number, number] | null {
+  if (!readsAsBox(text)) return null;
+  const parts = text.split(",");
+  if (parts.length !== 4 || parts.some((v) => v.trim() === "")) return null;
+  const [s, w, n, e] = parts.map(Number);
+  return -90 <= s && s < n && n <= 90 && -180 <= w && w < e && e <= 180 ? [s, w, n, e] : null;
+}
+
 /** The request of a search, or what is missing (a message). `drawn`: the drawn areas of the map. */
 export function buildRequest(place: Place, values: Record<string, unknown>, drawn: FeatureCollection | null,
                              file: AreaFile | null): SearchRequest | string {
