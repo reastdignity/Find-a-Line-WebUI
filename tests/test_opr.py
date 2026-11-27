@@ -793,6 +793,21 @@ def test_one_rule_for_a_blocks_files(tmp_path):
     assert [n_ for n_, _, _ in q.files] == ["F", "Z"] and _again(versions, index, q, cache_dir) == []
 
 
+def test_has_data_near_by_the_same_rule(tmp_path):
+    """has_data_near of the OPR layer (a file within 2 km of a point) asks every index tile the point's box grown by
+    2 km meets, the rule of a block's files: a file listed only in the east tile of a line, 400 m east of a point
+    just west of it, is found; one 3.9 km away is not. Without reach (the 1 m DEM, IfSAR) only the point's own tile,
+    as before."""
+    versions = _opr_versions()
+    cache_dir = str(tmp_path / "cache")
+    line, lat = -103.0, 45.1
+    index = TileIndex([_tnm_item("E", line + 0.0002, lat - 0.01, line + 0.01, lat + 0.01, 2021)])
+    assert versions.has_data_near(index, lat, line - 0.005, cache_dir) is True
+    assert versions.has_data_near(index, lat, line - 0.05, cache_dir) is False
+    versions.reach = 0.0
+    assert versions.has_data_near(index, lat, line - 0.005, cache_dir) is False
+
+
 def test_update_tile_checks_every_block_its_tile_feeds(tmp_path):
     """`cache update` of one index tile checks every cached OPR block whose files may come from it, over the whole
     block: a block whose one file lies in its east quarter, a newer file added there (the second code review's N5:

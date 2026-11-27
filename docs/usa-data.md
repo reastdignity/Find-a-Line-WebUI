@@ -138,7 +138,7 @@ the 357 drawn by a fixed seed; raw numbers in the task's local notes):
 | five windows at the steepest 200 m by the 10 m DEM | 38 | 0 | 7 | 10 |
 | five windows at the highest 200 m by the 10 m DEM | 37 | 0 | 8 | 10 |
 | five windows at each file's highest ground by its own overview | 44 | 0 | 1 | 8.5 |
-| **as built** (highest ground and fixed points; `make_record` replayed on the final code) | **40** | **0** | **0** | **10** (3.1 s) |
+| **as built** (highest ground and fixed points; `make_record` replayed on fix round 1's code; round 2's rule that a survey sampled in two units is not read was not replayed) | **40** | **0** | **0** | **10** (3.1 s) |
 
 As built, the other 5 of the 45 (`MI_MuskegonCo_2013`, `HI_Oahu_2012`, `IL_District4_Peoria_2014`,
 `NC_SandyLot9_2014`, `IL_12_County_OgleCo_2008`) are left out because a sampled file of theirs was cut at 4 GB

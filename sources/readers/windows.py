@@ -760,7 +760,7 @@ def opr_scale(src_transform: Affine, src_crs, dst_transform: Affine) -> Dict[str
     kept on 2026-11-26 is the same in every block (the user's decision of 2026-11-27, "Fix it at the true ratio").
     A file turned against the zone takes the same ratio on both axes (no estimate per chunk): its kernel is as wide as
     an unturned file's of that pixel, where GDAL's own estimate from a turned window's box would widen it by up to
-    cos + sin of the angle (2 % more at 1°, 16 % at 10°)."""
+    cos + sin of the angle (an estimate from the box's geometry, not measured: about 2 % more at 1°, 16 % at 10°)."""
     unit = src_crs.linear_units_factor[1]
     return {"XSCALE": f"{abs(src_transform.a) * unit / abs(dst_transform.a):.12g}",
             "YSCALE": f"{abs(src_transform.e) * unit / abs(dst_transform.e):.12g}"}

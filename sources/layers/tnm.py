@@ -311,9 +311,10 @@ class OprBlocks(TnmBlocks):
     National Map): each lidar survey's raster as delivered, in its own CRS (State Plane in feet, UTM, Albers), pixels
     of 0.25 to 3 m, tiles or one or two mosaic files of up to 29.6 GB. Cached once as 1 km blocks of 1 m in the NAD83
     UTM zone under the centre of each file's TNM box (the same squares as the 1 m DEM's blocks of that zone):
-    <folder>/<epsg>/<i // 10>_<j // 10>/<year>_<i>_<j>_<key>.tif. A block's files are those whose box (projected into
-    the zone, rounded outward) meets the square grown by OPR_REACH_M, so a tile ending just outside the block still
-    gives the kernel its pixels; they rank newest survey first (year, collect_end, name). Each file is brought onto
+    <folder>/<epsg>/<i // 10>_<j // 10>/<year>_<i>_<j>_<key>.tif. A block's files are those listed in the index
+    tiles its square grown by OPR_REACH_M meets whose box (projected into the zone, rounded outward) meets that square
+    (versions.ComposedBlocks._reach_files), so a tile ending just outside the block still gives the kernel its
+    pixels; they rank newest survey first (year, collect_end, name). Each file is brought onto
     the block by its own header's pixel (windows.Windows(opr=): copied on the block's pixels, averaged below 0.75 m,
     cubic from 0.75 to 1.001 m, skipped above), its heights times its survey's factor (OprIndex: the unit measured
     per survey; a survey whose unit is undecided, or coarser than 1.001 m, or not lidar, gives no item and is named).

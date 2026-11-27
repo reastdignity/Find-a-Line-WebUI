@@ -255,9 +255,10 @@ def block_key(files: Sequence[Dict]) -> str:
     block gets another name, is read again and the block of the old name pruned, like a block whose set of files
     changed. A block without such a file keeps the name it always had (every block of every other layer; a list file
     alone in its year, whose place in the order its date cannot change). A file of USGS's OPR DEMs (tnm.OprIndex)
-    enters by its name and its token ("opr": its survey's height factor and the name and version of the method its
-    pixel takes, windows.OPR_METHODS), so a corrected unit or a changed method gives the blocks holding such a file
-    another key, and no other block."""
+    enters by its name and its token ("opr", tnm.opr_items: its survey's height factor, the names and versions of the
+    methods its survey's sampled headers take, windows.OPR_METHODS, its collect_end and the sampled horizontal
+    units), so a corrected unit, a changed method, date or sample gives the blocks holding such a file another key,
+    and no other block."""
     years = collections.Counter(f["year"] for f in files)
 
     def token(f):
