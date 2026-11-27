@@ -67,6 +67,14 @@ not caused by its changes; the tests are unchanged):
   choice: the number is the test's setting; the slow source's 3 s still never fit). The quick lane's 0.5 s above
   stays: it says how promptly the app answers.
 
+## `test_the_keyboard_keeps_its_place_when_a_box_goes_off` fails on this PC more often than not
+
+`tests/test_compare_causes_page.py::test_the_keyboard_keeps_its_place_when_a_box_goes_off` fails at its assertion
+`at_off == RUN_TOO` (the focus is on the third run's box, not on the box that went off). Measured 2026-11-27, alone
+and one run after another under the test lock: `main` 6af7af8e 2 passed and 4 failed of 6, map-start's integration tree
+the same 2 and 4 (so not that task's); it also failed in both of map-start's full runs. The cause is not found. Run it
+a few times on `main` before calling a failure of it a regression.
+
 ## `test_search_panel_on_a_phone` fails under a full pytest
 
 `tests/test_web.py::test_search_panel_on_a_phone` sometimes fails in a parallel full pytest with `KeyError: 'phone'`
