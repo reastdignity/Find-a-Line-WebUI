@@ -176,7 +176,12 @@ holds 6 to 18 MB more a block (GDAL's cache of its decoded tiles).
 **`check_source`'s "files" check** compares each sampled block with its file read by the method the file's own
 header takes, times its survey's factor (fix round 1). Before that it read the file by nearest and without the
 factor: 15 m off at the cove (a 0.5 m pixel against the block's 2 x 2 mean at a cliff) and 2,044 m in Montana
-(heights in feet against metres) on 2026-11-27.
+(heights in feet against metres) on 2026-11-27. It still says WARN (2026-11-27, against `EQUAL_M` 1 cm): max
+0.51 m at the cove (1.5 % of pixels equal) and 0.31 m in Montana (0.4 %). It warps each file alone and the reader
+warps the joined window, so they differ near a file's edge, where the method has no neighbours: within 4 pixels of
+an edge up to 4.9 m at the cove (a cliff) and 0.42 m in Montana; elsewhere the cove's blocks equal the files to the
+cache's 5 mm and Montana's (cubic, feet) to 9 cm at most, 99.9 % within 3 cm (GDAL's approximate transformer in the
+check's `WarpedVRT`). Reading the blocks again by `compose_opr` gives the cached tiles to 5 mm.
 
 **Not every OPR survey is in the TNM index.** At `CA_E_SanDiegoCo_2016`'s files (2.5 ft, State Plane) the index's OPR
 answer names three other surveys (`CA_SanDiegoCo_1_D24`, `CA_CaliforniaGaps_4_B23`, `CA_SanDiego_2015_C17_1`) and
