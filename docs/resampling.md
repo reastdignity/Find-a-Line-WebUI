@@ -12,7 +12,8 @@ literature (the error of a height, of a slope) do not say which of the two a met
 
 Every statement carries where it comes from:
 
-- **(code)**: read in the code of `main` c9add3ce (2026-11-24).
+- **(code)**: read in the code of `main` c9add3ce (2026-11-24); no line of resampling changed up to df07f46e
+  (2026-11-27).
 - **(measured, reviewed)**: a measurement of this task whose numbers a second agent recomputed.
 - **(repository)**: a measurement written up in the repository's docs before this task; taken from there, not
   recomputed.
