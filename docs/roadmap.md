@@ -1485,7 +1485,8 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
   coastal DTM at Fair Head and Rio de Janeiro's 5 m DTM), Mexico (INEGI's 5 m lidar DTM/DSM), Tuscany (all sheets,
   credited per owner: MATTM's are CC BY-SA), Cyprus (the 2019 tiles reprojected by DLS: resampled twice), Estonia,
   Madeira (own mirror copy) and Valle d'Aosta (own copy of the one 9.85 GB ASC, the DSM later by hand). Batch 6:
-  Wallonia and Hong Kong as own copies at their native 0.5 m. Mails drafted (local/mail-drafts.md 27-30): DAERA, IPP,
+  Wallonia (0.5 m; averaged to 1 m from 2026-11-22, its own 0.5 m again since 2026-11-26) and Hong Kong (0.5 m) as
+  own copies. Mails drafted (local/mail-drafts.md 27-30): DAERA, IPP,
   Valle d'Aosta, DLS.
 - **Wave 1, done 2026-11-15** (in main as one commit, its commits under tag `history/new-sources-5-w1`; R66-R73;
   every existing regression entry unchanged):
@@ -1649,6 +1650,22 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
   - *Tokyo and Shizuoka* (`tokyo`, `shizuoka`): 0.5 m lidar terrain grids in sheets of the plane rectangular grid,
     Tokyo's from a static table of 18 891 sheets (`tools/tokyo_sheets.py`), Shizuoka's LP grids from its bucket's
     listing, composed newest first; no surface model. R84 Okutama (9 lines in 5 spots), R85 Jogasaki (1 002 in 22).
+  - *Yamanashi* (`yamanashi`, jp-19; built 2026-11-26, tag `history/yamanashi`): the prefecture's 0.5 m lidar grids
+    of 2019-2022 from AIGID's `japan-pointcloud` bucket (CC BY 4.0), terrain (folder 03) and the surface model
+    without wires (DSM2, folder 02; the user's choice), listed per 1/50000 block; neighbours Tokyo and Shizuoka.
+    Known: lakes are no data in the terrain and are filled as land from the 30 m models; "2024" is the files'
+    publication label. R95 Mizugaki-yama (3 286 lines in 151 spots).
+  - *Kanagawa and Miyagi* (`kanagawa`, jp-14; `miyagi`, jp-04; built 2026-11-27, tag `history/japan`), read on
+    demand, terrain only. Kanagawa: the prefecture's 0.5 m MESH grids of 2019-2024 from its bucket
+    `kanagawa-pointcloud` (fixed-width `.lem` text), newest folder first; neighbours Tokyo, Shizuoka, Yamanashi;
+    its surface model exists for the 2022 area only and is not built. R97 Jogashima (353 lines in 10 spots).
+    Miyagi: the prefecture's 1 m grid from `gic-miyagi`, listed by a table shipped in the repository and
+    refreshed by hand; the rows its files flag -9999 hold heights the provider interpolated (a lake's level, a
+    block on a cliff) and are kept (the user, 2026-11-27: 115 lines with them at R98, 98 without); where no
+    sheet lies within 2 km of a search's centre the 30 m source takes over. R98 Banji-iwa (115 lines in 14
+    spots). The sets published as large archives (Kyoto, Tottori, Toyama, Nagano, Hyogo) are not built: the
+    user, 2026-11-27, dropped the archive reader for now and asks the providers whether a tiled copy may be
+    hosted (the Survey Act's Article 43: a copy receivable by the public needs the planning body's approval).
   - *Madeira's other islands* (`porto_santo`, `desertas`, `selvagens`): DROTe's 5 m ZIP, a mirror dataset per island
     group cut by the reworked `tools/mirror_tiles.py` (3.5 MB in all, final and verified, copied into the local
     mirror 2026-11-16); before `madeira` in pt-30, chosen by their boxes. R86 Porto Santo (7 184 lines in 431 spots),
@@ -1657,6 +1674,15 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     of 750 × 600 m over a static table of the index (`tools/hong_kong_sheets.py`: 3 253 terrain and 3 310 surface
     sheets; 57 sheets have a surface model and no terrain); heights above HKPD, lowered by 1.30 m on the grid (the
     decisions below). R91 Lion Rock (8 lines in 3 spots).
+  - *Wallonia* (`wallonia`, built 2026-11-23): SPW's Relief de la Wallonie MNT and MNS 2021-2022 (lidar, 0.5 m,
+    heights in the DNG), CC BY 4.0, credited with the records' "Source :" sentences; the ten province ZIPs fetched by
+    `tools/cdd_fetch.py` on the user's server, cut on the PC by `tools/mirror_tiles.py` at their own 0.5 m only,
+    nothing averaged (the user, 2026-11-26: "store native", "0.5 m only"; it replaced the decision of 2026-11-22, 1 m
+    only, the mean of each 2 x 2 block by `Product.average`, which no product uses now), the 1 m working grid
+    averaging 2 x 2 of the tiles' pixels as Luxembourg's; published with the row of U96, amended 2026-11-26
+    (docs/mirror-hosting/spec.md); orthophoto SPW's ORTHO_LAST (CC BY 4.0); neighbours Luxembourg, North
+    Rhine-Westphalia (with a border box of the Eifel) and the Netherlands. The cut, the publish, `check_source` and
+    R94 (the Rochers de Freyr) wait: docs/new-sources-6/spec.md, section 2.
   - *Ontario* (`ontario`): to the user's question "Ontario - can we check if it is better data?" wave 0 measured the
     province's data against `canada`'s HRDEM mosaic: the same lidar on land to 1-3 cm, at twice the resolution and on
     the surveys' own grid (canada's EPSG:3979 reads lengths 1.8-2.6 % long), more of the small walls (Rattlesnake
@@ -1701,8 +1727,10 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     server plan: "server fetches and cut all", "hosted mirror", "i will delete them by hand"): fetched by
     `tools/cdd_fetch.py` and cut by `tools/mirror_tiles.py` on the user's home server, all their data under the
     folder of the script; this PC and the site read them only through the hosted mirror; the tools delete no fetched
-    file; the code reaches the server from GitHub (main and a push first, each on the user's word). Their catalogue
-    entries are not built (spec).
+    file; the code reaches the server from GitHub (main and a push first, each on the user's word). Wallonia since:
+    the server only fetched (all ten ZIPs, 2026-11-20); the cut and the publish run on the PC that holds the master
+    (2026-11-21), at 1 m only, the mean of 2 x 2 (2026-11-22: "lets change, and cut it to 1m resolution", "1 m
+    only"), then at its own 0.5 m only (2026-11-26: "store native", "0.5 m only"); its catalogue entry and publishing row are built (spec, section 2). Portugal's catalogue entry is not.
   - On five open questions (2026-11-16: "1. a) and add it to repo anyway; 15+TB free", "2. a", "3. a", "4. a",
     "5. a"): the user copies `tools/cdd_fetch.py` to the server by hand (it is in the repository as well; the server
     folder has more than 15 TB free, so nothing is deleted for space); *Bremerhaven's surface model shifted half a
@@ -1725,12 +1753,19 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
   - The VPS's Geofabrik extracts: a suggestion to leave kanto, chubu and ontario out as British Columbia's
     (docs/deployment.md, section 9), waiting for the user's word.
   - LEAP 2009 (Ontario) is in CGVD28 beside CGVD2013 data: its offset is not measured.
+  - Wallonia has no border fill from or to France (its longest border: 1 889 km² of strip within 5 km, Givet and the
+    Meuse valley) nor Rhineland-Palatinate (184 km²): both declare six neighbours, the most of the country cube's
+    partner index (`countcube.PARTNERS`), and neighbours are declared both ways, so their gaps there take 30 m data
+    (the user, 2026-11-23: "Leave it, note in roadmap"). Two ways out, neither chosen: Wallonia in place of one of
+    their six (pinned results near that border change, and the country cube is counted again), or a study of a
+    seventh neighbour or a one-way declaration (the cube's cost measured first).
 - **Waiting** (mails drafted in the user's private `local/mail-drafts.md`, sent by the user): 16 TLBG (Thuringia), 29
   Valle d'Aosta (the DSM as one file), 32 SPW Wallonia (a notice), 33 CEDD Hong Kong (a re-tiled copy), 34 NSW
   Spatial Services (a re-tiled copy, the licence, bulk download), 35 ELVIS (bulk download), 36 DGT Portugal (a
   whole-country copy), 37 AIGID (Shizuoka's file formats), 38 Landesamt GeoInformation Bremen (DOM1: licence and
   address). Italy's national lidar (PST): the user tries the portal first. Saint Vincent: a manual download, not
-  made yet. Portugal and Wallonia: the fetch and the cut on the user's server.
+  made yet. Portugal: the fetch and the cut on the user's server. Wallonia: fetched there, cut and published from
+  the PC (spec, section 2).
 
 ### Switzerland (swisstopo): sheet-like files from STAC
 - **Data**: swissALTI3D (DTM, 0.5 m and 2 m) and swissSURFACE3D Raster (DSM, 0.5 m), whole country and Liechtenstein; 1 km tiles as COG GeoTIFF float32 (mm), LV95 EPSG:2056 with LN02 heights; pixel edges on whole metres (`grid_origin` 0); about 26 MB (0.5 m) or 1 MB (2 m) per tile. Licence: open government data, commercial use allowed, "© swisstopo" required.
@@ -1872,6 +1907,9 @@ Follow-ups, not part of the build:
   its `PUBLISHABLE` row and the user's approval: datasets at a native 0.5 m ("0.5m" folders, already served), several
   products under one dataset with one card, folder names with a hyphen. A dataset that cannot be published and is
   kept as an own copy reaches the site only through a local copy on the VPS, an exception to U4 the user decides then.
+- **Valle d'Aosta's DTM 2022** (a candidate, the user's note of 2026-11-23): the region's download page offers a "DTM
+  2022" of the Dora Baltea valley (`DTM2022_DORA`, read 2026-11-23) beside the 2005/2008 model on the mirror; its
+  extent, pixel and licence not looked at (found by the mirror's watch, docs/mirror-hosting/watch.md).
 
 Parked (the specification's section 13: what the design keeps possible, nothing decided):
 - **Country cubes** (about 5 GB a country): a manifest with a sha256 per array, a streamed and resumable download, a
@@ -1978,6 +2016,41 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
 - **No shell anywhere**: the worker calls `run_search()` directly.
 
 ## To check
+- **A surface model that covers less than the terrain: one rule for every source** (the user, 2026-11-27: "Do 3
+  and puth 4 into roadmap", after Spain's zeros; tag `history/spain-zeros`). Around Ceuta and Melilla IGN's MDS05 holds
+  only zeros (no data since that branch) over land MDT05 covers. Five things were seen there; `spain` got a switch
+  for the first (`Source.fallback_surface_with_terrain`), the rest is as it was. All five are general rules, so
+  each needs measuring before it changes: the regression set says how many entries move.
+  1. *The fill of the surface.* `filling.fill_gaps` returns at once when the terrain has no gap on land, and
+     fills **every** gap of the surface from the fallback when it has one: in a 2 km search at Melilla 38 px of
+     terrain gap gave 155 697 px of surface (the whole city) to the 30 m radar model, and a 5 km search at Ceuta
+     marked 2 923 of 4 797 lines "over trees". So whether a surface gap is filled depends on a gap elsewhere in
+     the grid. The rule `spain` has: a fallback fills a surface pixel only where the terrain was a gap when that
+     fallback started (Ceuta: 0 over trees, all 4 797 lines "not measured", 281 clear spots). As the rule of
+     every source the switch goes away. First: which sources can have surface gaps beyond terrain gaps (by the
+     catalogue: a surface layer with `zero_is_nodata` where the terrain has none, Hesse and North
+     Rhine-Westphalia; both layers with it, Mecklenburg-Vorpommern, Denmark, Norway; different products for the
+     two, Estonia; 50 of 89 sources have a surface layer) and how many entries move.
+  2. *A line partly over an empty surface.* `helpers.evaluate_line` and `linesearch._evaluate` take the lowest
+     surface clearance over the pixels that have a surface: a line is "not measured" only when none has. At
+     Melilla 445 of 2 554 lines cross sea the terrain model has no data for (`fill_water` gives that sea a surface
+     of 0 m), so they read clear with a number from their sea pixels alone, on 429 of them above the terrain's
+     clearance (by up to 56 m), a median 40 % of their span unknown. The user chose to keep and document it
+     (2026-11-27). The general rule would be: a land pixel without a surface under the span makes the line "not
+     measured" (the kernels, `lineprofiles._profiles` and `line_profile` together; checksums move wherever a
+     surface model has holes), or a mark "partly measured" per line (a new column and a viewer change).
+  3. *The warning's share.* `search.prepare_data`'s surface coverage counts the filled sea as having a surface:
+     Ceuta's 5 km search shows 54 % without a surface model where 96 % of the land has none. A land-only share
+     leaves out `fill_water`'s mask; only the printed number changes.
+  4. *The 3D view.* `canopy_of_line` draws an empty surface as 0, the same as bare ground: "no trees" and "not
+     measured" look alike. The profile's chart joins the surface band across an empty stretch.
+  5. *A surface fill with nothing to match.* `_fill` shifts a filled gap by the median difference in a ring
+     around it; where the surface has no pixel at all, its gaps are filled without a shift while the terrain on
+     the same pixels is shifted. Measured on the filled land beyond Spain's data: Ceuta, terrain shifted by
+     -0.44 m, the filled surface a median 1.20 m above the filled terrain; Melilla, terrain +2.21 m, the surface
+     a median 2.02 m **below** it (84 % of the pixels: bare ground reads as no obstacle either way, but the
+     opposite sign would make obstacles of it). No line of the stored searches runs over that land. A possible
+     rule: the surface's gaps take the terrain's shift when the surface has nothing to match against.
 - **The check of cached tiles by folder for every search** (a possible improvement, noted on the user's word of
   2026-11-18; docs/performance.md, "The check of cached tiles"). A pass of `tools/area_download.py` asks whether its
   tiles' files are there by one listing per folder (`sources.layer.EXISTING`, `cache.due_many(exists=)`): Utah's

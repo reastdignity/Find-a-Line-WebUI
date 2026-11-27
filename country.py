@@ -284,7 +284,9 @@ NEIGHBOUR_CUBES = {
     "mexico": "mexico",
     "aosta_valley": "aosta_valley",
     "hamburg": "hamburg",
-    "ontario": "ontario"}
+    "ontario": "ontario",
+    "tokyo": "tokyo", "shizuoka": "shizuoka", "yamanashi": "yamanashi", "kanagawa": "kanagawa",
+    "wallonia": "wallonia"}
 
 
 def neighbour_cubes(source_id: str) -> List[str]:

@@ -556,7 +556,16 @@ staircases of boxes, areas `de-hb` and `de-hb-bhv`). `portugal` gains `porto_san
 (`TokyoSheets`, a `CellSheetTiles` of 400 × 300 m sheets in zone IX, EPSG:6677, over the static table
 `tokyo_sheets.npz`, `tk_files` newest folder first; region jp-13; `TK_ISLAND_FLOOR` -1 m on the Izu islands' sheets
 only, `floor_of`; `TK_BOXES` the mainland's and the islands' boxes) and `shizuoka` (`S3SheetSets` of the 1/500 and quadrant sheets in zone VIII,
-EPSG:6676, `sz_prefixes`, `sz_key`; region jp-22); `jp_sheet`, `jp_quad_sheet`, `jp_cell`, `jp_quad_cell` and
+EPSG:6676, `sz_prefixes`, `sz_key`; region jp-22) and `yamanashi` (two `S3SheetSets` made by `ym_layer(sequence)`
+over `Yamanashi/2024/<seq>/LP/Grid/TIFF/08/`, `ym_prefixes`, `ym_key`, `block_prefixes` shared with `sz_prefixes`;
+`ym_source(surface)` with `YM_SURFACE` picking DSM2 or DSM1; region jp-19, before `tokyo` and `shizuoka`;
+`YM_BOXES`, `YM_BORDER_BOXES`, Tokyo's `TK_BORDER_BOXES`), `kanagawa` (`KG_DTM`, an `S3SheetSets` of the MESH
+`.lem` grids in zone IX, `kg_prefixes`, `kg_key`, `KG_LEVELS`, folder `kanagawa/grid-mesh`; the fixed-width reader
+`sheetfile._lem_grid` / `_fixed_ints`; region jp-14, first in the family; `KG_BOXES`, `KG_BORDER_BOXES`; terrain
+only) and `miyagi` (`MG_DTM`, a `CellSheetTiles` of 1 m text sheets in zone X, EPSG:6678, over the shipped table
+`miyagi_sheets.npz` of `tools/miyagi_sheets.py`, `mg_files`; region jp-04, `MG_BOXES`; `europe` where
+`CellSheetTiling.has_data_near` finds no sheet within 2 km of the centre: `instead_without_data`);
+`jp_sheet`, `jp_quad_sheet`, `jp_cell`, `jp_quad_cell` and
 `sheet_name` name the plane rectangular grid's sheets. `hong_kong` (new): `hong_kong` (`CellSheetTiles` of 750 ×
 600 m sheets of the Hong Kong 1980 Grid, EPSG:2326, DTM and DSM over `hong_kong_sheets.npz`; `hk_sheet`, `hk_cell`,
 `hk_name`, `hk_files`; region cn-hk, `HK_BOXES` along the boundary; both models lowered by `HK_DATUM_OFFSET`,
@@ -565,7 +574,12 @@ DTM / DSM, `PackageTiles` per model in the zones of `ON_ZONES`, `ON_PROJECT_DATE
 working CRS, `ON_BOXES` region boxes inside Canada's; fallback and `instead_without_data` `canada`, then
 `canada_2m`, `mrdem30`; neighbour of `usa`, which declares it last). FAMILIES ends `..., brazil, japan, hong_kong,
 world`; `AREA_NAMES` gains the batch's areas (`de-hb-bhv` and `pt-30-ps`/`-de`/`-se` are codes of ours, `hk` the
-map's own).
+map's own). `belgium` (new, 2026-11-23): `wallonia` (SPW's MNT and MNS 2021-2022 as mirror `GridTiles` at their own 0.5 m
+since 2026-11-26, `wallonia/dtm/0.5m` and `wallonia/dsm/0.5m`, the 1 m working grid averaging 2 x 2, EPSG:3812, origin (0, 0), each layer its own record's credit; region
+be-wal, `bbox` the region's rectangle (`WALLONIA_BOX`), offline `WALLONIA_OFFLINE`, a staircase inside the
+region's outline that keeps off its neighbours' land; `belgium` after Luxembourg in FAMILIES, before `world`;
+neighbours `luxembourg`, `north_rhine_westphalia` (whose `border_boxes` hold the Eifel west of 6.20 E) and
+`netherlands`, each declaring it last; orthophoto SPW's ORTHO_LAST WMS); `AREA_NAMES["be-wal"]` "Wallonie".
 
 ## `sources/choose.py`, `mosaic.py`, `filling.py`
 
@@ -614,7 +628,9 @@ what a person sees in the 3D view as a wall straight down to the water) and `sho
 `SHORE_BAND` pixels into bands, outlined strip by strip with rasterio's `shapes`, joined and `normalize`d, simplified
 by `SHORE_SIMPLIFY` pixels in WGS84, each band's length the longer side of a rectangle of its area and outline less
 the growth, under `SHORE_MIN_M` left out of the list: `{rim_min, segments: [{kind, px, m, ring}], totals}`),
-`fill_gaps_chain`: `Source.more_fallbacks` in turn (`steps`: each fallback's mask path, the first the union);
+`fill_gaps_chain`: `Source.more_fallbacks` in turn (`steps`: each fallback's mask path, the first the union;
+`surface_with_terrain`, the primary source's `Source.fallback_surface_with_terrain`, on for `spain`: a fallback
+writes a surface pixel only where the terrain was a gap when that fallback started);
 `terrain_origins` where a search area's land got its terrain after the gap filling (the land as the statistics'
 `water_with_data` leaves it: the source's own pixels, the neighbours', each fallback's; the fallbacks' regions
 outlined as the shore's, holes kept, under `FALLBACK_MIN_M2` and beyond `FALLBACK_REGIONS_MAX` left out of the list:
