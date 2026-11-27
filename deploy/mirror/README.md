@@ -419,9 +419,10 @@ of about 1.8 MB); Valle d'Aosta (about 1.9 MB) and Slovakia's 1 m (about 7 MB) a
 LV17 holds slow downloads of the same tile and asks once more: it shows that SWAG passes `X-Accel-Buffering` on
 (streams a tile instead of buffering it), which LV15 does not, but only when the tile is larger than what the
 proxy's buffers and the sockets on the way hold. With the stand-in that was every time from 16 MB tiles on
-(12-14 MB now and then, 8 MB never: `LV17_MIN_BYTES`); below it LV17 is a SKIP naming the sizes. None of
-today's datasets has such tiles, so through the real SWAG that part stays unproven (the specification's open
-item M4); the test stack's C03-C07 show it with the stand-in.
+(12-14 MB now and then, 8 MB never: `LV17_MIN_BYTES`); below it LV17 is a SKIP naming the sizes. Wallonia's
+0.5 m tiles (up to about 31 MB) have them: LV17 passed through the real SWAG on 2026-11-27 (the specification's
+item M4, closed; run `--live` with `MIRROR_LIVE_PRODUCTS='^wallonia/'` to take its tile); the test stack's C03-C07
+show it with the stand-in.
 
 ## The log and privacy
 
