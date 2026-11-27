@@ -183,8 +183,26 @@ out a field Basic must send), `matchGoal`, `notInBasic`, `openingTab`, `receiptP
 checks with the site's bounds (`rigProblem`, `rigMax`), `whereForGoal`, `findaline.rig` the rig in use per browser),
 tested in Node; Where is one element kept between the tabs' own parts (`BasicTop`/`BasicBottom`, `AdvancedTop`/
 `AdvancedBottom`) in one tab panel (the WAI-ARIA tabs, manual activation); `useRigs.ts` the
-saved rigs, `/api/rigs`; `PlaceBox.tsx` the place-name box; `SearchIntro.tsx` "How a search works" with the user's
-limits from `/api/usage`; demo `?ui=kit-search`), `app/useJobs.ts`, `app/request.ts` (the search's request), `app/areas.ts` and `app/files.ts` (areas
+saved rigs, `/api/rigs`; `NameBox.tsx` the one lookup combobox (Enter looks up, the arrows, Esc, a pick; on the
+phone layout, NewSearch's not wide, its list opens above the field, over the map, placed from the field's row and
+capped by the top bar, at least 96 px tall, its placement cleared in the desktop's layout: the user's P9 c of
+map-start; leaving the field or typing drops a lookup on its way) of `PlaceBox.tsx`, the place-name box ("Go to a place"), and of
+Where's two area pickers, "Named OSM area" and "Limit to" (`/api/place` with `"areas": true`, `osm.areas`; a row's
+second line the kind first, `areaDetail`; Enter in Limit to commits a valid box at once, looks up any other text;
+an edited named limit shows its name without "osm:", `request.ts` `withinText`); the commit rule in `useSearch`: each picker holds a typed and a committed
+text and only the committed one reaches the request (no estimate while typing; a pick, leaving the field, Enter on a
+box, "Use the map view", the "Sea cliffs" goal's limit and Start commit; a commit asks the estimate at once through
+`useEstimate`'s `immediate`, the other changes after `DEBOUNCE_MS`; a state of the request before reads as waiting, so
+an old name's refusal never turns Start off for the new one), while a text is not yet left `held` (the bar's
+`heldLine`, T5/T12/T14 and their touch twins; no outline, no km²; Start uses the typed text), and the fit-once rule
+(`placeKey`: a pick or a typed box moves the map at once, a name left without a pick once when its estimate answers
+with an outline; a refusal, a pause, no answer, the user's own move, "Go to a place" drop the waiting move; an edit of
+a named area or limit fits its first estimate, of a box the box when the form opens); `SearchIntro.tsx` "How a search
+works" with the user's limits from `/api/usage`; demo `?ui=kit-search`), `app/placeMoves.ts` (the pickers' moves on the
+place map's Leaflet map: `fitBox`, `fitArea`, Leaflet's fit up to zoom 15 with 24 px around it on the desktop, 12 on
+a phone, deferred to the end of a zoom animation that runs, which would drop it; `watchUserMoves`, the user's own moves:
+a drag, the wheel, the arrow, + and - keys, a zoom button, a double click, a box zoom, a pinch), `app/useJobs.ts`, `app/request.ts`
+(the search's request; `readsAsBox`/`boxOf` Limit to's box), `app/areas.ts` and `app/files.ts` (areas
 of drawn shapes, area files) shared by the shells, `app/BetaNotice.tsx` (the notice after a sign-in: the cookie
 `web.WELCOME_COOKIE`) and `app/ReportDialog.tsx` with `report.ts` (Report a problem, opened by a window event from
 anywhere; both mounted by `app.tsx`), `app/c/` the app's shell (`AppC.tsx`: the header, the pages and the phones'

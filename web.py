@@ -1572,14 +1572,18 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
 
     @app.post("/api/place")
     async def place(body: Dict, client: Request, user: ac.User = Depends(current_user)):
-        """The places of a name ({"q"}) for the place box: Nominatim through the quick lane (the
-        worker's network, the shared rate and the user's quota of uncached requests)."""
+        """The places of a name ({"q"}) for the place box, or with "areas": true only the areas of a name for the
+        two area pickers (osm.areas): Nominatim through the quick lane (the worker's network, the shared rate and
+        the user's quota of uncached requests)."""
         q = body.get("q") if isinstance(body, dict) else None
         if not isinstance(q, str) or not q.strip() or len(q) > PLACE_CHARS_MAX:
             raise HTTPException(400, messages.UserError(f"a place name of 1 to {PLACE_CHARS_MAX} characters",
                                                         "place_name", n=PLACE_CHARS_MAX).detail())
+        areas = body.get("areas", False)
+        if not isinstance(areas, bool):
+            raise HTTPException(400, "areas: true or false")
         await run_in_threadpool(within_rate, "place", user)
-        return await quick("place", {"q": q.strip()}, user, client)
+        return await quick("place", {"q": q.strip(), "areas": True} if areas else {"q": q.strip()}, user, client)
 
     @app.post("/api/jobs")
     async def add_job(body: Dict, user: ac.User = Depends(current_user)):

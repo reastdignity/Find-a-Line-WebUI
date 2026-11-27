@@ -13,7 +13,9 @@ OpenStreetMap data kept in the cache (cache/osm, see cache.py).
   are updated. landcover always comes from Overpass (osmextract.EXTRACT_THEMES: a
   country's land cover is about 100 times the other themes).
 - Nominatim answers (cache/osm/nominatim.sqlite): place names and countries, so the
-  same point is not asked twice.
+  same point is not asked twice; the areas of a name (search), the matches of the web app's
+  place box (places) and of its two area pickers (areas: only areas, under a key prefix of
+  places' table).
 A run records the tiles and answers its coastline and its area were built from (theme_files, stored_answer: their
 checksums, in run.json's `identity`).
 
@@ -573,6 +575,22 @@ def stored_answer(cache_dir: str, table: str, key: str) -> Dict:
     return {"table": table, "query": key, "sha256": sha256}
 
 
+AREA_TYPES = ("Polygon", "MultiPolygon")  # an outline that makes a search area (a peak or a bus stop is a point)
+# The rows of areas() in the table "places", apart from places()' own: a prefix that starts with a tab, which a key of
+# places() never holds (_folded strips the name and makes every run of whitespace one space), so no name typed into the
+# place box ("areas:gozo") reads or writes an areas row. (WHOLE_KEY, "whole:" in the table "search", has no such guard.)
+AREAS_KEY = "\tareas:"
+AREAS_LIMIT = 10       # matches areas() asks for: most of a name's matches are points, which it leaves out
+# The outline's tolerance (degrees) of areas()' request: only its type is read, so a coarse one keeps the answer
+# small (Gate 0 of map-start, 2026-11-26: a country 3-7 KB, Jura's 7 matches 20.6 KB; a small park stays a Polygon)
+AREAS_TOLERANCE = 0.05
+
+
+def has_area(match: Dict) -> bool:
+    """Whether a Nominatim match has an outline that makes a search area: the test of search() and areas()."""
+    return (match.get("geojson") or {}).get("type") in AREA_TYPES
+
+
 def search(name: str, cache_dir: str, whole: bool = False) -> Dict:
     """The best Nominatim match for a name, with its outline ("geojson"); {} if none. Cached.
     whole: an outline above MAX_ANSWER_BYTES as it is, on a row of its own (a country of the highline
@@ -583,23 +601,52 @@ def search(name: str, cache_dir: str, whole: bool = False) -> Dict:
         return answer
     found = _ask(SEARCH_URL, {"q": name, "format": "jsonv2", "polygon_geojson": 1, "limit": 5},
                  WHOLE_TIMEOUT if whole else 30, cache_dir)
-    # The first match with an area (a peak or a bus stop is a point)
-    answer = next((r for r in found if r.get("geojson", {}).get("type") in ("Polygon", "MultiPolygon")), {})
+    answer = next((r for r in found if has_area(r)), {})  # the first match with an area
     return _store(cache_dir, "search", key, answer, whole)
+
+
+def _folded(name: str) -> str:
+    """A name as places() and areas() ask and store it: stripped, inner spaces made one, case folded."""
+    return " ".join(name.split()).casefold()
+
+
+def _box(match: Dict) -> Optional[List[float]]:
+    """A Nominatim match's box as [S, W, N, E]; None without one (Nominatim's is [S, N, W, E] as strings)."""
+    return [float(match["boundingbox"][i]) for i in (0, 2, 1, 3)] if match.get("boundingbox") else None
 
 
 def places(name: str, cache_dir: str) -> List[Dict]:
     """The Nominatim matches of a name to move a map to (the web app's place box, no outlines): at
     most PLACES_MAX of {"name", "lat", "lon", "bbox": [S, W, N, E], "type"}; [] if none. Cached per
     name (stripped, case folded), apart from search()'s areas."""
-    key = " ".join(name.split()).casefold()
+    key = _folded(name)
     answer = _cached(cache_dir, "places", key)
     if answer is None:
         found = _ask(SEARCH_URL, {"q": key, "format": "jsonv2", "limit": PLACES_MAX}, 30, cache_dir)
         matches = [{"name": r.get("display_name", ""), "lat": float(r["lat"]), "lon": float(r["lon"]),
-                    # Nominatim's box is [S, N, W, E] as strings
-                    "bbox": [float(r["boundingbox"][i]) for i in (0, 2, 1, 3)] if r.get("boundingbox") else None,
-                    "type": r.get("type") or r.get("category") or ""} for r in found if "lat" in r and "lon" in r]
+                    "bbox": _box(r), "type": r.get("type") or r.get("category") or ""}
+                   for r in found if "lat" in r and "lon" in r]
+        answer = _store(cache_dir, "places", key, {"places": matches[:PLACES_MAX]} if matches else {})
+    return answer.get("places", [])
+
+
+def areas(name: str, cache_dir: str) -> List[Dict]:
+    """The Nominatim matches of a name that are areas (has_area, the test of search()), for the web app's two
+    pickers ("Named OSM area", "Limit to"): at most PLACES_MAX of {"name": display_name, "lat", "lon", "bbox":
+    [S, W, N, E], "type", "addresstype", "osm_type", "osm_id"}; [] if none. The outline is asked (coarse,
+    AREAS_TOLERANCE) only for its type, never kept or sent. Cached in the table "places" under AREAS_KEY and the
+    folded name (as places()); nothing found is stored and asked again after FAILED_DAYS. No language is sent: the
+    names are the local ones, as search() finds them (the pick's full name is searched by the worker)."""
+    key = AREAS_KEY + _folded(name)
+    answer = _cached(cache_dir, "places", key)
+    if answer is None:
+        found = _ask(SEARCH_URL, {"q": _folded(name), "format": "jsonv2", "polygon_geojson": 1,
+                                  "polygon_threshold": AREAS_TOLERANCE, "limit": AREAS_LIMIT}, 30, cache_dir)
+        matches = [{"name": r.get("display_name", ""), "lat": float(r["lat"]), "lon": float(r["lon"]),
+                    "bbox": _box(r), "type": r.get("type") or r.get("category") or "",
+                    "addresstype": r.get("addresstype") or "", "osm_type": r.get("osm_type") or "",
+                    "osm_id": r.get("osm_id")}
+                   for r in found if has_area(r) and "lat" in r and "lon" in r]
         answer = _store(cache_dir, "places", key, {"places": matches[:PLACES_MAX]} if matches else {})
     return answer.get("places", [])
 
