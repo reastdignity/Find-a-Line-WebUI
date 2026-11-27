@@ -25,11 +25,11 @@ Every statement carries where it comes from:
 
 ## State
 
-Last change: 2026-11-26 (rounds 5 and 6 of the comparison and their reviews are in: a monotone cubic, and GDAL's
-methods with and without the widened kernel at 0.76 and 0.91 m; and what a search on several grid resolutions
-would take; the user chose cubic for the USA's lidar files of 0.75 to 1.0 m that are not on the grid, and a
-point in the roadmap for the general rule, and kept GDAL's widening for those files). The method question of
-this task is closed ([Decisions](#decisions)); nothing of it is built yet. No measurement is running.
+Last change: 2026-11-27 (the user decided where the USA's lidar files are resampled: once, when their cached
+1 m block is made, in the block reader, not in a search's mosaic). Before it, on 2026-11-26: rounds 5 and 6 of
+the comparison, cubic chosen for the USA's lidar files of 0.75 to 1.0 m that are not on the grid, GDAL's
+widening kept, a point in the roadmap for the general rule. The method question of this task is closed
+([Decisions](#decisions)); nothing of it is built yet. No measurement is running.
 
 ## Summary
 
@@ -109,8 +109,10 @@ grid's:
 Known faults of `src_pixel_m`:
 - **A CRS in feet counts its pixel in feet.** A 2.5 ft pixel (0.762 m) counts as 2.5, a 3 ft pixel as 3: bilinear
   where the rule in metres says the same, but a 1.5 ft (0.457 m) or 2 ft (0.61 m) pixel is not averaged. No source
-  of the catalogue is known to read a CRS in feet today; the OPR wave fixes it. For the same reason the neighbour rule's range can only catch
-  files in metres.
+  of the catalogue is known to read a CRS in feet today, and the USA's lidar files in feet will not reach the
+  mosaic (they are resampled in the block reader, by their pixel in metres: [Decisions](#decisions)), so the
+  fault stays, as the roadmap's entry. For the same reason the neighbour rule's range can only catch files in
+  metres.
 - **A degree counts as 111 320 m both ways**, so a geographic raster counts too coarse east-west by the cosine of
   the latitude ([roadmap.md](roadmap.md), "A geographic raster's pixel counted at 111 320 m both ways"; not
   assigned).
@@ -128,7 +130,13 @@ neighbour's rasters; `tools/border_study.py --resampling` uses it to measure.
   usual case) and resampled **bilinearly** otherwise.
 - `windows.py` `_warp_window` (`Windows(warp=)`): a file kept in another CRS than the blocks'. Cyprus is the one
   user: the terrain by **nearest**, the surface model (0.5 m onto 1 m) by **average**
-  (`sources/catalogue/cyprus.py`). Those tiles are resampled twice, once by the provider.
+  (`sources/catalogue/cyprus.py`). Those tiles are resampled twice, once by the provider. One method for every
+  file of a layer; 2 source pixels are read around a block; a file in the blocks' own CRS never takes this
+  path (NAD83(2011) / UTM counts as NAD83 / UTM).
+- **Planned, not built** (the USA's lidar files, the user's decision of 2026-11-27): the reader chooses per
+  file, by the file's own pixel in metres: a copy on the block's pixels, **average** below 0.75 m (also in the
+  blocks' own CRS), **cubic** from 0.75 to 1.0 m off the block's pixels, with a margin as wide as the kernel
+  and the tiles of one survey joined before the warp. The method is part of the block's key.
 - `sheetfile.py` `_xyz_grid`: a text file of points that holds several grids is written on its finest one, the
   others filling in **bilinearly**.
 - `wcsreader.py`: an answer of a WCS that is not on the asked pixels is brought onto them by **nearest**.
@@ -657,10 +665,15 @@ formula model, 354 with sag); "widened" is GDAL's default, as in every table abo
 | 2026-11-24 | Pixels from data coarser than 1 m are to be shown on the map's "Coarser terrain" layer and in each line's metres, with the pixel size in the legend; built with the 3 m DEM, not with the OPR wave | the user ("On the map and per line") |
 | 2026-11-26 | USGS lidar files of 0.75 to 1.0 m that are not on the 1 m grid come into a search by cubic (not built yet) | the user ("Cubic (Recommended)"), after the comparisons of 2026-11-24 to 26 |
 | 2026-11-26 | GDAL's widening of the kernel stays for those files (the warp's default; no `XSCALE` or `YSCALE` set) | the user ("Keep the widening (Recommended)") |
+| 2026-11-27 | Those files are resampled once, when their cached 1 m block is made (the block reader), not in each search; a later change of a method reads the blocks made by it again from USGS | the user ("Once, into 1 m blocks (Recommended)", after asking what a later change would take) |
 | 2026-11-26 | Cubic is for those files of the USA only; a change of the general rule (every reprojected layer at about the grid's pixel size, the border rule with it) is a point of docs/roadmap.md, "Resampling to the working resolution", to be evaluated | the user ("for this session 1 - save a roadmap point to evalute global change") |
 
-Planned for the OPR wave and not a decision of the user's: the pixel of a CRS in feet counted in metres, so that
-files finer than 0.75 m are averaged as the rule says.
+Planned for the OPR wave and not a decision of the user's: in the block reader the pixel of a file in feet is
+counted in metres, so that files finer than 0.75 m are averaged as the rule says. Two things follow from
+resampling in the reader. Where a search's grid is not the block's lattice (a neighbouring UTM zone, the fill
+of a Canadian or Mexican border run, a 2 m or 5 m grid) the 1 m block is resampled a second time by the
+mosaic's rule, as the 1 m DEM's blocks are today. And the comparisons above ran through the mosaic's warp on
+a whole survey: the build has to show that a block equals that warp, across block and tile edges too.
 
 ## Open questions
 
