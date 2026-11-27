@@ -162,6 +162,15 @@ before, another real CRS still raises `WrongCrs`): the Caribbean Netherlands' AH
 in degrees), pixels checked to 1/1000 px and resampled by nearest only when the service answers on others, a 404 or
 an answer without a valid pixel missing (Geoscience Australia).
 
+USA wave B-1: `windows.py` `Windows(opr=)` (the OPR layer's `rule_of`: a file's factor, method and survey) composes
+a block by `compose_opr` in place of `_read_block`/`read_group`: each file's method by its own header (`opr_method`:
+a copy on the block's pixels, average below `OPR_FINER`, cubic to `OPR_MAX_PIXEL_M`, else skipped and named once;
+the survey record's method must agree), its window plus `OPR_MARGIN[method]` source pixels, `_clean` in its own unit,
+times the factor (`_opr_read`, retried as `_read_block` retries: `_opr_file_retried`), the files of one survey on one
+lattice joined before the one warp (`_same_lattice`, `_join`, `_opr_values`: within the block's own CRS as
+`_read_window` resamples), newest first; `OPR_METHODS` holds each method's version (in the block key:
+`versions.block_key`, whose OPR files enter as `name#token`).
+
 Batch 5 (wave 2): `windows.py` `Windows(warp=)` (a `Resampling`): a file in another real CRS is warped onto its
 block's pixels (`_warped`, `_warp_window`: the file's window under the block read as `_read_masked` reads it, cleaned
 of its nodata and values below `VALID_MIN`, then reprojected from that array, one thread; not a `WarpedVRT`, whose
@@ -344,7 +353,20 @@ heights above that geoid, h - N in `_read_block`, the folder named `-<tag>`, the
 lock: ArcticDEM), `tnm.py` `TnmBlocks` (`TnmProducts`, `ComposedBlocks`, `Windows`: its 1 m DEM and Alaska's IfSAR;
 `index_class`: the 1 m DEM's `UnlistedIndex`, whose `answers` add the files of `tnmbucket.py`'s list reaching the
 tile whose URL the cached answer lacks, the answer itself never rewritten; `usgs_1m_item`, `tile_item`, `tile_extent`:
-a 1 m file as cached), `tnmbucket.py` (the 1 m files of USGS's bucket the TNM index does not list: `make_unlisted`
+a 1 m file as cached; `OprBlocks`: USGS's OPR DEMs (`usa_opr`), items in the NAD83 UTM zone under their TNM box's
+centre (box projected, rounded outward; IfSAR, Guam and Samoa left out), `ComposedBlocks.reach` = `OPR_REACH_M`,
+`Windows(opr=index.rule_of)`; its `OprIndex.answers` makes each item readable on read: WESM ensured, the survey's
+record made when missing (`opr_items`), only readable surveys kept, with WESM's year, collect_end as `published`,
+`survey` and the key's token `opr` (`x<factor>:<method><version>`), the file's (factor, method, survey) kept in
+`rules`; a survey left out named once), `oprsurveys.py` (USGS's table of surveys and the survey records:
+`fetch_wesm` (the app's path, an ETag's 304, `parse_wesm`, the row guard `WESM_MAX_DROP` with `wesm_refused.json`),
+`renew_wesm` (28 days, a lock, `wesm_failed.json` for a day), `ensure_wesm` (a search: only without a table),
+`table`/`Wesm.survey_of` (a file's row by `sourcedem_link`, found through the project's folder), `survey_record`
+(cached while the row's `fingerprint` and `RULE` are the same; `make_record`: lidar only, the headers of up to
+`UNIT_WINDOWS` files spread by name, windows of `WINDOW_M` at each file's highest ground by its smallest overview
+(`_highest`), the first that decides by `DECIDE_M` and `DECIDE_RATIO` against the 1/3 arc-second DEM
+(`_verdict`, `_reference_on`), the pixel of the sampled files, `MAX_PIXEL_M`), `method_for` (copy, average or cubic
+for a zone), `name_once`; imported only when an answer is read), `tnmbucket.py` (the 1 m files of USGS's bucket the TNM index does not list: `make_unlisted`
 lists the bucket's projects (`bucket_files`, `s3listing` with a host slot and a `PageBudget`), the index over the
 USA and its territories (`tnm_listed`, `REGIONS` split in four above `SPLIT_ABOVE`, a short page asked again, an
 empty page before `total` a dropped page, a 429 or 503 backing off longer, another 4xx at once an error), each part

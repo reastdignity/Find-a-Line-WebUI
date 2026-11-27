@@ -201,6 +201,29 @@ def test_wesm_cached_listing(place, tmp_path, capsys):
     assert len(ops.table(cache_dir).rows) == 2
 
 
+def test_wesm_renewed_by_a_renewal_and_cache_update(place, tmp_path):
+    """A renewal over a layer that reads WESM (sources/renewal.py renew) makes the table when it is missing or older
+    than 28 days and leaves a fresh one; `cache update usa` (update.checks) checks it first when it is due, never when
+    it is fresh."""
+    import update
+    from sources import renewal
+    cache_dir = str(tmp_path / "cache")
+    place.wesm = [wesm_row("W_A")]
+    layer = place.layer()
+    grid = make_grid((X0 + 100, Y0 + 100, X0 + 900, Y0 + 900), 1.0, ZONE)
+    done =renewal.renew([layer], grid, cache_dir, say=lambda text: None)
+    assert done.wesm == "made" and os.path.exists(ops.wesm_path(cache_dir))
+    assert renewal.renew([layer], grid, cache_dir, say=lambda text: None).wesm == "kept"
+    assert len(place.server.requests("/wesm.csv")) == 1
+    found = [c for c in update.checks(cache_dir, "usa") if c.path == "usa/sheet-index/wesm/WESM.csv"]
+    assert found == []  # fresh
+    _age(cache_dir, ops.wesm_path(cache_dir), 29)
+    found = [c for c in update.checks(cache_dir, "usa") if c.path == "usa/sheet-index/wesm/WESM.csv"]
+    assert len(found) == 1 and found[0].first
+    assert found[0].action() is False  # the server's 304 for its ETag: checked, nothing new
+    assert ops.wesm_age_days(cache_dir) < 0.01 and len(place.server.requests("/wesm.csv")) == 2
+
+
 # The survey's record
 
 def test_survey_records(place, tmp_path, capsys):
@@ -244,6 +267,43 @@ def test_survey_records(place, tmp_path, capsys):
     changed = dict(rows["W_M"], collect_end="2020/01/15")
     record = ops.survey_record(cache_dir, changed, metres, ref)
     assert record["year"] == 2020 and len(place.server.requests()) > asked
+
+
+def test_a_file_cut_at_4gb(place, tmp_path, monkeypatch, capsys):
+    """A mosaic cut at 4 GB (a classic TIFF at the format's limit whose last tiles have no offset: GDAL reads them as
+    nodata without an error) is never read: its survey's record says so, the survey gives no item and is named once.
+    Made up as a small sparse file with the limit set to its size."""
+    cache_dir = str(tmp_path / "cache")
+    rel = f"{PROJECT}/P_2019/W_CUT/TIFF/cut.tif"
+    path = str(tmp_path / "files" / rel)
+    os.makedirs(os.path.dirname(path))
+    t = from_origin(X0, Y0 + 640, 1.0, 1.0)
+    with rio.open(path, "w", driver="GTiff", width=640, height=640, count=1, dtype="float32", crs=ZONE,
+                  nodata=-999999.0, transform=t, tiled=True, blockxsize=64, blockysize=64, sparse_ok=True) as dst:
+        cols, rows = np.meshgrid(np.arange(640) + 0.5, np.arange(320) + 0.5)
+        xs, ys = t @ (cols, rows)
+        dst.write(terrain(xs, ys), 1, window=rio.windows.Window(0, 0, 640, 320))  # the south half never written
+        dst.build_overviews([2, 4])
+    with open(path, "rb") as f:
+        body = f.read()
+    place.server.add("/" + rel, body, "image/tiff")
+    monkeypatch.setattr(ops, "CLASSIC_LIMIT", len(body))
+    place.wesm = [wesm_row("W_CUT")]
+    b = rio.warp.transform_bounds(ZONE, "EPSG:4326", X0, Y0, X0 + 640, Y0 + 640)
+    place.products.append({"downloadURL": place.server.url("/" + rel), "publicationDate": "1899-12-30",
+                           "boundingBox": {"minX": b[0], "minY": b[1], "maxX": b[2], "maxY": b[3]}})
+    record = ops.survey_record(cache_dir, wesm_row("W_CUT"), [place.server.url("/" + rel)],
+                               ops.reference_url(tnm.OprIndex.reference))
+    assert not record["read"] and "cut.tif was cut at 4 GB" in record["reason"]
+    layer = place.layer()
+    grid = make_grid((X0 + 10, Y0 + 10, X0 + 600, Y0 + 600), 1.0, ZONE)
+    layer._use(cache_dir)
+    assert layer.tiles(grid) == [] and layer.index.answers(cache_dir, *_tile_of(grid)) == []
+    assert capsys.readouterr().out.count("survey W_CUT left out: its file cut.tif was cut at 4 GB") == 1
+    monkeypatch.setattr(ops, "CLASSIC_LIMIT", 2 ** 32)  # the same file far below 4 GB: not cut
+    record = ops.make_record(cache_dir, wesm_row("W_CUT"), [place.server.url("/" + rel)],
+                             ops.reference_url(tnm.OprIndex.reference))
+    assert "cut" not in record["reason"]
 
 
 def test_items_rank_key_and_names(place, tmp_path, capsys):
@@ -343,16 +403,56 @@ def test_blocks_end_to_end(place, tmp_path, capsys):
     assert tags["sources"] and tags["years"]
 
 
-def test_usa_opr_in_the_catalogue():
+def test_recorded_answer_with_wesm(http_server, tmp_path, monkeypatch):
+    """The recorded OPR answer at the Oregon cove (tests/data/recorded/tnm/opr) with its WESM extract: every product
+    is the 2016 survey's (by sourcedem_link), read with WESM's year and collect_end and the token of a 0.5 m survey in
+    its own UTM zone (average), its record taken from the cache; nothing asked but the answer and the table."""
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "recorded", "tnm", "opr")
+    http_server.add_cassette(folder)
+    with open(os.path.join(folder, "wesm.csv"), "rb") as f:
+        http_server.add("/wesm.csv", f.read(), "text/csv")
+    monkeypatch.setattr(ops, "WESM_URL", http_server.url("/wesm.csv"))
+    with open(os.path.join(folder, "answers.json"), encoding="utf-8") as f:
+        case = json.load(f)["case"]
+    layer = tnm.OprBlocks("Test OPR", "Original Product Resolution (OPR) Digital Elevation Model (DEM)", "opr",
+                          "usa/3dep-opr", 1.0, 1000, 2e6, api=http_server.url("/api/v1/products"))
+    cache_dir = str(tmp_path / "cache")
+    with open(os.path.join(folder, "wesm.csv"), encoding="utf-8") as f:
+        row = ops.Wesm(ops.parse_wesm(f.read())).rows["CA_WestCoastElNinoUTM10_2016"]
+    record = {"workunit": row["workunit"], "year": 2016, "collect_end": "2016-05-28", "wesm": ops.fingerprint(row),
+              "rule": ops.RULE, "read": True, "unit": "metre", "factor": 1.0, "pixel_m": 0.5,
+              "crs": rio.crs.CRS.from_epsg(26910).to_wkt(), "on_metres": False}
+    ops._write_json(ops.record_path(cache_dir, row["workunit"]), record)
+    items = layer.index.answers(cache_dir, case["lat"], case["lon"])
+    assert len(items) == 35
+    assert {(i["survey"], i["year"], i["published"], i["opr"], i["crs"]) for i in items} == {
+        ("CA_WestCoastElNinoUTM10_2016", 2016, "2016-05-28", "x1:average1", "EPSG:26910")}
+    assert not http_server.stray()
+    assert [r.path for r in http_server.log] == ["/api/v1/products", "/wesm.csv"]
+
+
+def test_usa_opr_in_the_catalogue(monkeypatch, tmp_path):
     """usa_opr: the OPR layer alone, fallback usgs10m, no countries (auto never picks it), no coverage (no download
     row), hidden on the public site (web.ADMIN_SOURCES), a listing, a sample and a credit of its own."""
     import web
     from sources import choose
+    # auto at the cove (OPR only, no 1 m DEM within 2 km): usa's instead_without_data, never usa_opr
+    monkeypatch.setattr(src.choose, "country_code", lambda lat, lon, cache_dir: "us")
+    for answer, expected in ((False, "usgs10m"), (True, "usa")):
+        monkeypatch.setattr(src.SOURCES["usa"].nmt, "has_data_near", lambda lat, lon, cache_dir, a=answer: a)
+        assert choose.choose_source("auto", 44.767488, -124.070346, str(tmp_path))[0].id == expected
+    assert choose.choose_source("usa_opr", 44.767488, -124.070346, str(tmp_path))[0].id == "usa_opr"
     s = src.SOURCES["usa_opr"]
     assert isinstance(s.nmt, tnm.OprBlocks) and s.nmt is src.catalogue.usa.USGS_OPR
     assert (s.nmt.prefix, s.nmt.folder, s.nmt.native_res) == ("opr", "usa/3dep-opr", 1.0)
     assert s.fallback == "usgs10m" and s.countries == () and s.coverage is None and s.nmpt is None
     assert s.listing is not None and s.sample and [c.data for c in s.credits] == ["USGS 3DEP source DEMs (OPR)"]
     assert "usa_opr" in web.ADMIN_SOURCES
-    # auto: the sources with the point's country (choose_source), never usa_opr (no countries, no offline boxes)
-    assert not s.offline and all(code != "" for code, _ in choose.OFFLINE_BOXES)
+    source_field = lambda fields: next(f for f in fields if f["name"] == "source")["choices"]  # noqa: E731
+    assert "usa_opr" in source_field(web.schema())  # an administrator's form, and the local app's
+    assert "usa_opr" not in source_field(web.schema(hidden_sources=web.ADMIN_SOURCES))  # the public form
+    # no download row: the area download's rows come from the sources' coverage (tools/area_rows.py)
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+    import area_rows
+    assert all(row.source != "usa_opr" for row in area_rows.catalogue() + area_rows.parts())
+    assert not s.offline  # no offline box: never chosen without the country lookup either

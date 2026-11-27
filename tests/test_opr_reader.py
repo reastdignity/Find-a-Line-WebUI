@@ -154,6 +154,27 @@ def test_methods_by_the_files_own_pixel(tmp_path, capsys):
         compose(paths, transform, shape, {})
 
 
+def test_compound_crs_files(tmp_path):
+    """Files whose header names a compound CRS (21 of gate 0's 30 headers: a horizontal CRS and NAVD88 height): the
+    pixel counts in the horizontal CRS's unit, so metres horizontally with heights in feet is 0.5 m (average), State
+    Plane in US survey feet with heights in feet is 0.762 m (cubic), and NAD83 / UTM + NAVD88 on the lattice is a
+    copy of the zone's own pixels."""
+    transform, shape = block_grid(0, 0)
+    cases = [("utm_ft", "EPSG:26913+6360", 0.5, "average"),   # NAD83 / UTM 13N + NAVD88 height (ftUS)
+             ("sp_ft", "EPSG:2232+6360", 2.5, "cubic")]       # Colorado Central (ftUS) + NAVD88 height (ftUS)
+    for name, crs, res, method in cases:
+        paths = _file_over(tmp_path, name, rio.crs.CRS.from_user_input(crs).to_wkt(), res)
+        with rio.open(paths[0]) as src:
+            assert src.crs.is_projected and src.crs.to_wkt().startswith(("COMPD_CS", "COMPOUNDCRS")), name
+            assert windows.opr_method(src, ZONE, transform) == (method, ""), name
+        block, _ = compose(paths, transform, shape, {paths[0]: (1.0, method, "s")})
+        assert np.isfinite(block).all() and np.abs(block - whole_warp(paths, transform, shape, method)).max() < 2e-3
+    on = make_file(str(tmp_path / "on_compound.tif"), rio.crs.CRS.from_user_input("EPSG:26913+5703").to_wkt(),
+                   X0 - 10, Y0 + BLOCK + 10, 1.0, 220, 220)
+    with rio.open(on) as src:
+        assert windows.opr_method(src, ZONE, transform) == ("copy", "")
+
+
 @pytest.mark.parametrize("turn", [0, 2, 10])
 def test_block_equals_the_whole_warp(tmp_path, turn):
     """Four neighbouring blocks made by the reader from a 0.762 m file turned 0, 2 and 10 degrees against the zone

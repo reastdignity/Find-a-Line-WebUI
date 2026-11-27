@@ -29,7 +29,8 @@ Last change: 2026-11-27 (the user decided where the USA's lidar files are resamp
 1 m block is made, in the block reader, not in a search's mosaic). Before it, on 2026-11-26: rounds 5 and 6 of
 the comparison, cubic chosen for the USA's lidar files of 0.75 to 1.0 m that are not on the grid, GDAL's
 widening kept, a point in the roadmap for the general rule. The method question of this task is closed
-([Decisions](#decisions)); nothing of it is built yet. No measurement is running.
+([Decisions](#decisions)); the reader's rule is built in wave B-1 (the source `usa_opr`, on its branch; `usa`
+does not use it before wave B-2). No measurement is running.
 
 ## Summary
 
@@ -133,10 +134,19 @@ neighbour's rasters; `tools/border_study.py --resampling` uses it to measure.
   (`sources/catalogue/cyprus.py`). Those tiles are resampled twice, once by the provider. One method for every
   file of a layer; 2 source pixels are read around a block; a file in the blocks' own CRS never takes this
   path (NAD83(2011) / UTM counts as NAD83 / UTM).
-- **Planned, not built** (the USA's lidar files, the user's decision of 2026-11-27): the reader chooses per
-  file, by the file's own pixel in metres: a copy on the block's pixels, **average** below 0.75 m (also in the
-  blocks' own CRS), **cubic** from 0.75 to 1.0 m off the block's pixels, with a margin as wide as the kernel
-  and the tiles of one survey joined before the warp. The method is part of the block's key.
+- **Built in wave B-1** (the USA's lidar files, `usa_opr`, the user's decision of 2026-11-27): `windows.py`
+  `compose_opr` chooses per file, by the file's own header (`opr_method`; its pixel in the CRS's unit times
+  that unit in metres): a copy on the block's pixels, **average** below 0.75 m (also in the blocks' own CRS,
+  within it without a change of datum, as `_read_window`), **cubic** from 0.75 to 1.001 m off the block's
+  pixels (GDAL's defaults, one thread), a coarser file or one without a projected CRS skipped and named.
+  Heights are multiplied by the survey's measured factor after the file's nodata and floor, before the
+  resampling. The margin read around a block: 2 source pixels for a copy and average, 4 for cubic (gate B-1a
+  measured 2 already equal to a warp of a window 150 m larger on two State Plane surveys turned about 1°; 4 holds
+  at 10° in `tests/test_opr_reader.py`). The files of one survey that share a lattice are joined into one
+  array before the one warp (tile by tile, the kernel lost the other tile at the edge: up to 0.94 m off at a
+  0.762 m edge, gate B-1a). The method's name and version (`OPR_METHODS`) and the survey's factor are in the
+  block's key (`versions.block_key`). A block equals the whole file's warp to float rounding (under 2 mm in
+  the tests, 0.0005 m on the real surveys).
 - `sheetfile.py` `_xyz_grid`: a text file of points that holds several grids is written on its finest one, the
   others filling in **bilinearly**.
 - `wcsreader.py`: an answer of a WCS that is not on the asked pixels is brought onto them by **nearest**.
@@ -663,17 +673,18 @@ formula model, 354 with sag); "widened" is GDAL's default, as in every table abo
 | 2026-11-05 | Slovakia's averaged 2 m and 5 m tiles go only to a grid of their own CRS | the user |
 | 2026-11-24 | The OPR wave reads surveys of 1 m or finer, by the file's own pixel; coarser surveys are not read | the user ("(a) 1 m or finer") |
 | 2026-11-24 | Pixels from data coarser than 1 m are to be shown on the map's "Coarser terrain" layer and in each line's metres, with the pixel size in the legend; built with the 3 m DEM, not with the OPR wave | the user ("On the map and per line") |
-| 2026-11-26 | USGS lidar files of 0.75 to 1.0 m that are not on the 1 m grid come into a search by cubic (not built yet) | the user ("Cubic (Recommended)"), after the comparisons of 2026-11-24 to 26 |
+| 2026-11-26 | USGS lidar files of 0.75 to 1.0 m that are not on the 1 m grid come into a search by cubic (built in wave B-1, 2026-11-27: `windows.compose_opr`, the source `usa_opr`) | the user ("Cubic (Recommended)"), after the comparisons of 2026-11-24 to 26 |
 | 2026-11-26 | GDAL's widening of the kernel stays for those files (the warp's default; no `XSCALE` or `YSCALE` set) | the user ("Keep the widening (Recommended)") |
-| 2026-11-27 | Those files are resampled once, when their cached 1 m block is made (the block reader), not in each search; a later change of a method reads the blocks made by it again from USGS | the user ("Once, into 1 m blocks (Recommended)", after asking what a later change would take) |
+| 2026-11-27 | Those files are resampled once, when their cached 1 m block is made (the block reader), not in each search; a later change of a method reads the blocks made by it again from USGS (built in wave B-1: the method's version in the block's key) | the user ("Once, into 1 m blocks (Recommended)", after asking what a later change would take) |
 | 2026-11-26 | Cubic is for those files of the USA only; a change of the general rule (every reprojected layer at about the grid's pixel size, the border rule with it) is a point of docs/roadmap.md, "Resampling to the working resolution", to be evaluated | the user ("for this session 1 - save a roadmap point to evalute global change") |
 
-Planned for the OPR wave and not a decision of the user's: in the block reader the pixel of a file in feet is
+Built with the OPR wave (B-1) and not a decision of the user's: in the block reader the pixel of a file in feet is
 counted in metres, so that files finer than 0.75 m are averaged as the rule says. Two things follow from
 resampling in the reader. Where a search's grid is not the block's lattice (a neighbouring UTM zone, the fill
 of a Canadian or Mexican border run, a 2 m or 5 m grid) the 1 m block is resampled a second time by the
 mosaic's rule, as the 1 m DEM's blocks are today. And the comparisons above ran through the mosaic's warp on
-a whole survey: the build has to show that a block equals that warp, across block and tile edges too.
+a whole survey: `tests/test_opr_reader.py` shows that a block equals that warp, inside and across block and tile
+edges, for files turned 0, 2 and 10 degrees against the zone.
 
 ## Open questions
 
