@@ -27,26 +27,33 @@ of one constant height compresses to exactly the empty size: 1 757 of 6 000 heig
 the code review of 2026-11-27). What stays possible: constant ground wholly enclosed by empty tiles is called empty
 (the 30 m source fills it). A tile without bytes (offset or count 0) is sparse and empty, but only when the file's
 tile entries were read whole: entries GDAL cannot name in fewer bytes than the file has are an error. A file of
-strips (Shonai's 10NB1, 10NC4, 10PB3; h30's 03QE1, 03QE3, 03QG2, one row each, Deflate) is masked by the same rule
-with a strip as its cell (its strips are the tiles of one class, a cell the strip's rows across the whole file); an
-uncompressed file (h30's 05MB4, 432 x 150 px of 4-row strips: every strip the same size) gets a mask of data in every
-cell, since sizes cannot tell it (more requests, none lost).
+strips (Shonai's 10NB1, 10NC4, 10PB3; h30's 03QE1, 03QE3, 03QG2, one row each, Deflate; h30's 05MB4, 432 x 150 px of
+4-row strips, uncompressed) of at most STRIP_WHOLE_BYTES is read whole (0.3-10 MB each) and masked from its decoded
+pixels on cells of CELL_PX x CELL_PX px, as a tiled file's tiles: a cell with a pixel that is not nodata is data, so
+the blocks, has_data_near and the offline boxes see where its data are. A larger strip file falls back to the rule of
+the tiles with a strip as its cell (its strips the tiles of one class, a cell the strip's rows across the whole file;
+the tool says so), an uncompressed one to data in every cell, since sizes cannot tell it (more requests, none lost).
 
 Requests: one at a time, under the host's slot in the data folder and its turn (net.host_slot, net.rate_turn), our
 User-Agent, every answer's length checked and capped, a row without a Last-Modified date refused (the catalogue reads
 the dates when it is imported); per file one header range (a second when needed), a tile per
 class, and the empty-sized neighbours of data tiles, adjacent ones merged into one range of at most MAX_RUN_BYTES.
-The first 429 or 503 stops the run. Kitaise's run of 2026-11-27: the comment above japan_forest.KS_DTM.
+A strip file read whole is one range. The first 429 or 503 stops the run. Kitaise's run of 2026-11-27: the
+comment above japan_forest.KS_DTM.
 
 It prints what changed against the whole table it replaces (files added, removed, replaced: another size, ETag or
 address; masks changed). A file the Agency re-published in place: the blocks of a record are cached in a folder
 stamped with the newest Last-Modified date of the record's files in the table (japan_forest.rf_stamp), so a table
 made again after a replacement sends every block of that record to a new folder; until then blocks cached from the
-old file are used and new ones read from the new file (the comment above japan_forest.RF_EDITION). --record reads
-the records named and keeps the rows of the other records from the table it replaces.
+old file are used and new ones read from the new file (the comment above japan_forest.RF_EDITION). Without
+--record every record of the shipped table (SHIPPED) is made in one run, so records that touch always seed each
+other's search; --record reads the records named and keeps the rows of the other records from the table it replaces
+(their data tiles seed the search, their own masks are not revised). A record whose listing names no DEM file is an
+error, never a table without its rows. --strips reads only the table's strip files that are still masked strip by
+strip whole again (their size, ETag and Last-Modified must be the table's) and keeps every other row.
 
-    uv run tools/forest_files.py [--record kitaise ...] [--out sources/catalogue/japan_forest_files.npz]
-                                 [--no-save] [--data-dir <folder>]
+    uv run tools/forest_files.py [--record kitaise ...] [--strips] [--out sources/catalogue/japan_forest_files.npz]
+                                 [--no-save] [--data-dir <folder>] [--max-requests N]
 """
 
 import argparse
@@ -72,7 +79,7 @@ BUCKET = "https://gsic-opendata.s3.ap-northeast-1.amazonaws.com"
 RECORDS: Dict[str, str] = {
     "kitaise": "kitaise_081", "syounai": "028_syounai", "h30": "h30_7_gouu", "r6": "r6_noto-peninsula-earthquake",
     "inatani": "inatani_067", "tokushima": "tokushima_aerial_laser", "yoshinokawa": "yoshinokawa_116"}
-SHIPPED = ("kitaise",)  # the records of the shipped table
+SHIPPED = ("kitaise", "syounai", "inatani", "h30", "r6")  # the records of the shipped table, made in one run
 HEAD_BYTES = 65536
 MAX_HEAD_BYTES = 2 ** 20
 MAX_JSON_BYTES = 5_000_000
@@ -80,6 +87,8 @@ MAX_TILE_BYTES = 2 ** 20  # a tile decoded to find a class's empty size (the sma
 MAX_RUN_BYTES = 2 ** 20   # adjacent empty-sized tiles read in one range up to this
 EMPTY_TRIES = 8           # tiles of one size decoded, in row order, to find a class's empty tile
 EMPTY_SIZES = 4           # the class's smallest distinct sizes tried, ascending (a flat tile can be smaller)
+STRIP_WHOLE_BYTES = 32 * 2 ** 20  # a strip file up to this is read whole, its mask from its pixels
+CELL_PX = 512             # the mask's cell of a strip file read whole (a tiled file's: its own 512 x 512 px tiles)
 _NAME = re.compile(r"dem_(\d\d[A-Z][A-Z][1-4])_(\d{4})\.tiff?", re.I)
 
 # What a fetch gives: (bytes, total size of the file, ETag, Last-Modified)
@@ -143,9 +152,12 @@ def _unnamed(src) -> int:
 
 def decode_tile(raw: bytes, shape: Tuple[int, int], tile: Tuple[int, int], predictor: int,
                 little: bool) -> np.ndarray:
-    """A Deflate tile of float32 (predictor 1 or 2) as its valid pixels (shape of rows, columns)."""
+    """A Deflate tile of float32 (predictor 1 or 2) as its valid pixels (shape of rows, columns); a strip file's last
+    strip holds only its own rows (shape[0] x tw values)."""
     th, tw = tile
     words = np.frombuffer(zlib.decompress(raw), dtype="<u4" if little else ">u4")
+    if words.size == shape[0] * tw and shape[0] < th:
+        th = shape[0]
     if words.size != th * tw:
         raise ValueError(f"a tile of {words.size} values, not {th} x {tw}")
     words = words.reshape(th, tw)
@@ -211,16 +223,51 @@ def _runs(row: Dict, tiles) -> List[List[Tuple[int, int]]]:
     return runs
 
 
+def whole_mask(data: bytes, cell: int = CELL_PX) -> np.ndarray:
+    """The data mask of a file read whole (a strip file) on cells of cell x cell px: a cell holding a pixel that is
+    neither nodata nor NaN is data, from the pixels GDAL decodes from memory, cell rows at a time."""
+    import rasterio
+    from rasterio.io import MemoryFile
+    from rasterio.windows import Window
+    with rasterio.Env(), MemoryFile(data) as mem, mem.open() as src:
+        ny, nx = -(-src.height // cell), -(-src.width // cell)
+        mask = np.zeros((ny, nx), dtype=bool)
+        for y in range(ny):
+            values = src.read(1, window=Window(0, y * cell, src.width, min(cell, src.height - y * cell)))
+            valid = ~np.isnan(values)
+            if src.nodata is not None and not np.isnan(src.nodata):
+                valid &= values != src.nodata
+            columns = np.zeros(nx * cell, dtype=bool)
+            columns[:src.width] = valid.any(axis=0)
+            mask[y] = columns.reshape(nx, cell).any(axis=1)
+    return mask
+
+
 def masks(rows: Sequence[Dict], read: Callable[[Dict, int, int], bytes], report=print,
           kept: Sequence[Dict] = ()) -> Dict[str, int]:
     """The data masks of the tiled rows of one run (row["mask"] and row["empties"] set in place), by the rule of the
     docstring: every class's empty tile decoded, then the empty-sized tiles beside data tiles read (adjacent ones in
     one range: read(row, first, last)) and compared byte for byte with their class's empty tile, across the files'
-    edges, until no new data tile is found. The data tiles of kept rows (rows of other records kept from the table,
-    with their masks) seed the search too. Returns the counts: tiles read, ranges asked, bytes, empty-sized tiles
-    that held data."""
-    tiled = [r for r in rows if r["tile_w"]]
-    counts = {"read": 0, "ranges": 0, "bytes": 0, "data": 0}
+    edges, until no new data tile is found. A strip file of at most STRIP_WHOLE_BYTES is read whole first and masked
+    from its pixels (whole_mask: its tile_w and tile_h become the cell's); its data cells seed the search, as do the
+    data tiles of kept rows (rows of other records kept from the table, with their masks). Returns the counts: tiles
+    read, ranges asked, bytes, empty-sized tiles that held data, strip files read whole."""
+    counts = {"read": 0, "ranges": 0, "bytes": 0, "data": 0, "whole": 0}
+    whole = []
+    for r in rows:
+        if r.get("tiled", True):
+            continue
+        if r["size"] > STRIP_WHOLE_BYTES:
+            report(f"{r['record']} {r['code']}: a strip file of {r['size']} bytes, over {STRIP_WHOLE_BYTES}: masked "
+                   f"strip by strip (a strip a cell)")
+            continue
+        data = read(r, 0, r["size"] - 1)
+        counts["ranges"], counts["bytes"], counts["whole"] = counts["ranges"] + 1, counts["bytes"] + len(data), \
+            counts["whole"] + 1
+        r.update(mask=whole_mask(data), tile_w=CELL_PX, tile_h=CELL_PX, empties={}, whole=len(data))
+        whole.append(r)
+    seen = {id(r) for r in whole}
+    tiled = [r for r in rows if r["tile_w"] and id(r) not in seen]
     empty_of: Dict[Tuple[int, int], Optional[bytes]] = {}
     state: Dict[int, np.ndarray] = {}  # 1 data, 0 empty, -1 empty-sized and not read
     for k, r in enumerate(tiled):
@@ -239,7 +286,7 @@ def masks(rows: Sequence[Dict], read: Callable[[Dict, int, int], bytes], report=
                 decided[(r["shapes"] == cid) & (r["sizes"] == len(empty))] = -1
         state[k] = decided
     queue = [(tiled[k], int(x), int(y)) for k in state for y, x in zip(*np.nonzero(state[k] == 1))]
-    queue += [(r, int(x), int(y)) for r in kept if r.get("tile_w") and r.get("mask") is not None
+    queue += [(r, int(x), int(y)) for r in list(kept) + whole if r.get("tile_w") and r.get("mask") is not None
               for y, x in zip(*np.nonzero(r["mask"]))]
     while queue:
         wanted: Dict[int, set] = {}
@@ -273,7 +320,8 @@ def masks(rows: Sequence[Dict], read: Callable[[Dict, int, int], bytes], report=
         r["empties"] = {shape: (None if empty_of[k, cid] is None else len(empty_of[k, cid]))
                         for shape, cid in r["class_ids"].items()}
     report(f"masks: {counts['read']} tiles read in {counts['ranges']} ranges ({counts['bytes']} bytes beside the "
-           f"classes' empty tiles); {counts['data']} empty-sized tiles held data")
+           f"classes' empty tiles, strip files read whole included: {counts['whole']}); {counts['data']} empty-sized "
+           f"tiles held data")
     return counts
 
 
@@ -292,6 +340,23 @@ def on_pixels(src, block_m: float) -> bool:
     return True
 
 
+def http_date(text: str, what: str) -> str:
+    """A Last-Modified date as the table stores it: parsed here (any HTTP date form, RFC 1123, RFC 850 or asctime,
+    with or without a zone: one without, or -0000, is GMT as HTTP's dates are) and written again in GMT (RFC 1123);
+    ValueError for one that cannot be parsed, so a table the tool makes never breaks the catalogue's import (rf_stamp
+    reads every date when it is imported, and compares them)."""
+    from datetime import timezone
+    from email.utils import format_datetime, parsedate_to_datetime
+    try:
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError):
+        raise ValueError(f"{what}: no Last-Modified date in the answer ({text!r}): not saved, so a table made by the "
+                         f"tool never breaks the catalogue's import")
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return format_datetime(when.astimezone(timezone.utc), usegmt=True)
+
+
 def file_row(record: str, code: str, key: str, edition: int, head: Got,
              more: Optional[Callable[[int], Got]] = None) -> Dict:
     """A file's row of the table from its first bytes (head; more(n): its first n bytes, asked once when its tags or
@@ -300,14 +365,9 @@ def file_row(record: str, code: str, key: str, edition: int, head: Got,
     import rasterio
     from rasterio.io import MemoryFile
     from sources.catalogue.japan_forest import RF_BLOCK_M, RF_RES, rf_box
-    from email.utils import parsedate_to_datetime
     zone, left, bottom, right, top = rf_box(code)
     data, size, etag, modified = head
-    try:  # the table's stamp (japan_forest.rf_stamp, read when the catalogue is imported) needs every file's date
-        parsedate_to_datetime(modified)
-    except (TypeError, ValueError, IndexError):
-        raise ValueError(f"{record} {code}: no Last-Modified date in the answer ({modified!r}): not saved, so a table "
-                         f"made by the tool never breaks the catalogue's import")
+    modified = http_date(modified, f"{record} {code}")
     while True:
         try:
             with warnings.catch_warnings(), rasterio.Env(), MemoryFile(data) as mem:
@@ -480,7 +540,11 @@ def record_rows(record: str, package: dict, get: RangeGet, report=print) -> List
     skipped = skipped_dems(package)
     if skipped:
         report(f"{record}: {len(skipped)} DEM files without a plain address in the bucket, left out: {skipped}")
-    for code, key, edition in dem_resources(package):
+    listed = dem_resources(package)
+    if not listed:
+        raise ValueError(f"{record}: its listing names no DEM file: nothing saved (a table without the record's rows "
+                         f"would break the catalogue's import)")
+    for code, key, edition in listed:
         url = f"{BUCKET}/{key}"
         rows.append(file_row(record, code, key, edition, get(url, 0, HEAD_BYTES - 1),
                              lambda n, url=url: get(url, 0, n - 1)))
@@ -489,12 +553,39 @@ def record_rows(record: str, package: dict, get: RangeGet, report=print) -> List
 
 def describe(row: Dict) -> str:
     """A row as one line of the tool's report."""
+    cell = "cells" if row.get("whole") else "tiles"
     return (f"{row['record']} {row['code']}: EPSG:{row['epsg']} {row['width']} x {row['height']} px, {row['size']} "
             f"bytes, {'on' if row['on_pixels'] else 'OFF'} the blocks' pixels, "
-            + (f"tiles {row['tile_w']} x {row['tile_h']}, {int(row['mask'].sum())} of {row['mask'].size} with data, "
+            + (f"{cell} {row['tile_w']} x {row['tile_h']}, {int(row['mask'].sum())} of {row['mask'].size} with data, "
                f"empty sizes {dict(sorted(row['empties'].items()))}" if row["mask"] is not None
                else f"strips of {row['strip_rows']} rows, {row['compression']}: no mask")
-            + ("" if row["tiled"] else f" (strips of {row['strip_rows']} rows, {row['compression']})"))
+            + ("" if row["tiled"] else f" (strips of {row['strip_rows']} rows, {row['compression']}"
+               + (f", read whole: {row['whole']} bytes)" if row.get("whole") else ")")))
+
+
+def refresh_strips(old: Dict[Tuple[str, str], Dict], get: RangeGet, report=print) -> List[Dict]:
+    """The table's strip files still masked strip by strip (a cell as wide as the file) and of at most
+    STRIP_WHOLE_BYTES, read whole again (one range each) and masked from their pixels (whole_mask), in place; their
+    size, ETag and Last-Modified must be the table's (another: RuntimeError, the record must be made again). Returns
+    the rows changed."""
+    done = []
+    for (record, code), row in sorted(old.items()):
+        if row["mask"] is None or row["tile_w"] != row["width"] or row["tile_h"] == row["tile_w"]:
+            continue  # a tiled file (square tiles), or a strip file masked on square cells already
+        if row["size"] > STRIP_WHOLE_BYTES:
+            report(f"{record} {code}: a strip file of {row['size']} bytes, over {STRIP_WHOLE_BYTES}: kept strip by "
+                   f"strip")
+            continue
+        data, total, etag, modified = get(f"{BUCKET}/{row['key']}", 0, row["size"] - 1)
+        if (total, etag, http_date(modified, f"{record} {code}")) != (row["size"], row["etag"], row["modified"]):
+            raise RuntimeError(f"{record} {code}: the bucket's file is not the table's ({total}, {etag}, {modified}): "
+                               f"make the record again (--record {record})")
+        before = int(row["mask"].sum())
+        row.update(mask=whole_mask(data), tile_w=CELL_PX, tile_h=CELL_PX)
+        report(f"{record} {code}: read whole ({len(data)} bytes): strips with data {before}, cells of {CELL_PX} px "
+               f"with data {int(row['mask'].sum())} of {row['mask'].size}")
+        done.append(row)
+    return done
 
 
 def main(argv=None):
@@ -506,11 +597,24 @@ def main(argv=None):
     parser.add_argument("--no-save", action="store_true", help="print the rows and changes only")
     parser.add_argument("--data-dir", help="the data folder whose host slots the requests take (default: the app's)")
     parser.add_argument("--max-requests", type=int, help="stop the run before more requests than this (nothing saved)")
+    parser.add_argument("--strips", action="store_true",
+                        help="read only the table's strip files still masked strip by strip whole again, keep the rest")
     args = parser.parse_args(argv)
     import cache
     cache_dir = os.path.join(cache.data_dir(args.data_dir), "cache")
     cache.check_layout(cache_dir)  # a new cache is marked first: the host slots' lock files would make it unusable
     fetch = Fetcher(cache_dir, args.max_requests)
+    if args.strips:
+        old = load(args.out)
+        before = {k: dict(v) for k, v in old.items()}
+        done = refresh_strips(old, fetch.range)
+        for line in changes(before, old):
+            print(line)
+        print(f"{len(done)} strip files read whole; {fetch.requests} requests, {fetch.bytes} bytes")
+        if done and not args.no_save:
+            save(args.out, list(old.values()))
+            print(f"written {args.out}")
+        return
     records = args.record or list(SHIPPED)
     rows = []
     for record in records:

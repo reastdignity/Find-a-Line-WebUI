@@ -524,20 +524,67 @@ def _strips(path, band, rows=1, compress="deflate", origin=(20_000, -105_000)):
         return f.read()
 
 
-def test_strip_files_masked_by_their_strips(tmp_path):
-    """A strip file's mask has a strip as its cell (its strips are the tiles of one class): the strips with data are
-    data, the empty-sized strips beside them read and found empty, the rest empty; an uncompressed file (h30's 05MB4:
-    every strip of one size) is data in every cell, so sizes never hide data."""
+def test_strip_files_read_whole_and_masked_by_cells(tmp_path):
+    """A strip file of at most STRIP_WHOLE_BYTES is read whole (one range) and masked from its decoded pixels on cells
+    of 512 x 512 px, as a tiled file: its data in columns 100-299 make only the first cell column data, Deflate or
+    uncompressed (h30's 05MB4) alike; its data cells seed the search of the files beside it."""
+    import forest_files
+    band = np.full((40, 1200), -9999.0, dtype=np.float32)
+    band[10:14, 100:300] = 250.0 + np.arange(200, dtype=np.float32)
+    for name, data in (("deflate", _strips(str(tmp_path / "s.tif"), band)),
+                       ("plain", _strips(str(tmp_path / "u.tif"), band, rows=4, compress=None))):
+        reads = []
+        rows, counts = _masked({"06NE4": data}, reads)
+        row = rows["06NE4"]
+        assert not row["tiled"] and (row["tile_w"], row["tile_h"]) == (512, 512) and row["whole"] == len(data), name
+        assert row["mask"].tolist() == [[True, False, False]], name
+        assert counts["whole"] == 1 and reads == [("06NE4", 0, len(data) - 1)], name
+        assert "cells 512 x 512, 1 of 3 with data" in forest_files.describe(row) and "read whole" in \
+            forest_files.describe(row)
+
+
+def test_a_strip_file_too_large_to_read_whole_keeps_the_strip_rule(tmp_path, monkeypatch):
+    """Over STRIP_WHOLE_BYTES a strip file is masked strip by strip, and the tool says so: the strips with data are
+    data, the empty-sized strips beside them read and found empty; an uncompressed one is data in every strip; a short
+    last strip (42 rows of 4-row strips: the last holds 2) is decoded, not an error (code review F3)."""
+    import forest_files
+    monkeypatch.setattr(forest_files, "STRIP_WHOLE_BYTES", 0)
     band = np.full((40, 600), -9999.0, dtype=np.float32)
     band[10:14, 100:300] = 250.0 + np.arange(200, dtype=np.float32)  # rows 10-13
-    rows, counts = _masked({"06NE4": _strips(str(tmp_path / "s.tif"), band)})
-    row = rows["06NE4"]
-    assert not row["tiled"] and (row["tile_w"], row["tile_h"]) == (600, 1) and row["mask"].shape == (40, 1)
+    said, data = [], _strips(str(tmp_path / "s.tif"), band)
+    rows = [forest_files.file_row("t", "06NE4", "k", 2025, (data, len(data), "e", LM))]
+    counts = forest_files.masks(rows, lambda row, a, b: data[a:b + 1], report=said.append)
+    row = rows[0]
+    assert (row["tile_w"], row["tile_h"]) == (600, 1) and row["mask"].shape == (40, 1) and "whole" not in row
     assert np.flatnonzero(row["mask"][:, 0]).tolist() == [10, 11, 12, 13]
-    assert counts["read"] >= 2 and counts["data"] == 0  # strips 9 and 14 read, empty
-    plain = _strips(str(tmp_path / "u.tif"), band, rows=4, compress=None)
-    row = _masked({"06NE4": plain})[0]["06NE4"]
+    assert counts["read"] >= 2 and counts["data"] == 0 and counts["whole"] == 0
+    assert any("masked strip by strip" in line for line in said)
+    row = _masked({"06NE4": _strips(str(tmp_path / "u.tif"), band, rows=4, compress=None)})[0]["06NE4"]
     assert row["compression"] in (None, "NONE") and row["mask"].shape == (10, 1) and row["mask"].all()
+    short = np.full((42, 600), -9999.0, dtype=np.float32)
+    short[9:11, 50:60] = 100.0  # strip 2 (rows 8-11)
+    row = _masked({"06NE4": _strips(str(tmp_path / "w.tif"), short, rows=4)})[0]["06NE4"]
+    assert row["mask"].shape == (11, 1) and np.flatnonzero(row["mask"][:, 0]).tolist() == [2]
+
+
+def test_a_strip_files_data_reach_no_farther_than_their_cells(tmp_path, monkeypatch):
+    """Code review F2: a 6 km wide one-row strip file with data in its first 200 columns. Read whole, its mask's
+    cells are 256 m, so a box 5 km east of the data holds none and the block there is no tile; masked strip
+    by strip (the cell as wide as the file) it said yes there."""
+    import forest_files
+    band = np.full((60, 12_000), -9999.0, dtype=np.float32)
+    band[:, :200] = 300.0 + np.arange(200, dtype=np.float32)
+    data = _strips(str(tmp_path / "s.tif"), band)
+    for cap, far in ((forest_files.STRIP_WHOLE_BYTES, False), (0, True)):
+        monkeypatch.setattr(forest_files, "STRIP_WHOLE_BYTES", cap)
+        rows, _ = _masked({"06NE4": data})
+        table = str(tmp_path / f"t{cap}.npz")
+        forest_files.save(table, [{**rows["06NE4"], "record": "kitaise", "key": "k/s.tif"}])
+        monkeypatch.setattr(jf, "rf_table", lambda table=table: jf.load_table(table))
+        file = jf.rf_table()[0]
+        assert file.has_data((20_000, -105_030, 20_100, -105_000))
+        assert file.has_data((25_100, -105_030, 25_200, -105_000)) is far
+        assert bool(jf.KS_DTM.index.files(50, -211)) is far  # the block x 25 000-25 500: a tile, read, or none
 
 
 def test_block_of_a_strip_file_through_the_catalogue_layer(http_server, monkeypatch, tmp_path):
@@ -704,9 +751,156 @@ def test_tool_main_keeps_the_other_records(http_server, monkeypatch, tmp_path, c
     assert "kept from the table: 1 rows" in printed and "files removed: 0 []" in printed
     http_server.add("/ckan/api/3/action/package_show?id=p_a", json.dumps({"result": {"resources": []}}).encode(),
                     "application/json")
-    forest_files.main(["--record", "a", "--out", out, "--data-dir", data])
-    assert "files removed: 1 ['a 06NE4']" in capsys.readouterr().out
-    assert [(r.record, r.code) for r in jf.load_table(out)] == [("b", "06NE2")]
+    before = open(out, "rb").read()
+    with pytest.raises(ValueError, match="a: its listing names no DEM file: nothing saved"):
+        forest_files.main(["--record", "a", "--out", out, "--data-dir", data])
+    assert open(out, "rb").read() == before  # code review F4 b: never a table without a record's rows
+
+
+def test_tool_main_dates_of_any_http_form(http_server, monkeypatch, tmp_path):
+    """Code review F4 a: the table stores a Last-Modified date the tool parsed itself, written again in GMT: RFC 1123
+    with -0000, RFC 850 and asctime (no zone: GMT, as HTTP's dates are) give the same stored date, so rf_stamp can
+    compare them; a date it cannot parse stops the run and nothing is saved."""
+    import forest_files
+    band = np.full((512, 1024), -9999.0, dtype=np.float32)
+    band[:, :512] = 300.0 + np.arange(512, dtype=np.float32)
+    files = {"06NE4": _written(str(tmp_path / "a.tif"), band)}
+    _serve_written(http_server, monkeypatch, files, {"a": ["06NE4"]})
+    out, data = str(tmp_path / "t.npz"), str(tmp_path / "data")
+    for text in ("Fri, 02 Oct 2026 07:41:47 -0000", "Friday, 02-Oct-26 07:41:47 GMT", "Fri Oct  2 07:41:47 2026"):
+        http_server.add("/a/dem_06ne4_2025.tif", files["06NE4"], "image/tiff",
+                        headers={"ETag": '"x"', "Last-Modified": text})
+        forest_files.main(["--out", out, "--data-dir", data])
+        assert jf.load_table(out)[0].modified == LM, text
+    monkeypatch.setattr(jf, "rf_table", lambda: jf.load_table(out))
+    assert jf.rf_stamp("a") == "20261002"
+    http_server.add("/a/dem_06ne4_2025.tif", files["06NE4"], "image/tiff",
+                    headers={"ETag": '"x"', "Last-Modified": "about noon"})
+    os.remove(out)
+    with pytest.raises(ValueError, match="no Last-Modified date"):
+        forest_files.main(["--out", out, "--data-dir", data])
+    assert not os.path.exists(out)
+
+
+def test_tool_main_makes_every_shipped_record_in_one_run(http_server, monkeypatch, tmp_path, capsys):
+    """Code review F5 and M14: SHIPPED names every record of the shipped table; a run without --record makes them all
+    in one run, so a constant tile of the empty size in record b's file beside record a's data tile is read and is
+    data; a --record b run seeds its search from a's kept rows the same way (main passes them to masks); each row
+    described (describe)."""
+    import forest_files
+    assert set(forest_files.SHIPPED) == {r.record for r in jf.rf_table()}
+    h, size = _constant_height(str(tmp_path / "h.tif"))
+    west = np.full((512, 2048), -9999.0, dtype=np.float32)
+    west[:, 1536:] = 100.0 + np.arange(512, dtype=np.float32)
+    east = np.full((512, 2048), -9999.0, dtype=np.float32)
+    east[:, :512] = h
+    files = {"06NE3": _written(str(tmp_path / "w.tif"), west, origin=(18_976, -105_000), zlevel=9),
+             "06NE4": _written(str(tmp_path / "e.tif"), east, zlevel=9)}
+    _serve_written(http_server, monkeypatch, files, {"a": ["06NE3"], "b": ["06NE4"]})
+    monkeypatch.setattr(forest_files, "SHIPPED", ("a", "b"))
+    out, data = str(tmp_path / "t.npz"), str(tmp_path / "data")
+    forest_files.main(["--out", out, "--data-dir", data])
+    table = {r.code: r for r in jf.load_table(out)}
+    assert table["06NE4"].mask.tolist() == [[True, False, False, False]] and table["06NE3"].record == "a"
+    printed = capsys.readouterr().out
+    assert "b 06NE4: EPSG:6674 2048 x 512 px" in printed and "on the blocks' pixels, tiles 512 x 512, 1 of 4" in printed
+    forest_files.save(out, [forest_files.load(out)[("a", "06NE3")]])  # a alone in the table
+    forest_files.main(["--record", "b", "--out", out, "--data-dir", data])
+    assert {r.code: r for r in jf.load_table(out)}["06NE4"].mask.tolist() == [[True, False, False, False]]
+
+
+def test_tool_main_max_requests_saves_nothing(http_server, monkeypatch, tmp_path):
+    """Code review M15: main gives --max-requests to its Fetcher; the run stops before the request past it and
+    nothing is saved."""
+    import forest_files
+    band = np.full((512, 1024), -9999.0, dtype=np.float32)
+    band[:, :512] = 300.0 + np.arange(512, dtype=np.float32)
+    _serve_written(http_server, monkeypatch, {"06NE4": _written(str(tmp_path / "a.tif"), band)}, {"a": ["06NE4"]})
+    out = str(tmp_path / "t.npz")
+    with pytest.raises(RuntimeError, match="stopped before request 3"):
+        forest_files.main(["--out", out, "--data-dir", str(tmp_path / "data"), "--max-requests", "2"])
+    assert not os.path.exists(out) and len(http_server.requests("/a/dem_06ne4_2025.tif")) == 1
+
+
+def test_tool_strips_reads_only_the_strip_files_whole(http_server, monkeypatch, tmp_path, capsys):
+    """--strips: the table's strip files still masked strip by strip are read whole (one range each) and masked on
+    cells; a tiled file and the other rows stay as they were, and no other request is made; a file the bucket answers
+    with another ETag stops it, nothing saved."""
+    import forest_files
+    band = np.full((40, 1200), -9999.0, dtype=np.float32)
+    band[10:14, 100:300] = 250.0
+    strip = _strips(str(tmp_path / "s.tif"), band)
+    tiled = np.full((512, 1024), -9999.0, dtype=np.float32)
+    tiled[:, :512] = 300.0 + np.arange(512, dtype=np.float32)
+    files = {"06NE4": strip, "06NE2": _written(str(tmp_path / "t.tif"), tiled, origin=(20_000, -90_000))}
+    _serve_written(http_server, monkeypatch, files, {"a": ["06NE4", "06NE2"]})
+    out, data = str(tmp_path / "t.npz"), str(tmp_path / "data")
+    monkeypatch.setattr(forest_files, "STRIP_WHOLE_BYTES", 0)  # the table made with the strip rule
+    forest_files.main(["--out", out, "--data-dir", data])
+    assert {r.code: r.mask.shape for r in jf.load_table(out)} == {"06NE4": (40, 1), "06NE2": (1, 2)}
+    monkeypatch.setattr(forest_files, "STRIP_WHOLE_BYTES", 32 * 2 ** 20)
+    asked = len(http_server.requests("/a/dem_06ne2_2025.tif"))
+    forest_files.main(["--strips", "--out", out, "--data-dir", data])
+    table = {r.code: r for r in jf.load_table(out)}
+    assert table["06NE4"].mask.tolist() == [[True, False, False]] and table["06NE4"].tile_w == 512
+    assert table["06NE2"].mask.tolist() == [[True, False]] and len(http_server.requests("/a/dem_06ne2_2025.tif")) == asked
+    assert "a 06NE4: read whole" in capsys.readouterr().out
+    monkeypatch.setattr(forest_files, "STRIP_WHOLE_BYTES", 0)
+    forest_files.main(["--out", out, "--data-dir", data])
+    monkeypatch.setattr(forest_files, "STRIP_WHOLE_BYTES", 32 * 2 ** 20)
+    http_server.add("/a/dem_06ne4_2025.tif", strip, "image/tiff",
+                    headers={"ETag": '"other"', "Last-Modified": "Fri, 02 Oct 2026 07:41:47 GMT"})
+    before = open(out, "rb").read()
+    with pytest.raises(RuntimeError, match="not the table's"):
+        forest_files.main(["--strips", "--out", out, "--data-dir", data])
+    assert open(out, "rb").read() == before
+
+
+def test_empty_sizes_bound(tmp_path, monkeypatch):
+    """Code review M16: the class's EMPTY_SIZES (4) smallest distinct sizes are tried: a sea at 0.0 m and two nearly
+    flat tiles compress smaller than the empty tile (1 039, 1 046, 1 054 against 1 626 bytes), so the empty tile is the
+    fourth size and still found; with 3 it is not, and every tile of the class is data (safe)."""
+    import forest_files
+    band = np.full((512, 2560), -9999.0, dtype=np.float32)
+    band[:, :1536] = 0.0
+    band[0, 512] = 1.0
+    band[0, 1024], band[100, 1100] = 1.0, 2.0
+    band[:, 2048:] = 300.0 + np.arange(512, dtype=np.float32)
+    data = _written(str(tmp_path / "f.tif"), band, zlevel=9)
+    row = _masked({"06NE4": data})[0]["06NE4"]
+    assert len(set(row["sizes"][0, :4].tolist())) == 4 and row["sizes"][0, 3] == max(row["sizes"][0, :4])
+    assert row["mask"].tolist() == [[True, True, True, False, True]]
+    monkeypatch.setattr(forest_files, "EMPTY_SIZES", 3)
+    assert _masked({"06NE4": data})[0]["06NE4"]["mask"].tolist() == [[True] * 5]
+
+
+def test_other_compressions_refused(tmp_path):
+    """Code review M17: a file in LZW (or any codec but Deflate and none) has no mask rule: an error naming it."""
+    import forest_files
+    path = str(tmp_path / "l.tif")
+    with rio.open(path, "w", driver="GTiff", width=512, height=512, count=1, dtype="float32", crs="EPSG:6674",
+                  transform=from_origin(20_000, -105_000, 0.5, 0.5), tiled=True, blockxsize=512, blockysize=512,
+                  compress="lzw", nodata=-9999) as dst:
+        dst.write(np.full((512, 512), 100.0, dtype=np.float32), 1)
+    data = open(path, "rb").read()
+    with pytest.raises(ValueError, match="06NE4: no mask rule for LZW"):
+        forest_files.file_row("t", "06NE4", "k", 2025, (data, len(data), "e", LM))
+
+
+def test_seeds_meet_files_of_their_own_crs_only(tmp_path):
+    """Code review M18: a kept row of another EPSG whose data tile lies at the same numbers as an empty tile of the
+    file read now seeds nothing there: no tile more is read than without it."""
+    import forest_files
+    band = np.full((512, 2048), -9999.0, dtype=np.float32)
+    band[:, :512] = 300.0 + np.arange(512, dtype=np.float32)
+    data = _written(str(tmp_path / "f.tif"), band)
+    _, alone = _masked({"06NE4": data})
+    mask = np.array([[False, False, False, True]])
+    other = {**_row("y", "06NE4", mask), "epsg": 6675, "width": 2048, "height": 512}
+    rows, counts = _masked({"06NE4": data}, kept=[other])
+    assert counts["read"] == alone["read"] and rows["06NE4"]["mask"].tolist() == [[True, False, False, False]]
+    rows, counts = _masked({"06NE4": data}, kept=[{**other, "epsg": 6674}])  # the same CRS: tiles 2 and 3 read
+    assert counts["read"] == alone["read"] + 2
 
 
 def test_fetcher_checks_lengths_and_stops(http_server, tmp_path):
