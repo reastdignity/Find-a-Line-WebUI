@@ -34,7 +34,11 @@ BY_ROLE = ui_metrics.R10_BY_ROLE
 # Over a limit on purpose: {key: why}
 LEFT = {"intro.result.spots": "today's result page (the user, 2026-11-19: it goes with line volume's round 6)",
         "intro.result.filters": "today's result page (as above)",
-        "intro.result.check": "today's result page (as above)"}
+        "intro.result.check": "today's result page (as above)",
+        # a field's help (its "?" bubble, as a field.*.help: R10's help limit 40, which they keep) under a key named
+        # hint.*; the user's T7 and T8 of map-start, accepted word for word at Gate M (2026-11-27)
+        "hint.area_name.help": "the user's T7 of map-start (2026-11-27): a field's help, 37 words",
+        "hint.area_name.help_touch": "the user's T8 of map-start (2026-11-27): a field's help, 40 words"}
 
 
 def test_catalogue_texts_within_their_limit():

@@ -62,7 +62,7 @@ def _square(s, w, n, e):
 # The estimate's outline of a name (far from the start, so a fit is a move); a box's is the box itself
 OUTLINES = {"Gozo": _square(*GOZO_BOX), "Comino": _square(36.0, 14.31, 36.02, 14.35),
             "Flaky": _square(36.4, 14.0, 36.5, 14.2), "Għawdex, Malta": _square(35.5, 13.5, 36.6, 15.0),
-            "Jura, Schweiz/Suisse/Svizzera/Svizra": _square(47.15, 6.84, 47.5, 7.56)}
+            "Jura, Schweiz/Suisse/Svizzera/Svizra": _square(46.5, 6.0, 48.5, 8.5)}  # beyond the pick's box
 
 STUBS = CSP_STUB + """
 window.EventSource = class { constructor(url) { this.url = url; } close() {} };
@@ -126,6 +126,9 @@ VIEW = """() => { const m = window.FINDALINE_PLACE.map, c = m.getCenter(), b = m
 BAR = """() => { const bar = document.querySelector('.s-bar');
   return {estimate: bar.dataset.estimate, problem: (bar.querySelector('.s-receipt .s-problem, .s-sum .u-grow') || {}).textContent || '',
           start: !bar.querySelector('.s-start').disabled}; }"""
+# The estimate's outline drawn on the map (PlaceMap's preview layer) and the bar's km² (P4 a: neither while typing)
+SHOWN = """() => [window.FINDALINE_PLACE.preview.getLayers().length > 0, !!document.querySelector('.s-bar .s-stat-area'),
+  window.FINDALINE_SEARCH.km2]"""
 OSM = ".s-where .s-namebox:not(.s-within) input"
 WITHIN = ".s-where .s-within input"
 LIST = ".s-placebox-list [role=option]"
@@ -425,8 +428,16 @@ def _bar_lines(page) -> dict:
     page.fill(OSM, "Gozo")
     page.keyboard.press("Tab")
     _ready(page)
+    lines["shown"] = page.evaluate(SHOWN)
     page.fill(OSM, "Jura")
     lines["typed"] = page.evaluate(BAR)
+    lines["hidden"] = page.evaluate(SHOWN)
+    page.fill(OSM, "Gozo")  # back to the committed name and left: the outline and the area come back, no estimate
+    asked = page.evaluate("() => ESTIMATES.length")
+    page.keyboard.press("Tab")
+    page.wait_for_function("() => document.querySelector('.s-bar').dataset.estimate === 'ready'", timeout=WAIT)
+    lines["back"] = page.evaluate(SHOWN) + [page.evaluate("() => ESTIMATES.length") - asked]
+    page.fill(OSM, "Jura")
     page.focus(OSM)
     page.keyboard.press("Enter")
     page.wait_for_selector(LIST, timeout=WAIT)
@@ -441,10 +452,15 @@ def _bar_lines(page) -> dict:
 
 
 def test_bar_lines(site, edge):
-    """The bar's lines on a desktop: T5, T12, T14, and once the field is emptied "Type the name…" with Start off."""
+    """The bar's lines on a desktop: T5, T12, T14, and once the field is emptied "Type the name…" with Start off; while
+    a changed name is not yet left the outline and the area go (P4 a) and come back when the field is left with the
+    committed name, without a new estimate."""
     page = _open(site, edge, mode="osm")
     lines = _bar_lines(page)
     page.context.close()
+    assert lines["shown"] == [True, True, 12], lines
+    assert lines["hidden"] == [False, False, None], lines
+    assert lines["back"] == [True, True, 12, 0], lines
     assert lines["typed"] == {"estimate": "incomplete", "problem": T["ui.search.name_typed"], "start": True}, lines
     assert lines["listed"]["problem"] == T["ui.search.name_listed"], lines
     assert lines["none"]["problem"] == T["ui.search.name_none"], lines

@@ -97,6 +97,7 @@ function Where({s, phone}: {s: SearchState; phone?: boolean}) {
     s.clear();
     where.current?.querySelector<HTMLElement>(touch ? "[role=radio][aria-checked=true]" : "input, button")?.focus();
   };
+  const withinHelp = touch ? "field.within.help_touch" : "field.within.help";  // Limit to's "?" (T9, T10)
   const areas = s.shapes > 0 && <p class="s-hint s-areas">
     {t("ui.search.areas", {count: s.areas})}
     {s.shapes !== s.areas && ` ${t("ui.search.shapes", {count: s.shapes})}`}</p>;
@@ -128,8 +129,7 @@ function Where({s, phone}: {s: SearchState; phone?: boolean}) {
       <Segmented label={t("ui.search.along")} value={s.coastKind} onChange={s.setCoastKind}
                  options={[{value: "cliffs", label: t("ui.search.cliffs")}, {value: "coast", label: t("intro.search.coast")}]} />
       <Field label={label("within")} htmlFor={id}
-             hint={s.byName.within ? hintOf(s.byName.within, `field.within.help${touch ? "_touch" : ""}`)
-               : t(touch ? "field.within.help_touch" : "field.within.help")}>
+             hint={s.byName.within ? hintOf(s.byName.within, withinHelp) : t(withinHelp)}>
         <AreaPicker s={s} field="within" id={id} phone={phone}>
           <Button onClick={s.takeMapView}>{t("ui.search.map_view")}</Button>
         </AreaPicker>

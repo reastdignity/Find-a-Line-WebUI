@@ -55,7 +55,7 @@ const rest = (name: string) => name.split(",").slice(1).join(",").trim();
 
 /** The page's top bar's bottom, the highest a list opened upwards may reach (the visual viewport's top, too). */
 function topLimit(): number {
-  const bar = document.querySelector(".c-subtop, .c-top, .s-c-top");
+  const bar = document.querySelector(".c-subtop, .c-top");  // a focused page's own top bar, else the app's
   const top = bar ? bar.getBoundingClientRect().bottom : 0;
   return Math.max(top, window.visualViewport?.offsetTop ?? 0);
 }
