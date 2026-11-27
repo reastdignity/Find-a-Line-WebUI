@@ -2778,6 +2778,6 @@
       "coastline": "no sea in the area"
     },
     "notes": "added 2026-11-27: --source auto picks mie (JP-24); the centre the research point on the Fujiuchi wall (the anchors' median slope 79 degrees in the cached blocks, none within 2 m of no data); the Shiga side of the ridge to the west has no data (filled from FABDEM); the first search there read 16 blocks of 06NE4 (16 file reads through GDAL: 81 distinct tiles, 37.1 MB by the file's header), a second one nothing",
-    "seconds": 2.6
+    "seconds": 2.5
   }
 }
