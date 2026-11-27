@@ -119,7 +119,10 @@ window.fetch = (url, init) => {
 """ % {"areas": json.dumps(AREAS), "outlines": json.dumps(OUTLINES)}
 
 # The map's moves (Leaflet's movestart: a fit fires it at once) and the map's view
-MOVES = "() => { window.MOVES = 0; window.FINDALINE_PLACE.map.on('movestart', () => window.MOVES++); }"
+MOVES = ("() => { window.MOVES = 0; window.ENDS = 0; const m = window.FINDALINE_PLACE.map;"
+         " m.on('movestart', () => window.MOVES++); m.on('moveend', () => window.ENDS++); }")
+# A move's end: Leaflet drops a fit asked while its zoom animation runs, so a later move is looked for only after it
+SETTLED = "(n) => window.ENDS > n && !window.FINDALINE_PLACE.map._animatingZoom"
 VIEW = """() => { const m = window.FINDALINE_PLACE.map, c = m.getCenter(), b = m.getBounds();
   return {lat: c.lat, lon: c.lng, zoom: m.getZoom(), box: [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()],
           moves: window.MOVES}; }"""
@@ -333,8 +336,10 @@ def test_waiting_move_dropped(site, edge, cancel):
         page.fill(".s-placebox input", "Kraków")
         page.keyboard.press("Enter")
         page.wait_for_selector(LIST, timeout=WAIT)
+        ends = page.evaluate("() => window.ENDS")
         page.keyboard.press("Enter")
-        page.wait_for_function("() => window.FINDALINE_PLACE.map.getBounds().contains([50.06, 19.94])", timeout=WAIT)
+        page.wait_for_function(SETTLED, arg=ends, timeout=WAIT)
+        assert page.evaluate("() => window.FINDALINE_PLACE.map.getBounds().contains([50.06, 19.94])")
     else:
         page.wait_for_function("() => document.querySelector('.s-bar')?.dataset.estimate === 'refused'", timeout=WAIT)
         page.evaluate("() => { window.HOLD = true; }")
