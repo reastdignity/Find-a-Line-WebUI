@@ -292,7 +292,11 @@ What applies to all three:
   2026-11-27: a file warped alone, its window cut to the file, got another scale than the same pixels in a joined
   window, 3.7 cm apart on a 3 ft survey; given at 0.9144, the two are equal; the error threshold played no part,
   6e-5 m). The OPR reader gives them for cubic at the file's pixel over the block's ([Decisions](#decisions),
-  2026-11-27); every other warp of the app leaves GDAL's estimate.
+  2026-11-27); every other warp of the app leaves GDAL's estimate. For a file turned against the zone the fixed scale
+  narrows the kernel GDAL would widen by the turned window's box: on the test's terrain (a 25 m step over 1.5 m) the
+  stated-scale blocks lie 13.5 and 23.5 cm from GDAL's own scale at 2 and 10 degrees (`tests/test_opr_reader.py`
+  `test_block_equals_the_whole_warp`, the third code review), while GDAL's own scale against itself on a larger warp
+  differs by only 2.32 and 10.86 mm (the error threshold).
 - **The coordinate transform is approximated** to within 0.125 source pixel by default (library docs: `-et`;
   rasterio's `tolerance`); 0 gives the exact transform. The app does not set it. Measured (not reviewed): against
   the exact transform the default moves heights by up to 3 mm (1.0 m pixels) and 34 mm (0.762 m) when the survey's

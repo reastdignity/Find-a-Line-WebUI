@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cache  # noqa: E402
 import sources as src  # noqa: E402
 from grid import make_grid  # noqa: E402
-from http_server import Answer  # noqa: E402
+from http_server import Answer, only_local_hosts  # noqa: E402
 from sources.indexes.cached import IndexUnavailable  # noqa: E402
 from sources.indexes.versions import block_key  # noqa: E402
 from sources.layers import oprsurveys as ops  # noqa: E402
@@ -164,6 +164,26 @@ def _age(cache_dir, path, days):
     db.execute("UPDATE files SET checked_at = ? WHERE path = ?", (cache.now_iso(days * 86400), inner))
     db.commit()
     db.close()
+
+
+@pytest.fixture(autouse=True)
+def _only_the_test_server():
+    """Every test of this file asks the test server only (http_server.only_local_hosts: Python's sockets and GDAL
+    through net.open_gdal); an outside host fails the test (fix round 3)."""
+    with only_local_hosts() as asked:
+        yield
+    assert not asked, f"the test asked outside hosts: {sorted(set(asked))}"
+
+
+def test_the_guard_stops_outside_hosts():
+    """The guard itself: a request to an outside host and a GDAL open of one fail at once and are listed."""
+    import requests
+    with only_local_hosts() as asked:
+        with pytest.raises(requests.RequestException):
+            requests.get("https://tnmaccess.nationalmap.gov/api/v1/products", timeout=5)
+        with pytest.raises(OSError, match="outside host"):
+            src.net.open_gdal("/vsicurl/https://prd-tnm.s3.amazonaws.com/x.tif")
+    assert asked == ["tnmaccess.nationalmap.gov", "prd-tnm.s3.amazonaws.com"]
 
 
 @pytest.fixture
@@ -898,7 +918,70 @@ def test_a_survey_in_two_units_is_not_read(place, tmp_path):
     record = ops.survey_record(cache_dir, wesm_row("W_TWO"), [metres, feet], ops.reference_url(tnm.OprIndex.reference))
     assert not record["read"] and not ops.readable(record) and record["windows"] == []
     assert record["reason"] == "its files are in metres and in US survey feet, one height factor cannot serve both"
-    assert ops._distinct_units([ops.FOOT, ops.US_FOOT, 1.0]) == [1.0, ops.US_FOOT, ops.FOOT]
+    assert ops._distinct_units([ops.FOOT, ops.US_FOOT, 1.0]) == [1.0, ops.US_FOOT]
+
+
+def test_the_foot_and_the_us_survey_foot_are_one_unit(place, tmp_path):
+    """Fix round 3 (the third code review's finding 2): units compare at a relative 1e-5. A survey of State Plane
+    files in US survey feet (Colorado Central) and in feet (Montana) is read, as before fix round 2 (its height
+    factor measured, every file placed by its own CRS); the guard's units are one; metres and feet stay two."""
+    cache_dir = str(tmp_path / "cache")
+    left, top = sp(X0, Y0 + 600)
+    ftus = place.add_file("W_FT", "a0", "EPSG:2232", left, top, 2.5, 800, unit=1200 / 3937)
+    mx, my = Transformer.from_crs(ZONE, "EPSG:2256", always_xy=True).transform(X0 + 600, Y0 + 600)
+    ft = place.add_file("W_FT", "b0", "EPSG:2256", mx, my, 2.5, 800, unit=0.3048)
+    record = ops.survey_record(cache_dir, wesm_row("W_FT"), [ftus, ft], ops.reference_url(tnm.OprIndex.reference))
+    assert record["read"] and record["unit"] in ("foot", "US survey foot"), record["reason"]
+    assert sorted(h["unit"] for h in record["headers"]) == [0.3048, pytest.approx(1200 / 3937)]
+    assert len(ops.units_of(record)) == 1 and ops._distinct_units([0.3048006, ops.US_FOOT]) == [ops.US_FOOT]
+    assert ops._distinct_units([1.0, ops.FOOT]) == [1.0, ops.FOOT]
+
+
+class _NoFiles:
+    """make_record's opener when the headers' facts are made up (_file_facts patched)."""
+
+    def __init__(self, cache_dir):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def get(self, url):
+        return None
+
+
+@pytest.mark.parametrize("case", ["two units", "cut", "rounded us foot"])
+def test_verdicts_before_a_failed_request(monkeypatch, case):
+    """The third code review's finding 1: a verdict no further header can change comes before the raise for a failed
+    request: sampled headers in metres and US survey feet beside a third answering 503 give the "not read" record
+    (another header could only add a unit), and so does a sampled file cut at 4 GB. A header storing a rounded
+    0.3048006 beside an EPSG US survey foot is one unit (finding 2): with every header read the record is not left
+    out for units. The headers' facts made up (the reviewer's check3_record.py)."""
+    utm, sp_wkt = rio.crs.CRS.from_epsg(26913).to_wkt(), rio.crs.CRS.from_epsg(2232).to_wkt()
+    metres = {"pixel_m": 0.5, "crs": utm, "on_metres": False, "foot": ops.US_FOOT, "unit": 1.0}
+    feet = {"pixel_m": 0.762, "crs": sp_wkt, "on_metres": False, "foot": ops.US_FOOT, "unit": 1200 / 3937}
+    facts = {"two units": {"a": metres, "b": feet, "c": "fail"},
+             "cut": {"a": {"error": "cut", "cut": True}, "b": metres, "c": "fail"},
+             "rounded us foot": {"a": feet, "b": dict(feet, unit=0.3048006), "c": feet}}[case]
+
+    def file_facts(_, url):
+        f = facts[url.rsplit("/", 1)[-1][0]]
+        if f == "fail":
+            raise RuntimeError("could not open c.tif: HTTP 503 (simulated)")
+        return dict(f)
+    monkeypatch.setattr(ops, "_Files", _NoFiles)
+    monkeypatch.setattr(ops, "_file_facts", file_facts)
+    monkeypatch.setattr(ops, "_windows_of", lambda *args, **kwargs: [])
+    row = {"workunit": "W", "p_method": "lidar", "collect_end": "2019/05/01", "sourcedem_link": "x"}
+    record = ops.make_record("unused", row, [f"http://h/{n}.tif" for n in "abc"], None)
+    assert not record["read"]
+    assert record["reason"] == {
+        "two units": "its files are in metres and in US survey feet, one height factor cannot serve both",
+        "cut": "its file a.tif was cut at 4 GB (a classic TIFF at the format's limit: its last tiles are missing)",
+        "rounded us foot": "its height unit could not be told"}[case]
 
 
 @pytest.mark.parametrize("outcome", ["not lidar", "cut", "no file"])
@@ -934,14 +1017,17 @@ def test_a_record_left_out_early_is_kept(place, tmp_path, monkeypatch, outcome):
     assert made == [1] and len(place.server.requests()) == asked
 
 
-def test_a_failed_survey_changes_no_block(place, tmp_path):
+def test_a_failed_survey_changes_no_block(place, tmp_path, monkeypatch):
     """The second code review's N4: while a survey has no record because its measurement failed (the day of its
     <work unit>.failed.json), the answer naming it counts as failed: `cache update` of its tile fails, the cached
     blocks and their names stay (not rewritten with the older survey's heights, not pruned) and the answer's check
-    time is not written, so the next day, the host back, the tile is checked as usual and the block read again."""
+    time is not written, so the next day, the host back, the tile is checked as usual and the block read again.
+    `cache update`'s checks are built on the test's layer (update._sheet_layers), so its index is the test server's,
+    never the real TNM API (the session's full run of round 2: a 504 there failed this test)."""
     import glob
     from datetime import datetime, timedelta, timezone
     import update
+    monkeypatch.setattr(update, "_sheet_layers", lambda: [layer])
     cache_dir = str(tmp_path / "cache")
     place.wesm = [wesm_row("W_NEW", end="2019/06/30"), wesm_row("W_OLD", project="O_2015", end="2015/09/09")]
     url = place.add_file("W_NEW", "n0", ZONE, X0 - 10, Y0 + 1010, 1.0, 1020)

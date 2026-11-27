@@ -61,7 +61,7 @@ from .. import net
 from ..indexes.cached import IndexUnavailable
 from ..indexes.tilings import degree_tile_name
 from ..layer import _clean
-from ..readers.windows import OPR_FINER, OPR_MAX_PIXEL_M, _horizontal, _same_crs
+from ..readers.windows import OPR_FINER, OPR_MAX_PIXEL_M, UNIT_REL_TOL, _horizontal, _same_crs
 
 OPR_TOP = "usa"
 WESM_URL = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/WESM.csv"
@@ -76,8 +76,8 @@ WESM_LOCK_WAIT_S = 120
 
 # The survey's record
 # the unit rule's name: a record made by another rule is made again ("+units": a survey sampled in two horizontal
-# units is not read, fix round 2)
-RULE = "highest+fixed-5+units"
+# units is not read, fix round 2; "units-1e-5": the foot and the US survey foot one unit, fix round 3)
+RULE = "highest+fixed-5+units-1e-5"
 UNIT_WINDOWS = 5    # windows at most
 WINDOW_M = 200      # the side of a window
 DECIDE_M = 3.0      # the wrong reading off by more than this ...
@@ -438,19 +438,23 @@ def method_of(pixel_m: float, same_crs: bool, on_metres: bool) -> Optional[str]:
 
 
 def units_of(record: Dict) -> Tuple[float, ...]:
-    """The linear units (metres per unit) of the horizontal CRSs of a survey's sampled files: the reader leaves out a
-    file in another one (windows._opr_file), a heuristic guard of the survey's one height factor (a survey mixing a
-    mosaic in metres with tiles in feet: gate 0 met one; the code review's S2). A survey in feet horizontally with
-    heights in metres, or the reverse, is told by its windows, not by this."""
-    return tuple(sorted({h["unit"] for h in record.get("headers") or () if h.get("unit")}))
+    """The linear units (metres per unit) of the horizontal CRSs of a survey's sampled files, each once
+    (_distinct_units: the foot and the US survey foot one unit), ascending: the reader leaves out a file in another
+    one (windows._opr_file), a heuristic guard of the survey's one height factor against a survey mixing metres and
+    feet (a mosaic in metres with tiles in feet: gate 0 met one; the code review's S2). A survey mixing State Plane
+    CRSs in "ft" and in "ftUS" is read as before fix round 2: its height factor is measured, and every file is placed
+    by its own CRS. A survey in feet horizontally with heights in metres, or the reverse, is told by its windows, not
+    by this."""
+    return tuple(sorted(_distinct_units(h["unit"] for h in record.get("headers") or () if h.get("unit"))))
 
 
 def _distinct_units(units) -> List[float]:
     """Linear units (metres per unit), each once, compared as the reader's guard compares them (windows._opr_file:
-    relative 1e-9, so the foot and the US survey foot are two units), the largest first (metres before feet)."""
+    relative UNIT_REL_TOL, so the foot and the US survey foot, 2e-6 apart, are one unit, and so is a header storing a
+    rounded 0.3048006), the largest of each first (metres before feet)."""
     found: List[float] = []
     for u in sorted(units, reverse=True):
-        if not any(math.isclose(u, f, rel_tol=1e-9) for f in found):
+        if not any(math.isclose(u, f, rel_tol=UNIT_REL_TOL) for f in found):
             found.append(u)
     return found
 
@@ -543,15 +547,17 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
             if verdict.get("verdict") in ("metre", "foot"):
                 break
     decided = next((w for w in record["windows"] if w.get("verdict") in ("metre", "foot")), None)
-    if failed and decided is None:
-        # never a survey left out for good because of a request that failed: no record, made again next time
-        raise RuntimeError(f"{len(failed)} requests failed ({failed[0]})")
     record["files"] = [u.rsplit("/", 1)[-1] for u in files]
+    # the verdicts no further request can change come before the raise for a failed one (the third code review's
+    # finding 1): a sampled file cut at 4 GB, sampled files in two units (another header can only add a unit)
     cut = [u.rsplit("/", 1)[-1] for u, f in files.items() if f.get("cut")]
     if cut:
         record["reason"] = (f"its file {cut[0]} was cut at 4 GB (a classic TIFF at the format's limit: its last tiles "
                             f"are missing)")
         return record
+    if failed and decided is None and len(units) <= 1:
+        # never a survey left out for good because of a request that failed: no record, made again next time
+        raise RuntimeError(f"{len(failed)} requests failed ({failed[0]})")
     good = [f for f in files.values() if not f.get("error")]
     if not good:
         errors = [f["error"] for f in files.values() if f.get("error")]

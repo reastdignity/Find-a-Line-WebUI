@@ -585,6 +585,10 @@ OPR_MARGIN = {"copy": 2, "average": 2, "cubic": 4}
 OPR_REACH_M = 5.0      # a block's files: those whose box meets its square grown by this (versions.ComposedBlocks.reach)
 OPR_FINER = 0.75       # below this pixel (metres) a file is averaged
 OPR_MAX_PIXEL_M = 1.001  # above it a file is not read (the user's D4: "1 m or finer")
+# Two linear units (metres per unit) are one for the guard of a survey's one height factor when this close
+# (relative): the foot and the US survey foot (2e-6 apart) and a header storing a rounded 0.3048006 are one, metres
+# and feet two (oprsurveys._distinct_units and _opr_file's guard; fix round 3)
+UNIT_REL_TOL = 1e-5
 _opr_named: set = set()
 _opr_named_lock = threading.Lock()
 
@@ -676,9 +680,10 @@ def _opr_file(url: str, crs: str, transform: Affine, shape: Tuple[int, int], nam
             _opr_name(f"{url}:none", f"{what}: {name} left out: {why}")
             return None
         unit = src.crs.linear_units_factor[1]
-        if units and not any(math.isclose(unit, u, rel_tol=1e-9) for u in units):
-            # the survey's one factor was measured on files of other units: a heuristic guard (a mosaic in metres
-            # beside tiles in feet; the scope review's S2)
+        if units and not any(math.isclose(unit, u, rel_tol=UNIT_REL_TOL) for u in units):
+            # the survey's one factor was measured on files of other units: a heuristic guard against metres beside
+            # feet (a mosaic in metres beside tiles in feet; the scope review's S2); the foot and the US survey foot
+            # count as one (UNIT_REL_TOL)
             _opr_name(f"{url}:unit", f"{what}: survey {survey}: file {name} left out: it is in another unit than the "
                                      f"files its height unit was measured on")
             return None
@@ -760,7 +765,9 @@ def opr_scale(src_transform: Affine, src_crs, dst_transform: Affine) -> Dict[str
     kept on 2026-11-26 is the same in every block (the user's decision of 2026-11-27, "Fix it at the true ratio").
     A file turned against the zone takes the same ratio on both axes (no estimate per chunk): its kernel is as wide as
     an unturned file's of that pixel, where GDAL's own estimate from a turned window's box would widen it by up to
-    cos + sin of the angle (an estimate from the box's geometry, not measured: about 2 % more at 1°, 16 % at 10°)."""
+    cos + sin of the angle (an estimate from the box's geometry: about 2 % more at 1°, 16 % at 10°; its effect
+    measured on a test terrain with a 25 m step: blocks 13.5 and 23.5 cm apart at 2 and 10 degrees,
+    docs/resampling.md)."""
     unit = src_crs.linear_units_factor[1]
     return {"XSCALE": f"{abs(src_transform.a) * unit / abs(dst_transform.a):.12g}",
             "YSCALE": f"{abs(src_transform.e) * unit / abs(dst_transform.e):.12g}"}

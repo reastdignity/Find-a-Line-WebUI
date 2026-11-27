@@ -16,9 +16,19 @@ from rasterio.warp import Resampling, reproject
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sources.layer import VALID_MIN  # noqa: E402
+from http_server import only_local_hosts  # noqa: E402
 from sources.readers import windows  # noqa: E402
 
 ZONE = "EPSG:26913"
+
+
+@pytest.fixture(autouse=True)
+def _only_the_test_server():
+    """Every test of this file asks the test server only (http_server.only_local_hosts); an outside host fails the
+    test (fix round 3)."""
+    with only_local_hosts() as asked:
+        yield
+    assert not asked, f"the test asked outside hosts: {sorted(set(asked))}"
 BLOCK = 200  # metres (and pixels) of the test's blocks: the reader takes any block; the layer's are 1000
 X0, Y0 = 500000.0, 4400000.0  # a corner of the test's blocks in the zone
 
@@ -191,8 +201,10 @@ def test_block_equals_the_whole_warp(tmp_path, turn):
     blocks' lattice at once (the scale stated) they differ by 0, 2.3 and 11.1 mm at 0, 2 and 10 degrees (2026-11-27,
     after the fixed scale as before it): GDAL's default error threshold (the user's choice: the warp as it is)
     approximates the transform per warp, so its error depends on the warp's extent (the scope review's S1; with
-    tolerance 0 the two agree to 0.1 mm). With GDAL's own scale estimate the larger warp was 13.5 and 23.5 cm off at
-    2 and 10 degrees (this terrain's step: the scale it estimates depends on the window)."""
+    tolerance 0 the two agree to 0.1 mm); with GDAL's own scale on both sides the larger warp is 2.32 and 10.86 mm
+    off (the third code review). The stated-scale blocks against a larger warp with GDAL's own scale are 13.5 and
+    23.5 cm apart at 2 and 10 degrees: the size of the decision's change for a turned file at this terrain's 25 m step
+    (GDAL widens the kernel of a turned file by its window's box), not a dependence on the warp's extent."""
     paths = _file_over(tmp_path, f"turned{turn}", TURNED[turn], 0.762)
     with rio.open(paths[0]) as src:
         assert windows.opr_method(src, ZONE, block_grid(0, 0)[0])[0] == "cubic"
@@ -255,6 +267,20 @@ def test_the_kernel_scale_is_the_files_own(tmp_path):
     assert np.abs(fixed - whole_warp(zone, transform, shape, "cubic", scale=1 / 0.9144)).max() > 0.02
     assert windows.opr_scale(from_origin(0, 0, 3.0, 3.0), rio.crs.CRS.from_epsg(2256), transform) == \
         {"XSCALE": "0.9144", "YSCALE": "0.9144"}
+
+
+def test_the_guard_takes_the_foot_and_the_us_survey_foot_as_one(tmp_path, capsys):
+    """The reader's guard of a survey's one height factor (fix round 3: units at a relative 1e-5): a file in feet
+    (NAD83 / Montana, ft) of a survey whose sampled files are in US survey feet is read; a file in metres of that
+    survey is left out and named."""
+    transform, shape = block_grid(0, 0)
+    us_foot = 1200 / 3937
+    feet = _file_over(tmp_path, "mt_ft", "EPSG:2256", 3.0, unit=0.3048)
+    block, tags = compose(feet, transform, shape, {feet[0]: (us_foot, ("cubic",), "s", (us_foot,))})
+    assert tags is not None and np.isfinite(block).all()
+    metres = make_file(str(tmp_path / "m.tif"), ZONE, X0 - 10.3, Y0 + BLOCK + 10.3, 0.5, 450, 450)
+    block, tags = compose([metres], transform, shape, {metres: (us_foot, ("average",), "s", (us_foot,))})
+    assert tags is None and "file m left out: it is in another unit" in capsys.readouterr().out
 
 
 def test_tiles_of_one_survey_joined(tmp_path):

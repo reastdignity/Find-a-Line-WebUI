@@ -138,7 +138,7 @@ the 357 drawn by a fixed seed; raw numbers in the task's local notes):
 | five windows at the steepest 200 m by the 10 m DEM | 38 | 0 | 7 | 10 |
 | five windows at the highest 200 m by the 10 m DEM | 37 | 0 | 8 | 10 |
 | five windows at each file's highest ground by its own overview | 44 | 0 | 1 | 8.5 |
-| **as built** (highest ground and fixed points; `make_record` replayed on fix round 1's code; round 2's rule that a survey sampled in two units is not read was not replayed) | **40** | **0** | **0** | **10** (3.1 s) |
+| **as built** (highest ground and fixed points; `make_record` replayed on fix round 1's code, and again on round 2's (b432c23b: the same outcome for each survey, none of the 45 sampled in two units)) | **40** | **0** | **0** | **10** (3.1 s) |
 
 As built, the other 5 of the 45 (`MI_MuskegonCo_2013`, `HI_Oahu_2012`, `IL_District4_Peoria_2014`,
 `NC_SandyLot9_2014`, `IL_12_County_OgleCo_2008`) are left out because a sampled file of theirs was cut at 4 GB
@@ -156,10 +156,13 @@ WESM, and all 5 of them that were checked are cut).
 mosaic in metres with tiles in feet (gate 0 met one) would be read 3.28 times off for part of it, so the reader
 leaves out a file whose horizontal CRS's linear unit is not among those of the files the unit was measured on, and
 names it (`windows._opr_file`, `oprsurveys.units_of`). It is a heuristic: a file in feet horizontally with heights in
-metres beside files in metres would be left out too. Its limit: a survey whose sampled files are themselves in two
-units is not read at all ("its files are in metres and in US survey feet, one height factor cannot serve both",
-fix round 2; the foot and the US survey foot count as two, as the guard compares them), and the sampled units are in
-the blocks' key, so a record made again with other units reads its blocks again.
+metres beside files in metres would be left out too. Its limit: a survey whose sampled files are themselves in
+metres and in feet is not read at all ("its files are in metres and in US survey feet, one height factor cannot
+serve both", fix round 2), and the sampled units are in the blocks' key, so a record made again with other units
+reads its blocks again. Units are compared at a relative 1e-5 (`windows.UNIT_REL_TOL`, in the record and in the
+guard, fix round 3): the foot and the US survey foot (2e-6 apart) are one unit, and so is a header that stores a
+rounded 0.3048006, so a survey mixing State Plane CRSs in "ft" and in "ftUS" is read as before round 2 (its height
+factor is measured, and every file is placed by its own CRS).
 
 **A survey whose measurement failed.** Its failure is kept for a day (`<work unit>.failed.json` beside the records)
 and it is not measured again within it. During that day an answer naming it counts as failed, as an index that
