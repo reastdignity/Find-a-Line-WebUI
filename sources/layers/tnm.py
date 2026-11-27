@@ -196,12 +196,13 @@ class OprIndex(CachedIndex):
     """The cached answers of the TNM index for USGS's OPR DEMs, each item made readable when an answer is read
     (sources/layers/oprsurveys.py): its survey found in WESM by sourcedem_link (the table fetched when none is
     cached), the survey's record made when it has none (its height unit measured), and the item kept only when the
-    survey is read (lidar, its unit decided, its sampled pixel 1 m or finer), with the survey's year and collect_end
-    (the rank in a block: year, collect_end, name) and the token of its block key (versions.block_key: the survey's
-    height factor and the name and version of the method its pixel takes onto blocks of the item's CRS). The cached
+    survey is read (lidar, its unit decided, its sampled pixel 1 m or finer), with the survey's year (else the
+    item's own) and collect_end (the rank in a block: year, collect_end, name) and the token of its block key
+    (versions.block_key: the survey's height factor, the names and versions of the methods its sampled headers take
+    onto blocks of the item's CRS, and collect_end). The cached
     answer stays what the index said (an item without year or token), so a survey's new record or a changed method
     gives its blocks another key, and nothing else. What is read for a file is kept by URL in `rules` for the reader
-    (windows.Windows(opr=)): its factor, its method and its survey. A survey left out is named once per run. Every
+    (windows.Windows(opr=)): its factor, its survey's sampled methods and its survey. A survey left out is named once per run. Every
     reader of the files goes through answers(): ComposedBlocks.query, update_tile and has_data_near."""
 
     # The 1/3 arc-second DEM's layer against which a survey's unit is told (a DegreeBlocks: its url of a 1° tile);
@@ -231,7 +232,9 @@ class OprIndex(CachedIndex):
         return opr_items(self, cache_dir, items, oprsurveys.table(cache_dir, self.top))
 
     def rule_of(self, url: str) -> Optional[tuple]:
-        """(factor, method, survey) of a file the answers read, or None (windows.Windows(opr=))."""
+        """(factor, the methods its survey's sampled headers take, survey, their horizontal linear units) of a file
+        the answers read, or None (windows.Windows(opr=); each file is read by its own header's method all the
+        same, and left out when its own horizontal unit is not among the sampled ones)."""
         return self.rules.get(url)
 
 
@@ -265,12 +268,15 @@ def opr_items(index: OprIndex, cache_dir: str, items: List[Dict], wesm) -> List[
                                                  f"{record.get('reason') or 'not read'}")
             continue
         for item in survey_items:
-            method = ops.method_for(record, item["crs"])
-            if method is None:
-                continue
-            token = f"x{record['factor']:.10g}:{method}{OPR_METHODS[method]}"
-            index.rules[item["url"]] = (record["factor"], method, workunit)
-            out.append(dict(item, year=record["year"], published=record["collect_end"], survey=workunit, opr=token))
+            # the key's token: the factor, the methods the survey's sampled headers take onto blocks of the item's
+            # zone (with their versions) and collect_end (the rank's second part: a corrected date changes the order
+            # of two surveys of one year, so the block's name changes too)
+            methods = ops.methods_for(record, item["crs"])
+            token = (f"x{record['factor']:.10g}:{'+'.join(f'{m}{OPR_METHODS[m]}' for m in methods)}:"
+                     f"{record['collect_end']}")
+            index.rules[item["url"]] = (record["factor"], methods, workunit, ops.units_of(record))
+            out.append(dict(item, year=record["year"] or item["year"], published=record["collect_end"],
+                            survey=workunit, opr=token))
     return out
 
 
@@ -285,11 +291,12 @@ class OprBlocks(TnmBlocks):
     the block by its own header's pixel (windows.Windows(opr=): copied on the block's pixels, averaged below 0.75 m,
     cubic from 0.75 to 1.001 m, skipped above), its heights times its survey's factor (OprIndex: the unit measured
     per survey; a survey whose unit is undecided, or coarser than 1.001 m, or not lidar, gives no item and is named).
-    IfSAR products are left out. Its answers are cached under <top>/sheet-index/<prefix>/ like the 1 m DEM's, asked
-    again by `cache update` after the sheet index's 180 days (no update_ttl_days); the renewal of a download row or a
-    country run never reaches it in B-1 (no source with countries or a download row holds it: `usa_opr` has
-    neither)."""
+    IfSAR products are left out. Its answers are cached under <top>/sheet-index/<prefix>/ like the 1 m DEM's and
+    asked again by `cache update` after the same 28 days (update_ttl_days; the user's D3a, "every month"); the
+    renewal of a download row or a country run never reaches it in B-1 (no source with countries or a download row
+    holds it: `usa_opr` has neither) and would ask only the answers already cached (OprIndex.renews_cached_only)."""
     index_class = OprIndex
+    update_ttl_days = cache.TTL_DAYS["usgs-1m-index"]
 
     def __init__(self, description: str, dataset: str, prefix: str, folder: str, native_res: float,
                  block_m: float, bytes_per_tile: float, api: str = TNM_API):

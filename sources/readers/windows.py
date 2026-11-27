@@ -570,8 +570,11 @@ def _forget(url: str):
 
 # USGS's OPR DEMs (tnm.OprBlocks): each file brought onto 1 m blocks by its own header's pixel in metres (the user's
 # N4, D4 and W1 of 2026-11-26/27; docs/resampling.md, "When a block or a file is read"): the method of each pixel
-# class and its version, which goes into the key of every block holding such a file (versions.block_key, the
-# token tnm.OprIndex makes): a changed method takes a new version, and only the blocks of its class are read again
+# class and its version. A block's key holds the versions of the methods its files' surveys' sampled headers take
+# (versions.block_key, the token tnm.opr_items makes): a changed method takes a new version, and the blocks of the
+# surveys whose record names that method are read again. The limit: a block holding a file outside its survey's
+# sampled classes (read by its own method all the same, named once) keeps its content after a change of that
+# file's method until the layer's `processing` is raised, which reads every OPR block again.
 OPR_METHODS = {"copy": 1, "average": 1, "cubic": 1}
 # Source pixels read around a block for each method: cubic's kernel, widened by GDAL for a source finer than the
 # block, reaches 2.6 pixels of a 0.762 m file beyond the block's edge, more for a file turned against the zone;
@@ -598,9 +601,12 @@ def opr_method(src, crs: str, transform: Affine) -> Tuple[Optional[str], str]:
     """The method an open OPR file takes onto a block (crs, transform of 1 m pixels) by its own header, and why not
     when None: on the block's pixels (_same_crs and _coincide) copied; its pixel in metres (the pixel in its CRS's
     unit times that unit) below OPR_FINER averaged, up to OPR_MAX_PIXEL_M cubic; coarser, or a geographic, local or
-    missing CRS: not read."""
+    missing CRS, or a geotransform with rotation terms (no file of that kind is known; its pixel is not abs(a): the
+    code review's F8): not read."""
     if src.crs is None or not src.crs.is_projected:
         return None, "it has no projected CRS"
+    if src.transform.b or src.transform.d:
+        return None, "its geotransform is rotated"
     pixel = abs(src.transform.a) * src.crs.linear_units_factor[1]
     if _same_crs(src.crs, crs) and _coincide(src, transform) is not None:
         return "copy", ""
@@ -649,32 +655,47 @@ def _opr_read(src, crs: str, transform: Affine, shape: Tuple[int, int], method: 
 
 
 def _opr_file(url: str, crs: str, transform: Affine, shape: Tuple[int, int], name: str, year: int, what: str,
-              rule: Tuple[float, str, str]):
-    """One OPR file's part for a block (_OprPart), or None: not there (404), its header's method not the one its
-    survey's record gave (tnm.OprIndex: the block's key holds that one) or no method (opr_method): named once, never
-    read with another method. The open and read as _read_file's: Incomplete when GDAL could not complete them."""
-    factor, expected, survey = rule
+              rule: Tuple[float, Sequence[str], str]):
+    """One OPR file's part for a block (_OprPart), or None: not there (404), or no method by its own header
+    (opr_method: its pixel above OPR_MAX_PIXEL_M, a geographic or missing CRS, rotation terms; or its horizontal
+    linear unit not among those of the files its survey's height unit was measured on: rule's fourth part; named
+    once). Every other file is read by the method its own header takes (the user's D4 and N4), also when its survey's sampled
+    headers took others (rule: the factor, those methods, the survey): then it is named once, the record is not
+    changed. The open and read as _read_file's: Incomplete when GDAL signalled an error, at the open before anything
+    is decided from the header (a header read cut short can look like one without a CRS: the code review's F4)."""
+    factor, expected, survey = rule[:3]
+    units = rule[3] if len(rule) > 3 else ()  # the sampled files' horizontal units (tnm.OprIndex.rule_of)
     with net.gdal_errors() as errors:
         src = net.open_gdal(_remote(url))
     with src:
+        if errors:
+            raise Incomplete("; ".join(dict.fromkeys(errors)))
         method, why = opr_method(src, crs, transform)
-        if method != expected:
-            _opr_name(f"{url}:{method}:{expected}",
-                      f"{what}: {name} left out: " + (why if method is None else
-                                                      f"its header takes {method}, its survey's record {expected}"))
+        if method is None:
+            _opr_name(f"{url}:none", f"{what}: {name} left out: {why}")
             return None
+        unit = src.crs.linear_units_factor[1]
+        if units and not any(math.isclose(unit, u, rel_tol=1e-9) for u in units):
+            # the survey's one factor was measured on files of other units: a heuristic guard (a mosaic in metres
+            # beside tiles in feet; the scope review's S2)
+            _opr_name(f"{url}:unit", f"{what}: survey {survey}: file {name} left out: it is in another unit than the "
+                                     f"files its height unit was measured on")
+            return None
+        if method not in expected:
+            _opr_name(f"{url}:{method}", f"{what}: survey {survey}: file {name} takes {method}, its record says "
+                                         f"{'+'.join(expected) or 'none'}")
         with net.gdal_errors() as reading:
             got = _opr_read(src, crs, transform, shape, method, factor)
             src_crs = src.crs
-    if errors or reading:
-        raise Incomplete("; ".join(dict.fromkeys(errors + reading)))
+    if reading:
+        raise Incomplete("; ".join(dict.fromkeys(reading)))
     if got is None:
         return None
     return _OprPart(got[0], got[1], src_crs, method, survey, name, year)
 
 
 def _opr_file_retried(url: str, crs: str, transform: Affine, shape: Tuple[int, int], name: str, year: int,
-                      what: str, rule: Tuple[float, str, str]) -> Optional[_OprPart]:
+                      what: str, rule: Tuple[float, Sequence[str], str]) -> Optional[_OprPart]:
     """_opr_file with _read_block's retries: each attempt a turn of the host's rate and counted; a 404 is no file;
     a read cut short is made up to RETRIES times, GDAL's cache of the file dropped after any failure."""
     for attempt in range(net.RETRIES):
@@ -747,8 +768,8 @@ def _opr_values(group: Sequence[_OprPart], crs: str, transform: Affine, shape: T
 def compose_opr(files: Sequence[Tuple[str, str, int]], crs: str, transform: Affine, shape: Tuple[int, int],
                 what: str, rule_of) -> Tuple[np.ndarray, Optional[Dict[str, str]]]:
     """A block of USGS's OPR DEMs composed from its files (name, url, survey year), newest first: each file by the
-    method its own header's pixel takes (opr_method; the survey's record must agree, rule_of(url): factor, method,
-    survey), its heights times its survey's factor after its nodata and floor; the files of one survey that share
+    method its own header's pixel takes (opr_method, always; rule_of(url): the survey's factor, the methods its
+    sampled headers take, the survey: a file outside them is named once), its heights times its survey's factor after its nodata and floor; the files of one survey that share
     a lattice joined into one array before the one warp, so the kernel sees across the edge between two tiles; a
     group fills only the pixels still without data, and the next is read only while some remain. Returns the block
     and its tags (sources, years) or None when no file had data.
@@ -806,7 +827,7 @@ class Windows(Reader):
     average for its DSM of 0.5 m) instead of being refused (WrongCrs). ranged: every remote file is read through
     our own range requests (_read_ranged, the first bytes checked to be a TIFF's), never GDAL's /vsicurl/:
     Estonia's PHP download address, which GDAL does not open as a .tif and which answers its errors as HTTP 206
-    with an HTML page. opr (the OPR layer's rule_of: a file's URL -> its survey's factor, method and survey): the
+    with an HTML page. opr (the OPR layer's rule_of: a file's URL -> its survey's factor, sampled methods and survey): the
     rule of USGS's OPR DEMs (compose_opr) in place of all of this, for tnm.OprBlocks only."""
     rewrites = True  # the cached tile is written by _write_tile: reencode / cache migrate may convert it
 

@@ -316,8 +316,12 @@ class ComposedBlocks(Versions):
 
     def _blocks(self, items: List[Dict], bounds: Dict[str, tuple], shape=None) -> List[Block]:
         """The blocks within bounds (per CRS: left, bottom, right, top), and under the shape
-        (in WGS84) if given, with the files over each, newest first; a file is over a block when its extent meets
-        the block's square grown by `reach` (0: the square itself)."""
+        (in WGS84) if given, with the files over each, newest first. Without `reach` (every layer but USGS's OPR
+        DEMs, byte for byte as before) a file is over a block when its extent meets the block's square inside the
+        bounds. With `reach` (tnm.OprBlocks: extents of any size and place, not on the block lattice) the bounds only
+        choose the blocks, and a block's files are all those whose extent meets its own square grown by `reach`, so
+        its files, key and year are the same whatever box chose it (a search's grid, a grid ending inside the block,
+        `cache update`'s inner half of the block: the code review's F1, 2026-11-27)."""
         size, reach = self.block_m, self.reach
         over: Dict[tuple, List[Dict]] = {}
         for item in items:
@@ -333,6 +337,22 @@ class ComposedBlocks(Versions):
             for i in range(math.floor(left / size), math.ceil(right / size)):
                 for j in range(math.floor(bottom / size), math.ceil(top / size)):
                     over.setdefault((item["crs"], i, j), []).append(item)
+        if reach:
+            chosen, over = set(over), {}
+            span: Dict[str, List[int]] = {}  # per CRS the chosen blocks' i and j range (a mosaic's extent is large)
+            for crs, i, j in chosen:
+                s = span.setdefault(crs, [i, i, j, j])
+                s[:] = [min(s[0], i), max(s[1], i), min(s[2], j), max(s[3], j)]
+            for item in items:
+                if item["crs"] not in span:
+                    continue
+                i0, i1, j0, j1 = span[item["crs"]]
+                e_left, e_bottom, e_right, e_top = item["extent"]
+                e_left, e_bottom, e_right, e_top = e_left - reach, e_bottom - reach, e_right + reach, e_top + reach
+                for i in range(max(math.floor(e_left / size), i0), min(math.ceil(e_right / size), i1 + 1)):
+                    for j in range(max(math.floor(e_bottom / size), j0), min(math.ceil(e_top / size), j1 + 1)):
+                        if (item["crs"], i, j) in chosen:
+                            over.setdefault((item["crs"], i, j), []).append(item)
         if shape is not None:
             import shapely
             from area import project
@@ -351,7 +371,17 @@ class ComposedBlocks(Versions):
         return blocks
 
     def query(self, index: CachedIndex, grid: Grid, cache_dir: str, update: Optional[str]) -> list:
-        items = self._items_of(index, cache_dir, index_tiles(grid), update)
+        tiles = index_tiles(grid)
+        if self.reach and grid.area_shape is None:
+            # A block reaches beyond the grid by up to a block and the reach: the index tiles of that ring too, so a
+            # file of a neighbouring tile that meets such a block is among its files, as cache update finds them
+            # (update_tile: the tiles of the block's own square grown by the reach)
+            grow = self.block_m + self.reach
+            left, bottom, right, top = grid.bounds
+            west, south, east, north = transform_bounds(grid.crs, "EPSG:4326", left - grow, bottom - grow,
+                                                        right + grow, top + grow)
+            tiles = sorted(set(tiles) | set(osm.tiles(west, south, east, north)))
+        items = self._items_of(index, cache_dir, tiles, update)
         bounds = {crs: transform_bounds(grid.crs, crs, *grid.bounds) for crs in {item["crs"] for item in items}}
         shape = None
         if grid.area_shape is not None:
@@ -458,9 +488,11 @@ class ComposedBlocks(Versions):
                 continue
             if not self._centred(block, lat, lon):
                 continue
-            west, south, east, north = self._block_wgs84(block)
-            s = block.size
-            inner = (block.i * s + s / 4, block.j * s + s / 4, (block.i + 1) * s - s / 4, (block.j + 1) * s - s / 4)
+            s, r = block.size, self.reach
+            # with reach (OPR) the index tiles of the block's square grown by it (_blocks: its files are those)
+            west, south, east, north = (self._block_wgs84(block) if not r else transform_bounds(
+                block.crs, "EPSG:4326", block.i * s - r, block.j * s - r, (block.i + 1) * s + r, (block.j + 1) * s + r))
+            inner =(block.i * s + s / 4, block.j * s + s / 4, (block.i + 1) * s - s / 4, (block.j + 1) * s - s / 4)
             now = [b for b in self._blocks(self._items(index, cache_dir, west, south, east, north), {block.crs: inner})
                    if (b.i, b.j) == (block.i, block.j)]
             if now and (now[0].key != block.key or now[0].year != block.year) \

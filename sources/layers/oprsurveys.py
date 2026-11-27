@@ -281,15 +281,6 @@ def ensure_wesm(cache_dir: str, top: str = OPR_TOP):
         raise IndexUnavailable("another process is fetching USGS's table of surveys (WESM)")
 
 
-def wesm_status(cache_dir: str, top: str = OPR_TOP) -> str:
-    """The table in one line (for `cache status`)."""
-    age = wesm_age_days(cache_dir, top)
-    if age == float("inf"):
-        return "none fetched yet"
-    return f"{len(table(cache_dir, top).rows):,} surveys, checked {age:.0f} days ago" + \
-        (": due" if age > WESM_MAX_AGE_DAYS else "")
-
-
 class Wesm:
     """The table's rows by work unit, and a file's survey by its URL: the row whose sourcedem_link (a folder of the
     bucket) holds the file, the longest of them (rows found through the project's folder, so a URL is matched
@@ -382,7 +373,8 @@ def survey_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str], refe
     path = record_path(cache_dir, row["workunit"], top)
 
     def current(record):
-        return record is not None and record.get("wesm") == fingerprint(row) and record.get("rule") == RULE
+        return (record is not None and record.get("wesm") == fingerprint(row) and record.get("rule") == RULE
+                and "headers" in record)  # records of before the headers were kept (fix round 1) are made again
     record = read_record(path)
     if current(record):
         return record
@@ -390,9 +382,41 @@ def survey_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str], refe
         record = read_record(path)
         if current(record):
             return record
-        record = make_record(cache_dir, row, urls, reference)
+        failed = _record_failed_recently(path)
+        if failed is not None:  # the code review's F5: a measurement that failed is not repeated for a day
+            raise RuntimeError(f"its measurement failed at {failed['at']:%Y-%m-%d %H:%M} UTC ({failed['error'][:150]});"
+                               f" tried again after {RECORD_FAILED_RETRY_DAYS:g} day")
+        try:
+            record = make_record(cache_dir, row, urls, reference)
+        except Exception as e:  # noqa: BLE001 (any failure: remembered, the survey left out this time)
+            _write_json(_failed_path(path), {"at": _now_utc().isoformat(timespec="seconds"),
+                                             "error": cache.clean_error(e)[:500]})
+            raise
         _write_json(path, record)
+        with contextlib.suppress(OSError):
+            os.remove(_failed_path(path))
     return record
+
+
+RECORD_FAILED_RETRY_DAYS = 1.0  # a survey whose measurement failed is not measured again within this (as the list's)
+
+
+def _failed_path(path: str) -> str:
+    """A record's failure beside it (<work unit>.failed.json: {"at", "error"}, as the bucket list's failed.json)."""
+    return path[:-len(".json")] + ".failed.json"
+
+
+def _record_failed_recently(path: str) -> Optional[Dict]:
+    found = _read_json(_failed_path(path))
+    try:
+        at = datetime.fromisoformat(found["at"]) if found else None
+    except (KeyError, TypeError, ValueError):
+        return None
+    if at is None or at.tzinfo is None:
+        return None
+    if 0 <= (_now_utc() - at).total_seconds() < RECORD_FAILED_RETRY_DAYS * 86400:
+        return {"at": at, "error": str(found.get("error", ""))}
+    return None
 
 
 def readable(record: Optional[Dict]) -> bool:
@@ -411,10 +435,26 @@ def method_of(pixel_m: float, same_crs: bool, on_metres: bool) -> Optional[str]:
     return "cubic"
 
 
-def method_for(record: Dict, crs: str) -> Optional[str]:
-    """The method a readable survey's files take onto blocks in crs (a UTM zone), from its record's sampled files."""
-    same = bool(record.get("crs")) and _same_crs(rio.crs.CRS.from_wkt(record["crs"]), crs)
-    return method_of(record["pixel_m"], same, bool(record.get("on_metres")))
+def units_of(record: Dict) -> Tuple[float, ...]:
+    """The linear units (metres per unit) of the horizontal CRSs of a survey's sampled files: the reader leaves out a
+    file in another one (windows._opr_file), a heuristic guard of the survey's one height factor (a survey mixing a
+    mosaic in metres with tiles in feet: gate 0 met one; the code review's S2). A survey in feet horizontally with
+    heights in metres, or the reverse, is told by its windows, not by this."""
+    return tuple(sorted({h["unit"] for h in record.get("headers") or () if h.get("unit")}))
+
+
+def methods_for(record: Dict, crs: str) -> Tuple[str, ...]:
+    """The methods a readable survey's sampled headers take onto blocks in crs (a UTM zone), sorted: each sampled
+    file's own (its pixel, its CRS compared with the zone's by _same_crs, never as text, whether it lies on whole
+    metres). The reader still takes every file's method from its own header (windows.compose_opr); these go into
+    the blocks' key (the token of tnm.opr_items)."""
+    found = set()
+    for h in record.get("headers") or ():
+        same = bool(h.get("crs")) and _same_crs(rio.crs.CRS.from_wkt(h["crs"]), crs)
+        method = method_of(h["pixel_m"], same, bool(h.get("on_metres")))
+        if method:
+            found.add(method)
+    return tuple(sorted(found))
 
 
 def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
@@ -435,7 +475,12 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
     urls = sorted(urls, key=lambda u: u.rsplit("/", 1)[-1])
     picks = _spread(len(urls), UNIT_WINDOWS)
     files: Dict[str, Dict] = {}
+    import pyproj
     failures = (requests.RequestException, RuntimeError, rio.errors.RasterioError, net.Unreachable)
+    # Errors that come back the same every time (a CRS PROJ cannot transform: rasterio's CRSError is a ValueError,
+    # pyproj's a RuntimeError): a window or a file "not read" with the reason, never a failed request (the code
+    # review's F5: such a survey was measured again at every answer read)
+    deterministic = (rio.errors.CRSError, ValueError, pyproj.exceptions.ProjError)
     failed: List[str] = []  # requests that failed: a record made without them is not written (raised below)
     with _Files(cache_dir) as opened:
         # the headers of every sampled file (the pixel and the CRS that count are those of all of them), then the
@@ -445,6 +490,8 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
                 files[url] = _file_facts(opened, url)
             except ranges.Missing:
                 files[url] = {"error": "not there (404)"}
+            except deterministic as e:
+                files[url] = {"error": f"its CRS cannot be used ({cache.clean_error(e)[:150]})"}
             except failures as e:
                 files[url] = {"error": cache.clean_error(e)[:200]}
                 failed.append(files[url]["error"])
@@ -460,6 +507,9 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
                 if nth >= len(windows[url]):
                     continue
                 verdict = _verdict(opened, url, windows[url][nth], reference)
+            except deterministic as e:
+                verdict = {"file": url.rsplit("/", 1)[-1], "verdict": "not read",
+                           "error": f"its CRS cannot be used ({cache.clean_error(e)[:150]})", "lasting": True}
             except failures as e:
                 verdict = {"file": url.rsplit("/", 1)[-1], "verdict": "not read", "error": cache.clean_error(e)[:200]}
                 failed.append(verdict["error"])
@@ -483,11 +533,17 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
         return record
     record["pixel_m"] = max(f["pixel_m"] for f in good)
     record["crs"] = good[0]["crs"]
-    record["on_metres"] = all(f["on_metres"] and f["crs"] == good[0]["crs"] for f in good)
-    record["headers_agree"] = len({(round(f["pixel_m"], 6), f["crs"]) for f in good}) == 1
+    # each sampled header's own facts: the methods its survey's files take onto a zone's blocks (methods_for) and
+    # the linear unit of its horizontal CRS (units_of: the reader's guard of the survey's one factor)
+    record["headers"] = [{"file": u.rsplit("/", 1)[-1], "pixel_m": f["pixel_m"], "crs": f["crs"],
+                          "on_metres": f["on_metres"], "unit": f["unit"]} for u, f in files.items()
+                         if not f.get("error")]
+    record["on_metres"] = all(f["on_metres"] for f in good)
     if decided is None:
         record["unit"] = "undecided"
-        record["reason"] = "its height unit could not be told"
+        lasting = [w["error"] for w in record["windows"] if w.get("lasting")]
+        record["reason"] = (f"its height unit could not be told ({lasting[0]})" if lasting
+                            else "its height unit could not be told")
         return record
     if decided["verdict"] == "metre":
         record["unit"], record["factor"] = "metre", 1.0
@@ -553,8 +609,9 @@ def _read_part(opened: _Files, entry, window: Window, out_shape=None) -> np.ndar
 
 def pixel_of(crs, transform) -> Optional[float]:
     """A file's pixel in metres: its pixel in the CRS's unit times that unit in metres (US survey foot and foot both
-    occur); None for a geographic or missing CRS."""
-    if crs is None or not crs.is_projected:
+    occur); None for a geographic or missing CRS and for a geotransform with rotation terms (its pixel is not
+    abs(a): the code review's F8)."""
+    if crs is None or not crs.is_projected or transform.b or transform.d:
         return None
     return abs(transform.a) * crs.linear_units_factor[1]
 
@@ -582,7 +639,7 @@ CUT_MARGIN = 64 * 1024   # a classic TIFF this close to CLASSIC_LIMIT may have b
 
 
 def cut_at_4gb(entry) -> bool:
-    """Whether a file was cut at 4 GB: a classic TIFF within CUT_MARGIN of CLASSIC_LIMIT bytes whose last
+    """Whether a file was cut at 4 GB: a classic TIFF of at least CLASSIC_LIMIT - CUT_MARGIN bytes whose last
     full-resolution tile has no offset (the writer stopped there; GDAL reads such tiles as nodata without an error,
     so the blocks there would be "missing" without a word). Gate B-1a: 15 of the 357 surveys have a file of
     4,294,96x,xxx bytes; MI_MuskegonCo_2013's tiles have offsets down to about the middle of the image, none after."""
@@ -601,6 +658,8 @@ def _file_facts(opened: _Files, url: str) -> Dict:
     file cut at 4 GB (cut_at_4gb)."""
     entry = opened.get(url)
     src = entry[0]
+    if src.transform.b or src.transform.d:
+        return {"error": "its geotransform is rotated"}
     p = pixel_of(src.crs, src.transform)
     if p is None:
         return {"error": "no projected CRS"}
@@ -609,7 +668,8 @@ def _file_facts(opened: _Files, url: str) -> Dict:
     t = src.transform
     on_metres = (abs(p - 1.0) <= 1e-6 and abs(t.c - round(t.c)) < 0.01 and abs(t.f - round(t.f)) < 0.01
                  and src.crs.linear_units_factor[1] == 1.0)
-    return {"pixel_m": p, "crs": _horizontal(src.crs).to_wkt(), "on_metres": on_metres, "foot": _foot_of(src.crs)}
+    return {"pixel_m": p, "crs": _horizontal(src.crs).to_wkt(), "on_metres": on_metres, "foot": _foot_of(src.crs),
+            "unit": src.crs.linear_units_factor[1]}
 
 
 OVERVIEW_MAX_PX = 1024  # the largest smallest overview read for the highest ground (a side); else fixed windows only
