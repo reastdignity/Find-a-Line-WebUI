@@ -373,10 +373,19 @@ def test_click_on_a_copy_of_the_world(site):
         marker = page.evaluate("() => { const p = window.FINDALINE_PLACE.marker.getLatLng(); return [p.lat, p.lng]; }")
         page.wait_for_function("() => ESTIMATES.some((e) => e.params && e.params.lon !== undefined)", timeout=WAIT)
         asked = page.evaluate("() => ESTIMATES.filter((e) => e.params && e.params.lon !== undefined).map((e) => e.params.lon)")
+        # a click fired with a plain {lat, lng}, as the tests and tools fire it (POINT_JS, ui_walks' MAP_CLICK)
+        page.evaluate("() => window.FINDALINE_PLACE.map.fire('click', {latlng: {lat: 20, lng: 200}})")
+        page.wait_for_function("() => window.FINDALINE_PLACE.marker.getLatLng().lat === 20", timeout=WAIT)
+        fired = page.evaluate("() => { const p = window.FINDALINE_PLACE.marker.getLatLng(); return [p.lat, p.lng]; }")
+        # one within ±180 stays exact (Leaflet's wrap() would add a float's noise to the request's centre)
+        page.evaluate("() => window.FINDALINE_PLACE.map.fire('click', {latlng: {lat: 50.1559508, lng: 19.7562722}})")
+        page.wait_for_function("() => window.FINDALINE_PLACE.marker.getLatLng().lat === 50.1559508", timeout=WAIT)
+        exact = page.evaluate("() => { const p = window.FINDALINE_PLACE.marker.getLatLng(); return [p.lat, p.lng]; }")
         errors = page.errors
     finally:
         ctx.close()
     assert target[2] > 180, target  # the click lay on a copy
     assert -180 <= marker[1] < 180 and abs(marker[1] - (target[2] - 360)) < 0.5, (marker, target)
+    assert fired == [20, -160] and exact == [50.1559508, 19.7562722], (fired, exact)
     assert asked and all(-180 <= lon < 180 for lon in asked), asked
     assert errors == [], errors

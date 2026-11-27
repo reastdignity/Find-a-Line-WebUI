@@ -793,7 +793,7 @@ def test_pass_context():
     context = ui_shots.pass_context(browser, pw, "desktop", "dark", bypass_csp=True)
     assert context.options == {**ui_shots.DESKTOP, "color_scheme": "dark", "ignore_https_errors": True,
                                "permissions": ["accelerometer", "gyroscope", "magnetometer"], "bypass_csp": True}
-    assert context.scripts == [ui_shots.CONTEXT_SCRIPT.format(theme='"dark"'), start_view.SCRIPT]
+    assert context.scripts == [ui_shots.CONTEXT_SCRIPT.format(theme='"dark"') + start_view.SCRIPT]
     assert "localStorage.setItem('findaline-theme', \"dark\")" in context.scripts[0]
     context = ui_shots.pass_context(pw.webkit.launch(), pw, "iphone", "light")
     assert context.options == {"viewport": {"width": 390, "height": 664}, "color_scheme": "light",

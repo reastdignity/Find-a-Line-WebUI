@@ -12,8 +12,8 @@
 // the browser's time zone at zoom 6, else the whole world at zoom 2. Every place map keeps its view on every `moveend`
 // (the new search, Edit & run again, Search a cell, the OSM page, the highline layer), a programmatic move too (an
 // edit's fit, the layer fitting its country); the layer then sets its own first view in its effect, as before. At a
-// low zoom the world repeats: a click on a copy gives a longitude beyond ±180, so the point's click takes the latlng
-// wrapped (`wrap()`).
+// low zoom the world repeats: a click on a copy gives a longitude beyond ±180, so the point's click takes it wrapped
+// (startView.ts `wrapLon`).
 
 import "@geoman-io/leaflet-geoman-free";
 import "@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css";
@@ -26,7 +26,7 @@ import { Layers } from "../layersControl";
 import { keepScaleAboveAttribution } from "../result/view/corners";
 import { ICONS } from "../ui/icons";
 import { CoverageLayer } from "./coverageLayer";
-import { firstView, keepView } from "./startView";
+import { firstView, keepView, wrapLon } from "./startView";
 import "../result/view/mapbar.css";  // the controls' look, shared with the result view's map
 
 export type Mode = "point" | "draw" | "file" | "preset";
@@ -134,8 +134,9 @@ export class PlaceMap {
     this.map.on("click", (e: L.LeafletMouseEvent) => {
       if (closing) { closing = false; return; }
       if (this.mode !== "point" || this.hidden) return;
-      const at = e.latlng.wrap();  // a click on a copy of the world: its longitude within ±180
-      this.onPoint(at.lat, at.lng);
+      // a click on a copy of the world: its longitude within ±180 (wrapLon leaves one already there exact, where
+      // Leaflet's wrap() adds a float's noise to every longitude; a fired click may carry a plain {lat, lng})
+      this.onPoint(e.latlng.lat, wrapLon(e.latlng.lng));
     });
   }
 

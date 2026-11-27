@@ -1952,8 +1952,7 @@ def pass_context(browser, pw, device: str, theme: str, **extra):
     sensors = ["accelerometer", "gyroscope", "magnetometer"] if engine == "chromium" else []
     context = browser.new_context(**options, color_scheme=theme, ignore_https_errors=True, permissions=sensors,
                                   **extra)
-    context.add_init_script(CONTEXT_SCRIPT.format(theme=json.dumps(theme)))
-    context.add_init_script(start_view.SCRIPT)
+    context.add_init_script(CONTEXT_SCRIPT.format(theme=json.dumps(theme)) + start_view.SCRIPT)  # one script
     return context
 
 
