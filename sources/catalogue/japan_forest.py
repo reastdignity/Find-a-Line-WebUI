@@ -225,7 +225,7 @@ KS_CREDIT = rf_credit("Forestry Agency DEM 0.5 m, Kitaise forest planning area (
                       "三重県（北伊勢森林計画区）DEM", KS_RECORD)
 # bytes_per_tile: a block of 500 m reads the 2-3 x 2-3 tiles under it (256 m each): 5.5 MB for the 9 tiles of a full
 # block of 06NE4 read alone (2026-11-27); range by range (serial) a tile shared with the block beside is read once:
-# R99's cold search read 16 blocks, 81 distinct tiles of 37.1 MB by 06NE4's header (2.3 MB a block, the mountains'
+# R100's cold search read 16 blocks, 81 distinct tiles of 37.1 MB by 06NE4's header (2.3 MB a block, the mountains'
 # full blocks); over the whole record 4.95 GB for the 3 563 blocks that meet a tile with data (1.4 MB)
 KS_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Kitaise (terrain)", f"mie/kitaise-dem/{RF_EDITION}", ("kitaise",),
                   KS_ZONE, KS_YEARS, bytes_per_tile=2.3e6, credit=KS_CREDIT)
@@ -252,7 +252,7 @@ SOURCES: List[Source] = [
         nmt=KS_DTM, countries=("jp",), regions=("jp-24",), crs=KS_CRS, credits=(KS_CREDIT,),
         listing=ReadmeRow("Mie (JP), the Kitaise forests", "Forestry Agency DEM 0.5 m, Kitaise (2013-2023)", "–",
                           "–"),
-        offline=KS_BOXES, sample=(35.0217, 136.4281),  # Gozaisho, the Fujiuchi wall (R99)
+        offline=KS_BOXES, sample=(35.0217, 136.4281),  # Gozaisho, the Fujiuchi wall (R100)
         # Where no tile with data lies within 2 km of the centre (the Ise plain, Yokkaichi, Tsu's centre, the south
         # of Mie), --source auto takes europe
         instead_without_data="europe",

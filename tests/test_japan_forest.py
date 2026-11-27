@@ -106,7 +106,7 @@ def _serve_pieces(http_server, path, pieces, size):
 # --- the quarters ----------------------------------------------------------------------------------------------------
 def test_quarter_code_and_box_against_the_files_tie_point():
     """A point's quarter and a quarter's box both ways: 06NE4 (zone VI) is x 20 000-40 000, y -120 000..-105 000, the
-    recorded file's own tie point its north-west corner (with the file's float noise); Gozaisho (R99) lies in it; the
+    recorded file's own tie point its north-west corner (with the file's float noise); Gozaisho (R100) lies in it; the
     four quarters of sheet NE in their order (1 north-west .. 4 south-east)."""
     assert jf.rf_box("06NE4") == (6, 20_000, -120_000, 40_000, -105_000)
     head, _ = _head()
@@ -194,7 +194,7 @@ def test_files_of_a_block():
 
 
 def test_tiles_are_the_blocks_with_data():
-    """The tiles over a grid are the blocks with a file holding data there: every block of a grid over R99's place,
+    """The tiles over a grid are the blocks with a file holding data there: every block of a grid over R100's place,
     none in Tsu's centre (in the quarter 06OF3, which has no file)."""
     tiling = jf.KS_DTM.index
     assert tiling.tiles(make_grid((39_001, -108_999, 39_999, -108_001), 1.0, jf.KS_CRS)) == [
@@ -203,7 +203,7 @@ def test_tiles_are_the_blocks_with_data():
 
 
 def test_has_data_near_from_the_masks(monkeypatch, tmp_path):
-    """Within 2 km of a tile with data (the masks; no request): inside the data (R99), on its edge and 1 km outside it
+    """Within 2 km of a tile with data (the masks; no request): inside the data (R100), on its edge and 1 km outside it
     (east of the Suzuka range at 35.03 N, where the data end at 136.560 E), not 5 km outside (Yokkaichi's plain) nor in
     Tsu's centre; --source auto in jp-24 takes mie, else europe."""
     def no_request(*args, **kwargs):
