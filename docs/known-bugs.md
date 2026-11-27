@@ -508,7 +508,10 @@ had replaced the survey of 2022 (re-baselined on the survey of 2026).
   outage, on 2026-11-23), and the real cache holds none of its blocks (its one pass was on a scratch cache). It runs
   again when Het Waterschapshuis frees the address (a mail asks; the user's decision of 2026-11-23: wait for the
   answer) or its 12 blocks are fetched through another network. The islands' files are read through our own ranges
-  since 2026-11-24 (one connection, 54 requests a minute): that path has not met the real host yet.
+  since 2026-11-24 (one connection, 54 requests a minute): that path has not met the real host yet. Since
+  2026-11-26 it runs by name only and is in no set (`"by_name": true`, `"sets": []` in `tests/regression.json`; its
+  sets were `sources` and `nl`): "never ask that host from this network" was a rule for sessions only, and one
+  `--all` run of that day asked it once (refused). When the block is lifted the flag goes and the sets come back.
 - **R17 (the Malta extract against Overpass) has not completed since 2026-11-14.** Overpass answered 502 or 504 to
   nearly every try (55 skips of 68 runs seen in November). Its differences of 2026-10-27 and 2026-11-01 were OSM
   edits made after the extract; the three since the extract's update of 2026-11-07 were never traced to features.
@@ -819,7 +822,9 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   `test_access_view.py::test_legend_lists_the_three_marks`, `test_shell_c_flows.py::test_shell_c_intros`,
   `test_keyboard_app.py::test_place_map_coverage_legend` (line volume's round 7: its 30 s wait for the search panel
   timed out once in a full run while another full run shared the PC, 2026-11-25; 3 of 3 alone on the branch and on
-  its base). Run them alone before calling a failure a regression.
+  its base), `test_view3d_touch.py::test_view3d_touch_targets` (line volume's round 7: its 120 s wait for the 3D
+  page's first frame ran out once in a full run, 2026-11-25; 3 of 3 alone; the 3D page unchanged by the round). Run
+  them alone before calling a failure a regression.
 - `test_view_gaps.py::test_no_page_zoom_outside_the_map`'s double-tap step tests nothing in Chromium (its pinch step
   does).
 - `test_store_share.py` (and `test_thumb_store.py`) still check that `runs.js` is asked at most once by the browser's
@@ -831,7 +836,7 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
 ## Line volume, round 7: known and left (2026-11-25)
 
 Found in round 7's reviews and checks (renaming a run, the size on Home, the screenshot states of the filters,
-`linestore.read` of chosen columns); none fixed. The user's answers of 2026-11-25 are quoted.
+`linestore.read` of chosen columns, the home-screen app); none fixed. The user's answers of 2026-11-25 are quoted.
 
 **Renaming a run** (the public site only)
 - **The result view's header at tablet widths** (the user's answer 6: "Known bug, design later"; a header layout for
@@ -910,10 +915,23 @@ each a roadmap line in docs/roadmap.md, "Line volume round 7: open")
   it: the storage starts empty and no page before the state sets a filter). `c-view-report` once showed a "Failed to
   fetch" banner over its picture in a whole pass and none when shot alone (2026-11-24; it runs before the new states).
 
-**The coverage page** (seen in round 7's checks)
+**The home-screen app and the bars** (B8; the installed app on a real iPhone is the user's check: on the LAN on
+2026-11-26, signing in and Rename after a deploy)
+- **CI has no Playwright**: the browser tests of the home-screen app (`tests/test_home_screen.py`: the fresh drawing
+  of the icons, the installability in Chromium, a `map.html` from disk) and of the bars (`tests/test_theme_bars.py`
+  but its Node unit) skip there and run on a developer's PC only.
+- **On an iPhone the installed app's status bar takes the chosen theme only at the app's start** (iOS 18, the user's
+  check of 2026-11-26): it shows the ground of the theme chosen in the app when the app starts; a change in Account
+  shows after the app is closed and opened again. Three other ways of colouring it were tried (a fresh theme-color
+  line, the page's own background, both: tag `history/bars-variants`), all alike. Safari's tab and Android not tried.
+  DESIGN.md row 137.
 - **The coverage page differs by one pixel column** at the right edge when the system's theme is crossed with the
   chosen one (its `body`'s background follows the system, `coverage/page/page.css`, while `.ui.cov` follows the
   chosen theme). Older than the round.
+- **Until the bundle runs, the bars show the system's ground**: on the coverage page one paint came before its script
+  in 3 of 7 tries (only the body, in the system's colours; the worker's count, not re-run,
+  `local/line-volume-7-2026-11-23/TH/report.md`); nothing can set the lines earlier without an inline script or a
+  server change.
 
 ## The UI measuring tools: known and left (2026-11-17)
 
@@ -1401,3 +1419,24 @@ to 136; `tests/test_view_kit.py`). Left:
   "the text's 13 px", and `--ink` would take the grey away as well.
 - **The access help cut in a phone's `.v-over`** (37 px at rest) and the map's switch after the credits in the Tab
   order: left by the user (T3, T2).
+
+## Share links' 3D view and profiles: known and left (2026-11-26)
+
+The task "share links get the 3D view and every line's profile" (the roadmap's decision of 2026-11-26) left these,
+by the user's answers or as named:
+- **A link's waiting tasks have no cap** (the user's D5, asked again after the code review): each waiting request
+  polls `jobs.sqlite` ten times a second for up to `QUICK_WAIT_MAX`. Several links or addresses at their rates while
+  the lane is busy could keep hundreds of waits, about 5 000 reads a second (the reviewer's estimate, read from the
+  code, not run). The F5 alert (the oldest quick task over 30 s) can fire for a link's task held behind users'.
+- **The wait after a 429 lives in the page's memory** (`sharelink.ts` `Backoff`): a reload, or a move between the 2D
+  and 3D pages, sends one request before `Retry-After`, and its refusal counts toward fail2ban's 100 in 10 minutes.
+  The text's `{{wait}}` is the server's at the 429 and does not count down.
+- **Not tried**:
+  - Esri's imagery and the ring on a link's 3D page (the tests have no key);
+  - a real iPhone (after the VPS update);
+  - the quick lane's seconds on the VPS (measured on the dev PC only);
+  - a scripted visit's requests (estimated from the code).
+- **Screenshots**: on the iPhone profile (Playwright's WebKit), the link's 3D pictures "Anchors moved" and the reach
+  limit show a blank stage with their texts in sight, as the 3D view's "Only valid lines" entry above.
+- **Unsettled**: whether a spot's first-shown line is always its representative, with a saved profile. The
+  measurement read so, the plan said often not. A profile on demand covers either case.

@@ -10,7 +10,7 @@
 // (runs.MAP_HTML, which a rename rewrites; the store's head keeps the name of the saving).
 //
 // The disk notice (store wave 4: docs/line-volume/spec-store.md 1.2): a map.html written since then carries it
-// (mapping.MAP_HTML, the element NOTICE after this bundle's script). Over http(s) the page is marked served by the
+// (runs.MAP_HTML, the element NOTICE after this bundle's script). Over http(s) the page is marked served by the
 // bundle's first module (./served, before any other import runs), before the notice is parsed, and notice.css hides
 // it under that mark (viewer.css is loaded in the head), so no frame shows it; it is removed once the page is parsed.
 // From disk (file://) no run loads (store wave 4's item 5): the bundle waits for the parse and leaves the
@@ -31,8 +31,11 @@ import { RunLoading } from "../result/view/RunLoading";
 import { Button, DESKTOP, Screen, useMedia } from "../ui/components";
 import { storedTheme } from "../ui/choice";
 import type { Line, RunData } from "../types";
+import { themeBars } from "../ui/bars";
+import { lineHash, shareToken } from "../sharelink";
+import { view3dLink } from "../view3d/page";
 
-const hashOf = (_runId: string, line: string | null) => line ? "#line=" + encodeURIComponent(line) : "";
+const hashOf = (_runId: string, line: string | null) => lineHash(line);
 const here = () => location.href.replace(/#.*$/, "");
 
 /** "Copy link": this map with the line, or the map of the other run the line is from. */
@@ -43,6 +46,10 @@ function linkOf(model: ResultModel, l: Line): string {
 
 /** A share link's page (/s/<token>/map.html): its visitor has no app to go back to. */
 const shared = () => location.pathname.startsWith("/s/");
+
+/** A line's 3D view: on a share link's page only, the link's own (view3d#run=…&line=…, relative: /s/<token>/view3d,
+ *  which asks with the link's token); the owner's /runs/<id>/map.html and a map from disk have none. */
+const view3dOf = shareToken() !== null ? view3dLink("view3d") : undefined;
 
 /** The way back: the app on its server, none on a share link. */
 function backOf(runId: string): BackAction | undefined {
@@ -73,7 +80,7 @@ function RunMap({data}: {data: RunData}) {
   const show = others ? undefined : (["measure", "share", "download"] as const).slice();
   return <Screen theme={storedTheme()}>
     <ResultColumns data={data} runId={data.run.id} line={route.line} nav={route.nav} wide={wide} back={backOf(data.run.id)}
-                   hashOf={hashOf} linkOf={linkOf} base="../" folder="" show={show} />
+                   hashOf={hashOf} linkOf={linkOf} view3dOf={view3dOf} base="../" folder="" show={show} />
   </Screen>;
 }
 
@@ -105,12 +112,12 @@ function LoadedMap() {
   </Screen>;
 }
 
-/** mapping.DISK_NOTICE: the id of the disk notice in a run's map.html. */
+/** runs.DISK_NOTICE: the id of the disk notice in a run's map.html. */
 export const NOTICE = "disk-notice";
 
-/** The disk notice of a map.html written before store wave 4 (it has none): mapping.MAP_HTML's markup, the run's id
+/** The disk notice of a map.html written before store wave 4 (it has none): runs.MAP_HTML's markup, the run's id
  *  from the page's folder, its name from the list of runs (../runs.js) when it names the run, else from the page's
- *  title (mapping: "<name> - Find-a-Line"), the sentence from the catalogue. */
+ *  title (runs.map_page: "<name> - Find-a-Line"), the sentence from the catalogue. */
 function diskNotice(): HTMLElement {
   const parts = location.pathname.split("/"), id = decodeURIComponent(parts[parts.length - 2] || "");
   const name = (window.FINDALINE_RUNS || []).find((r) => r.id === id)?.name ?? titleName() ?? document.title;
@@ -141,6 +148,7 @@ function start() {
   }
   const shown = notice ?? diskNotice(), theme = storedTheme();
   if (theme !== "auto") shown.dataset.theme = theme;
+  themeBars(theme);
 }
 
 if (served) render(<LoadedMap />, document.getElementById("map")!);

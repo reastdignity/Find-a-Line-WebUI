@@ -21,6 +21,7 @@ Planned features and the decisions already made for them. Nothing here is implem
 | Accounts (stage 4) | OAuth with GitHub, Google and Microsoft (personal accounts: the `consumers` tenant, since 2026-11-01) through Authlib (not MSAL: synchronous, its own state and token cache, Microsoft only); a new account is `pending` until an admin approves it. An admin can lift the limits of a user (`users.unlimited`) without making them admin. |
 | Storage (stage 4) | SQLite (WAL) and the local disk on one machine; no Postgres, Redis or object storage (only with a second machine; since 2026-11-15 a second machine, the home server, serves static data only: the project's data server, below). Schema versions with `PRAGMA user_version`; whether a change gets an automatic migration is decided per change. |
 | Runs in public (stage 4) | Private to their owner, shared by an unguessable link (renewable, revocable); an admin can mark a run as a public demo. |
+| What a share link opens (2026-11-26) | A share link's visitor, with no account, gets what a signed-in user's map gives, apart from saving. It computes the profile of any line of the run and uses Measure. It opens the 3D view with all of its tools; Esri and the ring are as for users. The token goes in the header `X-Findaline-Share`. Each link has its own rates, keyed by its run; the defaults are the users' values. The quick lane takes users' tasks first, and a link's waiting tasks have no cap: the polling cost under abuse is accepted, asked twice. The Share panel and the privacy page are unchanged. This reverses "not share links" of 2026-11-01 (3d-view.md). Demo runs' anonymous visitors and the owner's map.html get nothing new. |
 | Orthophoto in public (stage 4) | Ordinary users get a cache limited per job; above the limit the map loads the orthophoto online. |
 | Own code or library (stage 4) | Popular, maintained libraries first (table under "Stage 4"); the job queue and the Nominatim cache stay our own. |
 | Own copies of data: the project's data server (2026-11-15, built 2026-11-16) | The tiles of the sources kept as own copies (Slovakia, Madeira and its islets, Valle d'Aosta) are served over HTTPS by a data server of the project on the user's home server behind its SWAG (`https://mirror.findaline.lukawski.org`, `deploy/mirror/`), to every installation, anonymous, within limits per address, and to the public site's worker, which keeps no local copy (U4); published from the PC with rclone over SFTP (`tools/mirror_publish.py`). Reverses "a public Hugging Face dataset only, no copy on the user's NAS (no maintenance, no load on the home uplink)" of 2026-10-25: the upkeep (the monthly item of docs/deployment.md, section 17) and the uplink's load (the limits, the user's U19 and U21) are accepted. The public site stays on a VPS that runs nothing else; the data server is not on it. [mirror-hosting/spec.md](mirror-hosting/spec.md). |
@@ -206,6 +207,11 @@ Rules for every step:
    - The search from the command line becomes a tool for the maintainer and the tests: README and
      setup-for-regular-folk.md document the web app only, which saves more in docs than in code.
    - Check: the full regression set keeps every checksum (no flag that changes results is touched).
+6. **Step 1's label array of the whole grid** (added by the user, 2026-11-24; a task of its own, the next one
+   after the access grid's). A tiled search's step 1 holds 4 to 5 B per pixel of its whole grid in memory, which no
+   check counts: it passes a compute slot of the public site at a grid of about 31 to 34 km a side at 1 m. What was
+   measured, why it matters and the candidates: *Step 1's label array of the whole grid*, below the access grid's
+   entry.
 
 ## Line volume: too many lines (2026-11-10 to 2026-11-14, branch `line-volume`)
 
@@ -282,10 +288,10 @@ how a result is organised), built the low-effort part and specified the rest.
   on Home's card ("Size on Home only") and the loading line counted in 10^6 bytes; 2e measured and dropped ("Drop the
   ranges"); with them the extras A3 (`tools/ui_shots.py` states of the filter editor and More filters), A4
   (`linestore.read` of chosen columns), A6 (a way back from a run that cannot load), A7 (Compare's causes and its
-  list) and A8 (`--html` removed);
+  list), A8 (`--html` removed) and B8 (the site on a phone's home screen, its bars by the theme chosen in the app);
   the readers handed a run read its run.json through `runs.read_meta` too (the user's "d" of 2026-11-24; a squash of
   its own, `run-readers-wait`), as the rename's own read does. What it
-  decided: [spec.md](line-volume/spec.md) section 6.9; the looks: docs/DESIGN.md rows 22, 81, 98, 100, 108 and
+  decided: [spec.md](line-volume/spec.md) section 6.9; the looks: docs/DESIGN.md rows 22, 81, 98, 100, 108, 137 and
   R9; left: docs/known-bugs.md ("Line volume, round 7") and the list below. None of the specification's steps is open.
 
 ### Line volume round 6: open (2026-11-22)
@@ -302,9 +308,10 @@ From the gates and reviews of round 6, each with its source (the user's answers 
   are four toggle buttons and four Tab stops; `ui/radios.ts` (`radioKeys`, `radioStop`) would make them one stop with
   arrows (DESIGN.md row 82), the buttons `role=radio` with `aria-checked` (`test_shell_c_view_map.py` reads
   `aria-pressed` and changes with it).
-- **"Add to home screen" as a web app** (the user's 8 a at gate 2: a separate small task after the switch): a
-  manifest, icons, a standalone display and portrait orientation, so a phone gives the page the address bar's and the
-  navigation buttons' room.
+- *Done in line volume's round 7 (B8, DESIGN.md row 137).* **"Add to home screen" as a web app** (the user's 8 a at
+  gate 2: a separate small task after the switch): a manifest, icons, a standalone display and portrait orientation,
+  so a phone gives the page the address bar's and the navigation buttons' room. Portrait was dropped by the user on
+  2026-11-26 ("Drop the lock"): the installed app turns sideways as a browser tab does.
 - **"Top level" per spot as a possible search filter** (the user, 2026-11-22: "Ok add it to road map as a possible
   search filter"): today's flag (K-17) is decided per 8 m cell, so lines of one face about 30 m apart in height can all
   be top level when their anchors fall in other cells (the Gozo coast's re-run of 2026-11-22, spot 1858: the highest
@@ -370,6 +377,15 @@ started.
   "Line volume, round 7"): mark the pressed main chip while its editor is open (as More filters' chip turns `u-on`);
   draw a range's empty track inside the editor's grey box; open the editor in sight at a phone's half height (raise
   the sheet, or scroll the editor in). Each a design look first.
+- **Telling a person that the site can be added to a phone's home screen** (round 7's point 24: nothing on the site
+  says so; an iPhone offers it only in its Share menu): a short how-to on the Account page would need its texts
+  approved and a mock-up.
+- **What the home-screen icon opens**: the manifest's start is "/", so an icon added from a run's `map.html` or from
+  a share link opens "/" (Home for a signed-in user, else the sign-in page), not the run. Whether a share link's visitor
+  should get the run: the user's.
+- **The browser's own install offer**: Chrome and Edge offer to install the site by themselves (an icon in the
+  desktop's address bar, "Install app" in Android's menu, possibly a bar at the bottom of a phone's screen after some
+  use); a `beforeinstallprompt` handler in the bundle would hold it back, not on the server's pages. The user's.
 - **A share link's "too large" page has no next step** (round 7's A6 kept it: Back is not offered to a share link's
   visitor, and "Try again" cannot help).
 - **"Update Find-a-Line to open it." shows on the public site too** (a store of a newer format), where the visitor
@@ -414,27 +430,90 @@ texts), and one was not a defect. With step 3c, beside today's features and the 
   "Line volume, round 6". They have states since round 7 (`c-view-editor`, `c-view-more`, `c-view-more-end`), with
   the same qualifier as the list above.*
 
-### An access grid that needs less memory (the user, 2026-11-16)
-The access mark's grid covers the search's whole grid. In blocks it needs about 12 B per pixel of the whole grid and
-50 B per pixel of a block's window (docs/performance.md, "The access grid's memory"); a search whose memory cannot
-hold even the smallest blocks runs without the mark. On the public site that starts where the box around the area
-is larger than about 19 × 19 km at 1 m data, about 40 km at 2 m (computed from the limits). The user, on that case:
-"add to roadmap for better algorith with lower memory cost". Candidates from the build, none started; each must give
-the same answers at every pixel (the six private cases and the Gozo coast):
-- **Where the 12 B go** (the Gozo coast at 2 m, measured 9.5): about 4 B the int32 labels of each regions pass; about
-  1 B each the water, open-ground and smoothed-open-ground masks and the region mask; 4 B the gathered heights of the
-  largest flat region on float heights; about 170 MB of strip temporaries, fixed.
-- **Labels by strips** (effort high): a union-find over strips in place of `ndimage.label` on the whole grid drops
-  the 4 B of labels. Measure the grid-wide peak.
-- **Exact percentiles without gathered heights** (medium): a radix select over the float32 bit patterns per region,
-  two counting passes, no stored heights; saves the 4 B of the largest region. Measure the peak and the seconds on
-  the Gozo coast at 2 m.
-- **Skip blocks without an anchor** (medium): the grid is read only at anchors, so boxes of mostly sea or flat land
-  need far fewer windows; saves time and the windows' peak. Measure the share of skipped blocks on the Gozo coast
-  and on Bełchatów.
-- **A smaller walk** (high): float32 or quantised distances in the walk cut 8 B of a window's 50.
-- **One-pass gather** (low to medium): each region's first and last strip recorded during the bounds pass, gathered
-  in one pass and freed when the pass leaves it. Cuts time on fragmented lowland, not memory.
+### An access grid that needs less memory (the user, 2026-11-16; closed 2026-11-26)
+The user, on a search too wide for the mark: "add to roadmap for better algorith with lower memory cost". *Closed
+2026-11-26 (tag `history/access-memory`; docs/performance.md, "Less memory for the grid in blocks"): the regions found in
+strips with no label array of the grid, exact percentiles without the gathered heights, the masks as bits in files,
+blocks only where the search area is, the open-ground passes cropped to own-data land. The rule in blocks counts 4 B
+per pixel of the grid and 0.14 GB (12 B before) and 50 B per pixel of a window; in a compute slot the mark is left out
+from a box of 34.2 km at 1 m and 69.1 km at 2 m (computed; 20.0 and 40.5 before); the wide box's stage 249 s against
+383 s; 0 pixels differ everywhere.* Of the candidates of the first build: labels by strips and exact percentiles
+built; skipping blocks without an anchor is the entry below; a smaller walk (float32 or quantised distances, 8 B of
+a window's 50) not looked at; the one-pass gather in part: the batches of flat regions under `GATHER_PX` stay, but a
+batch reads only its regions' strips and boxes (their records), not the whole grid.
+
+### Blocks without an anchor (E2): a possible option (the user, 2026-11-24)
+The grid in blocks computes every block whose core holds a pixel of the search area (E); the grid is read only at
+the anchors, so a block with area but no anchor could be left out too. The user: "ok skip E2 for now - save it as
+possible option in the future". Counted (2026-11-24, `tools/perf_access.py`; blocks with the area, then those with an
+anchor):
+
+| Block side | The Gozo coast (126 Mpx) | The Tatras circle (43.6 Mpx) | The coasts of Malta and Gozo (1 217 Mpx) |
+| --- | --- | --- | --- |
+| 500 m | - | 141 -> 139 of 196 | 568 -> 470 of 4 964 |
+| 1 km | - | 43 -> 42 of 49 | 216 -> 200 of 1 258 |
+| 2 km | 22 -> 21 of 40 | 15 -> 14 of 16 | 83 -> 80 of 323 |
+| 4 km | 10 -> 9 of 12 | 4 -> 4 of 4 | 32 -> 31 of 90 |
+| The rule's own side | 4 -> 4 of 6 | 4 -> 4 of 4 | 17 -> 17 of 30 |
+
+So it skips nothing at the block sides a search gets with room in its budget, and up to 17 % of E's blocks at the
+smallest side (a grid at the rule's limit). No memory moves; it saves the blocks that hold area but no anchor. How it
+could be built: `block_grid`'s `needed` takes the anchors' pixels where they are known before the grid is made: a
+search of one grid (`search._lines` finds them first) and a web job of a tiled area (`search._estimate_tiles` finds
+every tile's anchors and drops them); a tiled search on the command line has no estimate and would stay at E or pay
+step 2 once more (over the coasts of Malta and Gozo's 19 tiles 47.9 s, indicative). It touches `_lines`,
+`_estimate_tiles` and two lines of `search_lines`; a block left out by mistake fails the search (`access.at` on a
+255), never a wrong mark.
+
+### The access grid: what the task of 2026-11 leaves
+- **The mask loops' fresh arrays:** the two open-ground mask loops took 45 million first-touch faults on the coasts
+  of Malta and Gozo (about 150 B of fresh arrays per pixel of the grid a pass), counted on wave 2a's code before the
+  strips were cropped, so their seconds followed the machine's free pages; on the final code they take 22.3 s against
+  the base's 76.4 to 76.7, their faults not counted. Buffers kept across strips might remove them (not tried).
+- **`_Mask.window` reads its rows whole** (ceil(width / 8) bytes a row): on a wide grid in small blocks about 2.8
+  times a mask's window bytes, about 100 GB from the file cache at 36 000 pixels wide in blocks of 500 m (computed).
+  Reading only a window's byte range of each row would remove it (not tried).
+- **int64 labels, a variant measured and not taken:** the pass 0 to 2 % of the stage faster, the regions' traced
+  peak 32 to 48 MB higher (over the bound of 196 MB in the made-up worst strip); taking it means a full fuzz and the
+  bound restated (docs/performance.md, "Measured and not taken").
+- Not measured: a wide grid of float heights; Linux on a wide grid (the constant is Windows's there, computed).
+
+### Step 1's label array of the whole grid (the user, 2026-11-24)
+The next task after the access grid's (the entry above). The user: "add step 1's label array to the roadmap, as a
+next step after this session". Nothing started.
+- **What it is.** A tiled search runs step 1 once on its whole grid, in strips of rows (`search.search_lines`:
+  `prepare_data(strips=True)`; "Very large areas", *Step 1 once per area*). The grids stay memory-mapped in the work
+  folder, but three fillings label their regions in one int32 array of the whole grid held in memory, 4 B per pixel
+  of the grid (`sources/filling.py`): the lakes (`_fill_water_rows`, only with a lake), the gaps filled from another
+  grid (`_fill_rows`) and the gaps at a border (`_border_gaps_rows`).
+- **Measured** (2026-11-23, gate 0 of the access grid's task, with its tool `tools/perf_access.py`; Windows, 7
+  cores, the private bytes above the process's start):
+  - the coasts of Malta and Gozo at 1 m, a grid of 36.1 × 33.7 km (1 217 Mpx), under a budget of 18 GB: 5.08 GB,
+    4.18 B per pixel of the grid, the peak in the gap filling; step 1 took 272 s and its work folder 31.6 GB;
+  - the Gozo coast at 1 m (126 Mpx) under a compute slot's budget: 0.65 GB, 5.15 B per pixel, in both runs.
+  The working set beside them is 22 to 23 B per pixel: file pages of the memory-mapped grids.
+- **Why it matters.** No check of a plan counts these bytes (read in `plan_search`, `_check_tiles` and
+  `estimate_search`): the tiles are sized per pixel of a tile (`PIXEL_BYTES`), the estimate counts the work
+  folder's disk. A compute slot of the public site has 4.95 GB, so step 1 alone passes it at a grid of about 0.96 to
+  1.18 thousand million pixels, 31 to 34 km a side at 1 m (computed from the two measurements), while the limits
+  allow a box of 75 km a side (`bbox_km_max`); the limit of 50 km² on the area does not help, the array follows the
+  box. Not measured: what such a search does on the server (it takes the other slots' memory, or the worker is
+  killed). The disk checks look only at the space free when a job is added and when a phase starts
+  (`free_disk_gb_min`), not at the work folder the search will need.
+- **Its place.** It is the ceiling right behind the access grid's: an access grid under about 4 B per pixel of the
+  grid gains no wider box until this array is gone too. The country layer is not touched: each of its tiles runs
+  step 1 on the tile's own grid, inside the worker's budget (`country.COUNT_PIXEL_BYTES`).
+- **Candidates**, none evaluated; each leaves every checksum of the regression set as it is:
+  - **The array memory-mapped in the work folder** (effort low), as the access grid's labels were until 2026-11-26:
+    the 4 B per pixel leave the private memory for file pages and 4 B per pixel more of disk; the reads per region
+    then go through the file.
+  - **Regions labelled strip by strip and joined across the seams** (medium to high), no array of the whole grid:
+    built for the access grid's own regions (`access._Regions`, 2026-11-26); whether that code can serve here
+    depends on what each filling needs of a region (its ring, its median, its level).
+  - **A term for step 1 in the plan's memory check** (low): a search that cannot fit is told so before it starts.
+    It changes which searches the public site accepts, so the user decides.
+- **First step:** a wide box in the worker's container under a slot's limit, to see what happens today; then the
+  choice among the candidates.
 
 ### Parked ideas of the line-volume task
 Written down, not evaluated: 153 ideas parked at gate 2 (2026-11-13) and the items parked at gate 3 (2026-11-14). Each
@@ -2000,6 +2079,7 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
   At the default 1 m the Polish and Maltese data is already on the grid and only copied; Switzerland averages its 0.5 m files (13%). At 2 m the share is larger only because the whole search takes under a second. The start of the process and the imports (a few seconds) are not counted, so the share of the time a user waits is smaller still.
 - **Decided**: no cache of resampled tiles: it would save at most a few tenths of a second per search.
 - **Possible optimisation for large areas**: in an area computed in tiles (R14) building the mosaics takes about a third of the time (2.1 s of 7.7 s), all of it copying: every tile, with its overlap, reads the same sheets again.
+- **To evaluate: cubic as the method for every reprojected layer at about the grid's pixel size** (the user, 2026-11-26: "save a roadmap point to evalute global change"). Today data reprojected at 0.75 to 1.1 of the grid's pixel go bilinearly, and a neighbour's data at a border by nearest (2026-11-05). For the USA's lidar files of 0.75 to 1.0 m that are not on the 1 m grid the user chose cubic, for those files only; [resampling.md](resampling.md) holds the comparisons behind it (on simulated surveys bilinear finds the fewest true spots at every size, cubic finds more with no false spot from 0.91 m up, nearest finds the most and invents when the survey's lattice is turned). Before any change of the general rule: (1) which sources and pinned results it moves: the regression set run with the change, the list shown to the user; (2) the border rule: the border study of 2026-11-05 run again with cubic beside nearest (on real data nearest was the closest to the neighbour's own grid); (3) GDAL's widened kernel for data finer than the grid (the warp options `XSCALE` and `YSCALE`): it matters at 0.76 of the pixel, not at 1.0; (4) one check on real lidar finer than 1 m, since every survey of the comparison was 1 m data resampled. Not planned; no place in the order yet.
 
 ## Very large areas (measured 2026-10-26, Switzerland)
 - **What happened**: the first tile (8 km core, 1 m) of a search over Switzerland gave 12.49 million lines in 79 529 spots (about 157 lines per spot). The worker held about 18.6 GB, grouping took 7 min 18 s, and then the tile file (`tiles/<k>.pkl.gz`, 836 MB) was written for about 11 minutes on one core with no progress at all: gzip at level 9. On a tile of Gozo (690 000 lines, 141 MB pickled) level 1 gives 53 MB in 1.6 s, level 6 44 MB in 4.6 s, level 9 42 MB in 37.7 s; reading takes about 0.35 s at every level, pickling 1.7 s. Threads would not help much: pickling holds the GIL, and at level 1 compressing takes about as long as pickling.
