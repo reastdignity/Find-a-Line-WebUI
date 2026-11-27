@@ -2663,7 +2663,7 @@
       "sea_km2": 57.47,
       "coastline": "OpenStreetMap water polygons (world file)"
     },
-    "notes": "added 2026-11-27 (spain-zeros): pins that the four false top spots of before (clearance 120.25, 85.19, 30.25, 25.28 m: walls of up to 322 m at the zeros of the block's edges) are gone, and that the surface stays empty where MDS05 holds only zeros: the fallback fills the surface only on the terrain's gaps (Source.fallback_surface_with_terrain), so every line reads \"not measured\" (the run warns: no surface model for 54 % of the area) and none is marked over trees (2 923 of 4 797 were, from Copernicus GLO-30, before the switch); the baseline stored on a seeded scratch cache (--cold), the real cache's to come",
+    "notes": "added 2026-11-27 (spain-zeros): pins that the four false top spots of before (clearance 120.25, 85.19, 30.25, 25.28 m: walls of up to 322 m at the zeros of the block's edges) are gone, and that the surface stays empty where MDS05 holds only zeros: the fallback fills the surface only on the terrain's gaps (Source.fallback_surface_with_terrain), so every line reads \"not measured\" (the run warns: no surface model for 54 % of the area) and none is marked over trees (2 923 of 4 797 were, from Copernicus GLO-30, before the switch); the baseline stored on a seeded scratch cache (--cold), the same values on the real cache",
     "seconds": 5.6
   }
 }

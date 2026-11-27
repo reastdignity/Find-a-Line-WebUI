@@ -2001,7 +2001,7 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
 
 ## To check
 - **A surface model that covers less than the terrain: one rule for every source** (the user, 2026-11-27: "Do 3
-  and puth 4 into roadmap", after Spain's zeros; branch `spain-zeros`). Around Ceuta and Melilla IGN's MDS05 holds
+  and puth 4 into roadmap", after Spain's zeros; tag `history/spain-zeros`). Around Ceuta and Melilla IGN's MDS05 holds
   only zeros (no data since that branch) over land MDT05 covers. Five things were seen there; `spain` got a switch
   for the first (`Source.fallback_surface_with_terrain`), the rest is as it was. All five are general rules, so
   each needs measuring before it changes: the regression set says how many entries move.

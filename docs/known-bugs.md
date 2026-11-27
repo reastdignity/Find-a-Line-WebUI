@@ -826,7 +826,7 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   page's first frame ran out once in a full run, 2026-11-25; 3 of 3 alone; the 3D page unchanged by the round). Run
   them alone before calling a failure a regression.
 - **Flaky alone too:** `test_compare_causes_page.py::test_the_keyboard_keeps_its_place_when_a_box_goes_off` failed
-  once in a full run and once of three runs alone (2026-11-27, on the branch `spain-zeros`, which changes nothing
+  once in a full run and once of three runs alone (2026-11-27, on the tag `history/spain-zeros`, which changes nothing
   in the viewer or the web app; main 6af7af8e merged in); `test_view3d.py::test_view3d_draws_the_line[phone]`
   failed once in a loaded full run the same day and passed alone. Neither cause was looked for.
 - `test_view_gaps.py::test_no_page_zoom_outside_the_map`'s double-tap step tests nothing in Chromium (its pinch step
