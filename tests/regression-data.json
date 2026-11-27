@@ -5419,5 +5419,113 @@
    "proj": "9.7.1",
    "rasterio": "1.5.2"
   }
+ },
+ "R101": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "a2c275687391ae3ce33fe72d6efaeef5fe7e1e5ad32d6991b6add0b24c3f05ef",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N38E139.tif": "e227991ae7d25cb1aa5616f0fe481eb24f499e0044ec8f48ce8757eacb53a801"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "fabdem/v1-2": {
+    "files": {
+     "fabdem/v1-2/N38E139.tif": "c88a40c506c060694839dfbe11b8211814dbd6d5c0620c6c48a2802f315baed1"
+    },
+    "layers": [
+     "FABDEM (terrain)"
+    ]
+   },
+   "yamagata/syounai-dem/2025-20261002": {
+    "files": {
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-183_-309.tif": "f8ed3958d052c8adf750392216835ff7180543ff7dddd18aff6aa2029a68d371",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-183_-310.tif": "019b6aa5d2651c52a53027540d7cd9391b49b8cef0b9c5b443073331935487c7",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-183_-311.tif": "4b7db09d93836c171aa34c6bc66b1e03537e81773292c1129c805894d3f4b883",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-184_-309.tif": "02f2af9266a2c2d4984ae41132f87c88014cddc883b4ed28610f15f8c6ae0550",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-184_-310.tif": "0fe9eeac2004942167b7f3299682211376133f44d04fbd0e2e604039f9e48616",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-184_-311.tif": "6ed91d1fe7a5fd288951948c1bca4c920577027cfc7e83ce308b9e8fd9599efe",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-185_-309.tif": "43436c9b703de107aa80769f92553fcbdb171e4776773475507e356f6c2549bf",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-185_-310.tif": "89dc13db2d7d47a1cd24940ae0c6aaa55218fdac853216cd7f5481dc7c54a061",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-185_-311.tif": "7275f582aee5fa7eba152fd51bf82ec5d06245a955708e3ce801af3c0f73670f",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-186_-310.tif": "9f9cb8cad2415b150eec0efff88ed5c244c177dda3e948728339f95aad7f47c5",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-186_-311.tif": "f5c24f23220c51809ff9ae3ffff034cda8f68471102f92d84a8983260995acf7"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Shonai (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "yamagata",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R105": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "5160ba56424933a6e43322927da7b3ab7fac174005c89e9a649a9af8055222cb",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N35E137.tif": "74dd6cdbb75c1a179f69ed27ec58eac67c9a6d180e3394397e20d014b4941c0a"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "fabdem/v1-2": {
+    "files": {
+     "fabdem/v1-2/N35E137.tif": "39c0f83810586548e0d17a5c69d25061f7bea0d6b5c9d4d6b6537810a1439543"
+    },
+    "layers": [
+     "FABDEM (terrain)"
+    ]
+   },
+   "nagano/inatani-dem/2025-20261002": {
+    "files": {
+     "nagano/inatani-dem/2025-20261002/-3_-2/-114_-55.tif": "539dd0ce1548c8a98f0c6037603433b15f7cc85f02f7b85cffdfe1ef62538d11",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-114_-56.tif": "3f049f8fc779032bb9c35d3e92f45f18ee03f2abbbf22ebb41bf270c789540e8",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-114_-57.tif": "ab7a4318f6e899435090e8cea9106e6654b6d5cbf20185eead5491fc01dea09a",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-114_-58.tif": "7683df7839e3310598cb0353cad53565fbacee586c033d314806a666ceac75bf",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-115_-55.tif": "ea6d1933d6a3f3e50fbdb5756defb4f4143c7931266f469790ada921cd03d060",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-115_-56.tif": "f359d935fc99574600e18631ca9d960ef0fe2e62528ecc27cd38e3496c6ce851",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-115_-57.tif": "20b07c1076d2751c12f12b52a6785160dccf2bc2ea0b5bc1dc2418760f8f71bc",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-116_-55.tif": "bbbb7c1fd10567485b1ab09271797317cb22104ea619e5a8982bacbe18f21011",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-116_-56.tif": "55fc1e95206963cc01692b06e963bc9bfb4c20d7384ed1ccf81e99d3b78fbc3a",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-116_-57.tif": "0930d236d6c2aedd3933401fc8bc25083ed848b337321cc028ed1292d1dd0a86",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-117_-55.tif": "c1390e6da336778ee0cd92a2cd0147be3ceaa04b7bdb465bbf7ccc7eced1de92",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-117_-56.tif": "823d4daca551b910ce8f23b3275b65c567f2d2bb542cf09ae8e76d9cf3e0101c",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-117_-57.tif": "72633d2c8e9e7535ba4136b87015adb0cb491904f449ac4044892d9314709077"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Inadani (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "nagano",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
  }
 }

@@ -2779,5 +2779,63 @@
     },
     "notes": "added 2026-11-27: --source auto picks mie (JP-24); the centre the research point on the Fujiuchi wall (the anchors' median slope 79 degrees in the cached blocks, none within 2 m of no data); the Shiga side of the ridge to the west has no data (filled from FABDEM); the first search there read 16 blocks of 06NE4 (16 file reads through GDAL: 81 distinct tiles, 37.1 MB by the file's header), a second one nothing",
     "seconds": 2.5
+  },
+  "R101": {
+    "place": "The Asahi range's north-west foot above Tsuruoka (Yamagata, JP-06): the Forestry Agency's DEM 0.5 m of the Shonai forest planning area (the local bodies' lidar of FY2022), read in blocks of 500 m from the quarter file 10PB2 in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS X",
+    "args": "--lat 38.6013 --lon 139.7778 --radius 400 --min-length 20 --max-length 100",
+    "sets": [
+      "sources",
+      "jp"
+    ],
+    "expected": {
+      "anchors": 258986,
+      "open": 956,
+      "checked": 74,
+      "lines": 12,
+      "spots": 1,
+      "csv_sha256": "2307765d0d8e594d02b83c4c994bc53fbd050ab42f5f7428dcec20bebdf4967b",
+      "length_km": 0.658,
+      "clearance_min": 0.07,
+      "clearance_mean": 0.548,
+      "clearance_max": 1.61,
+      "over_trees": 0,
+      "coverage": 100.0,
+      "empty_tiles": 1,
+      "source": "Yamagata (Forestry Agency lidar 0.5 m)",
+      "filled_km2": 0.42,
+      "filled_from": "FABDEM + Copernicus DEM",
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-11-28: --source auto picks yamagata (JP-06); the centre on the largest tile of the record's 10PB2 (the roughest ground by the files' headers, FA2/scripts/rough_tiles.py), 100 % of the area from the source; a second try at Chokai's south foot (39.1161, 140.0133) gave 336 lines in 7 spots but 27.5 % of its area filled from FABDEM, so the first place is kept; the first search asked gsic-opendata 12 times (GDAL reads)",
+    "seconds": 2.4
+  },
+  "R105": {
+    "place": "The Central Alps' east slope above Komagane (Nagano, JP-20): the Forestry Agency's DEM 0.5 m of the Inadani forest planning area (the prefecture's lidar of 2013), read in blocks of 500 m from the quarter file 08KC4 in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS VIII",
+    "args": "--lat 35.7448 --lon 137.8643 --radius 400 --min-length 20 --max-length 100",
+    "sets": [
+      "sources",
+      "jp"
+    ],
+    "expected": {
+      "anchors": 249143,
+      "open": 1121,
+      "checked": 121,
+      "lines": 11,
+      "spots": 1,
+      "csv_sha256": "82ba104d0014e7f9fd577e94b5dbcc6cd9d012a55c1334feec146613b5bd6d06",
+      "length_km": 0.454,
+      "clearance_min": 0.05,
+      "clearance_mean": 0.902,
+      "clearance_max": 1.55,
+      "over_trees": 0,
+      "coverage": 97.24,
+      "empty_tiles": 3,
+      "source": "Nagano (Forestry Agency lidar 0.5 m, Inadani)",
+      "filled_km2": 0.52,
+      "filled_from": "FABDEM + Copernicus DEM",
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-11-28: --source auto picks nagano (JP-20); the research's place (08KC9523, 85 degrees in the file), 97.2 % of the area from the source: its holes would be filled by the 2013-14 set once nagano becomes the stack (the user's decision 4 a), and whether the 2021-22 set reaches here is not known, so this entry may move then; a second try at the record's roughest tiles (36.0916, 138.0313) found no line; the first search asked gsic-opendata 16 times (GDAL reads)",
+    "seconds": 2.5
   }
 }
