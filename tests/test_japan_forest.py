@@ -161,10 +161,19 @@ def test_shipped_table_of_stage_two():
     """The records of stage 2 in the table (tools/forest_files.py, 2026-11-28, the mask read from the files): Shonai
     17 files in zone X (three one-row strip files, masked strip by strip), Inadani 23 in zone VIII (40 000 x 30 000 px),
     Noto's r6 21 in zone VII and 11 in zone VIII; each CRS from the tags, every file on the blocks' pixels, nothing of
-    Aichi, Oita or Tokushima; the sources take their zone's files only."""
+    Aichi, Oita or Tokushima; the sources take their zone's files only. h30 (the July 2018 rains): 24 files in zone III
+    (three one-row Deflate strip files) and 41 in zone V (05MB4 an uncompressed strip file of 4 rows a strip, data in
+    every strip); no file in both zones."""
     rows = jf.rf_table()
-    by = {rec: [r for r in rows if r.record == rec] for rec in ("syounai", "inatani", "r6")}
-    assert {r.record for r in rows} == {"kitaise", "syounai", "inatani", "r6"}
+    by = {rec: [r for r in rows if r.record == rec] for rec in ("syounai", "inatani", "r6", "h30")}
+    assert {r.record for r in rows} == {"kitaise", "syounai", "inatani", "r6", "h30"}
+    h3, h5 = jf.rf_rows(("h30",), 3), jf.rf_rows(("h30",), 5)
+    assert len(h3) == 24 and len(h5) == 41 and len(by["h30"]) == 65 and not {r.code for r in h3} & {r.code for r in h5}
+    assert sorted(r.code for r in by["h30"] if r.tile_w == r.width) == ["03QE1", "03QE3", "03QG2", "05MB4"]
+    mb4 = next(r for r in h5 if r.code == "05MB4")
+    assert mb4.tile_h == 4 and mb4.mask.shape == (38, 1) and mb4.mask.all()
+    assert sum(int(r.mask.sum()) for r in h3 if r.tile_w != r.width) == 47_988
+    assert sum(int(r.mask.sum()) for r in h5 if r.tile_w != r.width) == 112_122
     assert len(by["syounai"]) == 17 and {r.epsg for r in by["syounai"]} == {6678}
     strips = sorted(r.code for r in by["syounai"] if r.tile_w == r.width)
     assert strips == ["10NB1", "10NC4", "10PB3"]
@@ -719,6 +728,11 @@ def test_fetcher_checks_lengths_and_stops(http_server, tmp_path):
     assert fetch.range(http_server.url("/ok"), 10, 19)[:2] == (b"0123456789", 100)
     http_server.add("/j", b'{"result": 1}', "application/json")
     assert fetch.json(http_server.url("/j")) == {"result": 1} and fetch.requests == 4
+    capped = forest_files.Fetcher(cache_dir, max_requests=1)  # --max-requests: stopped before the request past it
+    capped.range(http_server.url("/ok"), 0, 9)
+    with pytest.raises(RuntimeError, match="stopped before request 2"):
+        capped.range(http_server.url("/ok"), 0, 9)
+    assert len(http_server.requests("/ok")) == 2
 
 
 def test_block_with_data_through_the_catalogue_layer(http_server, monkeypatch, tmp_path):

@@ -423,8 +423,15 @@ class Fetcher:
     rate (net.host_slot, net.rate_turn), our User-Agent, every answer capped and its length checked; a 429 or 503
     stops the run."""
 
-    def __init__(self, cache_dir: str):
-        self.cache_dir, self.requests, self.bytes = cache_dir, 0, 0
+    def __init__(self, cache_dir: str, max_requests: Optional[int] = None):
+        self.cache_dir, self.requests, self.bytes, self.max_requests = cache_dir, 0, 0, max_requests
+
+    def _count(self, url: str):
+        """One more request, never past max_requests (the run stops before the request is made: RuntimeError)."""
+        if self.max_requests is not None and self.requests >= self.max_requests:
+            raise RuntimeError(f"stopped before request {self.requests + 1}: the run may make {self.max_requests} "
+                               f"(--max-requests); nothing saved")
+        self.requests += 1
 
     @staticmethod
     def _status(url: str, status: int, wanted: int):
@@ -438,7 +445,7 @@ class Fetcher:
         from sources import net
         with net.host_slot(self.cache_dir, url):
             net.rate_turn(url)
-            self.requests += 1  # every attempt, failed ones too
+            self._count(url)  # every attempt, failed ones too
             with net.session().get(url, headers=cache.http_headers(), timeout=120, stream=True) as response:
                 self._status(url, response.status_code, 200)
                 data = response.raw.read(MAX_JSON_BYTES + 1, decode_content=True)
@@ -453,7 +460,7 @@ class Fetcher:
         headers = {**cache.http_headers(), "Range": f"bytes={first}-{last}"}
         with net.host_slot(self.cache_dir, url):
             net.rate_turn(url)
-            self.requests += 1  # every attempt, failed ones too
+            self._count(url)  # every attempt, failed ones too
             with net.session().get(url, headers=headers, timeout=120, stream=True) as response:
                 self._status(url, response.status_code, 206)
                 data = response.raw.read(last - first + 2)
@@ -498,11 +505,12 @@ def main(argv=None):
     parser.add_argument("--out", default=os.path.join(HERE, "sources", "catalogue", "japan_forest_files.npz"))
     parser.add_argument("--no-save", action="store_true", help="print the rows and changes only")
     parser.add_argument("--data-dir", help="the data folder whose host slots the requests take (default: the app's)")
+    parser.add_argument("--max-requests", type=int, help="stop the run before more requests than this (nothing saved)")
     args = parser.parse_args(argv)
     import cache
     cache_dir = os.path.join(cache.data_dir(args.data_dir), "cache")
     cache.check_layout(cache_dir)  # a new cache is marked first: the host slots' lock files would make it unusable
-    fetch = Fetcher(cache_dir)
+    fetch = Fetcher(cache_dir, args.max_requests)
     records = args.record or list(SHIPPED)
     rows = []
     for record in records:
