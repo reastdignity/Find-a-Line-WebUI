@@ -94,18 +94,23 @@ ORTHO_DETAIL = 50  # groups of an area with detailed orthophoto, unless the serv
 PIXEL_BYTES = 50
 # The access mark (--access, access.py) of the search's whole grid: in memory at once when ACCESS_WINDOW_BYTES per
 # pixel of the grid fit the search's memory (Plan.memory, else the memory free), else in blocks (access.block_grid):
-# ACCESS_AREA_BYTES per pixel of the whole grid for its grid-wide pass (strips, masks memory-mapped) plus
-# ACCESS_WINDOW_BYTES per pixel of a block's window (the block and access.margin_px around it); blocks at least
-# ACCESS_BLOCK_MIN_M wide. Measured 2026-11-15 (exclusive; docs/performance.md, "The access grid's memory"): at once
-# 43 B per pixel of the grid on whole metres (the Gozo coast), 29 on float heights (the Tatras); in blocks the
-# grid-wide pass 6.1-6.7 B per pixel of the grid, 9.5 where flat float heights join the sea's fill (the Gozo coast at
-# 2 m: 55 % of its pixels in flat regions whose heights are gathered), and 27-46 per pixel of the largest window
-ACCESS_AREA_BYTES = 12
+# ACCESS_AREA_BYTES per pixel of the whole grid, ACCESS_FIXED_BYTES once and ACCESS_WINDOW_BYTES per pixel of a
+# block's window (the block and access.margin_px around it); blocks at least ACCESS_BLOCK_MIN_M wide. Each counts the
+# working set the stage adds above its start in a search's own order (step 1 just run in the process;
+# docs/performance.md, "The access grid's memory"). At once 43 B per pixel of the grid on whole metres (the Gozo
+# coast), 29 on float heights (the Tatras), measured 2026-11-15. In blocks (measured 2026-11-25): ACCESS_AREA_BYTES
+# the file pages the blocks hold beyond their window, step 1's water and covered grids and the mark's own grid, 3.0 B
+# per pixel at the last block (the grid-wide masks are bits in files, in no working set); ACCESS_FIXED_BYTES the
+# grid-wide pass's own memory, 73-117 MB (its file pages, 2.0-2.1 B per pixel, are under ACCESS_AREA_BYTES); and
+# 27-46 B per pixel of the largest window (2026-11-15)
+ACCESS_AREA_BYTES = 4
+ACCESS_FIXED_BYTES = 140_000_000
 ACCESS_WINDOW_BYTES = 50
 ACCESS_BLOCK_MIN_M = 500
-# Disk per pixel of the whole grid in the work folder while the access grid is made in blocks: access.npy (uint8),
-# the water, the open ground and its smoothed twin (bool) and a region mask with its int32 labels at a time
-ACCESS_DISK_BYTES = 9
+# Disk per pixel of the whole grid in the work folder while the access grid is made in blocks: the mark's files at
+# most, access.npy (uint8) and the masks' bits (in the pass the bits and the regions' tables): 1.38 B measured, 1.83
+# in a made-up worst case of the pass
+ACCESS_DISK_BYTES = 2
 # The lines: the largest per-line peak of a search's process tree with a margin. Measured 2026-11-15 (the line-volume
 # task, part 5.1; docs/performance.md, "The memory constant"): full searches of 0.7-3.5 million lines, one at a time
 # on this PC, the process tree sampled every 0.2 s, 7 cores and a compute slot's tiles. The peak is step 5, while
@@ -175,7 +180,8 @@ SHORE_FILE = "shore.json"  # a tiled search's shore in its run folder (search_li
 FALLBACK_WARN_SHARE = 0.10
 ORIGINS_FILE = "terrain_sources.json"  # a tiled search's terrain_origins in its run folder (as SHORE_FILE)
 # A tiled search's record of the data used (src.used_data after step 1: run.json's "data" and credits) in its run
-# folder, written whole (_keep_used): read back by a resumed search that has no tile left (search_lines)
+# folder, written whole (_keep_used): read back by a resumed search that has no tile left (search_lines), and
+# compared with the record of a session with tiles left ({"data", "mixed"}: run.json's identity "mixed", C6)
 USED_FILE = "data_used.json"
 PATCH_ROWS = 512  # rows encoded at a time (float64 temporaries of a block only)
 # The reach of a fixed anchor (reach_of_anchor, docs/3d-view-contract.md, "/api/reach"): every sample of the
@@ -880,7 +886,7 @@ def estimate_search(plan: Plan) -> Estimate:
         # largest one's: a tile's folder is removed before the next tile's are made)
         largest = max((t for _, t in plan.tiles), key=lambda t: t.width * t.height)
         work += plan.grid.width * plan.grid.height * AREA_TEMP_BYTES + largest.width * largest.height * tile_bytes(plan)
-    if plan.access_on:  # the access grid in blocks at most (_access_grid): its grids in the work folder
+    if plan.access_on:  # the access grid in blocks at most (_access_grid): its files in the work folder
         work += plan.grid.width * plan.grid.height * ACCESS_DISK_BYTES
     work_gb = work / 1e9
     estimate = Estimate(download_mb, work_gb)
@@ -1149,7 +1155,11 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
                     extent=plan.search_grid)
             emit("info", f"Coastline: {coast_source}")
             if coast_source.startswith("OpenStreetMap"):
-                src.used_data.append({"layer": coast_source, "credit": src.OSM_CREDIT.as_dict()})
+                coast_entry = {"layer": coast_source, "credit": src.OSM_CREDIT.as_dict()}
+                coast_identity = coast.identity(grid, cache_dir, coast_source)  # the world file's or the tiles'
+                if coast_identity is not None:
+                    coast_entry["identity"] = coast_identity
+                src.used_data.append(coast_entry)
             if warning:
                 emit("warning", warning)
             progress.compute.start("shore zone", 1, unit="step")
@@ -2101,7 +2111,7 @@ def _open_run(plan: Plan) -> Dict:
     process killed while _progress wrote it before it wrote whole) is skipped: its run never resumes."""
     keys = _search_keys(plan)
     key = keys[0]
-    for path in sorted(glob.glob(os.path.join(plan.paths.runs, "*", "progress.json")), reverse=True):
+    for path in sorted(glob.glob(os.path.join(glob.escape(plan.paths.runs), "*", "progress.json")), reverse=True):
         try:
             with open(path, encoding="utf-8") as f:
                 state = json.load(f)
@@ -2115,7 +2125,7 @@ def _open_run(plan: Plan) -> Dict:
             if state["tile_core"] != plan.tile_core:
                 plan.tile_core = state["tile_core"]
                 plan.tiles = _tiles(plan.grid, plan.params, plan.resolution, plan.source.grid_origin, plan.tile_core)
-            done = len(glob.glob(os.path.join(folder, "tiles", TILE_FILE.format("*"))))
+            done = len(glob.glob(os.path.join(glob.escape(folder), "tiles", TILE_FILE.format("*"))))
             plan.emit("info", f"Resuming run {os.path.basename(folder)}: {done} of {len(plan.tiles)} tiles done")
             run = {"id": os.path.basename(folder), "path": folder, "name": state["name"],
                    "created": datetime.fromisoformat(state["created"]), "search": key,
@@ -2228,28 +2238,31 @@ def _access_block_px(plan: Plan) -> Optional[int]:
     """The side of the access grid's blocks in pixels, or None: the grid at once (access.access_grid) when
     ACCESS_WINDOW_BYTES per pixel of the whole grid fit the budget (_access_budget) and the walk's int32 indices
     hold it. Else the largest square block whose window (the block and access.margin_px around it) takes
-    ACCESS_WINDOW_BYTES per pixel of what the budget leaves after ACCESS_AREA_BYTES per pixel of the whole grid,
-    at least ACCESS_BLOCK_MIN_M wide (_check_access leaves the mark out below it) and its window under
-    2^31 pixels. The blocks follow the memory only, never the tiles or the threads, and never the answers."""
+    ACCESS_WINDOW_BYTES per pixel of what the budget leaves after ACCESS_AREA_BYTES per pixel of the whole grid and
+    ACCESS_FIXED_BYTES (the grid-wide pass's own), at least ACCESS_BLOCK_MIN_M wide (_check_access leaves the mark
+    out below it) and its window under 2^31 pixels. The blocks follow the memory only, never the tiles or the
+    threads, and never the answers."""
     import access
     pixels = plan.grid.width * plan.grid.height
     budget = _access_budget(plan)
     if pixels * ACCESS_WINDOW_BYTES <= budget and pixels < access.WALK_PX_MAX:
         return None
     margin = access.margin_px(plan.resolution)
-    room = max(0, budget - pixels * ACCESS_AREA_BYTES)
+    room = max(0, budget - pixels * ACCESS_AREA_BYTES - ACCESS_FIXED_BYTES)
     side = min(int(math.sqrt(room / ACCESS_WINDOW_BYTES)), int(math.sqrt(access.WALK_PX_MAX - 1)))
     return max(int(math.ceil(ACCESS_BLOCK_MIN_M / plan.resolution)), side - 2 * margin)
 
 
 def access_memory(plan: Plan) -> int:
     """The least memory the access grid of this search needs: the whole grid at once if that is less, else the
-    grid-wide pass and a window of the smallest block (ACCESS_BLOCK_MIN_M)."""
+    grid in blocks: ACCESS_AREA_BYTES per pixel of the grid, ACCESS_FIXED_BYTES (the grid-wide pass's own) and a
+    window of the smallest block (ACCESS_BLOCK_MIN_M)."""
     import access
     pixels = plan.grid.width * plan.grid.height
     block = int(math.ceil(ACCESS_BLOCK_MIN_M / plan.resolution)) + 2 * access.margin_px(plan.resolution)
     window = min(plan.grid.height, block) * min(plan.grid.width, block)
-    return min(pixels * ACCESS_WINDOW_BYTES, pixels * ACCESS_AREA_BYTES + window * ACCESS_WINDOW_BYTES)
+    return min(pixels * ACCESS_WINDOW_BYTES,
+               pixels * ACCESS_AREA_BYTES + ACCESS_FIXED_BYTES + window * ACCESS_WINDOW_BYTES)
 
 
 def _check_access(plan: Plan):
@@ -2276,8 +2289,11 @@ def _access_grid(plan: Plan, data: Data, path: Optional[str] = None) -> np.ndarr
     step 1's filled terrain, its water and its filled pixels (Data.filled_pixels: no data for the walk). Once per
     search on the whole grid, so a tiled search's tiles read one grid's answers (_tile_data takes each tile's
     window). At once (access.access_grid) when it fits, else in blocks (access.block_grid, _access_block_px: the
-    same answers). path: saved there and returned memory-mapped (a tiled search's work folder; blocks always write
-    into the work folder), else in memory."""
+    same answers). In blocks only those whose core holds a pixel of the search area (Data.mask: every anchor comes
+    from it, _anchors) are computed, the others hold access.NOT_COMPUTED, which access.at refuses; with partner
+    anchors beyond the outline (Data.partner, the count mode across a border) every block. path: saved there and
+    returned memory-mapped (a tiled search's work folder; blocks always write into the work folder), else in
+    memory."""
     import access  # numba: only where a search computes (see _lines)
     block = _access_block_px(plan)
     # a step text of its own (after the estimate's: the job page's phase and jobs.StepClock book it to step 2, the
@@ -2290,9 +2306,11 @@ def _access_grid(plan: Plan, data: Data, path: Optional[str] = None) -> np.ndarr
         path = path or os.path.join(plan.paths.work, ACCESS_FILE)
         done = access.block_grid(data.elevation, data.water, plan.resolution, data.filled_pixels(), path,
                                  plan.paths.work, block, alpine=True,
-                                 on_part=lambda name: progress.compute.update(0, part=name))
+                                 on_part=lambda name: progress.compute.update(0, part=name),
+                                 needed=data.mask if data.partner is None else None)
+        left = f"; {done['left_out']} more blocks left out, outside the search area" if done["left_out"] else ""
         plan.emit("info", f"Access to anchors in {done['blocks']} blocks of {block * plan.resolution:g} m (the "
-                          f"memory: {done['window_px'] / 1e6:.1f} Mpx a window)")
+                          f"memory: {done['window_px'] / 1e6:.1f} Mpx a window{left})")
     progress.compute.update(1)
     progress.compute.finish()
     if block is None:
@@ -2318,7 +2336,7 @@ def _access_columns(plan: Plan, lines: sh.LineTable, data: Data):
 def _remove_grids(work: str):
     """Remove the grids of step 1 from the work folder (its own files; the subfolders of the
     tiles, the profiles at tile edges and the saving stay as they are)."""
-    for path in glob.glob(os.path.join(work, "*.npy")):
+    for path in glob.glob(os.path.join(glob.escape(work), "*.npy")):
         src.filling.remove_grid(path)
 
 
@@ -2351,23 +2369,109 @@ def _silent_progress():
         del progress.set_step
 
 
-def _keep_used(path: str):
-    """The record of the data used after step 1 of a tiled search (src.used_data) into its run folder's USED_FILE,
+def _keep_used(path: str, state: Dict):
+    """The record of the data used after step 1 of a tiled search into its run folder's USED_FILE: {"data":
+    src.used_data with its `identity`, "mixed": whether its sessions read different data, "area": the search area's
+    `identity` as this session built it (None: none), "slope_file": the --slope-file's size and time (None: none)},
     written whole (a .part beside it, then replaced): a search stopped while writing it leaves the file of before."""
     with open(path + ".part", "w", encoding="utf-8") as f:
-        json.dump(src.used_data, f, separators=(",", ":"))
+        json.dump(state, f, separators=(",", ":"))
     os.replace(path + ".part", path)
 
 
-def _read_used(path: str) -> Optional[List[Dict]]:
-    """The record of the data used kept by _keep_used, or None: no file (a run begun before it) or one that cannot be
-    read as a list."""
+def _session_record(plan: Plan, mixed: bool) -> Dict:
+    """This session's record for USED_FILE (_keep_used): src.used_data, the mark, the area's and the slope file's."""
+    slope = plan.params.slope_file
+    return {"data": src.used_data, "mixed": mixed, "area": getattr(plan.area, "identity", None),
+            "slope_file": cache.file_identity(slope) if slope else None}
+
+
+def _read_used(path: str) -> Optional[Dict]:
+    """The record kept by _keep_used as {"data", "mixed", and, when kept, "area", "slope_file"}, or None: no file (a
+    run begun before it) or one that cannot be read. A list (a run begun before the record had its mark) is its
+    entries, not mixed; an object of before without "area" and "slope_file" lacks them (never compared)."""
     try:
         with open(path, encoding="utf-8") as f:
             used = json.load(f)
     except (OSError, ValueError):
         return None
-    return used if isinstance(used, list) else None
+    if isinstance(used, list):
+        return {"data": used, "mixed": False}
+    if isinstance(used, dict) and isinstance(used.get("data"), list):
+        return {**used, "mixed": bool(used.get("mixed"))}
+    return None
+
+
+def _known_differ(a: Dict[str, set], b: Dict[str, set]) -> bool:
+    """Whether two maps of name -> the checksums met for it differ: other names, or a name with known checksums on
+    both sides that differ (an empty set: not known, never a difference)."""
+    return a.keys() != b.keys() or any(a[k] and b[k] and a[k] != b[k] for k in a)
+
+
+def _record_differs(before: Dict, now: Dict) -> bool:
+    """Whether two sessions of a tiled search read different data (C6: run.json's identity "mixed"), by their records
+    (_read_used's, _session_record's): a data entry in one record only (a layer, the coastline's source, a file), a
+    key's files differ (every entry of a (layer, folder, file) key united: a fallback fills the terrain and then the
+    surface), a file both name has known checksums that differ, the coastline's edition or tiles, a local file's
+    size or time differ; the search area's OSM tiles or Nominatim answers differ; the slope file's size or time
+    differ. A value not known (null, absent: a record of before, a file adopted by hand) never marks; nor does a
+    record of before that names no file and holds no `identity` (nothing to compare)."""
+    def view(record):  # key -> {"files": {path: checksums} or None, "tiles": ... or None, value name: set}
+        out: Dict[tuple, Dict] = {}
+        for e in record:
+            if not isinstance(e, dict):
+                continue
+            v = out.setdefault((e.get("layer"), e.get("folder"), e.get("file")), {"files": None, "tiles": None})
+            identity = e.get("identity") or {}
+            for field, paths, sha256 in (("files", e.get("paths"), identity.get("sha256")),
+                                         ("tiles", identity.get("paths") if "paths" not in e else None,
+                                          identity.get("sha256"))):
+                if paths is not None:
+                    v[field] = v[field] or {}
+                    for path, sha in zip(paths, sha256 or [None] * len(paths)):
+                        v[field].setdefault(path, set()).update([sha] if sha else [])
+            for name in ("edition", "size", "modified"):
+                if identity.get(name) is not None:
+                    v.setdefault(name, set()).add(identity[name])
+        return out
+
+    def data_differs(old, new):
+        if not any("paths" in e or "identity" in e for e in old if isinstance(e, dict)):
+            return False  # nothing known of the session before
+        a, b = view(old), view(new)
+        if a.keys() != b.keys():
+            return True  # a layer, a coastline or a file in one record only (the world file, then Copernicus)
+        for key in a:
+            for field in ("files", "tiles"):
+                if (a[key][field] is None) != (b[key][field] is None):
+                    if field == "files":
+                        return True
+                elif a[key][field] is not None and _known_differ(a[key][field], b[key][field]):
+                    return True
+            if any(a[key].get(n) and b[key].get(n) and a[key][n] != b[key][n]
+                   for n in ("edition", "size", "modified")):
+                return True
+        return False
+
+    if data_differs(before.get("data") or [], now.get("data") or []):
+        return True
+    area_a, area_b = before.get("area"), now.get("area")
+    if isinstance(area_a, dict) and isinstance(area_b, dict):
+        def tiles(area):
+            return {p: {s} if s else set() for p, s in zip(area.get("paths") or [],
+                                                           area.get("sha256") or [None] * len(area.get("paths") or []))}
+
+        def answers(area):
+            return {(n.get("table"), n.get("query")): {n["sha256"]} if n.get("sha256") else set()
+                    for n in area.get("nominatim") or [] if isinstance(n, dict)}
+        if _known_differ(tiles(area_a), tiles(area_b)) or _known_differ(answers(area_a), answers(area_b)):
+            return True
+    slope_a, slope_b = before.get("slope_file"), now.get("slope_file")
+    if isinstance(slope_a, dict) and isinstance(slope_b, dict):
+        if any(slope_a.get(n) is not None and slope_b.get(n) is not None and slope_a[n] != slope_b[n]
+               for n in ("size", "modified")):
+            return True
+    return False
 
 
 def search_lines(plan: Plan) -> Tuple[Lines, Optional[Dict]]:
@@ -2397,12 +2501,22 @@ def search_lines(plan: Plan) -> Tuple[Lines, Optional[Dict]]:
     # which read the run's data from it; a run begun before that file (or with it cut short) runs step 1 once more
     # for its record, so its run never goes without one
     used_path = os.path.join(run["path"], USED_FILE)
-    used = None if todo else _read_used(used_path)
-    area = prepare_data(plan, strips=True) if used is None else None
-    if area is None:
-        src.used_data[:] = used  # in place of what plan_search recorded
-    else:
-        _keep_used(used_path)
+    kept = _read_used(used_path)  # the record of the sessions before and their mark (C6), None in the first
+    area = prepare_data(plan, strips=True) if todo or kept is None else None
+    if area is None:  # every line rests on the kept record: run.json names it whole (a state file of before: this
+        # session's area and slope file, as before)
+        src.used_data[:] = kept["data"]  # in place of what plan_search recorded
+        run["mixed"] = kept["mixed"]  # no new mark: no step 1 read anything
+        if "area" in kept:
+            plan.area.identity = kept["area"]  # the area's inputs as the session that cut the lines read them
+        if "slope_file" in kept:
+            run["slope_file"] = kept["slope_file"]  # _run_identity takes it in place of the file's state now
+    else:  # a mark once made stays; a session that read other data than the one before makes it, when lines of an
+        # earlier session exist (a tile done): a session stopped before its first tile leaves no line of its data
+        now = _session_record(plan, False)
+        earlier = len(todo) < len(plan.tiles)
+        now["mixed"] = run["mixed"] = kept is not None and (kept["mixed"] or (earlier and _record_differs(kept, now)))
+        _keep_used(used_path, now)
     shore_path = os.path.join(run["path"], SHORE_FILE)  # the area's uncertain shore, kept for a resumed search
     if area is not None and area.shore is not None:
         with open(shore_path, "w", encoding="utf-8") as f:
@@ -2488,18 +2602,43 @@ def search_lines(plan: Plan) -> Tuple[Lines, Optional[Dict]]:
     return Lines(results, groups, hy.statistics(terrain, plan.resolution), shore, origins), run
 
 
+def _seen_checksums(seen: Dict[str, set], entry: Dict):
+    """Add an entry's checksums (its `identity`, parallel to its paths) to those seen per path, None (not known: a
+    file adopted by hand, or changed while that read took it, sources.mosaic.read_window) too. An entry without
+    them (made before the data record) lists its paths and says nothing of them."""
+    identity = entry.get("identity")
+    if not isinstance(identity, dict) or "sha256" not in identity:
+        for path in entry["paths"]:
+            seen.setdefault(path, set())
+        return
+    for path, sha in zip(entry["paths"], identity["sha256"]):
+        seen.setdefault(path, set()).add(sha or None)
+
+
 def _merged_data() -> List[Dict]:
-    """src.used_data with the entries of several tiles merged per layer."""
+    """src.used_data with the entries of several tiles merged per layer (also one layer prepared twice in a run: a
+    fallback's terrain for the terrain and the surface). The checksums of the paths (`identity`) stay parallel to
+    the united paths: a path keeps a checksum only when every entry with `identity` that lists it gives that same
+    known one; two different ones (its file changed during the run) or a None in any (not known in that read) give
+    None. An entry without `identity` (made before the data record) takes no part."""
     merged: Dict[tuple, Dict] = {}
+    seen: Dict[tuple, Dict[str, set]] = {}  # the checksums met per path, per merged entry
+    united = set()  # the keys merged from entries with `identity`: their checksums set at the end
     for entry in src.used_data:
         key = (entry.get("layer"), entry.get("folder"), entry.get("file"))
         if key not in merged:
             merged[key] = json.loads(json.dumps(entry))
+            if "paths" in entry:
+                _seen_checksums(seen.setdefault(key, {}), entry)
             continue
         m = merged[key]
         if "paths" in entry:  # files shared by tiles are listed once
             m["paths"] = sorted(set(m["paths"]) | set(entry["paths"]))
             m["files"] = len(m["paths"])
+            _seen_checksums(seen.setdefault(key, {}), entry)
+            if "identity" in m or "identity" in entry:  # its checksums once all are merged (a country's 1000s)
+                m.setdefault("identity", {})
+                united.add(key)
         for k, pick in (("oldest", min), ("newest", max)):
             values = [v for v in (m.get("fetched", {}).get(k), entry.get("fetched", {}).get(k)) if v]
             if values:
@@ -2507,6 +2646,10 @@ def _merged_data() -> List[Dict]:
         if entry.get("survey_years") and m.get("survey_years"):
             m["survey_years"] = [min(m["survey_years"][0], entry["survey_years"][0]),
                                  max(m["survey_years"][1], entry["survey_years"][1])]
+    for key in united:
+        sums, m = seen[key], merged[key]
+        m["identity"] = {**m["identity"], "sha256": [next(iter(sums[p])) if len(sums.get(p, ())) == 1 else None
+                                                     for p in m["paths"]]}  # {None}: None
     return list(merged.values())
 
 
@@ -2661,6 +2804,7 @@ def save_run(plan: Plan, lines: Lines, run: Optional[Dict] = None) -> Result:
         store = linestore.write(run["path"], results, {**head, **view_head}, view)
         del view
         meta["store"] = store
+        meta[rn.IDENTITY] = _run_identity(plan, run)  # the record's top level: never in the head, the map, the list
         progress.compute.update(len(results))
         progress.compute.finish()
         map_path = None
@@ -2679,6 +2823,28 @@ def save_run(plan: Plan, lines: Lines, run: Optional[Dict] = None) -> Result:
         rn.write_index(plan.paths.runs)
     progress.set_step("")
     return Result(results, spot_groups, meta, run, map_path)
+
+
+RECORD_VERSION = 1  # of a run's record of the data it read (run.json's `identity`)
+
+
+def _run_identity(plan: Plan, run: Dict) -> Dict:
+    """run.json's top-level `identity` (the record of what a run read beside its data entries and its area, which
+    runs.without_identity drops from everything that leaves the run): the record's version, the versions of GDAL,
+    of the PROJ GDAL reads with and of rasterio as they run now (taken when the run is saved, never kept between
+    sessions), the --slope-file's size and modification time (cache.file_identity; left out when it cannot be read:
+    never a failed save; a resume with no tile left: the kept record's), and "mixed" when the sessions of a resumed tiled search read different data
+    (search_lines)."""
+    import rasterio
+    identity = {"v": RECORD_VERSION, "gdal": rasterio.__gdal_version__, "proj": rasterio.__proj_version__,
+                "rasterio": rasterio.__version__}
+    slope = run["slope_file"] if "slope_file" in run else \
+        plan.params.slope_file and cache.file_identity(plan.params.slope_file)  # kept: a resume with no tile left
+    if slope:
+        identity["slope_file"] = slope
+    if run.get("mixed"):
+        identity["mixed"] = True
+    return identity
 
 
 def _not_saved(run: Dict, own: bool):

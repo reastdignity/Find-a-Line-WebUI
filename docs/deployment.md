@@ -358,11 +358,12 @@ Ubuntu's logrotate rotates them daily and keeps 14, compressed):
 - `findaline.error.log`, level `error` and above (not nginx's default `warn`): failures of the
   upstream (the web service down, refusing, timing out, an invalid answer), with the client's
   address, the request line and the Referer **unmasked**. Requests under `/s/` (share links),
-  `/login/` and `/auth/` (sign-in), and `/cache/` (orthophoto tiles: a shared map asks for them with
-  its own address, token included, as the Referer) log only `crit`, which a proxied request never
-  reaches, so their addresses never appear there. A request of another path made from a shared
-  map's page would show the token in the Referer; the viewer makes none, but a browser may ask for
-  `/favicon.ico` with it. Warnings (an answer buffered to a temporary file) and the refusals of the
+  `/login/` and `/auth/` (sign-in), and `/cache/` (orthophoto tiles, which a shared map asks for)
+  log only `crit`, which a proxied request never reaches, so their addresses never appear there.
+  A request a shared map's page makes carries at most the origin as its Referer, never the token
+  (the page's `Referrer-Policy: strict-origin`, which the app sets on every answer: web.py
+  `SECURITY_HEADERS`): its tiles, its `/favicon.ico`, and since line volume's round 7
+  `/app/manifest.webmanifest` and its icons (every page's head links them). Warnings (an answer buffered to a temporary file) and the refusals of the
   limits (`info`) are not logged.
 - `findaline.metrics.log`, one JSON line per request of the site on port 443, for the monitoring
   (section 15): the time, the route group (`api`, `events`, `patch` (the 3D view's terrain: slow,
@@ -476,8 +477,10 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))" > secrets/findalin
   The size of a search and each user's quotas have public values the same way: the largest
   radius, resolution, area and bounding box (`..._RADIUS_MAX=3500`, `..._RESOLUTION_MAX=30`,
   `..._AREA_KM2_MAX=50`, `..._BBOX_KM_MAX=75`), searches, km² and MB a day per user
-  (`..._DOWNLOAD_MB_DAY_MAX=10000`) and the request rates (`..._JOB_RATE=10/minute;60/hour`);
-  README's table lists all of them. `FINDALINE_3D_RING` stays unset (off): the 3D view's coarse
+  (`..._DOWNLOAD_MB_DAY_MAX=10000`) and the request rates (`..._JOB_RATE=10/minute;60/hour`), also those of
+  a share link's visitors, all of a link together (`..._LINK_PROFILE_RATE=30/minute;500/hour`,
+  `..._LINK_PATCH_RATE=10/minute;120/hour`, `..._LINK_REACH_RATE=12/minute;200/hour`: a user's values, settings
+  of their own); README's table lists all of them. `FINDALINE_3D_RING` stays unset (off): the 3D view's coarse
   ring of terrain from Mapterhorn's tiles is switched on only once its maintainer agrees (README,
   *The 3D view of a line*); `web` reads it at its start.
 - `.env` (compose itself): `WORKER_CPUS` (the number of cores minus one, a whole number: it is

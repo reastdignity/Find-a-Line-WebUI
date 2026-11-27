@@ -25,7 +25,9 @@ the Basic form (`/api/rigs`: GET the user's with `max`, POST makes one (`jobs.ri
 every Basic search; the local app without limits keeps SearchParams' bounds); POST `/<id>` renames and/or changes it,
 DELETE; another's or a gone rig 404 `rig_missing`, the 11th `rigs_max` (409); audit `rig` with `do` only, no name or
 value), the admin tab's
-`/api/admin/*` (status, users, runs), `/api/osm` and the demo flag behind `require_admin`; the Admin page is
+`/api/admin/*` (status, users, runs), `/api/osm` and the demo flag behind `require_admin`; `/api/runs` (the user's runs
+and the demo runs, locally all: `id`, `name`, `created`, `summary`, `has_map`, `description`, `shared`, `own`,
+`demo`, and since line volume's round 7 `bytes`, run.json's `store.bytes` as an integer, else null: Home's size); the Admin page is
 `viewer/src/app/c/AdminC.tsx` (public site only), the OSM extracts `app/c/OsmC.tsx` (locally and for administrators)),
 the highline layer of a country (`Countries`: one `countcube.Cube` per version of
 `<data>/countries/<id>/cube/cube.json`, its folder and mtime, ids `COUNTRY_ID` only, the arrays memory-mapped; a newer
@@ -64,7 +66,20 @@ the deflated heights after checking their sha256, rate `patch_rate`, its own ngi
 `part=canopy` the block of trees and buildings of the same grid, `search.canopy_of_line`, 400 `patch_no_surface`
 without a surface model; `/api/reach`: the reach of one anchor, `search.reach_of_anchor`, the header
 `X-Findaline-Reach`, the patch's checks and `reach_anchor`, its own rate `reach_rate`, framed by `patch_body` as the
-patch; `/view3d`: the 3D view's page `VIEW3D_HTML`, visitors and accounts not approved sent to `/`, its CSP from
+patch; share links (`POST /api/runs/<id>/share` makes or renews one, shown once; `DELETE` revokes it): `/s/<token>/<file>`
+is a `RunFiles` over `run_of_link`, `/s/_viewer/` the viewer, `/s/runs.js` the flags without `FINDALINE_RUNS` (the
+map shows its own run only), `/s/index.html` redirects to `/`; a share link's visitor asks these three with the link's
+token in `X-Findaline-Share` (`SHARE_HEADER`, never in
+a URL; `run_or_link`, their one access rule: a present header decides whoever is signed in, its token must be the
+link of the query's `run` (`run_of_link`), else 404; without it `current_user` first (its sub-dependency
+`user_unless_link`, so 401/403 come before the run is read, as before), then `run_access`), as a `LinkVisitor`
+(no id, not an administrator: `profile_problem` refuses `ADMIN_SOURCES`; limited: `within_rate` keys the link's rates
+`link_<kind>_rate` on `link:<run id>` (`rate_key_of`), 429 `rate_link_<kind>`; `refused` audits it with no user and
+the run as the target; its quick tasks have `user_id` NULL and `jobs.QUICK_ORDER` claims users' first; the
+answers are counted by caller, `quick_answers[(result, caller)]`); every rate's 429 carries `Retry-After`
+(`retry_after`: past the limiter's window reset; a rate of 0 its window); `/view3d`: the 3D view's page `VIEW3D_HTML`, visitors and accounts
+not approved sent to `/`, and `/s/<token>/view3d` (`link_run`: 404 for a dead link) the same page with the user meta
+`{"link": true}` for a share link's visitors; both addresses (`view3d_page`) get its CSP from
 `page_csp` (the ring's origins, `ortho_origins`, only while `settings.ViewSettings.ring` is on), its
 Permissions-Policy from `PAGE_PERMISSIONS` (the phone's motion sensors), `no-store`, or of two points measured on the
 map: `search.profile_of_line`) and `/api/place` (the place box: `osm.places`) answered by the worker's quick lane;
@@ -83,8 +98,10 @@ user's bounds or not allowed, or a default it leaves is outside them); the priva
 (`privacy_page`, `about_page`, `PAGE_HTML`; server-rendered, no script; the sign-in page's, the examples', the area
 total's, the about page's and the footer's words from the catalogue's `page.*` through `page_text`, the privacy
 page's in Python); `/coverage` (public in both modes,
-`COVERAGE_HTML`: a shell of `dist/coverage.js`, nothing stored); `font/woff2` registered with `mimetypes` (Python on
-Windows has no type for it); the audit log through `record`; the page is `viewer/src/app`
+`COVERAGE_HTML`: a shell of `dist/coverage.js`, nothing stored); every page's head (the five templates and
+`runs.MAP_HTML`) carries `runs.HOME_SCREEN_HEAD` (line volume's round 7: the manifest, the iPhone's icon, `theme-color`
+in the page's ground by the system's theme; the files are in `APP_DIST` under the public `/app`); `font/woff2` and
+`.webmanifest` (`application/manifest+json`) registered with `mimetypes` (Python on Windows has no type for the first); the audit log through `record`; the page is `viewer/src/app`
 
 Exports (store wave 3, docs/line-volume/spec-store.md 1.4: made for each download, none kept): `POST
 /api/runs/<run>/export` with `{"format": "csv"|"geojson"}` (`run_access`: the owner, administrators, a signed-in
@@ -99,6 +116,14 @@ to now (a refused mtime sends it all the same) so no clean-up deletes it while i
 whatever the Range and deletes it afterwards, also when the client breaks off or the sending raises),
 `EXPORT_MEDIA`, `content_disposition` (run.json's name, else the run id: `filename*` in UTF-8 and an ASCII
 `filename` without what `PLAIN_UNSAFE` refuses after NFKD). Neither route imports `linestore` or pyarrow.
+
+Renaming a run (line volume's round 7, docs/line-volume/spec-store.md section 5): `POST /api/runs/<run>` with
+`{"name"}` (`own_run`: the owner alone, an administrator who is not the owner 404 too; the public site only, the local
+app 404 "runs are renamed on the public site"; a plain `def`, as `runs.rename_run` may wait); the name by
+`runs.run_name` (400 `run_name` for a refused or missing one, 422 for a body that is not an object), `runs.rename_run`
+(404 "no such run" without a readable run.json, 409 "the run is in use: try again in a moment" when a file cannot be
+replaced now); answers `{"ok": true, "name": <as stored>}`; audit `run_rename` with the run id, never the name; no
+rate limit.
 
 ## `messages.py`, `locales/`
 
@@ -219,7 +244,8 @@ with its own registry (`registry`), reading `jobs.sqlite` (also `service_request
 `audit.sqlite` through read-only connections at each scrape (aggregates only, totals counted from the rows),
 `work/cache-sizes.json`, `work/housekeeping.json` and `work/coverage.json` (written by `Scheduler.housekeeping`; their
 metrics absent before its first round), the free disk and the web app's own counts: the quick lane
-(`app.state.quick_answers`, `web.QUICK_RESULTS`), the requests per route template, method and status class
+(`app.state.quick_answers` by result and caller, `web.QUICK_RESULTS`, `QUICK_CALLERS`: `user`, or `link` for a share
+link's visitor), the requests per route template, method and status class
 (`web.RouteCounts` in the `guard` middleware, `web.route_template`; `unmatched` without a route, methods outside
 `HTTP_METHODS` as `other`, the event stream left out of the time) and the open event streams (`EventHub.listeners`);
 F19: Mpx and seconds by resolution, seconds and CPU seconds per step (`findaline_compute_step_[cpu_]seconds`), per

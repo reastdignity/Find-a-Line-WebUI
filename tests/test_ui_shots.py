@@ -434,10 +434,11 @@ def test_families_and_limits():
                 "c-basic-sea": "search", "c-new-more": "search", "c-layer-world": "layer", "c-layer-border": "layer",
                 "c-home": "home", "c-menu": "home", "c-osm": "home", "c-admin": "home", "c-account-end": "home",
                 "c-admin-end": "home", "page-about-end": "static",
-                "c-view": "view-b", "c-view-area": "view-b"}
+                "c-view": "view-b", "c-view-area": "view-b",
+                "view3d-shared": "view3d", "view3d-shared-valid": "view3d", "map-shared-line": "result"}
     assert {name: ui_shots.page_family(name) for name in families} == families
     assert {ui_shots.page_family(name) for name in ui_shots.PAGES} == {
-        "view3d", "coverage", "static", "result", "search", "layer", "home", "view-b"}
+        "view3d", "coverage", "static", "result", "search", "layer", "home", "view-b", "run-wait"}
     state = ui_shots.Pass("pixel", "dark")
     view3d, estimate = ui_shots.VIEW3D_READY[5:], ui_shots.READY[5:]
     assert [state.limit(e) for e in (view3d, estimate, ui_shots.NEED_READY, ui_shots.VIEW_READY[5:])] == [30000] * 4
@@ -469,10 +470,11 @@ def test_no_sleep_after_a_wait(tmp_path):
 def test_pages_selected_by_their_names():
     """--only: the pages whose name contains one of its parts, all for none; --exclude then drops those whose name
     contains one of its parts."""
-    assert list(ui_shots.select_pages()) == list(ui_shots.PAGES)
+    assert list(ui_shots.select_pages()) == [name for name in ui_shots.PAGES if name not in ui_shots.README_SHOTS]
+    assert not ui_shots.select_pages("readme")  # the README's pages: --readme's only
     assert set(ui_shots.select_pages("c-line,map-shared")) == {"c-line", "c-line-profile", "map-shared",
-                                                                 "map-shared-credits"}
-    assert set(ui_shots.select_pages("c-line,map-shared", "credits,profile")) == {"c-line", "map-shared"}
+                                                                 "map-shared-credits", "map-shared-line"}
+    assert set(ui_shots.select_pages("c-line,map-shared", "credits,profile")) == {"c-line", "map-shared", "map-shared-line"}
     assert "c-home" not in ui_shots.select_pages(exclude="home")
 
 
@@ -1093,3 +1095,58 @@ def test_first_line_of_the_store_and_of_data_js(tmp_path_factory, tmp_path):
         assert line == ui_shots.first_line(str(tmp_path), "text", k)
         assert line == ",".join(str(v) for v in rows[min(k, len(rows) - 1)][:4])
     assert tool_runs.snapshot(str(tmp_path)) == before
+
+
+def test_readme_images_named_as_the_readme_shows_them(tmp_path):
+    """--readme: each page of README_SHOTS written under its README name (a .jpg as JPEG, a .png as PNG); a page
+    not taken, or one whose wait timed out, writes nothing at all (the README keeps its old pictures)."""
+    from PIL import Image
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    rows = []
+    for name in ui_shots.README_SHOTS:
+        path = shots / f"{name}-desktop-light.png"
+        Image.new("RGB", (40, 30), (200, 10, 180)).save(path)
+        rows.append({"page": name, "path": str(path), "timeouts": [], "outcome": "saved"})
+    out = tmp_path / "images"
+    out.mkdir()
+    bad = [dict(rows[0], timeouts=["wait"])] + rows[1:]
+    with pytest.raises(SystemExit, match="readme-overview"):
+        ui_shots.readme_images(bad, str(out))
+    with pytest.raises(SystemExit, match="readme-3d"):
+        ui_shots.readme_images(rows[:-1], str(out))
+    assert not os.listdir(out)
+    written = ui_shots.readme_images(rows, str(out))
+    assert sorted(os.path.basename(p) for p in written) == sorted(ui_shots.README_SHOTS.values())
+    for path in written:
+        with Image.open(path) as picture:
+            assert picture.format == ("JPEG" if path.endswith(".jpg") else "PNG") and picture.size == (40, 30)
+
+
+def test_readme_images_refused_while_a_page_was_busy(tmp_path):
+    """A README picture shot with its map tiles still loading (a settled wait at its limit) writes nothing."""
+    from PIL import Image
+    rows = []
+    for name in ui_shots.README_SHOTS:
+        path = tmp_path / f"{name}.png"
+        Image.new("RGB", (8, 8)).save(path)
+        rows.append({"page": name, "path": str(path), "timeouts": [], "outcome": "saved", "unsettled": []})
+    rows[2]["unsettled"] = [{"after": "js:...", "busy": [ui_shots.TILES_NOTE]}]
+    out = tmp_path / "images"
+    out.mkdir()
+    with pytest.raises(SystemExit, match="readme-ortho still busy"):
+        ui_shots.readme_images(rows, str(out))
+    assert not os.listdir(out)
+
+def test_page_urls():
+    """page_url: a run's map, a share link's map and 3D view ("{share}" filled in, its level kept), the app's pages."""
+    site = {"url": "https://localhost:1", "run": "R", "share": "S", "line": "1,2,3,4", "also": "5,6,7,8", "border": ""}
+    urls = {name: ui_shots.page_url(site, *ui_shots.PAGES[name][:2]) for name in
+            ("map", "map-shared-line", "view3d-shared", "view3d-shared-valid", "view3d", "c-line", "page-signin")}
+    assert urls == {"map": "https://localhost:1/runs/R/map.html", "map-shared-line": "https://localhost:1/s/S/map.html",
+                    "view3d-shared": "https://localhost:1/s/S/view3d#run=R&line=1,2,3,4",
+                    "view3d-shared-valid": "https://localhost:1/s/S/view3d?level=full#run=R&line=1,2,3,4",
+                    "view3d": "https://localhost:1/view3d#run=R&line=1,2,3,4",
+                    "c-line": "https://localhost:1/?ui=c#run=R&line=1,2,3,4", "page-signin": urls["page-signin"]}
+    assert urls["page-signin"].startswith("https://localhost:1/") and "{" not in urls["page-signin"]
+    assert ui_shots.PAGES["view3d-shared"][3] == ui_shots.PAGES["map-shared-line"][3] == "visitor"

@@ -224,7 +224,10 @@ A page whose feature the run lacks (`NEEDS`: `c-result-rigging` a no-fall zone o
 an uncertain shore, `c-result-why` the square rule; `run_features` reads run.json before any browser) is left out
 without a load, and a page whose step `need:<expression>` is false once the result is drawn as well. Selection:
 `--only`, `--exclude` (substrings), `--themes light|dark|both` (`--dark` = both), `--list` (the pages and which the run
-leaves out, no browser). No fixed sleeps: after a load and after each step `settled` waits for a quiet time with no
+leaves out, no browser). `--readme --run <folder> [--line ...]`: the README's pictures of its Żabi Koń example
+(`README_SHOTS`: the result view, the line with its profile, over the orthophoto, the 3D view; desktop, light) written
+into docs/images/ under the README's names by `readme_images` (none when a page failed or timed out; the orthophoto
+and 3D pages wait longer: `SLOW_MARKS`). No fixed sleeps: after a load and after each step `settled` waits for a quiet time with no
 request in flight (Playwright's events, the event stream ignored), no tile loading (a failed one is not waited
 for), map move, CSS animation, busy spinner, animation frame or short timer (`WATCH`, an init script) and the mark of
 the page's family (`page_family`, `PAGE_STATE`), at most 30 s after a load and 10 s after a step, then shot and noted "not settled"; a `wait:` waits at
@@ -259,7 +262,32 @@ phone's sheet at full height for the list's states: `VIEW_HALF` twice); their st
 favourites' halos, a measured line, Compare's other run, a selected line with its card or dock, the star's folders,
 the closed profile, the list's stars and help, the spot stepper, the sort's direction, the empty state, the coast
 states `c-view-boxes`, `-chips-held`, `-box-coarser`, `-box-shore`, `-link-centre` with `--run` of a coastal run:
-`tools/ui_coast_run.py`); `tests/test_ui_shots_view_states.py`.
+`tools/ui_coast_run.py`); `tests/test_ui_shots_view_states.py`. Line volume's round 7 (A3) added `c-view-editor`
+(Length's editor open under the chips), `c-view-more` (More filters open) and `c-view-more-end` (More filters scrolled
+to its end: the list's body on a desktop, the sheet's body on a phone; a wait proves the section's last control wholly
+in view), on every device with a phone's sheet at full, right before `c-view-note`: they change no filter, and the
+states after them set filters the pass keeps (`findaline.filters`).
+
+Line volume's round 7 (renaming a run, the failed and loading pages, Compare's causes): Home's `c-card-menu`,
+`c-card-menu-search` (an owner's card with its search: "Edit & run again" in the menu), `c-card-menu-low` (a low
+card's menu on a phone, the page scrolled), `c-card-rename`, `c-card-rename-refused` (named `c-card-*`, so a part
+`c-home` picks Home alone); the view's `c-view-rename`, `c-view-rename-refused`, `c-view-rename-focus` (the button's
+ring after a real Shift+Tab and Tab: a step `key:<key>` presses a key through Playwright's keyboard, then the settled
+wait; only this state has key steps) and `c-view-compare-causes` (three runs Compare cannot show, the owner's header:
+a job stub); the page family "run-wait" (`RUN_WAITS`, drawn once the box shows a failure's sentence or a bar of a
+known amount): `map-failed`, `map-failed-shared`, `map-too-large`, `c-run-failed` (the app's view of a run whose
+store the server answers with 404), `c-run-loading`, `c-run-loading-gb` (a store that keeps loading, of a total in MB or GB). They set,
+share, delete or store nothing; only the two `-refused` states send a name, one the server refuses
+(`tests/test_ui_shots_round7.py`).
+
+## `tools/home_screen_icons.py`
+
+Run by hand (line volume's round 7, B8): the site's home-screen icons in `viewer/home-screen/` (`apple-touch-icon.png`
+180 px, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`): the logo's mark (`viewer/src/ui/logo/mark.svg`) on
+white in the light theme's colours, drawn by Playwright's Chromium (group `ui`), saved opaque by Pillow; beside
+`viewer/src`, not in it (tests read every file there as text); `viewer/build.mjs` copies them into dist. Run again
+after a change of the mark, its `.u-l*` rules in `ui.css` or `--ink`/`--clear` (`tests/test_home_screen.py` compares
+the files with a fresh drawing).
 
 ## `tools/ui_coast_run.py`
 
@@ -301,6 +329,23 @@ again", an OSM download: 403 with a plain reason); its page is a scratch build o
 store goes out gzipped with its size before compression (`compressing`), as the public site sends it; the Esri key
 only with `--esri`. Ctrl+C or Ctrl+Break stops it. Open points: docs/known-bugs.md ("Line volume, round 6")
 (`tests/test_lan_app.py`, `tests/test_lan_gzip.py`).
+
+## `tools/record_check.py`
+
+Run by hand: the completeness check of the data record (docs/regression-tests.md, "The completeness check of the data
+record"). `record_check.py <entry> ... [--out <folder>] [--keep] [--also <cache path>] [--reverse] [--copy]`: per
+regression entry a scratch cache built only from its stored record (`tests/regression-data.json`) by a hard link per
+file (a copy only with `--copy`), each file with a recorded checksum checked against it first (`build`: a file gone,
+other bytes or a name not relative to the cache is a `RecordError` naming it), the files' index rows, the "missing"
+marks of the folders the record touches, the recorded Nominatim answers only; the empty mirror stand-in
+(`mirror_stand_in`) and dummy keys. A file written in place (`written_in_place`: databases, locks, `LAYOUT`...) is
+never linked (`place_file`), and `shared_with_real` checks it after the build. Then `tests/regression.py <entry>
+--cache <scratch> --cold --no-seed --keep` (`harness_command`) with the network blocked (`block_env`, every proxy
+variable; checked first for requests, urllib and GDAL over http and https by `check_block`). The verdict from the
+run log's line (ok, data "same", no tile downloaded), the requests tried per host, the first error lines and whether
+the run's own record equals the stored one. The real cache is only read (`update._query`); the scratch folder is
+removed whatever stops an entry, links as links, a read-only link by the delete that ignores the attribute
+(`remove_tree`, `delete_ignoring_read_only`) (`tests/test_record_check.py`).
 
 ## `tools/shots_diff.py`
 
@@ -381,6 +426,20 @@ peaks and where they fell, and the unique sets' peak (`peak_tree_uss_mb`, the me
 `--cores`, `--memory`, `--worker` for a compute slot's shape (the search's own plan only); a refusal as its code, a
 missing record or run as a warning; `tests/test_perf_slot_memory.py`, which also pins `perf_country.py`'s copy of
 `LINE_BYTES`);
+`perf_access.py` (the access grid's memory and seconds, docs/performance.md "The access grid's memory"; another
+tree's code through `PERF_ACCESS_REPO`: `plan` the rule's answer without data (what it counts: `ACCESS_AREA_BYTES` x
+pixels + `ACCESS_FIXED_BYTES` + 50 B x the largest window; `--area-bytes`, `--area-fixed` replace them for one run),
+`stages` step 1 then the grid at once ("once"), in blocks as the search makes them ("blocks": the search area passed
+as `search._access_grid` passes it, `--every-block` without it) or every block unsplit ("full"), in a chosen order,
+sampled every 20 ms by a sidecar process (numba's kernels hold the GIL): the working set, the private bytes, the file
+pages exactly (Windows: less the private working set), the work folder's files on disk, the cgroup's memory and cache
+in a container; the grid-wide pass split per pass into mask, regions and after by wrapping access.py's private
+functions (those found listed under "hooks"), every block apart; the grid at once against the blocks by rule (a)
+(where computed, the area's pixels never left out) and rule (b) (every pixel); `--empty-start`, `--keep-grid`;
+`pieces` the masks' pieces strip by strip, the shares of heights, area and blocks, `--capture` the masks as bool
+grids; `masks` one mask memory-mapped, bit-packed and in a plain file, each in a child process; `compare` the pixels
+that differ, `--files A B --rule a|b` for two kept grids; `tests/test_perf_access.py`, which relies only on
+`access_grid`, `block_grid` and `_answers`);
 `perf_profile.py --tracemalloc` the heap per stage; `perf_window_reads.py` (the bytes, requests, seconds and memory of
 a window layer's blocks over a circle on an empty scratch cache, each mode in a child process: `blocks`, `group=<m>`,
 `serial=0|1`, `order=squares|tasks`, `cache=<MB>`, `multirange=`, `gdalthreads=`; GDAL's network statistics through
@@ -419,7 +478,8 @@ steep share × relief, and the samples' 1 km cells with their edge fraction; `vi
 at another grid) and `estimate` (country totals: strata of the steep share, the relief below 0.5 %, lines per km² from
 the cells, a bootstrap over the places; times from `time_model` per band and grid; `inputs.json` names the strata,
 machines, data and services); a run's lines (`read_lines`) from its lines.npz (`profile --lean` until store wave 4;
-`--lean` is accepted and does nothing since), its store (`linestore.read`'s columns in memory, grouped and in
+`--lean` is accepted and does nothing since), its store (`linestore.read`'s columns in memory, since line volume's
+round 7 only `STORE_COLUMNS`, the ones it uses, decoded (`read(columns=)`), grouped and in
 lines.csv's order: length, clearance, height and the first anchor's coordinates unrounded, so a line at a band's or
 cell's edge may take another key than its lines.csv's rounding) or the lines.csv of a run saved before the store,
 `lines_from` in compare's, cube's and relief's results; a lines.csv over 200 MB packed once into
