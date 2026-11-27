@@ -982,6 +982,23 @@
    "survey": "2023",
    "trees": "no"
   },
+  "jp-06": {
+   "added": "2026-11-28",
+   "level": 1,
+   "notes": [
+    {
+     "code": "no_trees"
+    }
+   ],
+   "partial": true,
+   "provider": "Forestry Agency",
+   "res": [
+    1
+   ],
+   "source": "yamagata",
+   "survey": "2022",
+   "trees": "no"
+  },
   "jp-13": {
    "added": "2026-11-15",
    "level": 1,
@@ -1028,6 +1045,23 @@
    "source": "yamanashi",
    "survey": "2019–2022",
    "trees": "yes"
+  },
+  "jp-20": {
+   "added": "2026-11-28",
+   "level": 1,
+   "notes": [
+    {
+     "code": "no_trees"
+    }
+   ],
+   "partial": true,
+   "provider": "Forestry Agency",
+   "res": [
+    1
+   ],
+   "source": "nagano",
+   "survey": "2013",
+   "trees": "no"
   },
   "jp-22": {
    "added": "2026-11-15",
@@ -1545,9 +1579,11 @@
   ],
   "jp": [
    "jp-04",
+   "jp-06",
    "jp-13",
    "jp-14",
    "jp-19",
+   "jp-20",
    "jp-22",
    "jp-24"
   ],
