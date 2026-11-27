@@ -501,7 +501,10 @@ def ym_source(surface: str, nmpt: Optional[S3SheetSets] = None) -> Source:
 KG_BUCKET = "https://kanagawa-pointcloud.s3.ap-northeast-1.amazonaws.com"
 KG_CRS = "EPSG:6677"
 KG_ZONE = 9
-# The year folders and their subfolders of the 0.5 m MESH grid, newest first (the order of a sheet's files)
+# The year folders and their subfolders of the 0.5 m MESH grid, newest first: a sheet's files go by year (the
+# order of the years here); the two subfolders of 2020 are one year, so their files go the fuller first
+# (SheetSetFile), not in the order of the tuple (on 09LC8521, 2026-11-27: 57 242 cells, 2024's holes, have both,
+# differing by up to 3.7 m; 2020/02 the fuller there)
 KG_FOLDERS: Dict[int, Tuple[str, ...]] = {2024: ("01",), 2022: ("01",), 2021: ("01",), 2020: ("02", "01"),
                                           2019: ("01",)}
 _KG_KEY = re.compile(r"(\d{4})/(\d\d)/LP/Grid/MESH/09/([A-Z]{2})/(\d\d)/(09[A-Z]{2}\d{4})\.zip")
