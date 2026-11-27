@@ -21,6 +21,7 @@ Planned features and the decisions already made for them. Nothing here is implem
 | Accounts (stage 4) | OAuth with GitHub, Google and Microsoft (personal accounts: the `consumers` tenant, since 2026-11-01) through Authlib (not MSAL: synchronous, its own state and token cache, Microsoft only); a new account is `pending` until an admin approves it. An admin can lift the limits of a user (`users.unlimited`) without making them admin. |
 | Storage (stage 4) | SQLite (WAL) and the local disk on one machine; no Postgres, Redis or object storage (only with a second machine; since 2026-11-15 a second machine, the home server, serves static data only: the project's data server, below). Schema versions with `PRAGMA user_version`; whether a change gets an automatic migration is decided per change. |
 | Runs in public (stage 4) | Private to their owner, shared by an unguessable link (renewable, revocable); an admin can mark a run as a public demo. |
+| What a share link opens (2026-11-26) | A share link's visitor, with no account, gets what a signed-in user's map gives, apart from saving. It computes the profile of any line of the run and uses Measure. It opens the 3D view with all of its tools; Esri and the ring are as for users. The token goes in the header `X-Findaline-Share`. Each link has its own rates, keyed by its run; the defaults are the users' values. The quick lane takes users' tasks first, and a link's waiting tasks have no cap: the polling cost under abuse is accepted, asked twice. The Share panel and the privacy page are unchanged. This reverses "not share links" of 2026-11-01 (3d-view.md). Demo runs' anonymous visitors and the owner's map.html get nothing new. |
 | Orthophoto in public (stage 4) | Ordinary users get a cache limited per job; above the limit the map loads the orthophoto online. |
 | Own code or library (stage 4) | Popular, maintained libraries first (table under "Stage 4"); the job queue and the Nominatim cache stay our own. |
 | Own copies of data: the project's data server (2026-11-15, built 2026-11-16) | The tiles of the sources kept as own copies (Slovakia, Madeira and its islets, Valle d'Aosta) are served over HTTPS by a data server of the project on the user's home server behind its SWAG (`https://mirror.findaline.lukawski.org`, `deploy/mirror/`), to every installation, anonymous, within limits per address, and to the public site's worker, which keeps no local copy (U4); published from the PC with rclone over SFTP (`tools/mirror_publish.py`). Reverses "a public Hugging Face dataset only, no copy on the user's NAS (no maintenance, no load on the home uplink)" of 2026-10-25: the upkeep (the monthly item of docs/deployment.md, section 17) and the uplink's load (the limits, the user's U19 and U21) are accepted. The public site stays on a VPS that runs nothing else; the data server is not on it. [mirror-hosting/spec.md](mirror-hosting/spec.md). |
@@ -287,10 +288,10 @@ how a result is organised), built the low-effort part and specified the rest.
   on Home's card ("Size on Home only") and the loading line counted in 10^6 bytes; 2e measured and dropped ("Drop the
   ranges"); with them the extras A3 (`tools/ui_shots.py` states of the filter editor and More filters), A4
   (`linestore.read` of chosen columns), A6 (a way back from a run that cannot load), A7 (Compare's causes and its
-  list) and A8 (`--html` removed);
+  list), A8 (`--html` removed) and B8 (the site on a phone's home screen, its bars by the theme chosen in the app);
   the readers handed a run read its run.json through `runs.read_meta` too (the user's "d" of 2026-11-24; a squash of
   its own, `run-readers-wait`), as the rename's own read does. What it
-  decided: [spec.md](line-volume/spec.md) section 6.9; the looks: docs/DESIGN.md rows 22, 81, 98, 100, 108 and
+  decided: [spec.md](line-volume/spec.md) section 6.9; the looks: docs/DESIGN.md rows 22, 81, 98, 100, 108, 137 and
   R9; left: docs/known-bugs.md ("Line volume, round 7") and the list below. None of the specification's steps is open.
 
 ### Line volume round 6: open (2026-11-22)
@@ -307,9 +308,10 @@ From the gates and reviews of round 6, each with its source (the user's answers 
   are four toggle buttons and four Tab stops; `ui/radios.ts` (`radioKeys`, `radioStop`) would make them one stop with
   arrows (DESIGN.md row 82), the buttons `role=radio` with `aria-checked` (`test_shell_c_view_map.py` reads
   `aria-pressed` and changes with it).
-- **"Add to home screen" as a web app** (the user's 8 a at gate 2: a separate small task after the switch): a
-  manifest, icons, a standalone display and portrait orientation, so a phone gives the page the address bar's and the
-  navigation buttons' room.
+- *Done in line volume's round 7 (B8, DESIGN.md row 137).* **"Add to home screen" as a web app** (the user's 8 a at
+  gate 2: a separate small task after the switch): a manifest, icons, a standalone display and portrait orientation,
+  so a phone gives the page the address bar's and the navigation buttons' room. Portrait was dropped by the user on
+  2026-11-26 ("Drop the lock"): the installed app turns sideways as a browser tab does.
 - **"Top level" per spot as a possible search filter** (the user, 2026-11-22: "Ok add it to road map as a possible
   search filter"): today's flag (K-17) is decided per 8 m cell, so lines of one face about 30 m apart in height can all
   be top level when their anchors fall in other cells (the Gozo coast's re-run of 2026-11-22, spot 1858: the highest
@@ -375,6 +377,15 @@ started.
   "Line volume, round 7"): mark the pressed main chip while its editor is open (as More filters' chip turns `u-on`);
   draw a range's empty track inside the editor's grey box; open the editor in sight at a phone's half height (raise
   the sheet, or scroll the editor in). Each a design look first.
+- **Telling a person that the site can be added to a phone's home screen** (round 7's point 24: nothing on the site
+  says so; an iPhone offers it only in its Share menu): a short how-to on the Account page would need its texts
+  approved and a mock-up.
+- **What the home-screen icon opens**: the manifest's start is "/", so an icon added from a run's `map.html` or from
+  a share link opens "/" (Home for a signed-in user, else the sign-in page), not the run. Whether a share link's visitor
+  should get the run: the user's.
+- **The browser's own install offer**: Chrome and Edge offer to install the site by themselves (an icon in the
+  desktop's address bar, "Install app" in Android's menu, possibly a bar at the bottom of a phone's screen after some
+  use); a `beforeinstallprompt` handler in the bundle would hold it back, not on the server's pages. The user's.
 - **A share link's "too large" page has no next step** (round 7's A6 kept it: Back is not offered to a share link's
   visitor, and "Try again" cannot help).
 - **"Update Find-a-Line to open it." shows on the public site too** (a store of a newer format), where the visitor
@@ -1474,7 +1485,8 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
   coastal DTM at Fair Head and Rio de Janeiro's 5 m DTM), Mexico (INEGI's 5 m lidar DTM/DSM), Tuscany (all sheets,
   credited per owner: MATTM's are CC BY-SA), Cyprus (the 2019 tiles reprojected by DLS: resampled twice), Estonia,
   Madeira (own mirror copy) and Valle d'Aosta (own copy of the one 9.85 GB ASC, the DSM later by hand). Batch 6:
-  Wallonia and Hong Kong as own copies at their native 0.5 m. Mails drafted (local/mail-drafts.md 27-30): DAERA, IPP,
+  Wallonia (0.5 m; averaged to 1 m from 2026-11-22, its own 0.5 m again since 2026-11-26) and Hong Kong (0.5 m) as
+  own copies. Mails drafted (local/mail-drafts.md 27-30): DAERA, IPP,
   Valle d'Aosta, DLS.
 - **Wave 1, done 2026-11-15** (in main as one commit, its commits under tag `history/new-sources-5-w1`; R66-R73;
   every existing regression entry unchanged):
@@ -1646,6 +1658,15 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     of 750 × 600 m over a static table of the index (`tools/hong_kong_sheets.py`: 3 253 terrain and 3 310 surface
     sheets; 57 sheets have a surface model and no terrain); heights above HKPD, lowered by 1.30 m on the grid (the
     decisions below). R91 Lion Rock (8 lines in 3 spots).
+  - *Wallonia* (`wallonia`, built 2026-11-23): SPW's Relief de la Wallonie MNT and MNS 2021-2022 (lidar, 0.5 m,
+    heights in the DNG), CC BY 4.0, credited with the records' "Source :" sentences; the ten province ZIPs fetched by
+    `tools/cdd_fetch.py` on the user's server, cut on the PC by `tools/mirror_tiles.py` at their own 0.5 m only,
+    nothing averaged (the user, 2026-11-26: "store native", "0.5 m only"; it replaced the decision of 2026-11-22, 1 m
+    only, the mean of each 2 x 2 block by `Product.average`, which no product uses now), the 1 m working grid
+    averaging 2 x 2 of the tiles' pixels as Luxembourg's; published with the row of U96, amended 2026-11-26
+    (docs/mirror-hosting/spec.md); orthophoto SPW's ORTHO_LAST (CC BY 4.0); neighbours Luxembourg, North
+    Rhine-Westphalia (with a border box of the Eifel) and the Netherlands. The cut, the publish, `check_source` and
+    R94 (the Rochers de Freyr) wait: docs/new-sources-6/spec.md, section 2.
   - *Ontario* (`ontario`): to the user's question "Ontario - can we check if it is better data?" wave 0 measured the
     province's data against `canada`'s HRDEM mosaic: the same lidar on land to 1-3 cm, at twice the resolution and on
     the surveys' own grid (canada's EPSG:3979 reads lengths 1.8-2.6 % long), more of the small walls (Rattlesnake
@@ -1690,8 +1711,10 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     server plan: "server fetches and cut all", "hosted mirror", "i will delete them by hand"): fetched by
     `tools/cdd_fetch.py` and cut by `tools/mirror_tiles.py` on the user's home server, all their data under the
     folder of the script; this PC and the site read them only through the hosted mirror; the tools delete no fetched
-    file; the code reaches the server from GitHub (main and a push first, each on the user's word). Their catalogue
-    entries are not built (spec).
+    file; the code reaches the server from GitHub (main and a push first, each on the user's word). Wallonia since:
+    the server only fetched (all ten ZIPs, 2026-11-20); the cut and the publish run on the PC that holds the master
+    (2026-11-21), at 1 m only, the mean of 2 x 2 (2026-11-22: "lets change, and cut it to 1m resolution", "1 m
+    only"), then at its own 0.5 m only (2026-11-26: "store native", "0.5 m only"); its catalogue entry and publishing row are built (spec, section 2). Portugal's catalogue entry is not.
   - On five open questions (2026-11-16: "1. a) and add it to repo anyway; 15+TB free", "2. a", "3. a", "4. a",
     "5. a"): the user copies `tools/cdd_fetch.py` to the server by hand (it is in the repository as well; the server
     folder has more than 15 TB free, so nothing is deleted for space); *Bremerhaven's surface model shifted half a
@@ -1714,12 +1737,19 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
   - The VPS's Geofabrik extracts: a suggestion to leave kanto, chubu and ontario out as British Columbia's
     (docs/deployment.md, section 9), waiting for the user's word.
   - LEAP 2009 (Ontario) is in CGVD28 beside CGVD2013 data: its offset is not measured.
+  - Wallonia has no border fill from or to France (its longest border: 1 889 km² of strip within 5 km, Givet and the
+    Meuse valley) nor Rhineland-Palatinate (184 km²): both declare six neighbours, the most of the country cube's
+    partner index (`countcube.PARTNERS`), and neighbours are declared both ways, so their gaps there take 30 m data
+    (the user, 2026-11-23: "Leave it, note in roadmap"). Two ways out, neither chosen: Wallonia in place of one of
+    their six (pinned results near that border change, and the country cube is counted again), or a study of a
+    seventh neighbour or a one-way declaration (the cube's cost measured first).
 - **Waiting** (mails drafted in the user's private `local/mail-drafts.md`, sent by the user): 16 TLBG (Thuringia), 29
   Valle d'Aosta (the DSM as one file), 32 SPW Wallonia (a notice), 33 CEDD Hong Kong (a re-tiled copy), 34 NSW
   Spatial Services (a re-tiled copy, the licence, bulk download), 35 ELVIS (bulk download), 36 DGT Portugal (a
   whole-country copy), 37 AIGID (Shizuoka's file formats), 38 Landesamt GeoInformation Bremen (DOM1: licence and
   address). Italy's national lidar (PST): the user tries the portal first. Saint Vincent: a manual download, not
-  made yet. Portugal and Wallonia: the fetch and the cut on the user's server.
+  made yet. Portugal: the fetch and the cut on the user's server. Wallonia: fetched there, cut and published from
+  the PC (spec, section 2).
 
 ### Switzerland (swisstopo): sheet-like files from STAC
 - **Data**: swissALTI3D (DTM, 0.5 m and 2 m) and swissSURFACE3D Raster (DSM, 0.5 m), whole country and Liechtenstein; 1 km tiles as COG GeoTIFF float32 (mm), LV95 EPSG:2056 with LN02 heights; pixel edges on whole metres (`grid_origin` 0); about 26 MB (0.5 m) or 1 MB (2 m) per tile. Licence: open government data, commercial use allowed, "© swisstopo" required.
@@ -1861,6 +1891,9 @@ Follow-ups, not part of the build:
   its `PUBLISHABLE` row and the user's approval: datasets at a native 0.5 m ("0.5m" folders, already served), several
   products under one dataset with one card, folder names with a hyphen. A dataset that cannot be published and is
   kept as an own copy reaches the site only through a local copy on the VPS, an exception to U4 the user decides then.
+- **Valle d'Aosta's DTM 2022** (a candidate, the user's note of 2026-11-23): the region's download page offers a "DTM
+  2022" of the Dora Baltea valley (`DTM2022_DORA`, read 2026-11-23) beside the 2005/2008 model on the mirror; its
+  extent, pixel and licence not looked at (found by the mirror's watch, docs/mirror-hosting/watch.md).
 
 Parked (the specification's section 13: what the design keeps possible, nothing decided):
 - **Country cubes** (about 5 GB a country): a manifest with a sha256 per array, a streamed and resumable download, a
@@ -1967,6 +2000,41 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
 - **No shell anywhere**: the worker calls `run_search()` directly.
 
 ## To check
+- **A surface model that covers less than the terrain: one rule for every source** (the user, 2026-11-27: "Do 3
+  and puth 4 into roadmap", after Spain's zeros; tag `history/spain-zeros`). Around Ceuta and Melilla IGN's MDS05 holds
+  only zeros (no data since that branch) over land MDT05 covers. Five things were seen there; `spain` got a switch
+  for the first (`Source.fallback_surface_with_terrain`), the rest is as it was. All five are general rules, so
+  each needs measuring before it changes: the regression set says how many entries move.
+  1. *The fill of the surface.* `filling.fill_gaps` returns at once when the terrain has no gap on land, and
+     fills **every** gap of the surface from the fallback when it has one: in a 2 km search at Melilla 38 px of
+     terrain gap gave 155 697 px of surface (the whole city) to the 30 m radar model, and a 5 km search at Ceuta
+     marked 2 923 of 4 797 lines "over trees". So whether a surface gap is filled depends on a gap elsewhere in
+     the grid. The rule `spain` has: a fallback fills a surface pixel only where the terrain was a gap when that
+     fallback started (Ceuta: 0 over trees, all 4 797 lines "not measured", 281 clear spots). As the rule of
+     every source the switch goes away. First: which sources can have surface gaps beyond terrain gaps (by the
+     catalogue: a surface layer with `zero_is_nodata` where the terrain has none, Hesse and North
+     Rhine-Westphalia; both layers with it, Mecklenburg-Vorpommern, Denmark, Norway; different products for the
+     two, Estonia; 50 of 89 sources have a surface layer) and how many entries move.
+  2. *A line partly over an empty surface.* `helpers.evaluate_line` and `linesearch._evaluate` take the lowest
+     surface clearance over the pixels that have a surface: a line is "not measured" only when none has. At
+     Melilla 445 of 2 554 lines cross sea the terrain model has no data for (`fill_water` gives that sea a surface
+     of 0 m), so they read clear with a number from their sea pixels alone, on 429 of them above the terrain's
+     clearance (by up to 56 m), a median 40 % of their span unknown. The user chose to keep and document it
+     (2026-11-27). The general rule would be: a land pixel without a surface under the span makes the line "not
+     measured" (the kernels, `lineprofiles._profiles` and `line_profile` together; checksums move wherever a
+     surface model has holes), or a mark "partly measured" per line (a new column and a viewer change).
+  3. *The warning's share.* `search.prepare_data`'s surface coverage counts the filled sea as having a surface:
+     Ceuta's 5 km search shows 54 % without a surface model where 96 % of the land has none. A land-only share
+     leaves out `fill_water`'s mask; only the printed number changes.
+  4. *The 3D view.* `canopy_of_line` draws an empty surface as 0, the same as bare ground: "no trees" and "not
+     measured" look alike. The profile's chart joins the surface band across an empty stretch.
+  5. *A surface fill with nothing to match.* `_fill` shifts a filled gap by the median difference in a ring
+     around it; where the surface has no pixel at all, its gaps are filled without a shift while the terrain on
+     the same pixels is shifted. Measured on the filled land beyond Spain's data: Ceuta, terrain shifted by
+     -0.44 m, the filled surface a median 1.20 m above the filled terrain; Melilla, terrain +2.21 m, the surface
+     a median 2.02 m **below** it (84 % of the pixels: bare ground reads as no obstacle either way, but the
+     opposite sign would make obstacles of it). No line of the stored searches runs over that land. A possible
+     rule: the surface's gaps take the terrain's shift when the surface has nothing to match against.
 - **The check of cached tiles by folder for every search** (a possible improvement, noted on the user's word of
   2026-11-18; docs/performance.md, "The check of cached tiles"). A pass of `tools/area_download.py` asks whether its
   tiles' files are there by one listing per folder (`sources.layer.EXISTING`, `cache.due_many(exists=)`): Utah's
@@ -2068,6 +2136,7 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
   At the default 1 m the Polish and Maltese data is already on the grid and only copied; Switzerland averages its 0.5 m files (13%). At 2 m the share is larger only because the whole search takes under a second. The start of the process and the imports (a few seconds) are not counted, so the share of the time a user waits is smaller still.
 - **Decided**: no cache of resampled tiles: it would save at most a few tenths of a second per search.
 - **Possible optimisation for large areas**: in an area computed in tiles (R14) building the mosaics takes about a third of the time (2.1 s of 7.7 s), all of it copying: every tile, with its overlap, reads the same sheets again.
+- **To evaluate: cubic as the method for every reprojected layer at about the grid's pixel size** (the user, 2026-11-26: "save a roadmap point to evalute global change"). Today data reprojected at 0.75 to 1.1 of the grid's pixel go bilinearly, and a neighbour's data at a border by nearest (2026-11-05). For the USA's lidar files of 0.75 to 1.0 m that are not on the 1 m grid the user chose cubic, for those files only; [resampling.md](resampling.md) holds the comparisons behind it (on simulated surveys bilinear finds the fewest true spots at every size, cubic finds more with no false spot from 0.91 m up, nearest finds the most and invents when the survey's lattice is turned). Before any change of the general rule: (1) which sources and pinned results it moves: the regression set run with the change, the list shown to the user; (2) the border rule: the border study of 2026-11-05 run again with cubic beside nearest (on real data nearest was the closest to the neighbour's own grid); (3) GDAL's widened kernel for data finer than the grid (the warp options `XSCALE` and `YSCALE`): it matters at 0.76 of the pixel, not at 1.0; (4) one check on real lidar finer than 1 m, since every survey of the comparison was 1 m data resampled. Not planned; no place in the order yet.
 
 ## Very large areas (measured 2026-10-26, Switzerland)
 - **What happened**: the first tile (8 km core, 1 m) of a search over Switzerland gave 12.49 million lines in 79 529 spots (about 157 lines per spot). The worker held about 18.6 GB, grouping took 7 min 18 s, and then the tile file (`tiles/<k>.pkl.gz`, 836 MB) was written for about 11 minutes on one core with no progress at all: gzip at level 9. On a tile of Gozo (690 000 lines, 141 MB pickled) level 1 gives 53 MB in 1.6 s, level 6 44 MB in 4.6 s, level 9 42 MB in 37.7 s; reading takes about 0.35 s at every level, pickling 1.7 s. Threads would not help much: pickling holds the GIL, and at level 1 compressing takes about as long as pickling.

@@ -532,7 +532,12 @@ DTM / DSM, `PackageTiles` per model in the zones of `ON_ZONES`, `ON_PROJECT_DATE
 working CRS, `ON_BOXES` region boxes inside Canada's; fallback and `instead_without_data` `canada`, then
 `canada_2m`, `mrdem30`; neighbour of `usa`, which declares it last). FAMILIES ends `..., brazil, japan, hong_kong,
 world`; `AREA_NAMES` gains the batch's areas (`de-hb-bhv` and `pt-30-ps`/`-de`/`-se` are codes of ours, `hk` the
-map's own).
+map's own). `belgium` (new, 2026-11-23): `wallonia` (SPW's MNT and MNS 2021-2022 as mirror `GridTiles` at their own 0.5 m
+since 2026-11-26, `wallonia/dtm/0.5m` and `wallonia/dsm/0.5m`, the 1 m working grid averaging 2 x 2, EPSG:3812, origin (0, 0), each layer its own record's credit; region
+be-wal, `bbox` the region's rectangle (`WALLONIA_BOX`), offline `WALLONIA_OFFLINE`, a staircase inside the
+region's outline that keeps off its neighbours' land; `belgium` after Luxembourg in FAMILIES, before `world`;
+neighbours `luxembourg`, `north_rhine_westphalia` (whose `border_boxes` hold the Eifel west of 6.20 E) and
+`netherlands`, each declaring it last; orthophoto SPW's ORTHO_LAST WMS); `AREA_NAMES["be-wal"]` "Wallonie".
 
 ## `sources/choose.py`, `mosaic.py`, `filling.py`
 
@@ -581,7 +586,9 @@ what a person sees in the 3D view as a wall straight down to the water) and `sho
 `SHORE_BAND` pixels into bands, outlined strip by strip with rasterio's `shapes`, joined and `normalize`d, simplified
 by `SHORE_SIMPLIFY` pixels in WGS84, each band's length the longer side of a rectangle of its area and outline less
 the growth, under `SHORE_MIN_M` left out of the list: `{rim_min, segments: [{kind, px, m, ring}], totals}`),
-`fill_gaps_chain`: `Source.more_fallbacks` in turn (`steps`: each fallback's mask path, the first the union);
+`fill_gaps_chain`: `Source.more_fallbacks` in turn (`steps`: each fallback's mask path, the first the union;
+`surface_with_terrain`, the primary source's `Source.fallback_surface_with_terrain`, on for `spain`: a fallback
+writes a surface pixel only where the terrain was a gap when that fallback started);
 `terrain_origins` where a search area's land got its terrain after the gap filling (the land as the statistics'
 `water_with_data` leaves it: the source's own pixels, the neighbours', each fallback's; the fallbacks' regions
 outlined as the shore's, holes kept, under `FALLBACK_MIN_M2` and beyond `FALLBACK_REGIONS_MAX` left out of the list:
