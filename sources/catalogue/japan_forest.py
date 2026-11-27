@@ -24,13 +24,14 @@ from . import japan
 # national-gov/maff/forestry-agency/...: plain unsigned addresses (CKAN's own download link answers 302 to a signed
 # one on the same key). The files read so far (2026-11-27): BigTIFF, float32, Deflate with predictor 2, nodata
 # -9999, "Area", 0.5 m pixels with their edges on whole metres, tiled 512 x 512, no overviews; the tile offsets and
-# byte counts lie in the first 57 KB, so GDAL's open asks one or two ranges and a window then reads its tiles
-# (Windows, through /vsicurl/). A file is clipped to its data's rows and columns on its quarter (06ME4 starts at
-# y -83 400) and may hold one pixel more to the east and south (40 001 x 30 001 px: the next quarter's first column
-# and row). The CRS is read from each file's tags into the table (Kitaise's record names EPSG:6675, its files are
-# EPSG:6674). Kitaise's scale and tie point carry float noise (0.4999999999999944, 19999.9999999998): within
-# Windows' test of the files' own pixels (windows._coincide: 1e-6 relative, 0.01 px), so blocks are read as they
-# are, never resampled. Heights T.P. (presumed as for the other Japanese sources: no document names the datum).
+# byte counts lie in the first 57 KB, so GDAL's open asks a HEAD and three 16 KB ranges and a window then reads
+# its tiles, a range per row of tiles (Windows, serial, through /vsicurl/: the recorded test's requests). A file is
+# clipped to its data's rows and columns on its quarter (06ME4 starts at y -83 400) and may hold one pixel more to
+# the east and south (40 001 x 30 001 px: the next quarter's first column and row). The CRS is read from each
+# file's tags into the table (Kitaise's record names EPSG:6675, its files are EPSG:6674). Kitaise's scale and tie
+# point carry float noise (0.4999999999999944, 19999.9999999998): within Windows' test of the files' own pixels
+# (windows._coincide: 1e-6 relative, 0.01 px), so blocks are read as they are, never resampled. Heights T.P.
+# (presumed as for the other Japanese sources: no document names the datum).
 RF_BUCKET = "https://gsic-opendata.s3.ap-northeast-1.amazonaws.com"
 RF_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "japan_forest_files.npz")
 RF_EDITION = 2025  # the edition in every file's name ("_2025"): the cache folders' version
