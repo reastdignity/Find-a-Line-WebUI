@@ -28,16 +28,18 @@ SPAIN_ORTHO = OrthoService("Orthophoto PNOA (IGN Spain)", "https://www.ign.es/wm
 # data the sea is filled as sea from the coastline and the land from France's data or the fallback. Where MDS05 holds
 # only zeros over land MDT05 covers (Ceuta, Melilla) the surface stays empty (fallback_surface_with_terrain: the
 # fallback fills the surface only on the terrain's gaps, the user's decision of 2026-11-27): a line wholly over it is
-# "not measured" and the run warns; one that also crosses the sea is measured on its sea pixels only. Land at exactly
+# "not measured" and the run warns; one that also crosses sea the terrain model has no data for is measured on those
+# sea pixels only (fill_water gives a surface to the water it fills; sea MDT05 covers keeps none). Land at exactly
 # 0.000 m becomes a gap too (38 pixels in Melilla). `spain_canarias` keeps its zeros (its sea is 0 m in the data; R10
 # rests on it).
-# Its terrain tiles cached before (zeros as heights) are another processing, fetched again when a search needs them
-# (LERC keeps a zero only within 5 mm, so the zeros of a cached tile cannot be told from the land's millimetres).
-SPAIN_MDT_PROCESSING = 2
-# Its surface tiles have a folder of their own: `spain_canarias`'s MDS05 is the same coverage on the same tiling
-# (EPSG:25830), whose tiles keep the zeros, and a shared folder would hold tiles whose content depends on which source
-# fetched them (a named --source, or `cache update`, which takes the first layer knowing a path). The peninsula's
-# tiles cached before stay in spain/mds05/live, unread by `spain`
+# Both layers' tiles have folders of their own, so a cached tile means one thing: its terrain tiles cached before (zeros
+# as heights; LERC keeps a zero only within 5 mm, so they cannot be told from the land's millimetres) stay in
+# spain/mdt05/live, unread by `spain`, and a checkout of before keeps reading its own there (one folder with another
+# processing made each fetch the other's tiles again: cache._state); `spain_canarias`'s MDS05 is the same coverage on
+# the same tiling (EPSG:25830) with its zeros kept, and a shared folder would hold tiles whose content depends on which
+# source fetched them (a named --source, or `cache update`, which takes the first layer knowing a path). The
+# peninsula's surface tiles cached before stay in spain/mds05/live, unread by `spain`
+SPAIN_MDT_FOLDER = "spain/mdt05-zeros-nodata/live"
 SPAIN_MDS_FOLDER = "spain/mds05-zeros-nodata/live"
 
 
@@ -47,15 +49,15 @@ def _spain(canary: bool) -> Source:
     The peninsula and the Balearic Islands are in ETRS89 / UTM 30N (extended zone),
     the Canary Islands in REGCAN95 / UTM 28N; MDS05 covers both in UTM 30N. The ASCII
     grid format keeps centimetres (the GeoTIFF output is rounded to whole metres).
-    `spain`'s heights of exactly 0 m are no data (SPAIN_MDT_PROCESSING), the Canaries' are kept.
+    `spain`'s heights of exactly 0 m are no data (in folders of their own: SPAIN_MDT_FOLDER,
+    SPAIN_MDS_FOLDER), the Canaries' are kept.
     """
     crs, coverage = ("EPSG:4083", "Elevacion4083_5") if canary else ("EPSG:25830", "Elevacion25830_5")
     where = "Canary Islands" if canary else "Spain"
     zeros = "" if canary else "; heights of exactly 0 m are no data"
-    nmt = WcsTiles(f"MDT05 (terrain) {where}", SPAIN_MDT, coverage, crs, "spain/mdt05/live", native_res=5.0,
+    nmt = WcsTiles(f"MDT05 (terrain) {where}", SPAIN_MDT, coverage, crs,
+                   "spain/mdt05/live" if canary else SPAIN_MDT_FOLDER, native_res=5.0,
                    fetch_res=5.0, fmt="application/asc", bytes_per_px=8, zero_is_nodata=not canary)
-    if not canary:
-        nmt.processing = SPAIN_MDT_PROCESSING
     return Source(
         id="spain_canarias" if canary else "spain", name=f"IGN {where} (MDT05/MDS05)",
         description=f"IGN Spain PNOA-LiDAR, MDT05 terrain and MDS05 surface, 5 m ({where}){zeros}",
@@ -77,8 +79,8 @@ def _spain(canary: bool) -> Source:
         note="IGN Spain data is available at 5 m: lines shorter than about 30 m are not reliable." + ("" if canary else
              " Heights of exactly 0 m are taken as no data: the sea (filled as sea from the coastline) and the land "
              "beyond the data's edge around Ceuta and Melilla and along the borders (filled from France's data or "
-             "the 30 m models). Around Ceuta and Melilla the surface model holds no data: trees and buildings are not "
-             "measured there."),
+             "the 30 m models). Around Ceuta and Melilla the surface model holds no data: trees and buildings on land "
+             "there are not checked."),
         coverage=Coverage(provider="IGN España", added="2026-10-23", areas=("es-cn",) if canary else (),
                           survey="pnoa", min_length=30),
         fallback_surface_with_terrain=not canary)
