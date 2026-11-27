@@ -138,7 +138,9 @@ neighbour's rasters; `tools/border_study.py --resampling` uses it to measure.
   `compose_opr` chooses per file, by the file's own header (`opr_method`; its pixel in the CRS's unit times
   that unit in metres): a copy on the block's pixels, **average** below 0.75 m (also in the blocks' own CRS,
   within it without a change of datum, as `_read_window`), **cubic** from 0.75 to 1.001 m off the block's
-  pixels (GDAL's defaults, one thread), a coarser file or one without a projected CRS skipped and named.
+  pixels (GDAL's defaults, one thread, but the kernel's scale given: `XSCALE` and `YSCALE` the file's pixel in
+  metres over the block's, `opr_scale`, the user's decision of 2026-11-27), a coarser file or one without a
+  projected CRS skipped and named.
   Heights are multiplied by the survey's measured factor after the file's nodata and floor, before the
   resampling. The margin read around a block: 2 source pixels for a copy and average, 4 for cubic (gate B-1a
   measured 2 already equal to a warp of a window 150 m larger on two State Plane surveys turned about 1°; 4 holds
@@ -149,12 +151,15 @@ neighbour's rasters; `tools/border_study.py --resampling` uses it to measure.
   file is still read by its own header's method; one outside its survey's sampled methods is named once. The
   limit: a later change of one method's version reads again the blocks of the surveys whose record names that
   method; a block holding an unsampled file of another class keeps its content until the layer's `processing` is
-  raised (which reads every OPR block again). A block equals the whole file warped onto that block to float
-  rounding (`tests/test_opr_reader.py`; 0.0005 m against a window 150 m larger on the real surveys). Against one
-  warp of a larger lattice (several blocks at once) it differs by up to 2.3 mm for a file turned 2 degrees and
-  10.9 mm for one turned 10 (the scope review's S1): GDAL's default error threshold approximates the transform per
-  warp, so its error depends on the warp's extent (with tolerance 0 the two agree to 0.1 mm); the default stays
-  (the user's choice: the warp as it is).
+  raised (which reads every OPR block again). A block equals the whole file warped onto that block (the scale
+  given) bit for bit (`tests/test_opr_reader.py`, 2026-11-27; 0.0005 m against a window 150 m larger on the real
+  surveys before the fixed scale). Against one warp of a larger lattice (several blocks at once) it differs by 0,
+  2.3 and 11.1 mm for a file turned 0, 2 and 10 degrees (the scope review's S1; the same after the fixed scale):
+  GDAL's default error threshold approximates the transform per warp, so its error depends on the warp's extent
+  (with tolerance 0 the two agree to 0.1 mm); the default stays (the user's choice: the warp as it is). The same
+  threshold leaves a file warped alone and the same pixels of a joined window 0.12 mm apart in the tests (bit for
+  bit with a threshold of 1e-6 on the Montana tile of fix round 1), where GDAL's own scale estimate left them 3.7 cm
+  apart.
 - `sheetfile.py` `_xyz_grid`: a text file of points that holds several grids is written on its finest one, the
   others filling in **bilinearly**.
 - `wcsreader.py`: an answer of a WCS that is not on the asked pixels is brought onto them by **nearest**.
@@ -283,6 +288,11 @@ What applies to all three:
   through rasterio's `reproject(..., XSCALE=1, YSCALE=1)`, the two options turn the widening off: GDAL's
   bilinear, cubic and Lanczos then equal the plain kernels at single points (rasterio 1.5.2, GDAL 3.12.2;
   reviewed: [GDAL's methods without the widened kernel](#gdals-methods-without-the-widened-kernel-2026-11-26-reviewed)).
+  Unless `XSCALE` and `YSCALE` are given, GDAL takes the kernel's scale from each chunk's source window (measured
+  2026-11-27: a file warped alone, its window cut to the file, got another scale than the same pixels in a joined
+  window, 3.7 cm apart on a 3 ft survey; given at 0.9144, the two are equal; the error threshold played no part,
+  6e-5 m). The OPR reader gives them for cubic at the file's pixel over the block's ([Decisions](#decisions),
+  2026-11-27); every other warp of the app leaves GDAL's estimate.
 - **The coordinate transform is approximated** to within 0.125 source pixel by default (library docs: `-et`;
   rasterio's `tolerance`); 0 gives the exact transform. The app does not set it. Measured (not reviewed): against
   the exact transform the default moves heights by up to 3 mm (1.0 m pixels) and 34 mm (0.762 m) when the survey's
@@ -682,7 +692,8 @@ formula model, 354 with sag); "widened" is GDAL's default, as in every table abo
 | 2026-11-24 | The OPR wave reads surveys of 1 m or finer, by the file's own pixel; coarser surveys are not read | the user ("(a) 1 m or finer") |
 | 2026-11-24 | Pixels from data coarser than 1 m are to be shown on the map's "Coarser terrain" layer and in each line's metres, with the pixel size in the legend; built with the 3 m DEM, not with the OPR wave | the user ("On the map and per line") |
 | 2026-11-26 | USGS lidar files of 0.75 to 1.0 m that are not on the 1 m grid come into a search by cubic (built in wave B-1, 2026-11-27: `windows.compose_opr`, the source `usa_opr`) | the user ("Cubic (Recommended)"), after the comparisons of 2026-11-24 to 26 |
-| 2026-11-26 | GDAL's widening of the kernel stays for those files (the warp's default; no `XSCALE` or `YSCALE` set) | the user ("Keep the widening (Recommended)") |
+| 2026-11-26 | GDAL's widening of the kernel stays for those files (the warp's default; no `XSCALE` or `YSCALE` set). Replaced on 2026-11-27 for the scale's value (the row below); the widening stays | the user ("Keep the widening (Recommended)") |
+| 2026-11-27 | The cubic kernel's scale is fixed at the file's true pixel ratio: `XSCALE` and `YSCALE` given, per axis, the file's pixel in metres over the block's (0.9144 for a 3 ft file onto 1 m), the same on both axes for a file turned against the zone. Found in fix round 1 (S6): GDAL takes the scale from each chunk's source window, so a group of files covering part of a block (a survey's edge, a file alone) got another widening than the same pixels inside the survey, up to 3.7 cm apart on a 3 ft survey in Montana, while the joined window lay 8.4 mm from the true ratio. Set in `windows.opr_scale` for cubic only (not average, not a copy, no other layer), the cubic method's version 2 | the user ("Fix it at the true ratio (Recommended)") |
 | 2026-11-27 | Those files are resampled once, when their cached 1 m block is made (the block reader), not in each search; a later change of a method reads the blocks made by it again from USGS (built in wave B-1: the method's version in the block's key) | the user ("Once, into 1 m blocks (Recommended)", after asking what a later change would take) |
 | 2026-11-26 | Cubic is for those files of the USA only; a change of the general rule (every reprojected layer at about the grid's pixel size, the border rule with it) is a point of docs/roadmap.md, "Resampling to the working resolution", to be evaluated | the user ("for this session 1 - save a roadmap point to evalute global change") |
 

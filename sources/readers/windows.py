@@ -575,7 +575,8 @@ def _forget(url: str):
 # surveys whose record names that method are read again. The limit: a block holding a file outside its survey's
 # sampled classes (read by its own method all the same, named once) keeps its content after a change of that
 # file's method until the layer's `processing` is raised, which reads every OPR block again.
-OPR_METHODS = {"copy": 1, "average": 1, "cubic": 1}
+# cubic 2: the kernel's scale fixed at the file's pixel over the block's (opr_scale; the user's decision of 2026-11-27)
+OPR_METHODS = {"copy": 1, "average": 1, "cubic": 2}
 # Source pixels read around a block for each method: cubic's kernel, widened by GDAL for a source finer than the
 # block, reaches 2.6 pixels of a 0.762 m file beyond the block's edge, more for a file turned against the zone;
 # gate B-1a measured a margin of 2 already equal to a warp of a window 150 m larger (two State Plane surveys, about
@@ -750,18 +751,34 @@ def _join(parts: Sequence[_OprPart]) -> Tuple[np.ndarray, Affine]:
     return joined, t0 @ Affine.translation(c1, r1)
 
 
+def opr_scale(src_transform: Affine, src_crs, dst_transform: Affine) -> Dict[str, str]:
+    """The warp options of a cubic OPR file: GDAL's XSCALE and YSCALE fixed at the file's own pixel over the block's,
+    per axis, the file's pixel in its CRS's unit converted to metres (0.9144 for a 3 ft file onto 1 m). GDAL otherwise
+    takes the kernel's scale from each chunk's source window, so a group covering part of a block (a survey's edge,
+    one file alone) got another widening than the same pixels inside the survey: up to 3.7 cm apart on a 3 ft
+    survey in Montana, the joined window 8.4 mm from the fixed ratio (fix round 1, S6). Stated, the widening the user
+    kept on 2026-11-26 is the same in every block (the user's decision of 2026-11-27, "Fix it at the true ratio").
+    A file turned against the zone takes the same ratio on both axes (no estimate per chunk): its kernel is as wide as
+    an unturned file's of that pixel, where GDAL's own estimate from a turned window's box would widen it by up to
+    cos + sin of the angle (2 % more at 1°, 16 % at 10°)."""
+    unit = src_crs.linear_units_factor[1]
+    return {"XSCALE": f"{abs(src_transform.a) * unit / abs(dst_transform.a):.12g}",
+            "YSCALE": f"{abs(src_transform.e) * unit / abs(dst_transform.e):.12g}"}
+
+
 def _opr_values(group: Sequence[_OprPart], crs: str, transform: Affine, shape: Tuple[int, int]) -> np.ndarray:
     """A group's values on the block: a copy as it is, else the joined parts warped once with the group's method
     (GDAL's defaults, one thread; within the block's own CRS, which _same_crs tells, without a change of datum, as
-    _read_window resamples)."""
+    _read_window resamples); cubic with the kernel's scale fixed (opr_scale), average with GDAL's own."""
     if group[0].method == "copy":
         return group[0].values
     band, band_transform = _join(group) if len(group) > 1 else (group[0].values, group[0].transform)
     out = np.full(shape, np.nan, dtype=np.float32)
     src_crs = group[0].crs
+    scale = opr_scale(band_transform, src_crs, transform) if group[0].method == "cubic" else {}
     reproject(band, out, src_transform=band_transform, src_crs=src_crs, dst_transform=transform,
               dst_crs=src_crs if _same_crs(src_crs, crs) else crs, src_nodata=np.nan, dst_nodata=np.nan,
-              resampling=getattr(Resampling, group[0].method), num_threads=1)
+              resampling=getattr(Resampling, group[0].method), num_threads=1, **scale)
     return out
 
 

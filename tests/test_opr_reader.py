@@ -57,9 +57,11 @@ def compose(paths, transform, shape, rules, years=None):
     return windows.compose_opr(files, ZONE, transform, shape, "Test OPR", lambda url: rules.get(url))
 
 
-def whole_warp(paths, transform, shape, method, factor=1.0):
+def whole_warp(paths, transform, shape, method, factor=1.0, scale="stated"):
     """The reference: every file's whole array (joined on their lattice, the first winning) warped onto the block
-    by rasterio.warp.reproject with GDAL's defaults (the same CRS kept when the files are in the zone's)."""
+    by rasterio.warp.reproject with GDAL's defaults (the same CRS kept when the files are in the zone's), but for
+    cubic's kernel scale: "stated" (the user's decision of 2026-11-27) the file's pixel in metres over the block's,
+    computed here from the header (not by the reader's code); None: GDAL's own estimate; a number: that one."""
     arrays = []
     for p in paths:
         with rio.open(p) as src:
@@ -78,9 +80,13 @@ def whole_warp(paths, transform, shape, method, factor=1.0):
     joined *= np.float32(factor)
     out = np.full(shape, np.nan, np.float32)
     same = windows._same_crs(crs, ZONE)
+    options = {}
+    if method == "cubic" and scale is not None:
+        ratio = abs(t0.a) * crs.linear_units_factor[1] / abs(transform.a) if scale == "stated" else scale
+        options = {"XSCALE": str(ratio), "YSCALE": str(ratio)}
     reproject(joined, out, src_transform=t0 @ Affine.translation(c1, r1), src_crs=crs, dst_transform=transform,
               dst_crs=crs if same else ZONE, src_nodata=np.nan, dst_nodata=np.nan,
-              resampling=getattr(Resampling, method), num_threads=1)
+              resampling=getattr(Resampling, method), num_threads=1, **options)
     return out
 
 
@@ -180,11 +186,13 @@ def test_compound_crs_files(tmp_path):
 @pytest.mark.parametrize("turn", [0, 2, 10])
 def test_block_equals_the_whole_warp(tmp_path, turn):
     """Four neighbouring blocks made by the reader from a 0.762 m file turned 0, 2 and 10 degrees against the zone
-    equal the same file warped whole (cubic, GDAL's defaults) onto each block, to float rounding: inside and across
-    their edges. Against one warp of the four blocks' lattice at once they differ within 2.5 mm at 0 and 2 degrees
-    and 12 mm at 10: GDAL's default error threshold (the user's choice: the warp as it is) approximates the transform
-    per warp, so its error depends on the warp's extent (the scope review's S1: 2.3 and 10.9 mm measured; with
-    tolerance 0 the two agree to 0.1 mm)."""
+    equal the same file warped whole (cubic, GDAL's defaults but the kernel's scale stated: 0.762) onto each block,
+    to float rounding (bit for bit, measured 2026-11-27): inside and across their edges. Against one warp of the four
+    blocks' lattice at once (the scale stated) they differ by 0, 2.3 and 11.1 mm at 0, 2 and 10 degrees (2026-11-27,
+    after the fixed scale as before it): GDAL's default error threshold (the user's choice: the warp as it is)
+    approximates the transform per warp, so its error depends on the warp's extent (the scope review's S1; with
+    tolerance 0 the two agree to 0.1 mm). With GDAL's own scale estimate the larger warp was 13.5 and 23.5 cm off at
+    2 and 10 degrees (this terrain's step: the scale it estimates depends on the window)."""
     paths = _file_over(tmp_path, f"turned{turn}", TURNED[turn], 0.762)
     with rio.open(paths[0]) as src:
         assert windows.opr_method(src, ZONE, block_grid(0, 0)[0])[0] == "cubic"
@@ -201,7 +209,52 @@ def test_block_equals_the_whole_warp(tmp_path, turn):
     assert np.isfinite(mosaic).all()
     assert np.abs(mosaic - reference).max() < 1e-4  # per block: float rounding
     larger = whole_warp(paths, from_origin(X0, Y0 + 2 * BLOCK, 1.0, 1.0), (2 * BLOCK, 2 * BLOCK), "cubic")
-    assert np.abs(mosaic - larger).max() < (0.012 if turn == 10 else 0.0025)
+    assert np.abs(mosaic - larger).max() < {0: 1e-4, 2: 0.0025, 10: 0.012}[turn]
+
+
+def _inside(values, px=4):
+    """The pixels with data more than px pixels from the edge of the data (a file warped alone has no neighbours at
+    its own edge rows: there it may differ from a joined window, which is what the join is for)."""
+    from scipy import ndimage
+    has = np.isfinite(values)
+    return has & (ndimage.distance_transform_edt(has) > px)
+
+
+def test_the_kernel_scale_is_the_files_own(tmp_path):
+    """The user's decision of 2026-11-27: cubic's kernel scale fixed at the file's pixel over the block's (XSCALE and
+    YSCALE 0.9144 for a 3 ft file), so a pixel's value does not depend on how much of the block the survey covers
+    (fix round 1, S6: up to 3.7 cm apart on a 3 ft survey in Montana). A survey of two 3 ft tiles (NAD83 / Montana,
+    ft, turned about 3° against the zone): the block from one tile alone equals the block from both joined wherever
+    the lone tile has data more than 4 pixels inside its edge, and a block at the survey's edge (the file covering part
+    of it) equals the same pixels of a warp onto a window the file covers whole: to 0.12 mm measured on 2026-11-27,
+    the approximate transformer's fit per warp (GDAL's default error threshold, kept by the user: the scope review's
+    S1; bit for bit with a threshold of 1e-6 on the real Montana tile of fix round 1). The ratio's direction: on a file of 0.9144 m in the zone's CRS covering the block
+    whole GDAL's own estimate is the fixed ratio (equal), while the inverse ratio (above 1: no widening) is 4.3 cm off."""
+    paths = _file_over(tmp_path, "mt3ft", "EPSG:2256", 3.0, split=240)  # the split about 100 m inside block (0, 0)
+    rules = {p: (1.0, ("cubic",), "s") for p in paths}
+    transform, shape = block_grid(0, 0)
+    joined, tags = compose(paths, transform, shape, rules)
+    assert tags["sources"] == "mt3ft_a,mt3ft_b"
+    for one in paths:
+        alone, _ = compose([one], transform, shape, rules)
+        inside = _inside(alone)
+        assert 0.1 < inside.mean() < 0.9  # each tile covers part of the block
+        assert np.abs(alone[inside] - joined[inside]).max() < 2e-4, one
+    # an edge block against an interior warp: the second tile alone onto block (0, 0), and onto a window of the same
+    # lattice 150 m east, which that tile covers whole; their common pixels
+    alone, _ = compose(paths[1:], transform, shape, rules)
+    east = from_origin(X0 + 150, Y0 + BLOCK, 1.0, 1.0)
+    interior, _ = compose(paths[1:], east, shape, rules)
+    assert np.isfinite(interior).all()
+    common = _inside(alone)[:, 150:]
+    assert common.any() and np.abs(alone[:, 150:][common] - interior[:, :BLOCK - 150][common]).max() < 2e-4
+    # the direction of the ratio
+    zone = _file_over(tmp_path, "zone0914", ZONE, 0.9144)
+    fixed, _ = compose(zone, transform, shape, {zone[0]: (1.0, ("cubic",), "s")})
+    assert np.array_equal(fixed, whole_warp(zone, transform, shape, "cubic", scale=None))
+    assert np.abs(fixed - whole_warp(zone, transform, shape, "cubic", scale=1 / 0.9144)).max() > 0.02
+    assert windows.opr_scale(from_origin(0, 0, 3.0, 3.0), rio.crs.CRS.from_epsg(2256), transform) == \
+        {"XSCALE": "0.9144", "YSCALE": "0.9144"}
 
 
 def test_tiles_of_one_survey_joined(tmp_path):
