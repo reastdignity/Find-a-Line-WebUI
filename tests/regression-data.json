@@ -5423,10 +5423,7 @@
    "type": "circle"
   },
   "coastline": {
-   "tiles": {
-    "osm/themes/coastline/N44.50_W124.25.geojson": "8e5e795b113d5cef132861d86313cd57cf5368eeb9de20c78815ca503b3e6c4a",
-    "osm/themes/coastline/N44.75_W124.25.geojson": "013f3ba2b95d23144a2148b0619305836d226d57a7439afa7f2215419f279e0d"
-   }
+   "edition": "2026-10-23"
   },
   "folders": {
    "copernicus30/2021/wbm": {
