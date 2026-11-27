@@ -1352,30 +1352,25 @@ def test_entries_run_by_name_only(harness, capsys):
 
 
 def test_r17_and_r70_are_the_entries_run_by_name_only():
-    """Two reasons for an entry run by name only. An outside host: R17 compares a dated extract with live Overpass
-    (12 queries a run): out of --all by the user's decision of
+    """R17 compares a dated extract with live Overpass (12 queries a run): out of --all by the user's decision of
     2026-11-24, run by name or with --set network after a change of osm.py or osmextract.py. R70's provider
     (basisdata.nl) blocks a development network: by the user's decision of 2026-11-26 it runs by name only and is
     in no set (it was in `sources` and `nl`), so that neither --all nor a set asks that host from here; both are
-    given back when the block is lifted (docs/known-bugs.md). Data not in the real cache yet: R110 and R111 (USGS's
-    OPR DEMs as usa_opr, wave B-1 of the USA, 2026-11-27) were baselined on a scratch cache; they stay by name only
-    and in no set until the user allows their download into the real cache, then the session moves them into
-    the set `us`."""
+    given back when the block is lifted (docs/known-bugs.md)."""
     tests = regression.load()
-    assert [t for t, test in tests.items() if test.get("by_name")] == ["R17", "R70", "R110", "R111"]
-    assert tests["R70"]["sets"] == tests["R110"]["sets"] == tests["R111"]["sets"] == []
+    assert [t for t, test in tests.items() if test.get("by_name")] == ["R17", "R70"]
+    assert tests["R70"]["sets"] == []
 
     def selected(ids=(), sets=(), every=False):
         return regression.select(tests, SimpleNamespace(ids=list(ids), set=list(sets), all=every, write_doc=False,
                                                         update=False))
 
     ids, by_name = selected(every=True)
-    assert "R17" not in ids and "R70" not in ids and by_name == ["R17", "R70", "R110", "R111"]
-    assert len(ids) == len(tests) - 4 and "R110" not in ids and "R111" not in ids
+    assert "R17" not in ids and "R70" not in ids and by_name == ["R17", "R70"] and len(ids) == len(tests) - 2
     assert "R17" not in selected()[0] and "R70" not in selected()[0]  # the quick set
     for chosen in (selected(ids=["R17"]), selected(sets=["network"]), selected(ids=["R17", "R70"], every=True)):
         assert "R17" in chosen[0] and "R17" not in chosen[1]
-    assert selected(ids=["R17", "R70"], every=True)[1] == ["R110", "R111"]
+    assert selected(ids=["R17", "R70"], every=True)[1] == []
     assert selected(ids=["R70"])[0] == ["R70"]
     every_set = sorted({name for test in tests.values() for name in test["sets"]})
     assert "R70" not in selected(sets=every_set)[0] and "sources" in every_set and "nl" in every_set
