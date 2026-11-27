@@ -864,31 +864,46 @@ def test_mie_catalogue_entry():
 
 @pytest.mark.parametrize("sid, inside, outside, neighbour", [
     ("yamagata", (38.6013, 139.7778), (38.2554, 140.3397), (38.5212, 139.5984)),   # Niigata's part of 10PB1
-    ("nagano", (35.7448, 137.8643), (36.6486, 138.1948), (35.7802, 138.2034))])    # Yamanashi's part of 08KD3
+    ("nagano", (35.7448, 137.8643), (36.6486, 138.1948), (35.7802, 138.2034)),     # Yamanashi's part of 08KD3
+    ("hiroshima", (34.6332, 133.1886), (34.8580, 133.0170), None),                 # zone III's data all Hiroshima's
+    ("okayama", (34.7827, 133.4858), (34.3963, 132.4596), (35.3453, 133.5954)),    # Tottori's part of 05MC1
+    ("ishikawa", (37.1185, 137.0093), (36.5613, 136.6562), (36.8050, 136.8633))])  # Toyama's part of 07HD1
 def test_stage_two_sources(sid, inside, outside, neighbour, monkeypatch, tmp_path):
-    """yamagata (Shonai, zone X) and nagano (Inadani, zone VIII): their entries, credits in the local bodies' variant
-    with the notes' names (Inadani's with the forestry department's approval), folders named by the record and its
-    state, has_data_near inside the data, far from it (Yamagata city, Nagano city: europe without a request) and
-    inside a neighbouring prefecture's part of the files (true: the files' data are not cut at the border)."""
+    """yamagata (Shonai, zone X), nagano (Inadani, zone VIII), hiroshima and okayama (h30's zones III and V) and
+    ishikawa (r6's zone VII): their entries, credits in the local bodies' variant with the notes' names (Inadani's
+    with the forestry department's approval; h30's 林野庁、岡山県) or the Agency's own (r6), folders named by the record
+    and its state, has_data_near inside the data, far from it (Yamagata city, Nagano city, Shobara, Hiroshima city for
+    okayama, Kanazawa: europe without a request) and inside a neighbouring prefecture's part of the files (true: the
+    files' data are not cut at the border)."""
     def no_request(*args, **kwargs):
         raise AssertionError("a request")
     monkeypatch.setattr(src.net, "_get", no_request)
     source = src.SOURCES[sid]
     layer = source.nmt
     record, zone, crs, region = {"yamagata": ("syounai", 10, "EPSG:6678", "jp-06"),
-                                 "nagano": ("inatani", 8, "EPSG:6676", "jp-20")}[sid]
+                                 "nagano": ("inatani", 8, "EPSG:6676", "jp-20"),
+                                 "hiroshima": ("h30", 3, "EPSG:6671", "jp-34"),
+                                 "okayama": ("h30", 5, "EPSG:6673", "jp-33"),
+                                 "ishikawa": ("r6", 7, "EPSG:6675", "jp-17")}[sid]
     assert source.regions == (region,) and source.crs == crs and source.instead_without_data == "europe"
     assert isinstance(layer, jf.RfBlocks) and layer.reader.serial and layer.index.records == (record,)
     assert layer.folder == f"{sid}/{record}-dem/2025-{jf.rf_stamp(record)}"
     assert all(r.epsg == 6668 + zone for r in jf.rf_rows((record,), zone))
     assert layer.has_data_near(*inside, str(tmp_path)) is True
     assert layer.has_data_near(*outside, str(tmp_path)) is False
-    assert layer.has_data_near(*neighbour, str(tmp_path)) is True
+    assert neighbour is None or layer.has_data_near(*neighbour, str(tmp_path)) is True
     credit = source.credits[0]
     assert credit.licence == "PDL 1.0" and "をもとにFind-a-Lineが作成" in credit.notice
     if sid == "yamagata":
         assert credit.attribution.startswith("出典：山形県森林ノミクス課及び庄内町農林課・山形県（庄内森林計画区）DEM（林野庁加工）")
         assert source.neighbours == () and source.border_boxes == ()
+    elif sid in ("hiroshima", "okayama"):  # one record, two zones: 11.3 km apart, no neighbour pair (gate 5)
+        assert credit.attribution.startswith(f"出典：林野庁、岡山県・平成30年7月豪雨 DEM（林野庁加工）（{jf.H30_RECORD}）、PDL1.0（")
+        assert source.neighbours == () and source.border_boxes == () and source.credits == (jf.H30_CREDIT,)
+        assert source.coverage.survey == "2018" and jf.H30_YEARS == {"h30": 2018}
+    elif sid == "ishikawa":
+        assert credit.attribution == f"出典：林野庁（{jf.R6_RECORD}）、PDL1.0（{jf.PDL[1]}）"
+        assert source.neighbours == () and source.coverage.survey == "2024" and jf.R6_YEARS == {"r6": 2024}
     else:
         assert credit.attribution.startswith("出典：長野県森林政策課及び同県森林づくり推進課・長野県（伊那谷森林計画区）DEM（林野庁加工）"
                                              "（長野県林務部長承認（承認番号７森政第51-2号）に基づき林野庁作成）")

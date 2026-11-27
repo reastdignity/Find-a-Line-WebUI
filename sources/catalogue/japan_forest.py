@@ -381,6 +381,99 @@ INA_BORDER_BOXES = (
     (35.75, 35.80, 138.10, 138.22), (35.80, 35.85, 138.10, 138.29), (35.85, 35.90, 138.13, 138.73),
     (35.90, 35.95, 138.17, 138.73), (35.95, 36.00, 138.26, 138.58), (36.00, 36.05, 138.30, 138.44))
 
+# --- Hiroshima and Okayama: the record h30 (平成30年7月豪雨) -----------------------------------------------------------
+# The record h30_7_gouu (「平成30年7月豪雨・DEM/微地形表現図/グラウンドデータ（林野庁加工）」, modified 2026-09-08): after the
+# July 2018 rains the Agency's own lidar and Okayama Prefecture's published grid data, the notes:
+# 「平成30年７月豪雨（岡山県・広島県）の発災後に林野庁が実施した航空レーザ測量データ及び、岡山県(https://i-box.pref.okayama.jp/datasets/251)が
+# 公開したグリッドデータを基に、林野庁が作成したDEM」; its important notes are the local bodies' variant, so the credit names what
+# the notes name, 林野庁 and 岡山県, the same wording for both sources (one record). The survey year is the title's, 2018
+# (the notes name none). 65 files, 26.32 GB: 24 in zone III (EPSG:6671) over Hiroshima, 41 in zone V (EPSG:6673) over
+# Okayama (by the files' tags; the record's list suggests 21 and 44), of them four strip files (03QE1, 03QE3, 03QG2
+# one-row Deflate in zone III; 05MB4 uncompressed in zone V, data in every strip).
+# Zone V's files reach into Tottori (about 230 km² of data cells) and Hyogo (about 57): `okayama` holds all 41, so a
+# search centred in Okayama reads the data across those borders; a centre in Tottori or Hyogo is not okayama's (no
+# source there yet: the user's question). Kojima's water (05PD1, the lake west of the bay's dike) is in the data, flat
+# at -0.2 to 0.0 m: a search centred on it (radius 400 m, 2026-11-28) found no anchor on the water and no line, 61.5 %
+# of its area from the source (the files' tiles without data at sea filled from the fallback model).
+# The table's run of 2026-11-28: 65 files, 3 762 requests and 30.4 MB; 12 331 empty-sized tiles
+# and strips beside data read, none data; every file on the blocks' pixels
+H30_RECORD = "https://www.geospatial.jp/ckan/dataset/h30_7_gouu"
+H30_YEARS = {"h30": 2018}
+H30_CREDIT = rf_credit("Forestry Agency DEM 0.5 m, the July 2018 rains (Hiroshima and Okayama; the Agency's survey and "
+                       "Okayama Prefecture's grid data, processed by the Forestry Agency)", "林野庁、岡山県",
+                       "平成30年7月豪雨 DEM", H30_RECORD)
+HI_ZONE, OK_ZONE = 3, 5
+HI_CRS, OK_CRS = "EPSG:6671", "EPSG:6673"
+# bytes_per_tile: zone III's 14.09 GB over the 13 274 blocks of 500 m that meet its data (1.06 MB); a search's full
+# blocks read more, so 1.7 MB (R102's three tries, 44 blocks: 1.1 MB read and cached each)
+HI_DTM = RfBlocks("Forestry Agency DEM 0.5 m, July 2018 rains, Hiroshima (terrain)",
+                  f"hiroshima/h30-dem/{RF_EDITION}-{rf_stamp('h30')}", ("h30",), HI_ZONE, H30_YEARS,
+                  bytes_per_tile=1.7e6, credit=H30_CREDIT)
+# bytes_per_tile: zone V's 12.23 GB over the 29 880 blocks of 500 m that meet its data (0.41 MB); a search's full
+# blocks read more, so 0.7 MB (R103's 12 blocks: 0.6 MB read and cached each)
+OK_DTM = RfBlocks("Forestry Agency DEM 0.5 m, July 2018 rains, Okayama (terrain)",
+                  f"okayama/h30-dem/{RF_EDITION}-{rf_stamp('h30')}", ("h30",), OK_ZONE, H30_YEARS,
+                  bytes_per_tile=0.7e6, credit=H30_CREDIT)
+# Offline boxes, as Yamagata's (cells meeting data, kept where the prefecture's land is at least each other's):
+# Hiroshima's: 3 451 of its 8 301 km², none of the neighbours' land
+HI_BOXES = tuple(("jp-34", box) for box in (
+    (34.00, 34.05, 132.51, 132.54), (34.05, 34.10, 132.44, 132.57), (34.10, 34.15, 132.38, 132.60),
+    (34.15, 34.20, 132.29, 132.58), (34.15, 34.20, 132.63, 132.65), (34.20, 34.25, 132.29, 132.50),
+    (34.20, 34.25, 132.51, 132.78), (34.25, 34.30, 132.29, 132.80), (34.25, 34.30, 132.83, 132.87),
+    (34.30, 34.35, 132.41, 132.46), (34.30, 34.35, 132.47, 133.09), (34.35, 34.40, 132.46, 133.30),
+    (34.40, 34.45, 132.31, 133.30), (34.45, 34.50, 132.30, 133.25), (34.50, 34.55, 132.33, 133.27),
+    (34.55, 34.60, 132.37, 133.28), (34.60, 34.65, 132.39, 132.50), (34.60, 34.65, 132.51, 132.53),
+    (34.60, 34.65, 132.60, 132.69), (34.60, 34.65, 132.78, 133.24), (34.65, 34.70, 132.87, 133.22),
+    (34.70, 34.75, 133.09, 133.20), (34.75, 34.80, 133.12, 133.17)))
+# Okayama's: 6 819 of its 6 934 km², 110 km² of the neighbours' (Tottori 77, Hiroshima 19, Hyogo 14)
+OK_BOXES = tuple(("jp-33", box) for box in (
+    (34.25, 34.30, 133.52, 133.54), (34.30, 34.35, 133.49, 133.55), (34.30, 34.35, 133.56, 133.59),
+    (34.35, 34.40, 133.48, 133.60), (34.40, 34.45, 133.47, 133.55), (34.40, 34.45, 133.69, 133.70),
+    (34.40, 34.45, 133.74, 133.84), (34.40, 34.45, 133.85, 133.87), (34.40, 34.45, 133.90, 133.94),
+    (34.45, 34.50, 133.45, 133.97), (34.45, 34.50, 134.00, 134.03), (34.50, 34.55, 133.44, 134.03),
+    (34.55, 34.60, 133.41, 134.17), (34.55, 34.60, 134.18, 134.21), (34.60, 34.65, 133.39, 134.22),
+    (34.65, 34.70, 133.38, 134.33), (34.70, 34.75, 133.36, 134.31), (34.75, 34.80, 133.36, 134.31),
+    (34.80, 34.85, 133.34, 134.26), (34.85, 34.90, 133.31, 134.26), (34.90, 34.95, 133.31, 134.26),
+    (34.95, 35.00, 133.31, 134.26), (35.00, 35.05, 133.28, 134.29), (35.05, 35.10, 133.30, 134.34),
+    (35.10, 35.15, 133.38, 134.38), (35.15, 35.20, 133.50, 134.16), (35.15, 35.20, 134.22, 134.39),
+    (35.20, 35.25, 133.52, 134.14), (35.25, 35.30, 133.56, 133.78), (35.25, 35.30, 133.86, 134.09),
+    (35.30, 35.35, 133.95, 133.99)))
+# No neighbour pair: zone III's data (hiroshima) and zone V's (okayama) lie 11.3 km apart at their nearest, no
+# data of either within 5 km of the other's (gate 5, the masks), beyond the fill's reach; no other source borders them
+
+
+# --- Ishikawa: the record r6 (令和6年能登半島地震) ------------------------------------------------------------------------
+# The record r6_noto-peninsula-earthquake (「令和6年能登半島地震・DEM/微地形表現図/グラウンドデータ（林野庁加工）」, modified
+# 2026-09-08): after the Noto earthquake of 1 January 2024 the Agency's lidar with the GSI, the notes:
+# 「令和６年能登半島地震の発災後に林野庁と国土地理院が連携して実施した航空レーザ測量データを基に、林野庁が作成したDEM」; its important
+# notes are the Agency's own variant (出典：林野庁（当該ページの URL）、PDL1.0（規約原文ページの URL）). The notes' sentence
+# 「公共測量に用いる場合は、別途、国土地理院が保有する成果の使用承認を得てください。」 concerns use in a public survey, not a credit.
+# The survey year is the title's, 2024. 32 files: 21 in zone VII (EPSG:6675) over Noto and Kaga's north, of which about
+# 490 km² of data cells lie in Toyama (07GD3, 07GD4, 07HD1, 07HD2, 07HD3: `ishikawa` holds them, a centre in Toyama is
+# not ishikawa's), and 11 in zone VIII (EPSG:6676) over Niigata's Chuetsu, which no source uses yet (the user's
+# question). The table's run: 32 files, 2 003 requests and 11.4 MB; 3 582 empty-sized tiles beside data
+# read, none data; every file on the blocks' pixels
+R6_RECORD = "https://www.geospatial.jp/ckan/dataset/r6_noto-peninsula-earthquake"
+R6_YEARS = {"r6": 2024}
+R6_CREDIT = rf_agency_credit("Forestry Agency DEM 0.5 m, the Noto Peninsula earthquake of 2024 (the Agency's survey "
+                             "with the GSI)", R6_RECORD)
+ISH_ZONE, ISH_CRS = 7, "EPSG:6675"
+# bytes_per_tile: zone VII's 14.11 GB over the 11 377 blocks of 500 m that meet its data (1.24 MB); R104's 16 blocks
+# on the coast read and cached 0.93 MB each, so 1.3 MB
+ISH_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Noto earthquake 2024, Ishikawa (terrain)",
+                   f"ishikawa/r6-dem/{RF_EDITION}-{rf_stamp('r6')}", ("r6",), ISH_ZONE, R6_YEARS,
+                   bytes_per_tile=1.3e6, credit=R6_CREDIT)
+# Offline boxes, as Yamagata's: 2 188 of Ishikawa's 4 113 km², 7 km² of Toyama's land
+ISH_BOXES = tuple(("jp-17", box) for box in (
+    (36.60, 36.65, 136.60, 136.68), (36.60, 36.65, 136.69, 136.77), (36.65, 36.70, 136.62, 136.78),
+    (36.70, 36.75, 136.66, 136.78), (36.75, 36.80, 136.69, 136.82), (36.80, 36.85, 136.72, 136.83),
+    (36.80, 36.85, 137.07, 137.08), (36.85, 36.90, 136.74, 136.85), (36.90, 36.95, 136.74, 136.89),
+    (36.90, 36.95, 137.04, 137.05), (36.95, 37.00, 136.75, 137.06), (37.00, 37.05, 136.72, 137.06),
+    (37.05, 37.10, 136.71, 137.06), (37.10, 37.15, 136.66, 137.07), (37.15, 37.20, 136.66, 136.93),
+    (37.15, 37.20, 136.96, 137.06), (37.20, 37.25, 136.67, 137.09), (37.25, 37.30, 136.70, 137.24),
+    (37.30, 37.35, 136.71, 137.28), (37.35, 37.40, 136.74, 137.28), (37.40, 37.45, 136.83, 136.92),
+    (37.40, 37.45, 136.93, 137.37), (37.45, 37.50, 137.04, 137.37), (37.50, 37.55, 137.14, 137.37)))
+
 SOURCES: List[Source] = [
     Source(
         id="mie", name="Mie (Forestry Agency lidar 0.5 m)",
@@ -430,4 +523,47 @@ SOURCES: List[Source] = [
              "Alps' lower slopes); the rest of Nagano, the high alps and the towns have no data and are filled from "
              "the fallback model.",
         coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2013")),
+    Source(
+        id="hiroshima", name="Hiroshima (Forestry Agency lidar 0.5 m)",
+        description="Hiroshima Prefecture: the Forestry Agency's DEM 0.5 m (terrain) of its lidar after the July 2018 "
+                    "rains, JGD2011 / Japan Plane Rectangular CS III; the surveyed areas only, no surface model",
+        nmt=HI_DTM, countries=("jp",), regions=("jp-34",), crs=HI_CRS, credits=(H30_CREDIT,),
+        listing=ReadmeRow("Hiroshima (JP), where the 2018 rains were surveyed", "Forestry Agency DEM 0.5 m, July 2018 "
+                          "rains (2018)", "–", "–"),
+        offline=HI_BOXES, sample=(34.5400, 132.4017),  # the Ota river's valley at Asa-cho Kuji (R102)
+        instead_without_data="europe",
+        note="Data: Forestry Agency (processed) from its own lidar after the July 2018 rains and Okayama Prefecture's "
+             "grid data, PDL 1.0. Terrain only (no surface model: trees and buildings are not in the data). Surveyed "
+             "in 2018 over the areas the rains struck; the rest of Hiroshima has no data and is filled from the "
+             "fallback model.",
+        coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2018")),
+    Source(
+        id="okayama", name="Okayama (Forestry Agency lidar 0.5 m)",
+        description="Okayama Prefecture: the Forestry Agency's DEM 0.5 m (terrain) of its lidar after the July 2018 "
+                    "rains and the prefecture's grid data, JGD2011 / Japan Plane Rectangular CS V; no surface model",
+        nmt=OK_DTM, countries=("jp",), regions=("jp-33",), crs=OK_CRS, credits=(H30_CREDIT,),
+        listing=ReadmeRow("Okayama (JP), where the 2018 rains were surveyed", "Forestry Agency DEM 0.5 m, July 2018 "
+                          "rains (2018)", "–", "–"),
+        offline=OK_BOXES, sample=(34.8181, 133.3989),  # below the Nariwa river's dam (R103)
+        instead_without_data="europe",
+        note="Data: Forestry Agency (processed) from its own lidar after the July 2018 rains and Okayama Prefecture's "
+             "grid data, PDL 1.0. Terrain only (no surface model: trees and buildings are not in the data). Surveyed "
+             "in 2018; the data reach into Tottori and Hyogo along the borders. Parts of the coast, the towns and "
+             "the sea have no data and are filled from the fallback model; the water of Kojima's lake is in the data at "
+             "about 0 m.",
+        coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2018")),
+    Source(
+        id="ishikawa", name="Ishikawa (Forestry Agency lidar 0.5 m, Noto)",
+        description="Ishikawa Prefecture, the Noto peninsula and Kaga's north: the Forestry Agency's DEM 0.5 m "
+                    "(terrain) of its lidar after the 2024 earthquake, JGD2011 / Japan Plane Rectangular CS VII; no "
+                    "surface model",
+        nmt=ISH_DTM, countries=("jp",), regions=("jp-17",), crs=ISH_CRS, credits=(R6_CREDIT,),
+        listing=ReadmeRow("Ishikawa (JP), Noto", "Forestry Agency DEM 0.5 m, Noto earthquake (2024)", "–", "–"),
+        offline=ISH_BOXES, sample=(37.3658, 136.7806),  # the coast at Kami-Ozawa, Wajima (R104)
+        instead_without_data="europe",
+        note="Data: Forestry Agency (processed) from its lidar with the GSI after the Noto Peninsula earthquake of "
+             "2024, PDL 1.0. Terrain only (no surface model: trees and buildings are not in the data). Surveyed in "
+             "2024 over Noto and Kaga's north, the data reaching into Toyama along the border; the towns, the sea and "
+             "the rest of Ishikawa have no data and are filled from the fallback model.",
+        coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2024")),
 ]

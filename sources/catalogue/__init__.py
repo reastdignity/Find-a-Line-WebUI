@@ -73,7 +73,7 @@ AREA_NAMES: Dict[str, str] = {
     # area's code is ours: ISO 3166-2 names neither city; checked 2026-11-16)
     "de-hb": "Freie Hansestadt Bremen", "de-hb-bhv": "Bremerhaven",
     "jp-13": "東京都", "jp-22": "静岡県", "jp-19": "山梨県", "jp-14": "神奈川県", "jp-04": "宮城県",
-    "jp-24": "三重県", "jp-06": "山形県", "jp-20": "長野県",
+    "jp-24": "三重県", "jp-06": "山形県", "jp-20": "長野県", "jp-34": "広島県", "jp-33": "岡山県", "jp-17": "石川県",
     # Madeira's other island groups: Nominatim's municipality and archipelagos (checked 2026-11-15)
     "pt-30-ps": "Porto Santo, Portugal", "pt-30-de": "Ilhas Desertas", "pt-30-se": "Ilhas Selvagens",
     # Hong Kong: its own ISO 3166-1 code on the map (Natural Earth's admin-0 has it; Nominatim names the place "cn"
