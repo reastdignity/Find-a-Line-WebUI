@@ -136,10 +136,10 @@ def test_shipped_table():
     """Kitaise's 13 files (tools/forest_files.py, 2026-11-27): EPSG:6674 by their tags (the record says 6675), 0.5 m,
     tiled 512 x 512, each on its quarter, masks of one cell per tile; 06NE4 with 817 tiles of data of 4 661; nothing of
     another record."""
-    rows = jf.rf_table()
+    rows = [r for r in jf.rf_table() if r.record == "kitaise"]
     assert sorted(r.code for r in rows) == ["06ME4", "06MF3", "06NE2", "06NE4", "06NF1", "06NF3", "06OE2", "06OE4",
                                             "06OF1", "06PE1", "06PE2", "06PE3", "06PE4"]
-    assert {r.record for r in rows} == {"kitaise"} and {r.epsg for r in rows} == {6674}
+    assert {r.epsg for r in rows} == {6674}
     assert sum(r.size for r in rows) == 4_949_405_915
     for r in rows:
         zone, left, bottom, right, top = jf.rf_box(r.code)
@@ -155,6 +155,26 @@ def test_shipped_table():
     ne4 = next(r for r in rows if r.code == "06NE4")
     assert ne4.key == NE4_KEY and int(ne4.mask.sum()) == 817 and ne4.etag == "adc10fbd648aefa05e690b293d7e71be-46"
     assert ne4.mask[22, 71] and not ne4.mask[23, 71]  # 45 valid pixels (1 877 bytes) beside an empty tile (1 626)
+
+
+def test_shipped_table_of_stage_two():
+    """The records of stage 2 in the table (tools/forest_files.py, 2026-11-28, the mask read from the files): Shonai
+    17 files in zone X (three one-row strip files, masked strip by strip), Inadani 23 in zone VIII (40 000 x 30 000 px),
+    Noto's r6 21 in zone VII and 11 in zone VIII; each CRS from the tags, every file on the blocks' pixels, nothing of
+    Aichi, Oita or Tokushima; the sources take their zone's files only."""
+    rows = jf.rf_table()
+    by = {rec: [r for r in rows if r.record == rec] for rec in ("syounai", "inatani", "r6")}
+    assert {r.record for r in rows} == {"kitaise", "syounai", "inatani", "r6"}
+    assert len(by["syounai"]) == 17 and {r.epsg for r in by["syounai"]} == {6678}
+    strips = sorted(r.code for r in by["syounai"] if r.tile_w == r.width)
+    assert strips == ["10NB1", "10NC4", "10PB3"]
+    assert all(r.tile_h == 1 and r.mask.shape == (r.height, 1) for r in by["syounai"] if r.code in strips)
+    assert len(by["inatani"]) == 23 and {r.epsg for r in by["inatani"]} == {6676}
+    assert {(r.width, r.height) for r in by["inatani"]} >= {(40_000, 30_000)}
+    assert sorted(r.epsg for r in by["r6"]).count(6675) == 21 and len(by["r6"]) == 32
+    assert all(r.on_pixels for r in rows) and all(r.mask is not None for r in rows)
+    assert [r.code for r in jf.rf_rows(("r6",), 8)] == sorted(r.code for r in by["r6"] if r.epsg == 6676)
+    assert sum(int(r.mask.sum()) for r in by["syounai"] if r.code not in strips) == 18_401
 
 
 def _row(record, code, mask, size=1000, etag="e"):
@@ -826,6 +846,53 @@ def test_mie_catalogue_entry():
     assert src.net.HOST_SLOTS_OF["www.geospatial.jp"] == 2
     assert source.sample == (35.0217, 136.4281) and layer.has_data_near(*source.sample, "") is True
     assert "2013-2023" in source.note and source.coverage.partial and source.coverage.survey == "2013–2023"
+
+
+@pytest.mark.parametrize("sid, inside, outside, neighbour", [
+    ("yamagata", (38.6013, 139.7778), (38.2554, 140.3397), (38.5212, 139.5984)),   # Niigata's part of 10PB1
+    ("nagano", (35.7448, 137.8643), (36.6486, 138.1948), (35.7802, 138.2034))])    # Yamanashi's part of 08KD3
+def test_stage_two_sources(sid, inside, outside, neighbour, monkeypatch, tmp_path):
+    """yamagata (Shonai, zone X) and nagano (Inadani, zone VIII): their entries, credits in the local bodies' variant
+    with the notes' names (Inadani's with the forestry department's approval), folders named by the record and its
+    state, has_data_near inside the data, far from it (Yamagata city, Nagano city: europe without a request) and
+    inside a neighbouring prefecture's part of the files (true: the files' data are not cut at the border)."""
+    def no_request(*args, **kwargs):
+        raise AssertionError("a request")
+    monkeypatch.setattr(src.net, "_get", no_request)
+    source = src.SOURCES[sid]
+    layer = source.nmt
+    record, zone, crs, region = {"yamagata": ("syounai", 10, "EPSG:6678", "jp-06"),
+                                 "nagano": ("inatani", 8, "EPSG:6676", "jp-20")}[sid]
+    assert source.regions == (region,) and source.crs == crs and source.instead_without_data == "europe"
+    assert isinstance(layer, jf.RfBlocks) and layer.reader.serial and layer.index.records == (record,)
+    assert layer.folder == f"{sid}/{record}-dem/2025-{jf.rf_stamp(record)}"
+    assert all(r.epsg == 6668 + zone for r in jf.rf_rows((record,), zone))
+    assert layer.has_data_near(*inside, str(tmp_path)) is True
+    assert layer.has_data_near(*outside, str(tmp_path)) is False
+    assert layer.has_data_near(*neighbour, str(tmp_path)) is True
+    credit = source.credits[0]
+    assert credit.licence == "PDL 1.0" and "をもとにFind-a-Lineが作成" in credit.notice
+    if sid == "yamagata":
+        assert credit.attribution.startswith("出典：山形県森林ノミクス課及び庄内町農林課・山形県（庄内森林計画区）DEM（林野庁加工）")
+        assert source.neighbours == () and source.border_boxes == ()
+    else:
+        assert credit.attribution.startswith("出典：長野県森林政策課及び同県森林づくり推進課・長野県（伊那谷森林計画区）DEM（林野庁加工）"
+                                             "（長野県林務部長承認（承認番号７森政第51-2号）に基づき林野庁作成）")
+        assert source.neighbours == ("yamanashi", "shizuoka")
+        assert "nagano" in src.SOURCES["yamanashi"].neighbours and "nagano" in src.SOURCES["shizuoka"].neighbours
+    monkeypatch.setattr(src.choose, "country_code", lambda lat, lon, cache_dir: "jp")
+    monkeypatch.setattr(src.choose, "region_codes", lambda lat, lon, cache_dir, code: (region,))
+    assert src.choose_source("auto", *inside, str(tmp_path))[0].id == sid
+    assert src.choose_source("auto", *outside, str(tmp_path))[0].id == "europe"
+
+
+def test_agency_credit_variant():
+    """The Agency's own variant (h28, r2, r6's important notes): 出典：林野庁（<record>）、PDL1.0（<terms>）, the edited work's
+    sentence in the notice."""
+    credit = jf.rf_agency_credit("r6", "https://www.geospatial.jp/ckan/dataset/r6_noto-peninsula-earthquake")
+    assert credit.attribution == ("出典：林野庁（https://www.geospatial.jp/ckan/dataset/r6_noto-peninsula-earthquake）、PDL1.0（"
+                                  f"{jf.PDL[1]}）")
+    assert credit.notice.startswith("出典：林野庁（") and "をもとにFind-a-Lineが作成" in credit.notice
 
 
 def test_mie_offline_boxes():

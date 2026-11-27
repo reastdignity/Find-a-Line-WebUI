@@ -226,13 +226,24 @@ PDL = ("PDL 1.0", "https://www.digital.go.jp/resources/open_data/public_data_lic
 RF_EDITED = "をもとにFind-a-Lineが作成"  # the edited work's sentence (イ), after the source's own credit
 
 
-def rf_credit(data: str, bodies: str, name: str, record_url: str) -> Credit:
-    """The credit of a record (variant for the local bodies' surveys): 出典：<bodies>・<name>（林野庁加工）（<record>）、PDL1.0
-    （<terms>）; the notice says the data were edited, by whom, and that neither the bodies nor the Agency made it."""
-    source = f"{bodies}・{name}（林野庁加工）（{record_url}）"
+def rf_credit(data: str, bodies: str, name: str, record_url: str, approval: str = "") -> Credit:
+    """The credit of a record (variant for the local bodies' surveys): 出典：<bodies>・<name>（林野庁加工）<approval>
+    （<record>）、PDL1.0（<terms>）, the bodies' names as the record's notes give them, approval a sentence the record
+    asks for (Inadani's); the notice says the data were edited, by whom, and that neither the bodies nor the Agency made
+    it."""
+    source = f"{bodies}・{name}（林野庁加工）{approval}（{record_url}）"
     return Credit(data, f"出典：{source}、PDL1.0（{PDL[1]}）", *PDL,
                   notice=f"出典：{source}{RF_EDITED}。Edited by Find-a-Line (resampled and combined onto a working "
                          f"grid); not made by the local bodies named nor by the Forestry Agency.")
+
+
+def rf_agency_credit(data: str, record_url: str) -> Credit:
+    """The credit of a record of the Agency's own survey (the important-notes PDF's other variant, h28, r2, r6):
+    出典：林野庁（<record>）、PDL1.0（<terms>）; the notice as rf_credit's."""
+    source = f"林野庁（{record_url}）"
+    return Credit(data, f"出典：{source}、PDL1.0（{PDL[1]}）", *PDL,
+                  notice=f"出典：{source}{RF_EDITED}。Edited by Find-a-Line (resampled and combined onto a working "
+                         f"grid); not made by the Forestry Agency.")
 
 
 # --- Mie: Kitaise (北伊勢森林計画区) ------------------------------------------------------------------------------------
@@ -281,6 +292,95 @@ KS_BOXES = tuple(("jp-24", box) for box in (
     (35.10, 35.15, 136.43, 136.49), (35.15, 35.20, 136.40, 136.49), (35.15, 35.20, 136.52, 136.62),
     (35.20, 35.25, 136.41, 136.57)))
 
+# --- Yamagata: Shonai (庄内森林計画区) -----------------------------------------------------------------------------------
+# The record 028_syounai (「山形県（庄内森林計画区）・樹種ポリゴン/林相識別図/DCHM/DEM/微地形表現図（林野庁加工）」, modified
+# 2026-09-08): the lidar the Agency received from Yamagata Prefecture's forestry division and Shonai town (the notes'
+# 「山形県森林ノミクス課及び庄内町農林課」), surveyed in FY2022 (令和4年度: the record's data sheet, read by the research of
+# 2026-11-26; the notes name no year). 17 DEM files in zone X (EPSG:6678), 2.05 GB, three of them one-row strip files
+# (10NB1, 10NC4, 10PB3); the data are the planning area's private forests (the Dewa hills, the Asahi range's north-west
+# foot, Chokai's and Gassan's lower slopes; the national forests of the high ranges have none), 1 230 km² of data
+# cells. Tobishima's (10MB3) lie off the coast. No neighbour source: Miyagi's sheets lie 21 km from Shonai's data
+# (gate 5, the masks against miyagi_sheets.npz)
+SY_RECORD = "https://www.geospatial.jp/ckan/dataset/028_syounai"
+SY_ZONE = 10
+SY_CRS = "EPSG:6678"
+SY_YEARS = {"syounai": 2022}
+SY_CREDIT = rf_credit("Forestry Agency DEM 0.5 m, Shonai forest planning area (Yamagata; local bodies' surveys, "
+                      "processed by the Forestry Agency)", "山形県森林ノミクス課及び庄内町農林課", "山形県（庄内森林計画区）DEM",
+                      SY_RECORD)
+# bytes_per_tile: the record's 2.05 GB over the 5 838 blocks of 500 m that meet its data (0.35 MB); a search's full
+# blocks read more (mie: 1.6 times its record's mean), so 0.6 MB
+SY_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Shonai (terrain)",
+                  f"yamagata/syounai-dem/{RF_EDITION}-{rf_stamp('syounai')}", ("syounai",), SY_ZONE, SY_YEARS,
+                  bytes_per_tile=0.6e6, credit=SY_CREDIT)
+# Offline boxes: made as mie's, cells of 0.05 x 0.01 degree meeting a cell of data, kept where Yamagata's land is at
+# least each neighbouring prefecture's (or none: the sea, Tobishima), runs of kept cells a box
+# (FA2/scripts/offline_boxes2.py). They hold 1 897 of Yamagata's 9 244 km² and 12 km² of Niigata's and Akita's land
+SY_BOXES = tuple(("jp-06", box) for box in (
+    (38.40, 38.45, 139.74, 139.80), (38.45, 38.50, 139.70, 139.72), (38.45, 38.50, 139.74, 139.83),
+    (38.50, 38.55, 139.61, 139.74), (38.50, 38.55, 139.75, 139.92), (38.50, 38.55, 139.96, 140.04),
+    (38.55, 38.60, 139.54, 139.96), (38.55, 38.60, 139.99, 140.04), (38.60, 38.65, 139.56, 140.01),
+    (38.65, 38.70, 139.59, 139.84), (38.65, 38.70, 139.87, 140.00), (38.70, 38.75, 139.65, 139.82),
+    (38.70, 38.75, 139.90, 140.01), (38.70, 38.75, 140.03, 140.06), (38.75, 38.80, 139.70, 139.80),
+    (38.75, 38.80, 139.95, 140.09), (38.80, 38.85, 139.76, 139.82), (38.80, 38.85, 139.96, 140.12),
+    (38.85, 38.90, 139.78, 139.84), (38.85, 38.90, 139.93, 140.13), (38.90, 38.95, 139.80, 139.85),
+    (38.90, 38.95, 139.93, 140.30), (38.95, 39.00, 139.82, 139.88), (38.95, 39.00, 139.93, 140.30),
+    (39.00, 39.05, 139.84, 139.89), (39.00, 39.05, 139.90, 140.13), (39.05, 39.10, 139.86, 139.98),
+    (39.05, 39.10, 140.00, 140.06), (39.10, 39.15, 139.86, 139.89), (39.15, 39.20, 139.52, 139.68),
+    (39.20, 39.25, 139.54, 139.57)))
+
+
+# --- Nagano: Inadani (伊那谷森林計画区) -----------------------------------------------------------------------------------
+# The record inatani_067 (「長野県（伊那谷森林計画区）・樹種ポリゴン/DCHM/DEM/微地形表現図（林野庁加工）」, modified 2026-09-08):
+# the lidar the Agency received from Nagano Prefecture (the notes' 「長野県森林政策課及び同県森林づくり推進課」), the
+# prefecture's 2013 survey (H24 予防治山 contracts 27, 28 and 32: the record's data sheet, read by the research of
+# 2026-11-26; the notes name no year), whole decimetres. The notes' important information asks that the credit show
+# the data are published by the Agency with the approval of Nagano's forestry department, 「出典明記は、林野庁が長野県林務部
+# の承認を得て公開しているデータであることが分かるよう「長野県・微地形表現図マップタイル（長野県林務部長承認（承認番号７森政第51-2号）に基
+# づき林野庁作成）」などとしてください。」: a sentence on the record's data as a whole, the map tiles its example, so the DEM's
+# credit carries the approval. 23 files in zone VIII (EPSG:6676), 40 000 x 30 000 px (no overlap), 6.39 GB, 3 451 km²
+# of data cells: the Ina valley's two flanks, the Central Alps' east foot and the Southern Alps' west foot (the
+# record's index has two quarters without files, 08JC2 and 08KC3: Komagatake's Senjojiki lies in 08KC3).
+# The stack to come (the user's decision "4 a"): `nagano` will be the prefecture's 2021-22 set (R3-4 50cmDEM) on top,
+# this record below it, the 2013-14 set (nagano-dem, the same 2013 contracts processed otherwise) at the bottom, each
+# filling the holes of the ones above: then Inadani's pixels give way where the 2021-22 set has data (its coverage of
+# the alps is not known), and its holes (6.7 % at the research's sheet 08KC9523) are filled from the 2013 set instead
+# of the 30 m model. This layer and its folder are named by the record, so the stack can hold it as it is.
+# Neighbours: yamanashi and shizuoka (both ways): Inadani's data reach their offline boxes (08KD2, 08KD3; 08LD3,
+# 08MC2-08MC4, 08MD1 at 0 m: FA2/scripts/inadani_2km.py), so a border gap of either is filled from the other
+INA_RECORD = "https://www.geospatial.jp/ckan/dataset/inatani_067"
+INA_ZONE = 8
+INA_CRS = "EPSG:6676"
+INA_YEARS = {"inatani": 2013}
+INA_CREDIT = rf_credit("Forestry Agency DEM 0.5 m, Inadani forest planning area (Nagano; the prefecture's survey, "
+                       "processed by the Forestry Agency)", "長野県森林政策課及び同県森林づくり推進課",
+                       "長野県（伊那谷森林計画区）DEM", INA_RECORD,
+                       approval="（長野県林務部長承認（承認番号７森政第51-2号）に基づき林野庁作成）")
+# bytes_per_tile: the record's 6.39 GB over the 14 342 blocks of 500 m that meet its data (0.45 MB); a search's full
+# blocks read more, so 0.75 MB
+INA_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Inadani (terrain)",
+                   f"nagano/inatani-dem/{RF_EDITION}-{rf_stamp('inatani')}", ("inatani",), INA_ZONE, INA_YEARS,
+                   bytes_per_tile=0.75e6, credit=INA_CREDIT)
+# Offline boxes: as Yamagata's (FA2/scripts/offline_boxes2.py): 3 986 of Nagano's 13 695 km², 36 km² of the
+# neighbours' land (Shizuoka 13, Yamanashi 11, Aichi 8, Gifu 4). Border boxes: Nagano's land within 5 km of
+# Yamanashi and Shizuoka in bands of 0.05 degree (FA2/scripts/border_boxes.py), for their gap filling only
+INA_BOXES = tuple(("jp-20", box) for box in (
+    (35.20, 35.25, 137.54, 137.86), (35.25, 35.30, 137.55, 137.94), (35.30, 35.35, 137.57, 138.04),
+    (35.35, 35.40, 137.62, 138.11), (35.40, 35.45, 137.61, 138.09), (35.45, 35.50, 137.62, 138.07),
+    (35.50, 35.55, 137.64, 138.14), (35.55, 35.60, 137.68, 138.13), (35.60, 35.65, 137.71, 138.12),
+    (35.65, 35.70, 137.79, 137.82), (35.65, 35.70, 137.84, 138.15), (35.70, 35.75, 137.84, 138.16),
+    (35.75, 35.80, 137.84, 138.18), (35.80, 35.85, 137.83, 138.16), (35.80, 35.85, 138.17, 138.20),
+    (35.85, 35.90, 137.84, 138.30), (35.90, 35.95, 137.84, 138.33), (35.95, 36.00, 137.86, 138.37),
+    (36.00, 36.05, 137.87, 138.36), (36.05, 36.10, 137.92, 137.98), (36.05, 36.10, 137.99, 138.35),
+    (36.10, 36.15, 138.02, 138.25), (36.15, 36.20, 138.05, 138.14)))
+INA_BORDER_BOXES = (
+    (35.15, 35.20, 137.72, 137.84), (35.20, 35.25, 137.72, 137.92), (35.25, 35.30, 137.78, 138.02),
+    (35.30, 35.35, 137.86, 138.12), (35.35, 35.40, 137.96, 138.14), (35.40, 35.45, 138.03, 138.15),
+    (35.45, 35.50, 138.04, 138.16), (35.50, 35.55, 138.05, 138.15), (35.55, 35.60, 138.05, 138.20),
+    (35.60, 35.65, 138.08, 138.21), (35.65, 35.70, 138.09, 138.20), (35.70, 35.75, 138.09, 138.22),
+    (35.75, 35.80, 138.10, 138.22), (35.80, 35.85, 138.10, 138.29), (35.85, 35.90, 138.13, 138.73),
+    (35.90, 35.95, 138.17, 138.73), (35.95, 36.00, 138.26, 138.58), (36.00, 36.05, 138.30, 138.44))
+
 SOURCES: List[Source] = [
     Source(
         id="mie", name="Mie (Forestry Agency lidar 0.5 m)",
@@ -300,4 +400,34 @@ SOURCES: List[Source] = [
              "planning area's forests (the Suzuka range's eastern side, the hills west of Tsu); the plain, the towns "
              "and the sea have no data and are filled from the fallback model.",
         coverage=Coverage(provider="Forestry Agency", added="2026-11-27", partial=True, survey="2013–2023")),
+    Source(
+        id="yamagata", name="Yamagata (Forestry Agency lidar 0.5 m)",
+        description="Yamagata Prefecture, the Shonai forest planning area: the Forestry Agency's DEM 0.5 m (terrain) "
+                    "of the local bodies' lidar survey of FY2022, JGD2011 / Japan Plane Rectangular CS X; the forests "
+                    "only, no surface model",
+        nmt=SY_DTM, countries=("jp",), regions=("jp-06",), crs=SY_CRS, credits=(SY_CREDIT,),
+        listing=ReadmeRow("Yamagata (JP), the Shonai forests", "Forestry Agency DEM 0.5 m, Shonai (FY2022)", "–", "–"),
+        offline=SY_BOXES, sample=(38.6013, 139.7778),  # the Asahi range's north-west foot (R101)
+        instead_without_data="europe",
+        note="Data: Forestry Agency (processed) from the lidar of Yamagata Prefecture and Shonai town, PDL 1.0. "
+             "Terrain only (no surface model: trees and buildings are not in the data). The Shonai forest planning "
+             "area's private forests, surveyed in FY2022; the high ranges' national forests, the plain, the towns and "
+             "the sea have no data and are filled from the fallback model.",
+        coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2022")),
+    Source(
+        id="nagano", name="Nagano (Forestry Agency lidar 0.5 m, Inadani)",
+        description="Nagano Prefecture, the Inadani forest planning area: the Forestry Agency's DEM 0.5 m (terrain) "
+                    "of the prefecture's lidar survey of 2013, JGD2011 / Japan Plane Rectangular CS VIII; the forests "
+                    "only, no surface model",
+        nmt=INA_DTM, countries=("jp",), regions=("jp-20",), crs=INA_CRS, credits=(INA_CREDIT,),
+        listing=ReadmeRow("Nagano (JP), the Inadani forests", "Forestry Agency DEM 0.5 m, Inadani (2013)", "–", "–"),
+        offline=INA_BOXES, border_boxes=INA_BORDER_BOXES, neighbours=("yamanashi", "shizuoka"),
+        sample=(35.7448, 137.8643),  # the Central Alps' east slope (R105)
+        instead_without_data="europe",
+        note="Data: Forestry Agency (processed) from Nagano Prefecture's lidar of 2013, published with the approval "
+             "of Nagano's forestry department, PDL 1.0. Terrain only (no surface model: trees and buildings are not "
+             "in the data). The Inadani forest planning area's forests (the Ina valley, the Central and Southern "
+             "Alps' lower slopes); the rest of Nagano, the high alps and the towns have no data and are filled from "
+             "the fallback model.",
+        coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2013")),
 ]
