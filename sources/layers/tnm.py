@@ -208,6 +208,9 @@ class OprIndex(CachedIndex):
     # None: the catalogue's (sources/catalogue/usa.py USGS_13)
     reference = None
     wesm = True  # reads USGS's table of surveys: renewed by sources/renewal.py and checked by `cache update` (update.py)
+    # A renewal (sources/renewal.py) asks again only the answers already cached (those a usa_opr search read): an area
+    # download given usa_opr by hand would otherwise ask every OPR answer of a state
+    renews_cached_only = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

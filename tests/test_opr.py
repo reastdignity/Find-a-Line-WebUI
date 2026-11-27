@@ -203,17 +203,24 @@ def test_wesm_cached_listing(place, tmp_path, capsys):
 
 def test_wesm_renewed_by_a_renewal_and_cache_update(place, tmp_path):
     """A renewal over a layer that reads WESM (sources/renewal.py renew) makes the table when it is missing or older
-    than 28 days and leaves a fresh one; `cache update usa` (update.checks) checks it first when it is due, never when
-    it is fresh."""
+    than 28 days and leaves a fresh one, and asks again only the OPR answers already cached; `cache update usa`
+    (update.checks) checks the table first when it is due, never when it is fresh."""
     import update
     from sources import renewal
     cache_dir = str(tmp_path / "cache")
     place.wesm = [wesm_row("W_A")]
     layer = place.layer()
     grid = make_grid((X0 + 100, Y0 + 100, X0 + 900, Y0 + 900), 1.0, ZONE)
-    done =renewal.renew([layer], grid, cache_dir, say=lambda text: None)
+    done = renewal.renew([layer], grid, cache_dir, say=lambda text: None)
     assert done.wesm == "made" and os.path.exists(ops.wesm_path(cache_dir))
-    assert renewal.renew([layer], grid, cache_dir, say=lambda text: None).wesm == "kept"
+    # no OPR answer cached: the renewal asks none (only those a usa_opr search cached)
+    assert done.asked == 0 and place.server.requests("/api/v1/products") == []
+    layer._use(cache_dir)
+    layer.tiles(grid)  # a search caches the answer of its tile
+    assert len(place.server.requests("/api/v1/products")) == 1
+    # (since: a minute ahead, so the answer cached within the same second counts as not asked yet)
+    again = renewal.renew([place.layer()], grid, cache_dir, say=lambda text: None, since=cache.now_iso(-60))
+    assert again.wesm == "kept" and again.asked == 1 and len(place.server.requests("/api/v1/products")) == 2
     assert len(place.server.requests("/wesm.csv")) == 1
     found = [c for c in update.checks(cache_dir, "usa") if c.path == "usa/sheet-index/wesm/WESM.csv"]
     assert found == []  # fresh

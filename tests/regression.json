@@ -2665,7 +2665,7 @@
       "water_spots": 122,
       "coastline": "OpenStreetMap coastline (Overpass or extracts)"
     },
-    "notes": "added 2026-11-27 (wave B-1 of the USA's OPR task), by name only until its data are in the real cache; gate 0 found 22 710 lines in 147 spots on the same files averaged by a WarpedVRT (one row at a tile's edge differs: 22 700 in 146 on the blocks)",
+    "notes": "added 2026-11-27 (wave B-1 of the USA's OPR task), by name only until its data are in the real cache; gate 0 found 22 710 lines in 147 spots on the same files averaged by a WarpedVRT file by file: there tile 41404956 bled its average onto the bottom metre of tile 41404957 (y 4 957 500-4 957 501 m, outside its own extent) and, read first, won on that row (up to 1.45 m); the blocks hold the plain 2 x 2 means there (to the cache's 5 mm), and today's code on gate 0's terrain still gives 22 710 in 147",
     "seconds": 7.2
   },
   "R111": {

@@ -111,7 +111,8 @@ its own header's pixel (copied, averaged below 0.75 m, cubic from 0.75 to 1.001 
 block or a file is read"). `usa` itself does not read OPR yet (wave B-2).
 
 **WESM** is cached as `usa/sheet-index/wesm/WESM.csv` (fetched once by a search when none is cached; renewed after
-28 days by a renewal and `cache update usa`, asked with its ETag: 0 bytes when unchanged).
+28 days by `cache update usa` and by a renewal over a layer that reads it, asked with its ETag: 0 bytes when
+unchanged). In wave B-1 no download row holds the OPR layer, so a download pass does not renew it yet (wave B-2).
 
 **The survey record** (`usa/sheet-index/opr-surveys/<work unit>.json`, `sources/layers/oprsurveys.py`), made when an
 index answer naming the survey is first read: the year, the height unit and its factor or "undecided", the pixel
@@ -133,14 +134,17 @@ the 357 drawn by a fixed seed; raw numbers in the task's local notes):
 | five windows at the steepest 200 m by the 10 m DEM | 38 | 0 | 7 | 10 |
 | five windows at the highest 200 m by the 10 m DEM | 37 | 0 | 8 | 10 |
 | five windows at each file's highest ground by its own overview | 44 | 0 | 1 | 8 |
-| **as built** (highest ground and fixed points; `make_record` replayed) | **45** | **0** | **0** | **10** (3.1 s) |
+| **as built** (highest ground and fixed points; `make_record` replayed) | **42** | **0** | **0** | **10** (3.1 s) |
 
-The one-window and majority rules leave the cove's survey (coastal, its middle file at sea level) undecided; the
-built rule decides it in metres. The windows chosen by the 10 m DEM often land where the survey's file has no
-data. Of the 20 new surveys the built rule left two undecided (flat Louisiana coast). **Of the 357 surveys without a
-1 m DEM, about 201 are left out** (*est.*: about 180 have a pixel coarser than 1.001 m by the file's header, scaled
-from WESM's pixel classes with the sample's headers; about 21 more are undecided, 4 of the sample's 34 surveys of
-1 m or finer).
+As built, the other 3 of the 45 (`MI_MuskegonCo_2013`, `HI_Oahu_2012`, `IL_District4_Peoria_2014`) are left out
+because a file of theirs was cut at 4 GB (below); before that check went in the same rule decided all 45 right. The
+one-window and majority rules leave the cove's survey (coastal, its middle file at sea level) undecided; the built
+rule decides it in metres. The windows chosen by the 10 m DEM often land where the survey's file has no data. Of
+the 20 new surveys the built rule left two undecided (flat Louisiana coast). **Of the 357 surveys without a 1 m DEM,
+about 210 are left out** (*est.*: about 180 have a pixel coarser than 1.001 m by the file's header, scaled from
+WESM's pixel classes with the sample's headers; about 21 more are undecided, 4 of the sample's 34 surveys of 1 m or
+finer; about 10 more have a file cut at 4 GB: 10 of the 15 below are 1 m or finer by WESM, and all 5 of them that
+were checked are cut).
 
 **Files cut at 4 GB.** 15 of the 357 surveys have a largest file of 4,294,96x,xxx bytes, at the limit of a classic
 TIFF (`IL_12_County_KaneCo_2008`, `IL_JoDaviessCo_2008`, `IL_District4_Woodford_2014`, `IL_District4_Peoria_2014`,
@@ -148,7 +152,9 @@ TIFF (`IL_12_County_KaneCo_2008`, `IL_JoDaviessCo_2008`, `IL_District4_Woodford_
 `MI_MuskegonCo_2013`, `HI_Oahu_2012`, `NC_Sandy_L15_2014`, `NC_Sandy_Lot8_2014`, `NC_Sandy_Lot10_2014`,
 `NC_Sandy_Lot11_2014`). `MI_MuskegonCo_2013`'s file holds its full-resolution tiles down to about the middle of the
 image and none after (offset 0: GDAL reads them as nodata without an error), while its overviews cover all. Such a
-survey is left out and named (`oprsurveys.cut_at_4gb`).
+survey is left out and named (`oprsurveys.cut_at_4gb`: a classic TIFF within 64 KB of 2^32 bytes whose last tile has
+no offset; only the record's sampled files are looked at, and the count of 15 looks only at each survey's largest
+file).
 
 **Reading blocks** (gate B-1a): a 1 km block costs 2-16 requests and 1-10 MB from tiles and from mosaics of 21.8 and
 29.6 GB alike, 2-7 s; the process grows by 45-80 MB at most while reading.

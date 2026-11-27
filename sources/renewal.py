@@ -498,8 +498,13 @@ def renew(layers: Iterable, grid, cache_dir: str, say: Say = print, asked: Optio
         mark = time.monotonic()
         tiles = index_tiles(grid)
         for layer in layers:
-            say(f"Asking the index of {layer.description} again: {len(tiles):,} answers")
-            _ask_answers(layer, cache_dir, tiles, since, asked, result, say, f"the index of {layer.description}")
+            todo = tiles
+            if getattr(layer.index, "renews_cached_only", False):
+                # USGS's OPR DEMs (tnm.OprIndex): only the answers a search cached (a row of a whole state would
+                # otherwise ask every OPR answer under it; where OPR is wanted is wave B-2's)
+                todo = [t for t in tiles if os.path.exists(layer.index.index_path(cache_dir, *t))]
+            say(f"Asking the index of {layer.description} again: {len(todo):,} answers")
+            _ask_answers(layer, cache_dir, todo, since, asked, result, say, f"the index of {layer.description}")
     finally:  # what tiles() found before the renewal, forgotten also after a raise (answers may be written by then)
         for layer in layers:
             layer.index._listed.clear()
