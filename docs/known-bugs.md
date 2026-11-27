@@ -320,6 +320,10 @@ copy after a pan across 180°. Two cases stay:
   the jump's world offset only on `zoomend` and when the map is ready.
 The request and the estimate are right; only the marker, its circle and the estimate's outline are drawn on the other
 copy. A fix draws them on the copy nearest the view's centre.
+- A polygon drawn across 180° with a pan between its corners (the view jumps back to the main copy between them)
+  mixes the two copies: an edge of about 360°, which `area.check_geometry` accepts (before `worldCopyJump` such
+  corners lay beyond 180° and were refused). The public site refuses the area by its size; the local app would
+  estimate a band round the globe (the delta code review's D3).
 
 ## Four CLDR spellings of time zones give the account's country of a neighbour
 
