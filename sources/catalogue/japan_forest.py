@@ -34,7 +34,15 @@ from . import japan
 # (presumed as for the other Japanese sources: no document names the datum).
 RF_BUCKET = "https://gsic-opendata.s3.ap-northeast-1.amazonaws.com"
 RF_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "japan_forest_files.npz")
-RF_EDITION = 2025  # the edition in every file's name ("_2025"): the cache folders' version
+# The edition in every file's name ("_2025"): the version label a user sees. A file the Agency uploads again in place
+# keeps its name and address (Kitaise's keys were all uploaded again on 2026-10-01/02, the research's listing): the
+# reader asks no ETag (GDAL's /vsicurl/ reads the live file), so blocks cached from the old file stay and blocks read
+# later come from the new one, and a search over both meets the two at block edges; the mask stays the old table's.
+# So a record's blocks are cached in a folder stamped with the newest Last-Modified date of its files in the shipped
+# table (rf_stamp: <source>/<record>-dem/<edition>-<YYYYMMDD>, Austria's BEV_EDITION pattern): tools/forest_files.py
+# reports a replaced file (another size, ETag or address), the table made again moves the record to a new folder, its
+# blocks are read again from the new files and with the new mask. The folder of before stays until removed by hand.
+RF_EDITION = 2025
 QUARTER = (20_000, 15_000)  # a quarter of a 1/50000 sheet, metres (w, h)
 RF_RES = 0.5
 # Blocks of 500 m (1000 px) on whole multiples from the zone's origin: inside one quarter each (20 000 and 15 000
@@ -67,7 +75,8 @@ def rf_box(code: str) -> Tuple[int, float, float, float, float]:
 class RfFile(NamedTuple):
     """A file of the table (tools/forest_files.py): its record and quarter, its key in the bucket, what the bucket
     said of it (size, ETag, Last-Modified), what its tags say (EPSG code, pixel size a and e, the corner c and f,
-    width and height, the tile size: 0 for strips) and its data mask (True: the tile holds data; None for strips)."""
+    width and height, the tile size: 0 for strips), its data mask (True: the tile holds data; None for strips), the
+    edition in its name and whether every block over it reads its own pixels (windows._coincide)."""
     record: str
     code: str
     key: str
@@ -84,6 +93,8 @@ class RfFile(NamedTuple):
     tile_w: int
     tile_h: int
     mask: Optional[np.ndarray]
+    edition: int = RF_EDITION
+    on_pixels: bool = True
 
     def window(self, box: Tuple[float, float, float, float]) -> Optional[Tuple[int, int, int, int]]:
         """The file's pixels (column, row from, to: c1, r1, c2, r2) under a box (left, bottom, right, top), None when
@@ -125,16 +136,34 @@ def load_table(path: str) -> Tuple[RfFile, ...]:
             rows.append(RfFile(str(t["record"][k]), str(t["code"][k]), str(t["key"][k]), int(t["size"][k]),
                                str(t["etag"][k]), str(t["modified"][k]), int(t["epsg"][k]),
                                *(float(v) for v in t["transform"][k]), int(t["width"][k]), int(t["height"][k]),
-                               tw, th, mask))
+                               tw, th, mask, int(t["edition"][k]),
+                               bool(t["on_pixels"][k]) if "on_pixels" in t.files else False))
     return tuple(rows)
+
+
+def rf_stamp(record: str) -> str:
+    """The stamp of a record's state in the shipped table: the newest Last-Modified date of its files, YYYYMMDD
+    (the cache folder's, RF_EDITION's comment); ValueError for a record without files there."""
+    from email.utils import parsedate_to_datetime
+    dates = [parsedate_to_datetime(r.modified) for r in rf_table() if r.record == record]
+    if not dates:
+        raise ValueError(f"{record}: no file in the table {RF_TABLE}")
+    return max(dates).strftime("%Y%m%d")
 
 
 def rf_rows(records: Sequence[str], zone: int) -> List[RfFile]:
     """The tiled files of the records in a zone (EPSG:6668 + zone by their tags), the records in their order. A strip
-    file (no mask) is left out: windows of it cost about 20 MB (stage 2 decides)."""
+    file (no mask) is left out: windows of it cost about 20 MB (stage 2 decides). A file whose blocks would not read
+    its own pixels (on_pixels False: Tokushima's, 0.49999987 m with corners 1-2 cm off) is refused: ValueError, until
+    its source says how such files are read (stage 2)."""
     order = {r: k for k, r in enumerate(records)}
-    return sorted((r for r in rf_table() if r.record in order and r.epsg == 6668 + zone and r.mask is not None),
-                  key=lambda r: order[r.record])
+    found = sorted((r for r in rf_table() if r.record in order and r.epsg == 6668 + zone and r.mask is not None),
+                   key=lambda r: order[r.record])
+    off = [f"{r.record} {r.code}" for r in found if not r.on_pixels]
+    if off:
+        raise ValueError(f"the blocks of {', '.join(off)} would not read the files' own pixels (windows._coincide): "
+                         f"their source must say how such files are read")
+    return found
 
 
 def rf_files(records: Sequence[str], zone: int, years: Dict[str, int], block_m: float = RF_BLOCK_M):
@@ -222,14 +251,22 @@ KS_CRS = "EPSG:6674"
 KS_YEARS = {"kitaise": 2023}  # the order of a block's files by record (one record): its newest survey
 KS_CREDIT = rf_credit("Forestry Agency DEM 0.5 m, Kitaise forest planning area (Mie; local bodies' surveys, "
                       "processed by the Forestry Agency)",
-                      "国土交通省地籍整備課、東海農政局木曽川水系土地改良調査管理事務所、三重県森林・林業経営課、津市、菰野町",
+                      "国土交通省土地・建設産業局地籍整備課、東海農政局木曽川水系土地改良調査管理事務所、三重県森林・林業経営課、"
+                      "津市農林水産部林業振興室、菰野町産業観光課",
                       "三重県（北伊勢森林計画区）DEM", KS_RECORD)
 # bytes_per_tile: a block of 500 m reads the 2-3 x 2-3 tiles under it (256 m each): 5.5 MB for the 9 tiles of a full
 # block of 06NE4 read alone (2026-11-27); range by range (serial) a tile shared with the block beside is read once:
 # R100's cold search read 16 blocks, 81 distinct tiles of 37.1 MB by 06NE4's header (2.3 MB a block, the mountains'
-# full blocks); over the whole record 4.95 GB for the 3 563 blocks that meet a tile with data (1.4 MB)
-KS_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Kitaise (terrain)", f"mie/kitaise-dem/{RF_EDITION}", ("kitaise",),
-                  KS_ZONE, KS_YEARS, bytes_per_tile=2.3e6, credit=KS_CREDIT)
+# full blocks); over the whole record 4.95 GB for the 3 563 blocks that meet a tile with data (1.4 MB).
+# The masks (tools/forest_files.py, made again on 2026-11-27 after the code review): a tile whose byte count is not
+# its class's empty size is data; the 1 603 empty-sized tiles beside data tiles (across the files' edges too) were read
+# in 876 ranges (2.5 MB) and compared byte for byte with their class's empty tile, and none held data (a tile of one
+# constant height compresses to exactly the empty size: the review's finding), so 12 161 of the 51 305 tiles hold
+# data, as before. What the rule cannot see: constant ground wholly enclosed by empty tiles is called empty (the 30 m
+# source fills it). 890 requests, 4.0 MB, for the 13 files' headers and those tiles.
+KS_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Kitaise (terrain)",
+                  f"mie/kitaise-dem/{RF_EDITION}-{rf_stamp('kitaise')}", ("kitaise",), KS_ZONE, KS_YEARS,
+                  bytes_per_tile=2.3e6, credit=KS_CREDIT)
 
 # Offline boxes (south, north, west, east): bands of 0.05 degrees cut into columns of 0.01 degree, a cell kept when a
 # tile with data (the masks of the shipped table, 2026-11-27) meets it, runs of kept cells a box: where the data are,

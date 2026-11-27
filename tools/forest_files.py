@@ -3,40 +3,52 @@ every file of the chosen records, with each file's data mask, next to the catalo
 (sources/catalogue/japan_forest_files.npz), read by the sources' layers: a block is read only from a file whose mask
 holds data under it, and --source auto takes the 30 m source far from any (has_data_near).
 
-Per record (RECORDS: our name -> its CKAN name on www.geospatial.jp), one package_show lists its resources; every
-`dem_<zone><row><column><quarter>_<edition>.tif` among them is asked at its plain address in the bucket gsic-opendata
-(ckan/resources/<id>/<file>, or the record's own national-gov/... address) for its first HEAD_BYTES (one range; up
-to MAX_HEAD_BYTES when its tile arrays lie beyond): the answer gives the file's size, ETag and Last-Modified, the
-bytes its tags (read by GDAL from memory: rasterio's MemoryFile). Each file must name the EPSG code of its code's zone
-(6668 + zone: the tags decide, never the record's notes), pixels of 0.5 m (1e-6 relative) and lie on its quarter
-(sources.catalogue.japan_forest.rf_box, one pixel more and 1 m of slack on every side), or the tool stops.
+Per record (RECORDS: our name -> its CKAN name on www.geospatial.jp), one package_show lists its resources (only CKAN
+maps a bucket key to its record); every `dem_<zone><row><column><quarter>_<edition>.tif` among them is asked at its
+plain address in the bucket gsic-opendata (ckan/resources/<id>/<file>, or the record's own national-gov/... address)
+for its first HEAD_BYTES (one range; once more up to MAX_HEAD_BYTES when its tags or tile entries lie beyond): the
+answer gives the file's size, ETag and Last-Modified, the bytes its tags (read by GDAL from memory: rasterio's
+MemoryFile). Each file must name the EPSG code of its code's zone (6668 + zone: the tags decide, never the record's
+notes), pixels of 0.5 m (1e-6 relative) and lie on its quarter (sources.catalogue.japan_forest.rf_box, one pixel more
+and 1 m of slack on every side), or the tool stops. Each file is also checked against the blocks' pixels by the
+reader's own test (windows._coincide, at the file's first block and at its far corner): `on_pixels` in the table;
+the catalogue refuses a file that is not (Tokushima's 0.49999987 m pixels with corners 1-2 cm off: every block would
+be resampled bilinearly) unless its source says how such files are read.
 
-The data mask, one cell per tile (256 m at 0.5 m): a tile is empty when its byte count is the empty size of its
-class (the tiles of one shape of valid pixels: full, the last row, the last column, the corner), or when it has no
-bytes (offset or count 0, a sparse tile). A class's empty size is its smallest byte count, decoded (Deflate,
-predictor 1 or 2, float32: one range of that tile) and found to hold the file's nodata only; when that smallest tile
-holds data, every tile of the class counts as data (a request rather than a lost tile). Kitaise's 06NE4: 1 626 bytes
-for a full tile, 1 390 for the last row's (305 rows); a tile with 45 valid pixels is 1 877 bytes (checked by reading
-its window, 2026-11-27). A file of strips (one row or a few per strip) gets no mask: the layers leave it out.
+The data mask, one cell per tile (256 m at 0.5 m), comes from the files themselves, never from a byte count alone.
+Per file and class of tile (the tiles of one shape of valid pixels: full, the last row, the last column, the corner)
+the first tile of the class's smallest size is decoded (Deflate, predictor 1 or 2, float32; up to EMPTY_TRIES of
+that size in row order): all nodata, its bytes are the class's empty tile; none of them, every tile of the class is
+data. A tile whose byte count is not its class's empty size is data; a tile of the empty size is read and compared
+byte for byte with the empty tile when it is a neighbour (8 directions, across a file's edge too, between the files
+of one run) of a data tile, and one that differs is data and has its own neighbours read in turn, until nothing new
+is found (a tile of one constant height compresses to exactly the empty size: 1 757 of 6 000 heights at the Agency's
+zlib level 9, the code review of 2026-11-27). What stays possible: constant ground wholly enclosed by empty tiles is called empty (the 30 m source fills it). A tile without
+bytes (offset or count 0) is sparse and empty, but only when the file's tile entries were read whole: entries GDAL
+cannot name in fewer bytes than the file has are an error. A file of strips gets no mask: the layers leave it out.
 
-Requests: one at a time, at least PAUSE_S apart, under a slot of each host in the data folder; per file one header
-range and up to four tile ranges (a few KB). It prints what changed against the table it replaces (files added,
-removed, replaced: another size or ETag, a changed mask), so a file the Agency re-published in place shows here; the
-cached blocks of such a file are not read again (their folder names the edition only): see the source's comment.
+Requests: one at a time, under the host's slot in the data folder and its turn (net.host_slot, net.rate_turn), our
+User-Agent, every answer's length checked and capped; per file one header range (a second when needed), a tile per
+class, and the empty-sized neighbours of data tiles, adjacent ones merged into one range of at most MAX_RUN_BYTES.
+The first 429 or 503 stops the run. Kitaise's run of 2026-11-27: the comment above japan_forest.KS_DTM.
 
-The table written holds the records read (--record, every one it should hold; default SHIPPED).
+It prints what changed against the whole table it replaces (files added, removed, replaced: another size, ETag or
+address; masks changed). A file the Agency re-published in place: the blocks of a record are cached in a folder
+stamped with the newest Last-Modified date of the record's files in the table (japan_forest.rf_stamp), so a table
+made again after a replacement sends every block of that record to a new folder; until then blocks cached from the
+old file are used and new ones read from the new file (the comment above japan_forest.RF_EDITION). --record reads
+the records named and keeps the rows of the other records from the table it replaces.
 
     uv run tools/forest_files.py [--record kitaise ...] [--out sources/catalogue/japan_forest_files.npz]
                                  [--no-save] [--data-dir <folder>]
 """
 
 import argparse
-import io
 import json
+import math
 import os
 import re
 import sys
-import time
 import urllib.parse
 import warnings
 import zlib
@@ -59,7 +71,8 @@ HEAD_BYTES = 65536
 MAX_HEAD_BYTES = 2 ** 20
 MAX_JSON_BYTES = 5_000_000
 MAX_TILE_BYTES = 2 ** 20  # a tile decoded to find a class's empty size (the smallest of its class: a few KB)
-PAUSE_S = 1.0
+MAX_RUN_BYTES = 2 ** 20   # adjacent empty-sized tiles read in one range up to this
+EMPTY_TRIES = 8           # tiles of a class's smallest size decoded, in row order, to find its empty tile
 _NAME = re.compile(r"dem_(\d\d[A-Z][A-Z][1-4])_(\d{4})\.tiff?", re.I)
 
 # What a fetch gives: (bytes, total size of the file, ETag, Last-Modified)
@@ -77,7 +90,9 @@ def dem_resources(package: dict) -> List[Tuple[str, str, int]]:
         match = _NAME.fullmatch(base)
         if not match:
             continue
-        if url.startswith(BUCKET + "/") or url.startswith("https://gsic-opendata.s3.amazonaws.com/"):
+        if url.startswith(BUCKET + "/"):
+            key = url[len(BUCKET) + 1:]
+        elif url.startswith("https://gsic-opendata.s3.amazonaws.com/"):
             key = url.split(".amazonaws.com/", 1)[1]
         elif "/ckan/dataset/" in url and "/download/" in url:
             key = f"ckan/resources/{r['id']}/{base}"
@@ -99,8 +114,7 @@ def skipped_dems(package: dict) -> List[str]:
 
 def _classes(src) -> Dict[Tuple[int, int], List[Tuple[int, int, int, int]]]:
     """The tiles of an open tiled file by the shape of their valid pixels: (rows, cols) -> [(x, y, offset, size)];
-    a tile GDAL names no offset or size for gets 0 (a sparse tile, or one whose entries lie beyond the bytes at hand:
-    file_row reads more first)."""
+    a tile GDAL names no offset or size for gets 0 (sparse: file_row has made sure the entries were read whole)."""
     th, tw = src.block_shapes[0]
     nx, ny = -(-src.width // tw), -(-src.height // th)
     found: Dict[Tuple[int, int], List[Tuple[int, int, int, int]]] = {}
@@ -133,44 +147,145 @@ def decode_tile(raw: bytes, shape: Tuple[int, int], tile: Tuple[int, int], predi
     return words.view("<f4" if little else ">f4")[:shape[0], :shape[1]]
 
 
-def data_mask(src, read: Callable[[int, int], bytes], little: bool) -> Tuple[np.ndarray, Dict]:
-    """The mask of an open tiled file (True: the tile holds data) and per class (rows, cols) its empty size (None:
-    none found), the empty size of each class established by decoding its smallest tile (read(offset, size))."""
-    st = src.tags(ns="IMAGE_STRUCTURE")
-    if st.get("COMPRESSION") != "DEFLATE" or st.get("PREDICTOR", "1") not in ("1", "2") or src.dtypes[0] != "float32":
-        raise ValueError(f"no mask rule for {st.get('COMPRESSION')}, predictor {st.get('PREDICTOR')}, {src.dtypes[0]}")
-    predictor = int(st.get("PREDICTOR", "1"))
-    th, tw = src.block_shapes[0]
-    mask = np.ones((-(-src.height // th), -(-src.width // tw)), dtype=bool)
-    nodata = src.nodata
-    empties = {}
-    for shape, tiles in _classes(src).items():
-        present = [t for t in tiles if t[2] > 0 and t[3] > 0]
-        for x, y, offset, size in tiles:
-            if offset <= 0 or size <= 0:
-                mask[y, x] = False  # sparse: GDAL reads nodata
-        empty = None
-        if present:
-            x, y, offset, size = min(present, key=lambda t: t[3])
-            if size > MAX_TILE_BYTES:
-                raise ValueError(f"the smallest tile of class {shape} is {size} bytes")
-            values = decode_tile(read(offset, size), shape, (th, tw), predictor, little)
-            if (np.isnan(values).all() if nodata is None or np.isnan(nodata) else (values == nodata).all()):
-                empty = size
-                for x, y, offset, size in present:
-                    if size == empty:
-                        mask[y, x] = False
-        empties[shape] = empty
-    return mask, empties
+def class_empty(row: Dict, shape: Tuple[int, int], read: Callable[[int, int], bytes]) -> Optional[bytes]:
+    """The empty tile of a class of a file's tiles: the bytes of the first tile of the class's smallest size (in row
+    order, up to EMPTY_TRIES of them: a tile of one constant height can have that size too), read(offset, size), that
+    decodes to the file's nodata only; else None (no empty tile: all of the class is data)."""
+    cid = row["class_ids"][shape]
+    present = sorted((int(row["sizes"][y, x]), int(y), int(x))
+                     for y, x in zip(*np.nonzero((row["shapes"] == cid) & (row["sizes"] > 0))))
+    if not present:
+        return None
+    smallest = present[0][0]
+    if smallest > MAX_TILE_BYTES:
+        raise ValueError(f"{row['record']} {row['code']}: the smallest tile of class {shape} is {smallest} bytes")
+    nodata = row["nodata"]
+    for size, y, x in [t for t in present if t[0] == smallest][:EMPTY_TRIES]:
+        raw = read(int(row["offsets"][y, x]), size)
+        values = decode_tile(raw, shape, (row["tile_h"], row["tile_w"]), row["predictor"], row["little"])
+        if np.isnan(values).all() if nodata is None or np.isnan(nodata) else (values == nodata).all():
+            return raw
+    return None
 
 
-def file_row(record: str, code: str, key: str, edition: int, head: Got, read: Callable[[int, int], bytes],
+def _tile_box(row: Dict, x: int, y: int) -> Tuple[float, float, float, float]:
+    """(left, bottom, right, top) of a file's tile in its CRS, cut at the file's edges."""
+    a, e, c, f = row["transform"]
+    left, top = c + x * row["tile_w"] * a, f + y * row["tile_h"] * e
+    return left, max(top + row["tile_h"] * e, f + row["height"] * e), min(left + row["tile_w"] * a,
+                                                                           c + row["width"] * a), top
+
+
+def _tiles_meeting(row: Dict, box: Tuple[float, float, float, float]) -> List[Tuple[int, int]]:
+    """The tiles (x, y) of a file whose boxes meet a box (left, bottom, right, top in its CRS)."""
+    a, e, c, f = row["transform"]
+    left, bottom, right, top = box
+    if c + row["width"] * a < left or c > right or f + row["height"] * e > top or f < bottom:
+        return []
+    w, h = row["tile_w"] * a, -row["tile_h"] * e
+    ny, nx = row["sizes"].shape
+    x0, x1 = max(math.floor((left - c) / w), 0), min(math.floor((right - c) / w), nx - 1)
+    y0, y1 = max(math.floor((f - top) / h), 0), min(math.floor((f - bottom) / h), ny - 1)
+    return [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+
+
+def _runs(row: Dict, tiles) -> List[List[Tuple[int, int]]]:
+    """Tiles of a file in runs of adjacent bytes (each run one range of at most MAX_RUN_BYTES)."""
+    runs: List[List[Tuple[int, int]]] = []
+    for x, y in sorted(tiles, key=lambda t: row["offsets"][t[1], t[0]]):
+        offset, size = int(row["offsets"][y, x]), int(row["sizes"][y, x])
+        if runs:
+            (lx, ly), (fx, fy) = runs[-1][-1], runs[-1][0]
+            end = int(row["offsets"][ly, lx] + row["sizes"][ly, lx])
+            if end == offset and offset + size - int(row["offsets"][fy, fx]) <= MAX_RUN_BYTES:
+                runs[-1].append((x, y))
+                continue
+        runs.append([(x, y)])
+    return runs
+
+
+def masks(rows: Sequence[Dict], read: Callable[[Dict, int, int], bytes], report=print) -> Dict[str, int]:
+    """The data masks of the tiled rows of one run (row["mask"] and row["empties"] set in place), by the rule of the
+    docstring: every class's empty tile decoded, then the empty-sized tiles beside data tiles read (adjacent ones in
+    one range: read(row, first, last)) and compared byte for byte with their class's empty tile, across the files'
+    edges, until no new data tile is found. Returns the counts: tiles read, ranges asked, bytes, empty-sized tiles
+    that held data."""
+    tiled = [r for r in rows if r["tile_w"]]
+    counts = {"read": 0, "ranges": 0, "bytes": 0, "data": 0}
+    empty_of: Dict[Tuple[int, int], Optional[bytes]] = {}
+    state: Dict[int, np.ndarray] = {}  # 1 data, 0 empty, -1 empty-sized and not read
+    for k, r in enumerate(tiled):
+        decided = np.ones(r["sizes"].shape, dtype=np.int8)
+        decided[r["sizes"] <= 0] = 0  # sparse
+        for shape, cid in r["class_ids"].items():
+            asked = []
+            empty = class_empty(r, shape, lambda offset, size, r=r: asked.append(size) or read(r, offset,
+                                                                                               offset + size - 1))
+            counts["read"], counts["ranges"] = counts["read"] + len(asked), counts["ranges"] + len(asked)
+            empty_of[k, cid] = empty
+            if empty is not None:
+                decided[(r["shapes"] == cid) & (r["sizes"] == len(empty))] = -1
+        state[k] = decided
+    queue = [(k, int(x), int(y)) for k in state for y, x in zip(*np.nonzero(state[k] == 1))]
+    while queue:
+        wanted: Dict[int, set] = {}
+        for k, x, y in queue:
+            left, bottom, right, top = _tile_box(tiled[k], x, y)
+            grown = (left - 1.0, bottom - 1.0, right + 1.0, top + 1.0)
+            for j, other in enumerate(tiled):
+                if other["epsg"] == tiled[k]["epsg"]:
+                    wanted.setdefault(j, set()).update(t for t in _tiles_meeting(other, grown)
+                                                       if state[j][t[1], t[0]] == -1)
+        queue = []
+        for j, tiles in wanted.items():
+            r = tiled[j]
+            for run in _runs(r, tiles):
+                start = int(r["offsets"][run[0][1], run[0][0]])
+                end = int(r["offsets"][run[-1][1], run[-1][0]] + r["sizes"][run[-1][1], run[-1][0]])
+                data = read(r, start, end - 1)
+                counts["ranges"] += 1
+                counts["bytes"] += len(data)
+                for x, y in run:
+                    offset, size = int(r["offsets"][y, x]) - start, int(r["sizes"][y, x])
+                    counts["read"] += 1
+                    if data[offset:offset + size] == empty_of[j, int(r["shapes"][y, x])]:
+                        state[j][y, x] = 0
+                    else:
+                        state[j][y, x] = 1
+                        counts["data"] += 1
+                        queue.append((j, x, y))
+    for k, r in enumerate(tiled):
+        r["mask"] = state[k] == 1  # an empty-sized tile never read (no data tile beside it) is empty
+        r["empties"] = {shape: (None if empty_of[k, cid] is None else len(empty_of[k, cid]))
+                        for shape, cid in r["class_ids"].items()}
+    report(f"masks: {counts['read']} tiles read in {counts['ranges']} ranges ({counts['bytes']} bytes beside the "
+           f"classes' empty tiles); {counts['data']} empty-sized tiles held data")
+    return counts
+
+
+def on_pixels(src, block_m: float) -> bool:
+    """Whether every block of block_m (0.5 m pixels, edges on whole multiples) over a file reads the file's own pixels
+    by the reader's own test (windows._coincide): the block at the file's first corner and those at its far edges
+    (an offset off the grid grows linearly over the file)."""
+    from affine import Affine
+    from sources.readers.windows import _coincide
+    t = src.transform
+    far_x, far_y = t.c + src.width * t.a, t.f + src.height * t.e
+    for x in (math.floor(t.c / block_m) * block_m, math.floor((far_x - 1e-3) / block_m) * block_m):
+        for y in (math.ceil(t.f / block_m) * block_m, math.ceil((far_y + 1e-3) / block_m) * block_m):
+            if _coincide(src, Affine(0.5, 0, x, 0, -0.5, y)) is None:
+                return False
+    return True
+
+
+def file_row(record: str, code: str, key: str, edition: int, head: Got,
              more: Optional[Callable[[int], Got]] = None) -> Dict:
-    """A file's row of the table from its first bytes (head; more(n): its first n bytes when the tile arrays lie
-    beyond them); ValueError when its tags do not fit its code (CRS, pixel size, place)."""
+    """A file's row of the table from its first bytes (head; more(n): its first n bytes, asked once when its tags or
+    tile entries lie beyond them), without its mask (masks makes it); ValueError when its tags do not fit its code
+    (CRS, pixel size, place), or when tile entries stay unnamed in fewer bytes than the file has."""
     import rasterio
     from rasterio.io import MemoryFile
-    from sources.catalogue.japan_forest import QUARTER, RF_RES, rf_box
+    from sources.catalogue.japan_forest import RF_BLOCK_M, RF_RES, rf_box
     zone, left, bottom, right, top = rf_box(code)
     data, size, etag, modified = head
     while True:
@@ -179,8 +294,12 @@ def file_row(record: str, code: str, key: str, edition: int, head: Got, read: Ca
                 # a header cut before its geokeys opens without a transform: read more (below), not a warning
                 warnings.simplefilter("ignore", rasterio.errors.NotGeoreferencedWarning)
                 with mem.open() as src:
-                    if more is not None and len(data) < MAX_HEAD_BYTES and (src.crs is None or _unnamed(src)):
+                    unnamed = _unnamed(src)
+                    if more is not None and len(data) < min(MAX_HEAD_BYTES, size) and (src.crs is None or unnamed):
                         raise EOFError("tags or tile entries beyond the bytes at hand")  # a strip file's arrays first
+                    if unnamed and len(data) < size:
+                        raise ValueError(f"{record} {code}: {unnamed} tile entries not named in the first "
+                                         f"{len(data)} bytes of {size}")
                     epsg = src.crs.to_epsg() if src.crs else None
                     if epsg != 6668 + zone:
                         raise ValueError(f"{record} {code}: its tags name {src.crs}, not EPSG:{6668 + zone} of "
@@ -192,21 +311,39 @@ def file_row(record: str, code: str, key: str, edition: int, head: Got, read: Ca
                     slack = RF_RES + 1.0
                     if not (left - slack <= t.c and far_x <= right + slack and bottom - slack <= far_y
                             and t.f <= top + slack and t.c < far_x and far_y < t.f):
-                        raise ValueError(f"{record} {code}: the file ({t.c}, {far_y})-({far_x}, {t.f}) does not lie on "
-                                         f"its quarter ({left}, {bottom})-({right}, {top})")
+                        raise ValueError(f"{record} {code}: the file ({t.c}, {far_y})-({far_x}, {t.f}) does not lie "
+                                         f"on its quarter ({left}, {bottom})-({right}, {top})")
                     th, tw = src.block_shapes[0]
                     tiled = bool(src.profile.get("tiled", False))
-                    mask, empties = data_mask(src, read, data[:2] == b"II") if tiled else (None, {})
-                    return {"record": record, "code": code, "key": key, "edition": edition, "size": size,
-                            "etag": etag, "modified": modified, "epsg": epsg,
-                            "transform": (t.a, t.e, t.c, t.f), "width": src.width, "height": src.height,
-                            "tile_w": tw if mask is not None else 0, "tile_h": th if mask is not None else 0,
-                            "mask": mask, "empties": empties, "strip_rows": None if mask is not None else th,
-                            "compression": src.tags(ns="IMAGE_STRUCTURE").get("COMPRESSION"), "tiled": tiled}
+                    st = src.tags(ns="IMAGE_STRUCTURE")
+                    row = {"record": record, "code": code, "key": key, "edition": edition, "size": size,
+                           "etag": etag, "modified": modified, "epsg": epsg, "transform": (t.a, t.e, t.c, t.f),
+                           "width": src.width, "height": src.height, "tile_w": tw if tiled else 0,
+                           "tile_h": th if tiled else 0, "mask": None, "empties": {},
+                           "strip_rows": None if tiled else th, "compression": st.get("COMPRESSION"),
+                           "tiled": tiled, "on_pixels": on_pixels(src, RF_BLOCK_M)}
+                    if not tiled:
+                        return row
+                    if st.get("COMPRESSION") != "DEFLATE" or st.get("PREDICTOR", "1") not in ("1", "2") \
+                            or src.dtypes[0] != "float32":
+                        raise ValueError(f"{record} {code}: no mask rule for {st.get('COMPRESSION')}, predictor "
+                                         f"{st.get('PREDICTOR')}, {src.dtypes[0]}")
+                    ny, nx = -(-src.height // th), -(-src.width // tw)
+                    sizes, offsets = np.zeros((ny, nx), np.int64), np.zeros((ny, nx), np.int64)
+                    shapes, class_ids = np.zeros((ny, nx), np.int16), {}
+                    for shape, tiles in _classes(src).items():
+                        cid = class_ids.setdefault(shape, len(class_ids))
+                        for x, y, offset, n in tiles:
+                            shapes[y, x] = cid
+                            if offset > 0 and n > 0:
+                                sizes[y, x], offsets[y, x] = n, offset
+                    row.update(sizes=sizes, offsets=offsets, shapes=shapes, class_ids=class_ids,
+                               predictor=int(st.get("PREDICTOR", "1")), little=data[:2] == b"II", nodata=src.nodata)
+                    return row
         except (EOFError, rasterio.errors.RasterioIOError) as e:
-            if more is None or len(data) >= MAX_HEAD_BYTES:
+            if more is None or len(data) >= min(MAX_HEAD_BYTES, size):
                 raise ValueError(f"{record} {code}: the header does not fit in {len(data)} bytes ({e})")
-            data, more = more(MAX_HEAD_BYTES)[0], None  # once: what is still unnamed then is sparse
+            data, more = more(min(MAX_HEAD_BYTES, size))[0], None  # once
 
 
 def save(path: str, rows: Sequence[Dict]):
@@ -228,17 +365,21 @@ def save(path: str, rows: Sequence[Dict]):
         height=np.array([r["height"] for r in rows], dtype=np.int32),
         tile_w=np.array([r["tile_w"] for r in rows], dtype=np.int32),
         tile_h=np.array([r["tile_h"] for r in rows], dtype=np.int32),
+        on_pixels=np.array([bool(r["on_pixels"]) for r in rows], dtype=bool),
         mask_start=np.array(starts, dtype=np.int64),
         masks=np.packbits(np.concatenate(bits) if bits else np.zeros(0, dtype=bool)))
 
 
 def load(path: str) -> Dict[Tuple[str, str], Dict]:
-    """A saved table by (record, code) (empty when there is none): size, etag, modified, epsg, mask."""
+    """A saved table by (record, code) (empty when there is none), each row as save takes it."""
     if not os.path.exists(path):
         return {}
     from sources.catalogue.japan_forest import load_table
-    return {(r.record, r.code): {"size": r.size, "etag": r.etag, "modified": r.modified, "epsg": r.epsg,
-                                 "mask": r.mask, "key": r.key} for r in load_table(path)}
+    return {(r.record, r.code): {"record": r.record, "code": r.code, "key": r.key, "edition": r.edition,
+                                 "size": r.size, "etag": r.etag, "modified": r.modified, "epsg": r.epsg,
+                                 "transform": (r.a, r.e, r.c, r.f), "width": r.width, "height": r.height,
+                                 "tile_w": r.tile_w, "tile_h": r.tile_h, "on_pixels": r.on_pixels, "mask": r.mask}
+            for r in load_table(path)}
 
 
 def changes(old: Dict[Tuple[str, str], Dict], new: Dict[Tuple[str, str], Dict]) -> List[str]:
@@ -260,26 +401,30 @@ def changes(old: Dict[Tuple[str, str], Dict], new: Dict[Tuple[str, str], Dict]) 
 
 
 class Fetcher:
-    """The tool's requests: one at a time, PAUSE_S apart, each under a slot of its host in the data folder, our
-    User-Agent, every answer capped."""
+    """The tool's requests: one at a time, each under its host's slot in the data folder and its turn of the host's
+    rate (net.host_slot, net.rate_turn), our User-Agent, every answer capped and its length checked; a 429 or 503
+    stops the run."""
 
     def __init__(self, cache_dir: str):
-        self.cache_dir, self.last, self.requests, self.bytes = cache_dir, 0.0, 0, 0
+        self.cache_dir, self.requests, self.bytes = cache_dir, 0, 0
 
-    def _wait(self):
-        time.sleep(max(0.0, self.last + PAUSE_S - time.monotonic()))
-        self.last = time.monotonic()
+    @staticmethod
+    def _status(url: str, status: int, wanted: int):
+        if status in (429, 503):
+            raise RuntimeError(f"{url}: HTTP {status}: stopped (the host asks to slow down)")
+        if status != wanted:
+            raise RuntimeError(f"{url}: HTTP {status}")
 
     def json(self, url: str) -> dict:
         import cache
         from sources import net
-        self._wait()
         with net.host_slot(self.cache_dir, url):
+            net.rate_turn(url)
+            self.requests += 1  # every attempt, failed ones too
             with net.session().get(url, headers=cache.http_headers(), timeout=120, stream=True) as response:
-                if response.status_code != 200:
-                    raise RuntimeError(f"{url}: HTTP {response.status_code}")
+                self._status(url, response.status_code, 200)
                 data = response.raw.read(MAX_JSON_BYTES + 1, decode_content=True)
-        self.requests, self.bytes = self.requests + 1, self.bytes + len(data)
+        self.bytes += len(data)
         if len(data) > MAX_JSON_BYTES:
             raise RuntimeError(f"{url}: more than {MAX_JSON_BYTES} bytes")
         return json.loads(data)
@@ -287,45 +432,50 @@ class Fetcher:
     def range(self, url: str, first: int, last: int) -> Got:
         import cache
         from sources import net
-        self._wait()
         headers = {**cache.http_headers(), "Range": f"bytes={first}-{last}"}
         with net.host_slot(self.cache_dir, url):
+            net.rate_turn(url)
+            self.requests += 1  # every attempt, failed ones too
             with net.session().get(url, headers=headers, timeout=120, stream=True) as response:
-                if response.status_code != 206:
-                    raise RuntimeError(f"{url}: HTTP {response.status_code} for a range")
+                self._status(url, response.status_code, 206)
                 data = response.raw.read(last - first + 2)
                 total = int((response.headers.get("Content-Range") or "/0").rsplit("/", 1)[-1])
                 etag = (response.headers.get("ETag") or "").strip('"')
                 modified = response.headers.get("Last-Modified") or ""
-        self.requests, self.bytes = self.requests + 1, self.bytes + len(data)
+        self.bytes += len(data)
         if len(data) != min(last, total - 1) - first + 1:
             raise RuntimeError(f"{url}: {len(data)} bytes for the range {first}-{last}")
         return data, total, etag, modified
 
 
 def record_rows(record: str, package: dict, get: RangeGet, report=print) -> List[Dict]:
-    """The rows of a record's DEM files (its package_show "result"), each file asked through get(url, first, last)."""
+    """The rows of a record's DEM files (its package_show "result") without their masks, each file's header asked
+    through get(url, first, last)."""
     rows = []
     skipped = skipped_dems(package)
     if skipped:
         report(f"{record}: {len(skipped)} DEM files without a plain address in the bucket, left out: {skipped}")
     for code, key, edition in dem_resources(package):
         url = f"{BUCKET}/{key}"
-        head = get(url, 0, HEAD_BYTES - 1)
-        row = file_row(record, code, key, edition, head, lambda offset, size: get(url, offset, offset + size - 1)[0],
-                       lambda n: get(url, 0, n - 1))
-        rows.append(row)
-        report(f"{record} {code}: EPSG:{row['epsg']} {row['width']} x {row['height']} px, {row['size']} bytes, "
-               + (f"tiles {row['tile_w']} x {row['tile_h']}, {int(row['mask'].sum())} of {row['mask'].size} "
-                  f"with data, empty sizes {dict(sorted(row['empties'].items()))}" if row["mask"] is not None
-                  else f"strips of {row['strip_rows']} rows, {row['compression']}: no mask"))
+        rows.append(file_row(record, code, key, edition, get(url, 0, HEAD_BYTES - 1),
+                             lambda n, url=url: get(url, 0, n - 1)))
     return rows
+
+
+def describe(row: Dict) -> str:
+    """A row as one line of the tool's report."""
+    return (f"{row['record']} {row['code']}: EPSG:{row['epsg']} {row['width']} x {row['height']} px, {row['size']} "
+            f"bytes, {'on' if row['on_pixels'] else 'OFF'} the blocks' pixels, "
+            + (f"tiles {row['tile_w']} x {row['tile_h']}, {int(row['mask'].sum())} of {row['mask'].size} with data, "
+               f"empty sizes {dict(sorted(row['empties'].items()))}" if row["mask"] is not None
+               else f"strips of {row['strip_rows']} rows, {row['compression']}: no mask"))
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--record", action="append", choices=sorted(RECORDS),
-                        help=f"a record to read (repeatable; default: {', '.join(SHIPPED)})")
+                        help=f"a record to read (repeatable; default: {', '.join(SHIPPED)}); the table keeps the other "
+                             f"records' rows")
     parser.add_argument("--out", default=os.path.join(HERE, "sources", "catalogue", "japan_forest_files.npz"))
     parser.add_argument("--no-save", action="store_true", help="print the rows and changes only")
     parser.add_argument("--data-dir", help="the data folder whose host slots the requests take (default: the app's)")
@@ -334,17 +484,24 @@ def main(argv=None):
     cache_dir = os.path.join(cache.data_dir(args.data_dir), "cache")
     cache.check_layout(cache_dir)  # a new cache is marked first: the host slots' lock files would make it unusable
     fetch = Fetcher(cache_dir)
+    records = args.record or list(SHIPPED)
     rows = []
-    for record in args.record or SHIPPED:
+    for record in records:
         package = fetch.json(f"{CKAN}?id={urllib.parse.quote(RECORDS[record])}")["result"]
         rows += record_rows(record, package, fetch.range)
-    new = {(r["record"], r["code"]): r for r in rows}
-    for line in changes({k: v for k, v in load(args.out).items() if k[0] in {r for r, _ in new}}, new):
+    masks(rows, lambda row, first, last: fetch.range(f"{BUCKET}/{row['key']}", first, last)[0])
+    for row in rows:
+        print(describe(row))
+    old = load(args.out)
+    kept = [row for (record, _), row in old.items() if record not in records]
+    new = {(r["record"], r["code"]): r for r in rows + kept}
+    print(f"kept from the table: {len(kept)} rows of the records not read")
+    for line in changes(old, new):
         print(line)
-    print(f"{len(rows)} files, {sum(r['size'] for r in rows) / 1e9:.2f} GB; {fetch.requests} requests, "
+    print(f"{len(rows)} files read, {sum(r['size'] for r in rows) / 1e9:.2f} GB; {fetch.requests} requests, "
           f"{fetch.bytes} bytes")
     if not args.no_save:
-        save(args.out, rows)
+        save(args.out, list(new.values()))
         print(f"written {args.out}")
 
 

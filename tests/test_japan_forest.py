@@ -10,6 +10,7 @@ pixels outside the block; the others are empty); kitaise_081_rows.json, five res
 answer as served."""
 
 import json
+import math
 import os
 import sys
 import zipfile
@@ -17,7 +18,9 @@ import zipfile
 import numpy as np
 import pytest
 import rasterio as rio
+from affine import Affine
 from rasterio.transform import from_origin
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -27,7 +30,7 @@ import sources as src  # noqa: E402
 from grid import make_grid  # noqa: E402
 from http_server import Answer  # noqa: E402
 from sources.catalogue import japan_forest as jf  # noqa: E402
-from sources.readers.windows import BlockRequest  # noqa: E402
+from sources.readers.windows import BlockRequest, _coincide  # noqa: E402
 
 RECORDED = os.path.join(HERE, "data", "recorded", "forest")
 NE4_KEY = "ckan/resources/0ef7dcca-5f70-4090-a037-be6974385c14/dem_06ne4_2025.tif"
@@ -143,7 +146,11 @@ def test_shipped_table():
         assert left - 1e-6 <= r.c and r.c + r.width * r.a <= right + 0.5 + 1e-6
         assert bottom - 0.5 - 1e-6 <= r.f + r.height * r.e and r.f <= top + 1e-6
         assert r.mask.shape == (-(-r.height // 512), -(-r.width // 512))
-        assert r.key.endswith(f"dem_{r.code.lower()}_2025.tif")
+        assert r.key.endswith(f"dem_{r.code.lower()}_2025.tif") and r.edition == 2025
+        assert r.on_pixels  # every block of every file of a built source reads the file's own pixels
+        for x, y in ((r.c, r.f), (r.c + r.width * r.a - 1e-3, r.f + r.height * r.e + 1e-3)):  # first, far corner
+            block = Affine(0.5, 0, math.floor(x / 500) * 500, 0, -0.5, math.ceil(y / 500) * 500)
+            assert _coincide(SimpleNamespace(transform=Affine(r.a, 0, r.c, 0, r.e, r.f)), block) is not None
     ne4 = next(r for r in rows if r.code == "06NE4")
     assert ne4.key == NE4_KEY and int(ne4.mask.sum()) == 817 and ne4.etag == "adc10fbd648aefa05e690b293d7e71be-46"
     assert ne4.mask[22, 71] and not ne4.mask[23, 71]  # 45 valid pixels (1 877 bytes) beside an empty tile (1 626)
@@ -153,7 +160,7 @@ def _row(record, code, mask, size=1000, etag="e"):
     zone, left, bottom, right, top = jf.rf_box(code)
     return {"record": record, "code": code, "key": f"k/{record}/dem_{code.lower()}_2025.tif", "edition": 2025,
             "size": size, "etag": etag, "modified": "m", "epsg": 6668 + zone, "transform": (0.5, -0.5, left, top),
-            "width": 40001, "height": 30001, "tile_w": 512, "tile_h": 512, "mask": mask}
+            "width": 40001, "height": 30001, "tile_w": 512, "tile_h": 512, "mask": mask, "on_pixels": True}
 
 
 def test_a_code_in_two_records_newest_first(tmp_path, monkeypatch):
@@ -173,6 +180,41 @@ def test_a_code_in_two_records_newest_first(tmp_path, monkeypatch):
     assert [n for n, _, _ in files(60, -230)] == ["b_06NE4"]  # beyond a's data
     files = jf.rf_files(("a", "b"), 6, {"a": 2016, "b": 2020})
     assert [n for n, _, _ in files(*corner)] == ["a_06NE4", "b_06NE4"]
+
+
+def test_folder_stamp_follows_the_table(tmp_path, monkeypatch):
+    """A record's cache folder is stamped with the newest Last-Modified date of its files in the table: a file the
+    Agency uploads again in place (a newer date in a table made again) gives the record a new stamp, so its blocks go
+    to a new folder; a record without files is an error."""
+    import forest_files
+    full = np.ones((59, 79), dtype=bool)
+    path = str(tmp_path / "t.npz")
+    rows = [{**_row("a", "06NE4", full), "modified": "Fri, 02 Oct 2026 07:41:47 GMT"},
+            {**_row("a", "06NE2", full), "modified": "Thu, 01 Oct 2026 23:59:59 GMT"}]
+    forest_files.save(path, rows)
+    monkeypatch.setattr(jf, "rf_table", lambda: jf.load_table(path))
+    assert jf.rf_stamp("a") == "20261002"
+    rows[1]["modified"] = "Tue, 24 Nov 2026 10:00:00 GMT"  # 06NE2 uploaded again
+    forest_files.save(path, rows)
+    assert jf.rf_stamp("a") == "20261124"
+    with pytest.raises(ValueError, match="b: no file"):
+        jf.rf_stamp("b")
+
+
+def test_rows_of_one_zone_and_off_pixels_refused(tmp_path, monkeypatch):
+    """rf_rows takes the files of the source's zone only (a record's file in another zone, numerically on the same
+    box, as h30's zones III and V, is never served in this zone's CRS); a file whose blocks would not read its own
+    pixels (on_pixels False, Tokushima's) is refused, not resampled in silence."""
+    import forest_files
+    full = np.ones((59, 79), dtype=bool)
+    path = str(tmp_path / "t.npz")
+    forest_files.save(path, [_row("a", "06NE4", full), _row("a", "07NE4", full)])
+    monkeypatch.setattr(jf, "rf_table", lambda: jf.load_table(path))
+    assert [n for n, _, _ in jf.rf_files(("a",), 6, {"a": 2020})(40, -211)] == ["a_06NE4"]
+    assert [n for n, _, _ in jf.rf_files(("a",), 7, {"a": 2020})(40, -211)] == ["a_07NE4"]
+    forest_files.save(path, [_row("a", "06NE4", full), {**_row("a", "06NE2", full), "on_pixels": False}])
+    with pytest.raises(ValueError, match="a 06NE2 would not read the files' own pixels"):
+        jf.rf_files(("a",), 6, {"a": 2020})(40, -211)
 
 
 def test_files_of_a_block():
@@ -249,116 +291,212 @@ def test_tool_rows_of_a_listing():
     assert forest_files.dem_resources(behind) == [] and forest_files.skipped_dems(behind) == ["dem_04FE4_2025"]
 
 
+def _empty_tiles():
+    """The two recorded empty tiles of 06NE4 that the tool decodes for its classes (the first of the smallest size in
+    row order: full tile 0, 0 and the last row's first 1 390-byte tile): {first byte: bytes}."""
+    with zipfile.ZipFile(os.path.join(RECORDED, "dem_06ne4_2025_empty_tiles.zip")) as z:
+        return {int(n): z.read(n) for n in z.namelist()}
+
+
 def test_tool_row_from_a_recorded_header():
-    """file_row on 06NE4's recorded header: the row of the shipped table (CRS from the tags, size, ETag, the mask),
-    the empty sizes found by decoding each class's smallest tile (1 626 full, 1 390 the last row; the last column
-    and the corner hold data); refused under another code (not on its quarter) and another zone (other CRS)."""
+    """file_row on 06NE4's recorded header: the shipped table's facts (CRS from the tags, size, ETag, the tile entries
+    without reading a tile, on the blocks' pixels); the empty tiles of the full and last-row classes are the recorded
+    file's own (1 626 and 1 390 bytes, decoded to nodata), asked by their own ranges; refused under another code (not
+    on its quarter) and another zone (other CRS)."""
     import forest_files
     pieces, size = _pieces()
     head = (pieces[0], size, "adc10fbd648aefa05e690b293d7e71be-46", "Fri, 02 Oct 2026 07:41:47 GMT")
-    wanted = []
-
-    def read(offset, n):
-        wanted.append((offset, n))
-        if offset in pieces and len(pieces[offset]) == n:
-            return pieces[offset]
-        return _empty_tile(n)
-    row = forest_files.file_row("kitaise", "06NE4", NE4_KEY, 2025, head, read)
+    row = forest_files.file_row("kitaise", "06NE4", NE4_KEY, 2025, head)
     shipped = next(r for r in jf.rf_table() if r.code == "06NE4")
     assert row["epsg"] == 6674 and (row["width"], row["height"]) == (40001, 30001) and row["size"] == shipped.size
-    assert np.array_equal(row["mask"], shipped.mask)
-    assert row["empties"] == {(512, 512): 1626, (305, 512): 1390, (512, 65): None, (305, 65): None}
-    assert len(wanted) == 4  # one tile per class, a few KB
+    assert row["on_pixels"] and row["sizes"].shape == shipped.mask.shape == (59, 79)
+    assert row["sizes"][23, 71] == 1626 and row["sizes"][22, 71] == 1877 and row["sizes"][58, 0] == 1390
+    assert row["class_ids"].keys() == {(512, 512), (305, 512), (512, 65), (305, 65)}
+    recorded, asked = _empty_tiles(), []
+
+    def read(offset, n):
+        asked.append(offset)
+        return recorded[offset]
+    assert forest_files.class_empty(row, (512, 512), read) == recorded[56509] and len(recorded[56509]) == 1626
+    assert len(forest_files.class_empty(row, (305, 512), read)) == 1390
+    assert sorted(asked) == sorted(recorded)
     with pytest.raises(ValueError, match="does not lie on its quarter"):
-        forest_files.file_row("kitaise", "06NE2", NE4_KEY, 2025, head, read)
+        forest_files.file_row("kitaise", "06NE2", NE4_KEY, 2025, head)
     with pytest.raises(ValueError, match="not EPSG:6675 of zone 7"):
-        forest_files.file_row("kitaise", "07NE4", NE4_KEY, 2025, head, read)
+        forest_files.file_row("kitaise", "07NE4", NE4_KEY, 2025, head)
 
 
-def _empty_tile(n):
-    """A tile of the class asked: the recorded empty full tile serves for every empty size; other sizes are tiles
-    with data (a constant height of 100 m), compressed as the files' (Deflate, predictor 2)."""
-    import zlib
-    pieces, _ = _pieces()
-    empty = next(d for d in pieces.values() if len(d) == 1626)
-    if n == 1626:
-        return empty
-    words = np.full((512, 512), 100.0, dtype="<f4").view("<u4").astype(np.int64)
-    words[:, 1:] = (words[:, 1:] - words[:, :-1]) & 0xFFFFFFFF
-    if n == 1390:  # the last row's empty tile: 305 rows of nodata, zeros below
-        nodata = np.full((512, 512), 0.0, dtype="<f4")
-        nodata[:305] = -9999.0
-        w = nodata.view("<u4").astype(np.int64)
-        w[:, 1:] = (w[:, 1:] - w[:, :-1]) & 0xFFFFFFFF
-        return zlib.compress(w.astype("<u4").tobytes(), 9)
-    return zlib.compress(words.astype("<u4").tobytes(), 9)
-
-
-def _written(path, band, **options):
-    """A file as the Agency's (float32, Deflate, predictor 2, 512 px tiles, nodata -9999), its bytes."""
+def _written(path, band, origin=(20_000, -105_000), block=512, **options):
+    """A file as the Agency's (float32, Deflate, predictor 2, block px tiles, nodata -9999) at origin, its bytes."""
     with rio.open(path, "w", driver="GTiff", width=band.shape[1], height=band.shape[0], count=1, dtype="float32",
-                  crs="EPSG:6674", transform=from_origin(20_000, -105_000, 0.5, 0.5), tiled=True, blockxsize=512,
-                  blockysize=512, compress="deflate", predictor=2, nodata=-9999, **options) as dst:
+                  crs="EPSG:6674", transform=from_origin(*origin, 0.5, 0.5), tiled=True, blockxsize=block,
+                  blockysize=block, compress="deflate", predictor=2, nodata=-9999, **options) as dst:
         dst.write(band, 1)
     with open(path, "rb") as f:
         return f.read()
 
 
-def test_data_mask_rule_on_a_written_file(tmp_path):
-    """data_mask on a file GDAL writes as the Agency's are: the empty tiles of each class (full, last row, last
-    column) found empty by decoding the class's smallest tile, a tile with 3 valid pixels and the full ones found
-    holding data, the corner's one tile (data) too. A tile of one constant height compresses about as small as an
-    empty one (2 009 against 2 011 bytes with this GDAL): it counts as data whatever its size, and when it is its
-    class's smallest the whole class does (a request rather than a lost tile)."""
+def _masked(files, reads=None):
+    """Rows of written files ({code: bytes}), their masks made together by the tool (masks); reads collects the
+    asked ranges (code, first, last)."""
     import forest_files
+    rows = [forest_files.file_row("t", code, code, 2025, (data, len(data), "e", "Fri, 02 Oct 2026 07:41:47 GMT"))
+            for code, data in files.items()]
+
+    def read(row, first, last):
+        if reads is not None:
+            reads.append((row["code"], first, last))
+        return files[row["code"]][first:last + 1]
+    counts = forest_files.masks(rows, read, report=lambda line: None)
+    return {r["code"]: r for r in rows}, counts
+
+
+def _constant_height(path, tries=400):
+    """A height whose constant full tile compresses (zlib level 9, as the Agency's files) to exactly the empty full
+    tile's size, and that size (the code review's finding: 1 757 of 6 000 heights do with the Agency's encoder)."""
+    rng = np.random.default_rng(3)
+    for h in rng.uniform(0, 1500, tries).astype(np.float32):
+        band = np.full((512, 1024), -9999.0, dtype=np.float32)
+        band[:, 512:] = h
+        _written(path, band, zlevel=9)
+        with rio.open(path) as f:
+            sizes = [int(f.get_tag_item(f"BLOCK_SIZE_{x}_0", "TIFF", bidx=1)) for x in (0, 1)]
+        if sizes[0] == sizes[1]:
+            return float(h), sizes[0]
+    raise AssertionError("no height compressed to the empty size")
+
+
+def test_data_mask_rule_on_a_written_file(tmp_path):
+    """The mask on a file GDAL writes as the Agency's are: each class's empty tile (full, last row, last column) found
+    by decoding its smallest tile; a tile with 3 valid pixels, a full slope and the corner's one tile (data, so its
+    class has no empty tile) are data; tiles without bytes (sparse_ok) are empty when the file was read whole."""
     band = np.full((1100, 1300), -9999.0, dtype=np.float32)
     band[600:603, 10] = 412.5          # three pixels in tile (0, 1)
     band[0:512, 512:1024] = 300.0 + np.arange(512, dtype=np.float32) * 0.01  # tile (1, 0): a slope
     band[1050:1100, 1200:1300] = 50.0  # the corner tile (2, 2)
-    path = str(tmp_path / "f.tif")
-    data = _written(path, band)
-    with rio.open(path) as f:
-        mask, empties = forest_files.data_mask(f, lambda o, n: data[o:o + n], True)
     expected = np.array([[(band[y * 512:(y + 1) * 512, x * 512:(x + 1) * 512] != -9999).any() for x in range(3)]
                          for y in range(3)])
-    assert np.array_equal(mask, expected), (mask, expected)
-    assert empties[(512, 512)] is not None and empties[(512, 276)] is not None and empties[(76, 276)] is None
-    band[0:512, 512:1024] = 300.0  # one constant height
-    data = _written(path, band)
-    with rio.open(path) as f:
-        mask, empties = forest_files.data_mask(f, lambda o, n: data[o:o + n], True)
-        constant = int(f.get_tag_item("BLOCK_SIZE_1_0", "TIFF", bidx=1))
-        smallest = min(int(f.get_tag_item(f"BLOCK_SIZE_{x}_{y}", "TIFF", bidx=1)) for x, y in ((0, 0), (1, 1)))
-    assert mask[expected].all() and mask[0, 1]  # no tile with data lost, the constant one among them
-    if constant < smallest:  # this build: the class's smallest is the constant tile, so all of the class is data
-        assert empties[(512, 512)] is None and mask[:2, :2].all()
-    data = _written(path, band, sparse_ok=True)  # the empty tiles not written: offset and byte count 0
-    with rio.open(path) as f:
+    row = _masked({"06NE4": _written(str(tmp_path / "f.tif"), band)})[0]["06NE4"]
+    assert np.array_equal(row["mask"], expected), (row["mask"], expected)
+    assert row["empties"][(512, 512)] and row["empties"][(512, 276)] and row["empties"][(76, 276)] is None
+    data = _written(str(tmp_path / "s.tif"), band, sparse_ok=True)  # the empty tiles not written
+    with rio.open(str(tmp_path / "s.tif")) as f:
         assert f.get_tag_item("BLOCK_OFFSET_2_0", "TIFF", bidx=1) in (None, "0")
-        mask, empties = forest_files.data_mask(f, lambda o, n: data[o:o + n], True)
-    assert np.array_equal(mask[:, 2], [False, False, True]) and np.array_equal(mask[2], [False, False, True])
+    assert np.array_equal(_masked({"06NE4": data})[0]["06NE4"]["mask"], expected)
+
+
+def test_constant_tile_beside_data_is_data(tmp_path):
+    """A tile of one constant height whose byte count is exactly the empty tile's (zlib level 9, the Agency's): beside
+    a data tile it is read and compared byte for byte with the empty tile, so it is data, and so is a constant tile
+    beside it (read in turn); one wholly enclosed by empty tiles is called empty (the rule's residual, said in the
+    module and the tool). Adjacent empty-sized tiles are read in one range."""
+    h, size = _constant_height(str(tmp_path / "h.tif"))
+    band = np.full((1536, 2048), -9999.0, dtype=np.float32)  # 3 rows x 4 columns of tiles
+    band[1024:, 1536:] = 200.0 + np.arange(512, dtype=np.float32)  # tile (3, 2): a slope
+    band[1024:, 1024:1536] = h       # tile (2, 2), beside the slope
+    band[1024:, 512:1024] = h        # tile (1, 2), beside tile (2, 2) only
+    band[:512, :512] = h             # tile (0, 0): enclosed by empty tiles
+    reads = []
+    rows, counts = _masked({"06NE4": _written(str(tmp_path / "f.tif"), band, zlevel=9)}, reads)
+    row = rows["06NE4"]
+    assert row["sizes"][2, 2] == row["sizes"][2, 1] == row["sizes"][0, 0] == row["sizes"][1, 1] == size
+    expected = np.zeros((3, 4), dtype=bool)
+    expected[2, 1:] = True
+    assert np.array_equal(row["mask"], expected), row["mask"]
+    assert counts["data"] == 2 and counts["read"] > counts["ranges"]  # (2, 1) and (3, 1): one range
+    assert any(last - first + 1 == 2 * size for _, first, last in reads)
+
+
+def test_constant_tile_beside_data_in_the_next_file(tmp_path):
+    """Across a file's edge: data in the last tile column of 06NE3 make the first tile column of 06NE4 (the
+    neighbouring quarter's file of the same run) be read, and a constant tile of the empty size there is data; one two
+    tiles away from any data stays empty."""
+    h, size = _constant_height(str(tmp_path / "h.tif"))
+    west = np.full((512, 2048), -9999.0, dtype=np.float32)
+    west[:, 1536:] = 100.0 + np.arange(512, dtype=np.float32)  # 06NE3's last tile, x 19 744-20 000
+    east = np.full((512, 2048), -9999.0, dtype=np.float32)
+    east[:, :512] = h               # 06NE4's first tile, x 20 000-20 256
+    east[:, 1024:1536] = h          # its third tile: no data beside it
+    rows, _ = _masked({"06NE3": _written(str(tmp_path / "w.tif"), west, origin=(18_976, -105_000), zlevel=9),
+                       "06NE4": _written(str(tmp_path / "e.tif"), east, zlevel=9)})
+    assert rows["06NE4"]["sizes"][0, 0] == size
+    assert rows["06NE3"]["mask"].tolist() == [[False, False, False, True]]
+    assert rows["06NE4"]["mask"].tolist() == [[True, False, False, False]]
+
+
+def test_unnamed_tile_entries_are_an_error(tmp_path, monkeypatch):
+    """Tile entries GDAL cannot name in the bytes read (a COG's arrays cut by the re-read's cap) are an error naming
+    the file, never sparse tiles; read whole, unnamed entries are sparse."""
+    import forest_files
+    from rasterio.shutil import copy as rio_copy
+    band = np.full((320, 3776), -9999.0, dtype=np.float32)
+    band[:, ::7] = 300.0
+    plain = str(tmp_path / "p.tif")
+    _written(plain, band, block=64)
+    cog = str(tmp_path / "c.tif")
+    rio_copy(plain, cog, driver="COG", BLOCKSIZE=64, COMPRESS="DEFLATE", PREDICTOR="2", OVERVIEWS="NONE")
+    data = open(cog, "rb").read()
+    with rio.io.MemoryFile(data[:2500]) as mem, mem.open() as src:
+        assert forest_files._unnamed(src) > 0  # the open names its tags, not all its tiles
+    monkeypatch.setattr(forest_files, "MAX_HEAD_BYTES", 2500)
+    with pytest.raises(ValueError, match="06NE4: .* tile entries not named in the first 2500 bytes"):
+        forest_files.file_row("t", "06NE4", "k", 2025, (data[:2000], len(data), "e", "m"),
+                              lambda n: (data[:n], len(data), "e", "m"))
+    row = forest_files.file_row("t", "06NE4", "k", 2025, (data, len(data), "e", "m"))
+    assert (row["sizes"] > 0).all()
+
+
+def test_quarter_slack_is_a_pixel_and_a_metre(tmp_path):
+    """A file may reach one pixel and 1 m beyond its quarter (40 001 px files, float noise), not 2 m."""
+    import forest_files
+    band = np.full((512, 512), 100.0, dtype=np.float32)
+    ok = _written(str(tmp_path / "a.tif"), band, origin=(39_745.0, -105_000))     # far edge 40 001.0
+    far = _written(str(tmp_path / "b.tif"), band, origin=(39_746.0, -105_000))    # far edge 40 002.0
+    assert forest_files.file_row("t", "06NE4", "k", 2025, (ok, len(ok), "e", "m"))["epsg"] == 6674
+    with pytest.raises(ValueError, match="does not lie on its quarter"):
+        forest_files.file_row("t", "06NE4", "k", 2025, (far, len(far), "e", "m"))
+
+
+def _wide(path, pixel, origin):
+    """A sparse file of 40 001 x 512 px (only its first tile written) of a pixel size and corner: Tokushima's case."""
+    with rio.open(path, "w", driver="GTiff", width=40_001, height=512, count=1, dtype="float32", crs="EPSG:6674",
+                  transform=from_origin(*origin, pixel, pixel), tiled=True, blockxsize=512, blockysize=512,
+                  compress="deflate", predictor=2, nodata=-9999, sparse_ok=True) as dst:
+        dst.write(np.full((512, 512), 100.0, dtype=np.float32), 1, window=rio.windows.Window(0, 0, 512, 512))
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def test_on_pixels_by_the_readers_test(tmp_path):
+    """on_pixels asks windows._coincide at the file's first block and at its far edge: Kitaise's float noise passes;
+    a corner 1.3 cm off the grid fails at once; Tokushima's 0.49999987 m pixel with an exact corner fails only at the
+    far edge (0.0104 px over 40 001 px), so the far edge must be asked."""
+    import forest_files
+    for name, pixel, origin, expected in (("kitaise", 0.4999999999999944, (19_999.9999999998, -105_000), True),
+                                          ("corner", 0.5, (20_000.013, -105_000), False),
+                                          ("pixel", 0.49999987, (20_000.0, -105_000), False)):
+        data = _wide(str(tmp_path / f"{name}.tif"), pixel, origin)
+        row = forest_files.file_row("t", "06NE4", "k", 2025, (data, len(data), "e", "m"))
+        assert row["on_pixels"] is expected, name
 
 
 def test_tool_reads_more_when_the_header_is_cut(tmp_path):
-    """A header cut before its directory or tile entries (GDAL writes a file's directory at its end): file_row asks
-    the file's first MAX_HEAD_BYTES once and makes the row from them; without a way to read more it refuses."""
+    """A header cut before its directory (GDAL writes a file's directory at its end): file_row asks the file's first
+    MAX_HEAD_BYTES (here the whole small file) once and makes the row from them; without a way to read more it
+    refuses."""
     import forest_files
     band = np.full((1100, 1300), -9999.0, dtype=np.float32)
     band[600:700, 10:400] = 412.5 + np.arange(390, dtype=np.float32) * 0.01
-    path = str(tmp_path / "f.tif")
-    data = _written(path, band)
+    data = _written(str(tmp_path / "f.tif"), band)
     asked = []
 
     def more(n):
         asked.append(n)
         return data[:n], len(data), "e", "m"
-    row = forest_files.file_row("kitaise", "06NE4", "k", 2025, (data[:200], len(data), "e", "m"),
-                                lambda o, n: data[o:o + n], more)
-    assert asked == [forest_files.MAX_HEAD_BYTES] and row["epsg"] == 6674 and row["mask"][1, 0]
-    assert int(row["mask"].sum()) == 1
+    row = forest_files.file_row("kitaise", "06NE4", "k", 2025, (data[:200], len(data), "e", "m"), more)
+    assert asked == [len(data)] and row["epsg"] == 6674 and row["sizes"][1, 0] > row["sizes"][0, 0]
     with pytest.raises(ValueError, match="does not fit"):
-        forest_files.file_row("kitaise", "06NE4", "k", 2025, (data[:200], len(data), "e", "m"),
-                              lambda o, n: data[o:o + n])
+        forest_files.file_row("kitaise", "06NE4", "k", 2025, (data[:200], len(data), "e", "m"))
 
 
 def test_tool_save_load_and_changes(tmp_path):
@@ -384,6 +522,105 @@ def test_tool_save_load_and_changes(tmp_path):
     assert lines[3] == "masks changed: 1 [('kitaise 06NE2', 1, 2)]"
 
 
+def _serve_written(http_server, monkeypatch, files, records):
+    """The tool's hosts on the local server: CKAN's package_show for each record (records: our name -> {code: bytes})
+    and each file at its key in the bucket (Range answered by the server), the ETag and Last-Modified of a file."""
+    import forest_files
+    monkeypatch.setattr(forest_files, "CKAN", http_server.url("/ckan/api/3/action/package_show"))
+    monkeypatch.setattr(forest_files, "BUCKET", http_server.base)
+    monkeypatch.setattr(forest_files, "RECORDS", {name: f"p_{name}" for name in records})
+    monkeypatch.setattr(forest_files, "SHIPPED", (sorted(records)[0],))
+    for name, codes in records.items():
+        resources = [{"id": f"{name}{code}", "name": f"dem_{code}_2025",
+                      "url": f"{http_server.base}/{name}/dem_{code.lower()}_2025.tif"} for code in codes]
+        http_server.add(f"/ckan/api/3/action/package_show?id=p_{name}",
+                        json.dumps({"result": {"resources": resources}}).encode(), "application/json")
+        for code in codes:
+            http_server.add(f"/{name}/dem_{code.lower()}_2025.tif", files[code], "image/tiff",
+                            headers={"ETag": f'"{name}{code}"', "Last-Modified": "Fri, 02 Oct 2026 07:41:47 GMT"})
+
+
+def test_tool_main_keeps_the_other_records(http_server, monkeypatch, tmp_path, capsys):
+    """tools/forest_files.py main() against the local hosts (Fetcher, record_rows, masks, save): --record b keeps
+    record a's rows of the table it replaces and says nothing was removed; a's record no longer listing its file is
+    then reported removed, against the whole old table, and b's rows are kept."""
+    import forest_files
+    band = np.full((512, 1024), -9999.0, dtype=np.float32)
+    band[:, :512] = 300.0 + np.arange(512, dtype=np.float32)
+    files = {"06NE4": _written(str(tmp_path / "a.tif"), band), "06NE2": _written(
+        str(tmp_path / "b.tif"), band, origin=(20_000, -90_000))}
+    _serve_written(http_server, monkeypatch, files, {"a": ["06NE4"], "b": ["06NE2"]})
+    out, data = str(tmp_path / "t.npz"), str(tmp_path / "data")
+    forest_files.main(["--out", out, "--data-dir", data])
+    assert [(r.record, r.code) for r in jf.load_table(out)] == [("a", "06NE4")]
+    forest_files.main(["--record", "b", "--out", out, "--data-dir", data])
+    table = jf.load_table(out)
+    assert [(r.record, r.code) for r in table] == [("a", "06NE4"), ("b", "06NE2")]
+    assert table[1].etag == "b06NE2" and table[1].mask.tolist() == [[True, False]] and table[1].on_pixels
+    printed = capsys.readouterr().out
+    assert "kept from the table: 1 rows" in printed and "files removed: 0 []" in printed
+    http_server.add("/ckan/api/3/action/package_show?id=p_a", json.dumps({"result": {"resources": []}}).encode(),
+                    "application/json")
+    forest_files.main(["--record", "a", "--out", out, "--data-dir", data])
+    assert "files removed: 1 ['a 06NE4']" in capsys.readouterr().out
+    assert [(r.record, r.code) for r in jf.load_table(out)] == [("b", "06NE2")]
+
+
+def test_fetcher_checks_lengths_and_stops(http_server, tmp_path):
+    """Fetcher.range: an answer shorter than the range asked is an error, never a short tile; a 429 or a 503 stops the
+    run; json reads an answer whole; each request counted."""
+    import cache
+    import forest_files
+    from http_server import Answer as A
+    cache_dir = str(tmp_path / "cache")
+    cache.check_layout(cache_dir)
+    fetch = forest_files.Fetcher(cache_dir)
+    http_server.route("/short", lambda r: A(206, b"x" * 10, {"Content-Range": "bytes 0-99/1000"}))
+    with pytest.raises(RuntimeError, match="10 bytes for the range 0-99"):
+        fetch.range(http_server.url("/short"), 0, 99)
+    http_server.route("/busy", lambda r: A(429, b"slow down", {"Content-Type": "text/plain"}))
+    with pytest.raises(RuntimeError, match="HTTP 429: stopped"):
+        fetch.range(http_server.url("/busy"), 0, 99)
+    http_server.add("/ok", b"0123456789" * 10)
+    assert fetch.range(http_server.url("/ok"), 10, 19)[:2] == (b"0123456789", 100)
+    http_server.add("/j", b'{"result": 1}', "application/json")
+    assert fetch.json(http_server.url("/j")) == {"result": 1} and fetch.requests == 4
+
+
+def test_block_with_data_through_the_catalogue_layer(http_server, monkeypatch, tmp_path):
+    """The catalogue's own layer (KS_DTM) downloads a block holding data from the local host by ranges: a table made by
+    the tool for a written file of 06NE4's quarter, the block's values the file's own pixels (within LERC's 5 mm),
+    cached in the layer's folder; a second download asks nothing."""
+    import forest_files
+    band = np.full((1024, 1024), -9999.0, dtype=np.float32)
+    band[:, :700] = 300.0 + np.add.outer(np.arange(1024), np.arange(700)).astype(np.float32) * 0.07
+    data = _written(str(tmp_path / "f.tif"), band)
+    rows, _ = _masked({"06NE4": data})
+    row = {**rows["06NE4"], "record": "kitaise", "key": "k/dem_06ne4_2025.tif"}
+    table = str(tmp_path / "t.npz")
+    forest_files.save(table, [row])
+    monkeypatch.setattr(jf, "rf_table", lambda: jf.load_table(table))
+    monkeypatch.setattr(jf, "RF_BUCKET", http_server.base)
+    monkeypatch.setattr(src.net, "_sleep", lambda attempt: None)
+    http_server.add("/k/dem_06ne4_2025.tif", data, "image/tiff")
+    cache_dir = str(tmp_path / "cache")
+    grid = make_grid((20_001, -105_499, 20_499, -105_001), 0.5, jf.KS_CRS)
+    assert jf.KS_DTM.tiles(grid) == [(40, -211)]
+    jf.KS_DTM.download(grid, cache_dir, None, "terrain")
+    path = jf.KS_DTM.tile_path(cache_dir, (40, -211))
+    assert path.replace(os.sep, "/").endswith(f"{jf.KS_DTM.folder}/0_-5/40_-211.tif")
+    with rio.open(path) as block:
+        values = block.read(1)
+        assert block.tags()["sources"] == "kitaise_06NE4"
+    expected = band[:1000, :1000].copy()
+    expected[expected == -9999] = np.nan
+    assert np.array_equal(np.isnan(values), np.isnan(expected))
+    assert np.allclose(values[np.isfinite(values)], expected[np.isfinite(expected)], atol=0.0051)
+    n = len(http_server.requests("/k/"))
+    jf.KS_DTM.download(grid, cache_dir, None, "terrain")
+    assert len(http_server.requests("/k/")) == n
+
+
 # --- the layer -------------------------------------------------------------------------------------------------------
 @pytest.fixture
 def ne4_served(http_server, monkeypatch):
@@ -395,14 +632,22 @@ def ne4_served(http_server, monkeypatch):
     return pieces, _serve_pieces(http_server, "/" + NE4_KEY, pieces, size)
 
 
-def test_recorded_window_through_the_layer(ne4_served, http_server, tmp_path):
+def test_recorded_window_through_the_layer(ne4_served, http_server, tmp_path, monkeypatch):
     """The catalogue's reader (Windows, range by range) reads a window of the recorded file from the host by ranges
     (the header, then the one tile under the window: tile 54, 48 of 06NE4, 4 832 valid pixels near its north-east
     corner), on the file's own 0.5 m pixels without resampling: equal to the tile decoded by hand within LERC's
-    5 mm, tagged with the file. The block's files are the layer's own (files(i, j))."""
+    5 mm, tagged with the file, and never through the bilinear branch (windows.reproject): on Kitaise's grid a bilinear
+    read gives the same values within 1e-9 m (its tags' float noise), so the values alone cannot tell it, the branch
+    taken can. The block's files are the layer's own (files(i, j))."""
+    from sources.readers import windows
+    resampled = []
+    real_reproject = windows.reproject
+    monkeypatch.setattr(windows, "reproject", lambda *a, **k: resampled.append(1) or real_reproject(*a, **k))
     pieces, asked = ne4_served
     layer = jf.KS_DTM
-    left, top, shape = 34_020.0, -117_288.0, (120, 120)  # file columns 28 040-28 159, rows 24 576-24 695
+    # file columns 28 040-28 155, rows 24 578-24 687: a bilinear read's margin (2 px and the tags' float noise) stays
+    # in the recorded tile
+    left, top, shape = 34_020.0, -117_289.0, (110, 116)
     files = layer.index.request((68, -235)).files
     assert [n for n, _, _ in files] == ["kitaise_06NE4"] and files[0][1] == f"{http_server.base}/{NE4_KEY}"
     request = BlockRequest(files, jf.KS_CRS, from_origin(left, top, 0.5, 0.5), shape)
@@ -416,6 +661,7 @@ def test_recorded_window_through_the_layer(ne4_served, http_server, tmp_path):
     assert 0 < np.isfinite(expected).sum() < expected.size
     assert np.array_equal(np.isnan(values), np.isnan(expected))
     assert np.allclose(values[np.isfinite(values)], expected[np.isfinite(expected)], atol=0.0051)
+    assert not resampled  # read on the file's own pixels (windows._coincide), not resampled
     tile = min(o for o in pieces if len(pieces[o]) == 13569)
     assert any(a <= tile and tile + 13569 - 1 <= b for a, b in asked)  # the tile, by a range
     assert sum(b - a + 1 for a, b in asked) < 200_000  # the header and a tile, not the file's 380 MB
@@ -452,12 +698,14 @@ def test_mie_catalogue_entry():
     assert source.neighbours == () and source.border_boxes == () and source.instead_without_data == "europe"
     layer = jf.KS_DTM
     assert isinstance(layer.index, jf.RfBlockTiling) and layer.reader.serial and not layer.reader.ranged
-    assert layer.native_res == 0.5 and layer.block_m == 500 and layer.folder == "mie/kitaise-dem/2025"
+    assert layer.native_res == 0.5 and layer.block_m == 500 and layer.folder == "mie/kitaise-dem/2025-20261002"
+    assert jf.rf_stamp("kitaise") == "20261002"  # the newest Last-Modified of Kitaise's files in the table
     assert layer.reader.warp is None and layer.reader.geoid is None and layer.bytes_per_tile() == 2.3e6
     assert jf.RF_BUCKET == "https://gsic-opendata.s3.ap-northeast-1.amazonaws.com"
     credit = jf.KS_CREDIT
     assert credit.licence == "PDL 1.0" and credit.url == jf.PDL[1]
-    for text in ("出典：", "津市", "菰野町", "三重県森林・林業経営課", "（林野庁加工）", jf.KS_RECORD, "PDL1.0（"):
+    for text in ("出典：国土交通省土地・建設産業局地籍整備課、東海農政局木曽川水系土地改良調査管理事務所、三重県森林・林業経営課、"
+                 "津市農林水産部林業振興室、菰野町産業観光課・三重県（北伊勢森林計画区）DEM（林野庁加工）", jf.KS_RECORD, "PDL1.0（"):
         assert text in credit.attribution, text
     assert "をもとにFind-a-Lineが作成" in credit.notice and "not made by" in credit.notice
     assert src.net.HOST_SLOTS_OF["gsic-opendata.s3.ap-northeast-1.amazonaws.com"] == 2

@@ -2643,7 +2643,7 @@ DECLARED = {'czechia': {'crs': 'EPSG:5514',
                                 'surveys, processed by the Forestry Agency)'],
                     'nmt': {'class': 'RfBlocks',
                             'description': 'Forestry Agency DEM 0.5 m, Kitaise (terrain)',
-                            'folder': 'mie/kitaise-dem/2025',
+                            'folder': 'mie/kitaise-dem/2025-20261002',
                             'prefix': None,
                             'native_res': 0.5,
                             'processing': 1,
@@ -3017,7 +3017,7 @@ PATHS = [
     ("northern_ireland_10m", "nmt", "zipsheet", "northern_ireland/osni-dtm10m/046_0123abcd.tif", None),
     ("tokyo", "nmt", (-169, -67), "tokyo/grd50/2022-2023/KC/63/09KC6361.tif", (-169, -67)),
     ("miyagi", "nmt", (-27, -253), "miyagi/1mcsv/2023/QD/33/10QD3312.tif", (-27, -253)),
-    ("mie", "nmt", (78, -217), "mie/kitaise-dem/2025/1_-5/78_-217.tif", (78, -217)),
+    ("mie", "nmt", (78, -217), "mie/kitaise-dem/2025-20261002/1_-5/78_-217.tif", (78, -217)),
     ("shizuoka", "nmt", "sheetset", "shizuoka/lp-grid/s/OF/04/2019_08OF0485_0123abcd.tif", None),
     ("kanagawa", "nmt", "sheetset-kg", "kanagawa/grid-mesh/q/NC/12/2024_09NC1222_0123abcd.tif", None),
     ("yamanashi", "nmt", "sheetset-ym", "yamanashi/dem/2024/s/KD/39/2024_08KD3949_0123abcd.tif", None),
@@ -3669,8 +3669,9 @@ ATTRIBUTIONS = {
     "kanagawa": ("神奈川県 3次元点群データ（令和元年度～令和6年度）グリッドデータ、神奈川県、CC BY 4.0。"
                  "データ提供：（神奈川県環境農政局緑政部森林再生課）"),
     "yamanashi": "山梨県点群データ（航空LP・MMS）、山梨県、CC BY 4.0",
-    "mie": ("出典：国土交通省地籍整備課、東海農政局木曽川水系土地改良調査管理事務所、三重県森林・林業経営課、津市、菰野町・"
-            "三重県（北伊勢森林計画区）DEM（林野庁加工）（https://www.geospatial.jp/ckan/dataset/kitaise_081）、PDL1.0"
+    "mie": ("出典：国土交通省土地・建設産業局地籍整備課、東海農政局木曽川水系土地改良調査管理事務所、三重県森林・林業経営課、"
+            "津市農林水産部林業振興室、菰野町産業観光課・三重県（北伊勢森林計画区）DEM（林野庁加工）"
+            "（https://www.geospatial.jp/ckan/dataset/kitaise_081）、PDL1.0"
             "（https://www.digital.go.jp/resources/open_data/public_data_license_v1.0）"),
     "hong_kong": "LiDAR Data (2020), Civil Engineering and Development Department; intellectual property rights of the "
                  "Government of the Hong Kong Special Administrative Region and the Civil Engineering and Development "
