@@ -416,27 +416,33 @@ def test_a_lookup_on_its_way_is_dropped(site, edge, how):
     assert state == [0, "false", False], (how, state)
 
 
+# Whether Leaflet animated a zoom at each Enter (recorded at the keydown, before the page handles it)
+ENTER_ANIMATING = """() => { window.ENTER_ANIMATING = []; document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') window.ENTER_ANIMATING.push(!!window.FINDALINE_PLACE.map._animatingZoom); }, true); }"""
+
+
 @pytest.mark.parametrize("what", ["pick", "box", "outline"])
 def test_a_fit_asked_while_the_map_zooms(site, edge, what):
     """A fit asked while Leaflet animates a zoom (here a scripted zoom: no user's move) is not lost: a pick, a typed box
-    and a typed name's outline all bring the map there once the animation ends."""
+    and a typed name's outline all bring the map there once the animation ends. Each case checks that its Enter (or the
+    estimate's answer) came while the zoom ran."""
     page = _open(site, edge, mode="cliffs" if what == "box" else "osm")
+    page.evaluate(ENTER_ANIMATING)
     zoom = "() => { window.FINDALINE_PLACE.map.zoomIn(); }"
     animating = "() => !!window.FINDALINE_PLACE.map._animatingZoom"
-    if what == "pick":
-        page.fill(OSM, "Jura")
-        page.keyboard.press("Enter")
-        page.wait_for_selector(LIST, timeout=WAIT)
+    if what in ("pick", "box"):
+        if what == "pick":
+            page.fill(OSM, "Jura")
+            page.keyboard.press("Enter")
+            page.wait_for_selector(LIST, timeout=WAIT)
+            target = [46.26, 5.25, 47.31, 6.21]
+        else:
+            page.fill(WITHIN, "36.0,14.15,36.1,14.35")
+            target = [36.0, 14.15, 36.1, 14.35]
         page.evaluate(zoom)
         page.wait_for_function(animating, timeout=WAIT)
         page.keyboard.press("Enter")
-        target = [46.26, 5.25, 47.31, 6.21]
-    elif what == "box":
-        page.fill(WITHIN, "36.0,14.15,36.1,14.35")
-        page.evaluate(zoom)
-        page.wait_for_function(animating, timeout=WAIT)
-        page.keyboard.press("Enter")
-        target = [36.0, 14.15, 36.1, 14.35]
+        during = page.evaluate("() => window.ENTER_ANIMATING")
     else:
         page.evaluate("() => { window.HOLD = true; window.ESTIMATE_MS = 0; }")
         page.fill(OSM, "Gozo")
@@ -445,13 +451,45 @@ def test_a_fit_asked_while_the_map_zooms(site, edge, what):
         page.evaluate(zoom)
         page.wait_for_function(animating, timeout=WAIT)
         page.evaluate("() => window.release()")
+        page.wait_for_function("() => ANSWERED_ANIMATING.length > 0", timeout=WAIT)
+        during = page.evaluate("() => ANSWERED_ANIMATING")
         target = GOZO_BOX
+    assert during[-1] is True, (what, during)  # the pick, the box or the answer came while the zoom ran
     page.wait_for_function("(t) => { const b = window.FINDALINE_PLACE.map.getBounds();"
                            " return b.contains([t[0], t[1]]) && b.contains([t[2], t[3]]); }", arg=target, timeout=5000)
-    during = page.evaluate("() => ANSWERED_ANIMATING")
     page.context.close()
-    if what == "outline":
-        assert during[-1] is True, during  # the answer came while the zoom ran
+
+
+@pytest.mark.parametrize("move", [True, False])
+def test_a_waiting_fit_and_the_users_move(site, edge, move):
+    """A fit waiting for a zoom's end (a typed name's outline answered during a scripted zoom) is dropped when the user
+    moves the map before that end (← on the map: the user's own move wins), and still runs without such a move."""
+    page = _open(site, edge, mode="osm")
+    page.evaluate("() => { window.HOLD = true; window.ESTIMATE_MS = 0; }")
+    page.fill(OSM, "Gozo")
+    page.keyboard.press("Tab")
+    page.wait_for_function("() => ESTIMATES.length > 0", timeout=WAIT)
+    page.focus(".c-newmap")
+    page.evaluate("""() => { const m = window.FINDALINE_PLACE.map; window.KEY_ANIMATING = [];
+      m.getContainer().addEventListener('keydown', (e) => KEY_ANIMATING.push(!!m._animatingZoom), true); m.zoomIn(); }""")
+    page.wait_for_function("() => !!window.FINDALINE_PLACE.map._animatingZoom", timeout=WAIT)
+    page.evaluate("() => window.release()")
+    # the answer handled (its fit asked: waiting for the zoom's end) before the user's move
+    page.wait_for_function("() => document.querySelector('.s-bar')?.dataset.estimate === 'ready'", timeout=WAIT)
+    if move:
+        page.keyboard.press("ArrowLeft")
+    answered = page.evaluate("() => ANSWERED_ANIMATING")
+    keyed = page.evaluate("() => KEY_ANIMATING")
+    page.wait_for_function("() => !window.FINDALINE_PLACE.map._animatingZoom", timeout=WAIT)
+    page.wait_for_timeout(1000)  # a fit run at the zoom's end has moved the map by now
+    view = page.evaluate(VIEW)
+    page.context.close()
+    assert answered[-1] is True, answered  # the outline's fit was asked while the zoom ran: it waited
+    if move:
+        assert keyed == [True], keyed  # the user's move came while the fit waited
+        assert not _inside(view["box"], GOZO_BOX), view
+    else:
+        assert _inside(view["box"], GOZO_BOX), view
 
 
 def test_the_phone_list_back_under_the_field(site, edge):

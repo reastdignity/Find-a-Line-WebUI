@@ -200,7 +200,8 @@ with an outline; a refusal, a pause, no answer, the user's own move, "Go to a pl
 a named area or limit fits its first estimate, of a box the box when the form opens); `SearchIntro.tsx` "How a search
 works" with the user's limits from `/api/usage`; demo `?ui=kit-search`), `app/placeMoves.ts` (the pickers' moves on the
 place map's Leaflet map: `fitBox`, `fitArea`, Leaflet's fit up to zoom 15 with 24 px around it on the desktop, 12 on
-a phone, deferred to the end of a zoom animation that runs, which would drop it; `watchUserMoves`, the user's own moves:
+a phone, deferred to the end of a zoom animation that runs, which would drop it, and dropped by the user's own move
+meanwhile, `dropWaitingFit`; `watchUserMoves`, the user's own moves:
 a drag, the wheel, the arrow, + and - keys, a zoom button, a double click, a box zoom, a pinch), `app/useJobs.ts`, `app/request.ts`
 (the search's request; `readsAsBox`/`boxOf` Limit to's box), `app/areas.ts` and `app/files.ts` (areas
 of drawn shapes, area files) shared by the shells, `app/BetaNotice.tsx` (the notice after a sign-in: the cookie
