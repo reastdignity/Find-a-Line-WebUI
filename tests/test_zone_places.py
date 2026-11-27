@@ -7,6 +7,7 @@ import os
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import zone_places  # noqa: E402
 
@@ -37,14 +38,59 @@ def test_both_coordinate_forms():
         raise AssertionError(f"{bad!r} read as a pair")
 
 
+def _countries() -> dict:
+    """zone.tab's zone -> its country code."""
+    from importlib import resources
+    rows = resources.files("tzdata").joinpath("zoneinfo", "zone.tab").read_text(encoding="utf-8").splitlines()
+    return {row.split("\t")[2]: row.split("\t")[0] for row in rows if row and not row.startswith("#")}
+
+
 def test_old_names_through_links():
-    """The old names browsers still give (Chromium's ICU: Asia/Calcutta, Europe/Kiev) have their zone's place."""
-    places = zone_places.table()
+    """The old names browsers still give (Chromium's ICU: Asia/Calcutta, Europe/Kiev) have their zone's place; CLDR's
+    spellings whose tzdata link leads to a zone merged into another country's land in their own country (OWN_ZONE)."""
+    places, sources, countries = zone_places.table(), zone_places.sources(), _countries()
     assert places["Asia/Calcutta"] == places["Asia/Kolkata"]
     assert places["Europe/Kiev"] == places["Europe/Kyiv"]
     assert places["US/Eastern"] == places["America/New_York"]
     # a name of zone.tab that tzdata.zi makes a link (Europe/Amsterdam -> Europe/Brussels) keeps its own place
     assert places["Europe/Amsterdam"] != places["Europe/Brussels"]
+    own = {"Africa/Asmera": ("Africa/Asmara", "ER", "Africa/Nairobi"),
+           "America/Coral_Harbour": ("America/Atikokan", "CA", "America/Panama"),
+           "Pacific/Truk": ("Pacific/Chuuk", "FM", "Pacific/Port_Moresby"),
+           "Pacific/Yap": ("Pacific/Chuuk", "FM", "Pacific/Port_Moresby"),
+           "Pacific/Ponape": ("Pacific/Pohnpei", "FM", "Pacific/Guadalcanal")}
+    for name, (zone, country, merged_into) in own.items():
+        assert sources[name] == zone and countries[zone] == country, name
+        assert places[name] == places[zone] != places[merged_into], name
+    assert zone_places.OWN_ZONE == {name: zone for name, (zone, _, _) in own.items()}
+
+
+def test_every_zone_edge_reports_lands_in_its_country():
+    """Every zone name Edge reports (Intl.supportedValuesOf: CLDR's spellings) is in the table, at a zone.tab zone of the
+    country ICU gives that name (Intl.Locale's getTimeZones per region of tzdata's iso3166.tab)."""
+    from importlib import resources
+    from test_web import EDGE, _playwright
+    if not os.path.exists(EDGE) or not _playwright():
+        import pytest
+        pytest.skip("needs Microsoft Edge and Playwright (group ui)")
+    from playwright.sync_api import sync_playwright
+    rows = resources.files("tzdata").joinpath("zoneinfo", "iso3166.tab").read_text(encoding="utf-8").splitlines()
+    codes = sorted({row.split("\t")[0] for row in rows if row and not row.startswith("#")})
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            found = browser.new_page().evaluate("""(codes) => { const region = {};
+                for (const code of codes) for (const zone of new Intl.Locale('und-' + code).getTimeZones?.() ?? [])
+                  (region[zone] = region[zone] || []).push(code);
+                return {zones: Intl.supportedValuesOf('timeZone'), region}; }""", codes)
+        finally:
+            browser.close()
+    sources, countries = zone_places.sources(), _countries()
+    assert len(found["zones"]) > 400, len(found["zones"])
+    assert [z for z in found["zones"] if z not in sources] == []
+    wrong = {z: (sources[z], countries[sources[z]], found["region"].get(z)) for z in found["zones"]
+             if [countries[sources[z]]] != found["region"].get(z)}
+    assert wrong == {}, wrong
 
 
 def test_no_place_for_zones_of_none():
