@@ -5254,5 +5254,45 @@
    "proj": "9.7.1",
    "rasterio": "1.5.2"
   }
+ },
+ "R98": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "d39d873634e151286ed37012ab0dc23d6742bc3b42f90e0071e19d2228ee5924",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N38E140.tif": "77520284ebd18cdf6aec4fe0b5b8e98ee866b2ad9b3de932af6b485c3495a851"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "miyagi/1mcsv/2023": {
+    "files": {
+     "miyagi/1mcsv/2023/QD/23/10QD2333.tif": "a97de6ccfb909062755830364c64d416cb7a705714d3dfe31dc7f60b795f7f65",
+     "miyagi/1mcsv/2023/QD/23/10QD2334.tif": "3ea346abeb8805a89a5085dc739ec58fba0f669c8ab65b5fd7f4189e7036bfb9",
+     "miyagi/1mcsv/2023/QD/33/10QD3311.tif": "c8aed32238ca37aeb1a6765af73d64dbe9162af598752c02c03cab658b5b9389",
+     "miyagi/1mcsv/2023/QD/33/10QD3312.tif": "2a2ff9d6783282a291221d72417456b4fa07f751a7d650dd826eba3f756c7af9",
+     "miyagi/1mcsv/2023/QD/33/10QD3313.tif": "76929b9c1558d057fd811c5d2b7a63ac6dd35e272fbc47400792b706da6366b5",
+     "miyagi/1mcsv/2023/QD/33/10QD3314.tif": "0d0f792efde9ba152c4a6249229d22630abbcd58a0a00a1fc91f02c931f13143"
+    },
+    "layers": [
+     "Miyagi point cloud grid 1 m (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "miyagi",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
  }
 }
