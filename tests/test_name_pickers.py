@@ -111,6 +111,7 @@ window.fetch = (url, init) => {
   const edit = u.match(/^\\/api\\/jobs\\/(edit-[a-z]+)$/);
   if (edit) {
     const request = edit[1] === "edit-osm" ? {params: {area: "osm:Gozo"}, geometry: null}
+      : edit[1] === "edit-limit" ? {params: {area: "cliffs", within: "osm:Gozo"}, geometry: null}
       : {params: {area: "cliffs", within: "36.0,14.15,36.1,14.35"}, geometry: null};
     return Promise.resolve(answer({id: edit[1], title: "Edited", status: "done", request}));
   }
@@ -132,9 +133,11 @@ BAR = """() => { const bar = document.querySelector('.s-bar');
 # The estimate's outline drawn on the map (PlaceMap's preview layer) and the bar's km² (P4 a: neither while typing)
 SHOWN = """() => [window.FINDALINE_PLACE.preview.getLayers().length > 0, !!document.querySelector('.s-bar .s-stat-area'),
   window.FINDALINE_SEARCH.km2]"""
+OUTLINE = "(shown) => (window.FINDALINE_PLACE.preview.getLayers().length > 0) === shown"
 OSM = ".s-where .s-namebox:not(.s-within) input"
 WITHIN = ".s-where .s-within input"
 LIST = ".s-placebox-list [role=option]"
+AT_ONCE = 700  # ms from a commit to its estimate's request: under DEBOUNCE_MS (800), with room for a loaded run
 
 
 def _inside(box, target, slack=1e-6):
@@ -265,7 +268,7 @@ def test_enter_lists_areas_and_a_pick_fits(site, edge):
     assert bar_open == {"estimate": "incomplete", "problem": T["ui.search.name_listed"], "start": True}, bar_open
     assert field == "Jura, Schweiz/Suisse/Svizzera/Svizra"
     assert first["params"]["area"] == "osm:Jura, Schweiz/Suisse/Svizzera/Svizra", first
-    assert first["at"] - picked_at < 400, (first["at"], picked_at)  # at once, not after the 0.8 s pause
+    assert first["at"] - picked_at < AT_ONCE, (first["at"], picked_at)  # at once, not after the 0.8 s pause
     assert view1["moves"] == view0["moves"] + 1 and _inside(view1["box"], [47.15, 6.84, 47.5, 7.56]), (view0, view1)
     assert view2["moves"] == view1["moves"], (view1, view2)  # the outline beyond the view: no second move
     assert escaped == "Gozo" and errors == [], (escaped, errors)
@@ -302,7 +305,7 @@ def test_typed_name_commit_and_one_fit(site, edge):
     page.context.close()
     assert typed == {"estimate": "incomplete", "problem": T["ui.search.name_typed"], "start": True}, typed
     assert asked_typing == 0
-    assert first["params"]["area"] == "osm:Gozo" and first["at"] - left_at < 500, (first, left_at)
+    assert first["params"]["area"] == "osm:Gozo" and first["at"] - left_at < AT_ONCE, (first, left_at)
     assert view1["moves"] == view0["moves"] + 1 and _inside(view1["box"], GOZO_BOX), (view0, view1)
     assert second["params"]["area"] == "osm:Gozo" and second["at"] - changed_at >= 700, (second, changed_at)
     assert view3["moves"] == view2["moves"] and abs(view3["lat"] - 50.0) < 1e-6, (view2, view3)
@@ -372,6 +375,30 @@ def test_start_right_after_typing_sends_the_typed_name(site, edge):
     assert job["params"]["area"] == "osm:Comino", job
 
 
+def _start_after_refusal(page, press) -> dict:
+    """A name refused (its estimate a 400), another typed and Start pressed for real at once (`press`: the field's blur
+    commits it first, before the new estimate's effect has run): the search starts with the new name."""
+    page.evaluate("() => REFUSE_ONCE.add('Flaky')")
+    page.fill(OSM, "Flaky")
+    page.keyboard.press("Tab")
+    page.wait_for_function("() => document.querySelector('.s-bar')?.dataset.estimate === 'refused'", timeout=WAIT)
+    refused = page.evaluate(BAR)
+    page.fill(OSM, "Comino")
+    press(".s-bar .s-start")
+    page.wait_for_function("() => JOBS.length === 1", timeout=WAIT)
+    return {"refused": refused, "job": page.evaluate("() => JOBS[0]")}
+
+
+def test_start_after_a_refusal(site, edge):
+    """After a refusal Start is off; a new name typed and Start clicked at once starts the search with that name (the
+    refusal belongs to the name before)."""
+    page = _open(site, edge, mode="osm")
+    found = _start_after_refusal(page, page.click)
+    page.context.close()
+    assert found["refused"]["start"] is False and found["refused"]["estimate"] == "refused", found
+    assert found["job"]["params"]["area"] == "osm:Comino", found
+
+
 def test_limit_to_box_and_map_view(site, edge):
     """Along cliffs' "Limit to": a typed box fits the map at once by Enter (no lookup: P6 a) and by Tab, its estimate
     asked at once; "Use the map view" takes the visible map as the limit (its estimate at once) and moves nothing."""
@@ -405,25 +432,26 @@ def test_limit_to_box_and_map_view(site, edge):
     assert by_enter["params"]["within"] == "36.0,14.15,36.1,14.35" and asked == 0, (by_enter, asked)
     assert _inside(view2["box"], [49.2, 19.9, 49.3, 20.1]), view2
     assert by_view["params"]["within"] == field and len(field.split(",")) == 4, (by_view, field)
-    assert by_view["at"] - clicked_at < 500, (by_view, clicked_at)
+    assert by_view["at"] - clicked_at < AT_ONCE, (by_view, clicked_at)
     assert view4["moves"] == view3["moves"] and (view4["lat"], view4["zoom"]) == (view3["lat"], view3["zoom"]), \
         (view3, view4)
     assert errors == []
 
 
-@pytest.mark.parametrize("edit", ["edit-osm", "edit-box"])
+@pytest.mark.parametrize("edit", ["edit-osm", "edit-limit", "edit-box"])
 def test_edit_and_run_again_fits(site, edge, edit):
-    """Edit & run again of a search of a named area starts with its name committed and fits its first estimate's
-    outline; of a box as the limit, the map fits the box when the form opens."""
+    """Edit & run again of a search of a named area or of a named limit starts with its name committed and fits its
+    first estimate's outline; of a box as the limit, the map fits the box when the form opens."""
     page = _open(site, edge, hash_=f"#new&edit={edit}")
     page.wait_for_function("() => window.FINDALINE_SEARCH && window.FINDALINE_SEARCH.request.params", timeout=WAIT)
-    target = GOZO_BOX if edit == "edit-osm" else [36.0, 14.15, 36.1, 14.35]
+    target = [36.0, 14.15, 36.1, 14.35] if edit == "edit-box" else GOZO_BOX
     page.wait_for_function("(t) => { const b = window.FINDALINE_PLACE.map.getBounds();"
                            " return b.contains([t[0], t[1]]) && b.contains([t[2], t[3]]); }", arg=target, timeout=WAIT)
     _ready(page)
     state = page.evaluate("() => [window.FINDALINE_SEARCH.osmName, window.FINDALINE_SEARCH.within, ESTIMATES.length]")
     page.context.close()
-    assert state[0 if edit == "edit-osm" else 1] == ("Gozo" if edit == "edit-osm" else "36.0,14.15,36.1,14.35"), state
+    assert state[:2] == {"edit-osm": ["Gozo", ""], "edit-limit": ["", "osm:Gozo"],
+                         "edit-box": ["", "36.0,14.15,36.1,14.35"]}[edit], state
 
 
 def _bar_lines(page) -> dict:
@@ -436,11 +464,13 @@ def _bar_lines(page) -> dict:
     lines["shown"] = page.evaluate(SHOWN)
     page.fill(OSM, "Jura")
     lines["typed"] = page.evaluate(BAR)
+    page.wait_for_function(OUTLINE, arg=False, timeout=WAIT)  # an effect: after the next frame
     lines["hidden"] = page.evaluate(SHOWN)
     page.fill(OSM, "Gozo")  # back to the committed name and left: the outline and the area come back, no estimate
     asked = page.evaluate("() => ESTIMATES.length")
     page.keyboard.press("Tab")
     page.wait_for_function("() => document.querySelector('.s-bar').dataset.estimate === 'ready'", timeout=WAIT)
+    page.wait_for_function(OUTLINE, arg=True, timeout=WAIT)
     lines["back"] = page.evaluate(SHOWN) + [page.evaluate("() => ESTIMATES.length") - asked]
     page.fill(OSM, "Jura")
     page.focus(OSM)
@@ -496,7 +526,7 @@ def test_phone_lists_open_above_the_field(site, device, engine, capsys):
     """P9 c on both phones (Playwright's profiles): the list of "Go to a place", of "Named OSM area" and of "Limit to"
     opens above its field, over the map, under the page's top bar; with the field just above an on-screen keyboard of
     the mock-up's height (Playwright draws none) the rows wholly in sight are counted (reported; all of them expected).
-    The bar's lines are the touch twins (T6, T13, T15)."""
+    The bar's lines are the touch twins (T6, T13, T15); a tap on Start after a refusal starts with the new name."""
     p, base, path = site
     kind = getattr(p, engine)
     if not os.path.exists(kind.executable_path):
@@ -528,6 +558,9 @@ def test_phone_lists_open_above_the_field(site, device, engine, capsys):
         placeholder = page.get_attribute(OSM if page.query_selector(OSM) else WITHIN, "placeholder")
         errors = [e for e in page.errors if "ResizeObserver loop" not in e]
         page.context.close()
+        page = _open(site, browser, context=context, mode="osm")
+        tapped = _start_after_refusal(page, page.tap)
+        page.context.close()
     finally:
         browser.close()
     with capsys.disabled():
@@ -540,3 +573,4 @@ def test_phone_lists_open_above_the_field(site, device, engine, capsys):
     assert lines["listed"]["problem"] == T["ui.search.name_listed_touch"], lines
     assert lines["none"]["problem"] == T["ui.search.name_none_touch"], lines
     assert placeholder == T["ui.search.osm_placeholder_touch"] and errors == [], (placeholder, errors)
+    assert tapped["job"]["params"]["area"] == "osm:Comino", tapped

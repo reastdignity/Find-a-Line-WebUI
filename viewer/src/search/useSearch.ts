@@ -60,11 +60,10 @@ export interface EstimateState {
   retry(): void;      // ask again now (a button)
 }
 
-/** What a search asks of its estimate besides the request (useSearch's pickers; read through refs, as they change). */
+/** What a search asks of its estimate besides the request (useSearch's pickers; read as they are at the change). */
 export interface EstimateOptions {
-  /** Set before a change of the request that is a commit: that change is asked at once, not after DEBOUNCE_MS (the
-   *  user's P12 a). The caller clears it after the render (a commit that changes no request leaves no flag behind). */
-  immediate?: {current: boolean};
+  /** This render's change of the request is a commit: it is asked at once, not after DEBOUNCE_MS (the user's P12 a). */
+  immediate?: boolean;
   /** While true an answer's area is not drawn (a picker holds a typed text: P4 a). */
   previewHidden?: {current: boolean};
   /** Each answer of a request: the estimate, or null when it was refused, paused or not answered. */
@@ -73,12 +72,16 @@ export interface EstimateOptions {
 
 /** The estimate of a request, asked for DEBOUNCE_MS after its last change (at once after a commit:
  *  `options.immediate`); an answer to an older request is dropped (and its fetch aborted, so the server forgets
- *  its task). The area it will search is drawn on `place` (the preview) while the estimate is current. */
+ *  its task). The area it will search is drawn on `place` (the preview) while the estimate is current. A state of
+ *  another request (in the render of a change, before its effect) reads as waiting: a refusal of the name before
+ *  never turns Start off for the new one. */
 export function useEstimate(request: SearchRequest | string, place: PlaceMap | null,
                             options: EstimateOptions = {}): EstimateState {
   const key = typeof request === "string" ? "" : JSON.stringify(request);
-  const [state, setState] = useState<Omit<EstimateState, "retry">>(
-    {status: "incomplete", estimate: null, message: "", retrying: false});
+  // `for`: the key of the request the state is of
+  const [state, setState] = useState<Omit<EstimateState, "retry"> & {for: string}>(
+    {status: "incomplete", estimate: null, message: "", retrying: false, for: ""});
+  const asking = useRef("");  // the key of the request asked for (the newest generation's)
   const generation = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -88,15 +91,15 @@ export function useEstimate(request: SearchRequest | string, place: PlaceMap | n
   opts.current = options;
 
   const load = useCallback((asked: number, retried: boolean) => {
-    const r = current.current;
+    const r = current.current, of = asking.current;
     if (asked !== generation.current || typeof r === "string") return;
     controller.current?.abort();
     const mine = new AbortController();
     controller.current = mine;
-    setState({status: "loading", estimate: null, message: "", retrying: false});
+    setState({status: "loading", estimate: null, message: "", retrying: false, for: of});
     api.estimate(r, mine.signal).then((estimate) => {
       if (asked !== generation.current) return;
-      setState({status: "ready", estimate, message: "", retrying: false});
+      setState({status: "ready", estimate, message: "", retrying: false, for: of});
       if (!opts.current.previewHidden?.current) place?.showPreview(estimate.area);
       opts.current.onAnswer?.(r, estimate);
     }, (e: Error) => {
@@ -104,27 +107,28 @@ export function useEstimate(request: SearchRequest | string, place: PlaceMap | n
       opts.current.onAnswer?.(r, null);
       const code = e instanceof ApiError ? e.status : 0;
       if (code === 429) {
-        setState({status: "paused", estimate: null, message: e.message, retrying: !retried});
+        setState({status: "paused", estimate: null, message: e.message, retrying: !retried, for: of});
         if (!retried) timer.current = setTimeout(() => load(asked, true), RETRY_MS);
       } else if (code >= 400 && code < 500) {
-        setState({status: "refused", estimate: null, message: e.message, retrying: false});
+        setState({status: "refused", estimate: null, message: e.message, retrying: false, for: of});
       } else {
-        setState({status: "unavailable", estimate: null, message: e.message, retrying: false});
+        setState({status: "unavailable", estimate: null, message: e.message, retrying: false, for: of});
       }
     });
   }, [place]);
 
   useEffect(() => {
     const asked = ++generation.current;
+    asking.current = key;
     controller.current?.abort();
     controller.current = null;
     place?.showPreview(null);
     if (!key) {
-      setState({status: "incomplete", estimate: null, message: "", retrying: false});
+      setState({status: "incomplete", estimate: null, message: "", retrying: false, for: key});
       return;
     }
-    const now = !!opts.current.immediate?.current;  // a commit: at once (P12 a)
-    setState({status: now ? "loading" : "waiting", estimate: null, message: "", retrying: false});
+    const now = !!opts.current.immediate;  // a commit: at once (P12 a)
+    setState({status: now ? "loading" : "waiting", estimate: null, message: "", retrying: false, for: key});
     timer.current = setTimeout(() => load(asked, false), now ? 0 : DEBOUNCE_MS);
     return () => clearTimeout(timer.current);
   }, [key, place]);
@@ -135,7 +139,10 @@ export function useEstimate(request: SearchRequest | string, place: PlaceMap | n
     clearTimeout(timer.current);
     load(generation.current, true);
   };
-  return {...state, message: typeof request === "string" ? request : state.message, retry};
+  const {for: of, ...mine} = state;
+  const shown = of === key ? mine : {status: key ? "waiting" as const : "incomplete" as const, estimate: null, message: "",
+                                     retrying: false};
+  return {...shown, message: typeof request === "string" ? request : shown.message, retry};
 }
 
 export interface UsageState {
@@ -337,7 +344,9 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
   const [typed, setTyped] = useState<Record<PickerField, string | null>>({osm: null, within: null});
   const typedNow = useRef(typed);
   const [lists, setLists] = useState<Record<PickerField, ListState>>({osm: "", within: ""});
-  const atOnce = useRef(false);  // the request's next change is a commit: asked at once (useEstimate's `immediate`)
+  // Commits (each asks its estimate at once: useEstimate's `immediate`) and those an estimate's change has used: after
+  // each render the commits made before it are used, so a commit that changes no request leaves nothing behind
+  const commits = useRef(0), used = useRef(0);
   // The fit-once rule (placeKey): the place the map last went to, the name whose estimate is to move it (an edit's
   // named area or limit from the start: its first estimate fits)
   const fitted = useRef<string | null>(null);
@@ -407,7 +416,7 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
       dropTyped("within");
       pending.current = null;
       fitted.current = placeKey("within", next.within);
-      if (id === "sea") atOnce.current = true;
+      if (id === "sea") commits.current++;
     }
   };
   const applyPreset = (id: string) => {
@@ -476,7 +485,7 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
   const setCommitted = (f: PickerField, text: string) => {
     dropTyped(f);
     if (text === committedOf(f)) return;
-    atOnce.current = true;
+    commits.current++;
     if (f === "osm") setOsmName(text); else setWithin(text);
   };
   const commit = (f: PickerField) => {
@@ -532,21 +541,18 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
   // The estimate: a commit asks it at once; its answer moves the map when a name waits for it (the fit-once rule)
   const previewHidden = useRef(false);
   previewHidden.current = held !== null;  // P4 a: the outline goes while a picker holds a text not yet left
-  const answeredFor = useRef("");  // the request whose estimate is shown (its outline comes back after typing)
   const answered = (r: SearchRequest, found: Estimate | null) => {
-    answeredFor.current = found ? JSON.stringify(r) : "";
     const key = placeKeyOf(r);
     if (pending.current === null || pending.current !== key) return;
     pending.current = null;  // one answer only: a refusal, a pause or no answer drops the move
     if (found?.area && fitted.current !== key && fitArea(place.map, found.area)) fitted.current = key;
   };
-  const estimate = useEstimate(request, place, {immediate: atOnce, previewHidden, onAnswer: answered});
-  useEffect(() => { atOnce.current = false; });  // after useEstimate's effect: a commit's flag never outlives it
-  useEffect(() => {
+  const made = commits.current;
+  const estimate = useEstimate(request, place, {immediate: made > used.current, previewHidden, onAnswer: answered});
+  useEffect(() => { used.current = Math.max(used.current, made); });  // after useEstimate's effect
+  useEffect(() => {  // the outline goes while a text is typed, and comes back with the estimate of the request
     if (held) place.showPreview(null);
-    else if (estimate.status === "ready" && answeredFor.current === JSON.stringify(request)) {
-      place.showPreview(estimate.estimate?.area ?? null);
-    }
+    else if (estimate.status === "ready") place.showPreview(estimate.estimate?.area ?? null);
   }, [held !== null, estimate.estimate]);
   // While a picker holds a typed text Start uses it (P11 a): the request of that text decides
   const typedRequest = held === "typed" && field
