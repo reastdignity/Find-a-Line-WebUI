@@ -8,6 +8,12 @@
 // touch screen at most 480 px high: a phone held sideways) the zoom's two buttons side by side at the top left, the
 // layers' button at the top right (its box closed until it is pressed; a press on the map closes it) and "Data
 // coverage" as a row of that box. Their look is the result view's (result/view/mapbar.css, one set of rules).
+// The first view (startView.ts, the user's picks of 2026-11-26): the view this browser kept last, else the main city of
+// the browser's time zone at zoom 6, else the whole world at zoom 2. Every place map keeps its view on every `moveend`
+// (the new search, Edit & run again, Search a cell, the OSM page, the highline layer), a programmatic move too (an
+// edit's fit, the layer fitting its country); the layer then sets its own first view in its effect, as before. At a
+// low zoom the world repeats: a click on a copy gives a longitude beyond ±180, so the point's click takes the latlng
+// wrapped (`wrap()`).
 
 import "@geoman-io/leaflet-geoman-free";
 import "@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css";
@@ -20,11 +26,11 @@ import { Layers } from "../layersControl";
 import { keepScaleAboveAttribution } from "../result/view/corners";
 import { ICONS } from "../ui/icons";
 import { CoverageLayer } from "./coverageLayer";
+import { firstView, keepView } from "./startView";
 import "../result/view/mapbar.css";  // the controls' look, shared with the result view's map
 
 export type Mode = "point" | "draw" | "file" | "preset";
 const COLOR = "#1f77b4";
-const START: [number, number] = [50.1559508, 19.7562722];  // Żabi Koń
 const MAX_ZOOM = 21;
 /** Where the controls take the phone's arrangement: the app's narrow frame (components.tsx DESKTOP is 768 px), or a
  *  touch screen too low for the controls one above the other (a phone held sideways in the columns). */
@@ -71,7 +77,9 @@ export class PlaceMap {
   constructor(element: HTMLElement, options: {controls: L.ControlPosition}) {
     this.controls = options.controls;
     element.classList.add("c-placemap");  // the controls' look (result/view/mapbar.css)
-    this.map = L.map(element, {center: START, zoom: 13, maxZoom: MAX_ZOOM, zoomControl: false});
+    const start = firstView();  // the kept view, the time zone's city or the world (startView.ts)
+    this.map = L.map(element, {center: start.center, zoom: start.zoom, maxZoom: MAX_ZOOM, zoomControl: false});
+    keepView(this.map);
     // the zoom's buttons with the kit's icons, not the characters "+" and "−" (R9), as the result view's
     const icon = (name: "plus" | "minus") => `<svg class="u-ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
     const zoom = L.control.zoom({position: options.controls, zoomInText: icon("plus"), zoomOutText: icon("minus")}).addTo(this.map);
@@ -125,7 +133,9 @@ export class PlaceMap {
     }, true);
     this.map.on("click", (e: L.LeafletMouseEvent) => {
       if (closing) { closing = false; return; }
-      if (this.mode === "point" && !this.hidden) this.onPoint(e.latlng.lat, e.latlng.lng);
+      if (this.mode !== "point" || this.hidden) return;
+      const at = e.latlng.wrap();  // a click on a copy of the world: its longitude within ±180
+      this.onPoint(at.lat, at.lng);
     });
   }
 

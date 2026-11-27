@@ -1,0 +1,382 @@
+"""The place map's first view (viewer/src/app/startView.ts, PlaceMap; the user's picks D3, D4, D8-D11 of 2026-11-26):
+the view this browser kept last (localStorage "findaline.map.view", kept on every `moveend` of every place map), else
+the main city of the browser's time zone at zoom 6 (zonePlaces.json), else the whole world at zoom 2.
+
+- Node units of startView.ts: the kept view validated, the order of the start, both coordinate forms and a link through
+  the bundled table, a zone of no place, storage and Intl that throw, the kept text always one the page takes again;
+- the pin helper (tools/start_view.py): its key and JSON are what the page reads as Żabi Koń at zoom 13;
+- the pages, unpinned, in Playwright's Edge over the app's page with test_shell_c's stubs on a real server: fresh
+  contexts in three time zones; a moved map kept for the next new search and the OSM page, which keeps its own moves;
+  the highline layer keeps its view and still opens at its own (the country, or the address's view); Edit & run again
+  of a point and of a drawn area moves as before with a kept zoom of 6; storage blocked; a click on a copy of the
+  world gives a longitude within ±180.
+
+Run from PowerShell (headless Edge prints nothing from Git Bash: .claude/rules/browser-tests.md)."""
+
+import json
+import os
+import shutil
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(REPO, "tools"))
+import start_view  # noqa: E402
+from test_viewer import VIEWER, run_ts  # noqa: E402
+from test_web import EDGE, WAIT, _playwright, _server  # noqa: E402
+
+node = pytest.mark.skipif(shutil.which("node") is None or not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
+                          reason="needs Node and `npm install` in viewer/")
+browser_test = pytest.mark.skipif(not os.path.exists(EDGE) or not _playwright(),
+                                  reason="needs Microsoft Edge and Playwright (group ui)")
+
+# Storage that throws at every access, and a time zone the test chooses (Intl stubbed), for the Node units
+STORAGE = """
+const stored = {};
+const memory = {getItem: (k) => k in stored ? stored[k] : null, setItem: (k, v) => { stored[k] = String(v); }};
+const blocked = {getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); }};
+const RealDTF = Intl.DateTimeFormat;
+const zoneIs = (zone) => { Intl.DateTimeFormat = function () { return {resolvedOptions: () => ({timeZone: zone})}; }; };
+const zoneThrows = () => { Intl.DateTimeFormat = function () { throw new Error("no Intl"); }; };
+const fakeMap = (lat, lng, zoom) => { const on = {}; return {on: (e, f) => { on[e] = f; }, fire: (e) => on[e](),
+  getCenter: () => ({lat, lng}), getZoom: () => zoom}; };
+"""
+
+
+@node
+def test_kept_view_validated(tmp_path):
+    """parseKept: finite numbers, |lat| <= 85, the longitude wrapped into [-180, 180), zoom 1-21 (a fractional one
+    kept); anything else (NaN, out of range, broken JSON, a missing field, a string number) is null."""
+    good = ['{"lat": 50.1559508, "lon": 19.7562722, "zoom": 13}', '{"lat": -85, "lon": 180, "zoom": 1}',
+            '{"lat": 46, "lon": 370, "zoom": 12.5}', '{"lat": 0, "lon": -540, "zoom": 21, "extra": 1}']
+    bad = ['{"lat": NaN, "lon": 1, "zoom": 3}', '{"lat": 85.01, "lon": 1, "zoom": 3}', '{"lat": 1, "lon": 1, "zoom": 0}',
+           '{"lat": 1, "lon": 1, "zoom": 21.5}', '{"lat": 1, "lon": 1}', '{"lat": "1", "lon": 1, "zoom": 3}',
+           '{"lat": 1, "lon": 1e999, "zoom": 3}', '{"lat": 1, "lon": null, "zoom": 3}', '[1, 2, 3]', '"text"', '42',
+           'null', '{lat: 1}', '{"lat": 1, "lon": 2, "zoom": 3', '', None]
+    found = run_ts(tmp_path, "app/startView", f"""
+console.log(JSON.stringify({{good: {json.dumps(good)}.map(m.parseKept), bad: {json.dumps(bad)}.map(m.parseKept),
+  wrap: [180, -180, 179.5, 190, -190, 360, 725].map(m.wrapLon)}}));""")
+    assert found["good"] == [{"center": [50.1559508, 19.7562722], "zoom": 13}, {"center": [-85, -180], "zoom": 1},
+                             {"center": [46, 10], "zoom": 12.5}, {"center": [0, -180], "zoom": 21}]
+    assert found["bad"] == [None] * len(bad)
+    assert found["wrap"] == [-180, -180, 179.5, -170, 170, 0, 5]
+
+
+@node
+def test_start_order_and_the_table(tmp_path):
+    """startView: the kept view, else the zone's city at zoom 6, else the world at zoom 2 ([35, 10]); zoneView through
+    the bundled table: zone.tab's DDMM form (Warsaw) and its DDMMSS form (New York), an old name through a link
+    (Asia/Calcutta, Europe/Kiev), and no place for UTC, Etc/GMT+1, an unknown name or an object's own keys."""
+    found = run_ts(tmp_path, "app/startView", """
+const kept = m.parseKept('{"lat": 46.5, "lon": 7.9, "zoom": 11}');
+const zones = ["Europe/Warsaw", "America/New_York", "Asia/Calcutta", "Asia/Kolkata", "Europe/Kiev", "UTC", "Etc/GMT+1",
+               "Nowhere/City", "", "constructor", "__proto__", "toString"];
+console.log(JSON.stringify({
+  zones: zones.map((z) => m.zoneView(z)),
+  order: [m.startView(kept, "Europe/Warsaw"), m.startView(null, "Europe/Warsaw"), m.startView(null, "UTC"),
+          m.startView(null, ""), m.startView(null, null)],
+  own: m.zoneView("Here/There", {"Here/There": [1.5, -2.5]}), key: m.VIEW_KEY, zoneZoom: m.ZONE_ZOOM, world: m.WORLD}));""")
+    six = lambda lat, lon: {"center": [lat, lon], "zoom": 6}  # noqa: E731
+    world = {"center": [35, 10], "zoom": 2}
+    assert found["zones"] == [six(52.25, 21.0), six(40.71, -74.01), six(22.53, 88.37), six(22.53, 88.37),
+                              six(50.43, 30.52)] + [None] * 7
+    assert found["order"] == [{"center": [46.5, 7.9], "zoom": 11}, six(52.25, 21.0), world, world, world]
+    assert found["own"] == six(1.5, -2.5) and found["zoneZoom"] == 6 and found["world"] == world
+    assert found["key"] == start_view.KEY
+
+
+@node
+def test_storage_and_intl_that_throw(tmp_path):
+    """firstView reads the storage and the zone at each call: a kept view wins; with storage that throws the zone's
+    city (or the world when the zone is UTC or Intl throws); keepView writes on `moveend` a text parseKept takes again
+    (latitude and zoom held in range, the longitude wrapped) and throws nothing when the storage does."""
+    found = run_ts(tmp_path, "app/startView", STORAGE + """
+const out = {};
+globalThis.localStorage = memory;
+zoneIs("America/New_York");
+out.empty = m.firstView();
+stored[m.VIEW_KEY] = '{"lat": 47.1, "lon": 11.2, "zoom": 9}';
+out.kept = m.firstView();
+stored[m.VIEW_KEY] = 'not json';
+out.broken = m.firstView();
+globalThis.localStorage = blocked;
+out.blocked = [m.keptView(), m.firstView()];
+zoneIs("UTC");
+out.blockedUtc = m.firstView();
+zoneThrows();
+out.noIntl = [m.browserZone(), m.firstView()];
+delete globalThis.localStorage;
+out.noStorage = m.firstView();
+Intl.DateTimeFormat = RealDTF;
+globalThis.localStorage = memory;
+const map = fakeMap(86, 370, 0);
+m.keepView(map);
+map.fire("moveend");
+out.written = stored[m.VIEW_KEY];
+out.readBack = m.parseKept(out.written);
+const plain = fakeMap(50.5, -1.25, 7.5);
+m.keepView(plain);
+plain.fire("moveend");
+out.plain = m.parseKept(stored[m.VIEW_KEY]);
+globalThis.localStorage = blocked;
+let threw = false;
+try { plain.fire("moveend"); } catch (e) { threw = true; }
+out.blockedWrite = threw;
+console.log(JSON.stringify(out));""")
+    assert found["empty"] == {"center": [40.71, -74.01], "zoom": 6}
+    assert found["kept"] == {"center": [47.1, 11.2], "zoom": 9}
+    assert found["broken"] == {"center": [40.71, -74.01], "zoom": 6}
+    assert found["blocked"] == [None, {"center": [40.71, -74.01], "zoom": 6}]
+    assert found["blockedUtc"] == {"center": [35, 10], "zoom": 2}
+    assert found["noIntl"] == ["", {"center": [35, 10], "zoom": 2}]
+    assert found["noStorage"] == {"center": [35, 10], "zoom": 2}
+    assert json.loads(found["written"]) == {"lat": 85, "lon": 10, "zoom": 1}
+    assert found["readBack"] == {"center": [85, 10], "zoom": 1}
+    assert found["plain"] == {"center": [50.5, -1.25], "zoom": 7.5}
+    assert found["blockedWrite"] is False
+
+
+@node
+def test_pin_helper_is_what_the_page_reads(tmp_path):
+    """tools/start_view.py: SCRIPT run before the page leaves under KEY a JSON the page reads as Żabi Koń at zoom 13
+    (the key and the shape of startView.ts); with storage that throws it throws nothing."""
+    assert start_view.VIEW == {"lat": 50.1559508, "lon": 19.7562722, "zoom": 13}
+    found = run_ts(tmp_path, "app/startView", STORAGE + f"""
+globalThis.localStorage = memory;
+{start_view.SCRIPT}
+const read = m.keptView();
+globalThis.localStorage = blocked;
+let threw = false;
+try {{ {start_view.SCRIPT} }} catch (e) {{ threw = true; }}
+console.log(JSON.stringify({{read, keys: Object.keys(stored), threw}}));""")
+    assert found == {"read": {"center": [50.1559508, 19.7562722], "zoom": 13}, "keys": [start_view.KEY], "threw": False}
+
+
+# ---- The pages, unpinned ---------------------------------------------------------------------------------------------
+
+POINT_JOB = {"params": {"lat": 49.2, "lon": 20.07, "radius": 1000}, "geometry": None}
+DRAWN_JOB = {"params": {}, "geometry": {"type": "Polygon", "coordinates": [[[19.95, 49.22], [20.0, 49.22], [20.0, 49.25],
+                                                                            [19.95, 49.25], [19.95, 49.22]]]}}
+VIEW = "() => { const m = window.FINDALINE_PLACE.map, c = m.getCenter(); return [c.lat, c.lng, m.getZoom()]; }"
+KEPT = "() => { try { return localStorage.getItem('findaline.map.view'); } catch (e) { return 'blocked'; } }"
+BLOCKED = "Object.defineProperty(window, 'localStorage', {get() { throw new Error('blocked'); }});"
+NO_OSM = json.dumps({"regions": [], "extracts": []})
+
+
+@pytest.fixture(scope="module")
+def site(tmp_path_factory):
+    """A data folder with test_country_web's sample cube (Slovakia) and two finished searches to edit (a point, a drawn
+    area) on a real server, the app's page with test_shell_c's stubs less the pin, and Playwright's Edge: (browser,
+    the page's address, the jobs' ids, the cube's bounds)."""
+    if not os.path.exists(EDGE) or not _playwright():
+        pytest.skip("needs Microsoft Edge and Playwright (group ui)")
+    from playwright.sync_api import sync_playwright
+    from jobs import Jobs
+    from test_country_web import sample_cube
+    from test_shell_c import C_STUBS, stub_page
+    stubs = C_STUBS.replace(start_view.SCRIPT, "")
+    assert stubs != C_STUBS and start_view.KEY not in stubs  # the stubs pin it: these pages open unpinned
+    data = tmp_path_factory.mktemp("start")
+    sample_cube(data)
+    jobs = Jobs(str(data))
+    ids = {"point": jobs.add(POINT_JOB, "a point", None), "drawn": jobs.add(DRAWN_JOB, "a drawn area", None)}
+    path = stub_page(data, "startview", stubs=stubs)
+    with open(os.path.join(str(data), "countries", "slovakia", "cube", "cube.json"), encoding="utf-8") as f:
+        bounds = json.load(f)["bounds_wgs84"]
+    with _server(data) as port, sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            yield browser, f"http://127.0.0.1:{port}/{path}?ui=c", ids, bounds
+        finally:
+            browser.close()
+
+
+def _context(site, zone: str = "Europe/Warsaw", script: str = "", **extra):
+    """A fresh context in time zone `zone` (`script` run before the page's), the OSM page's lookup answered with none."""
+    browser = site[0]
+    ctx = browser.new_context(viewport={"width": 1400, "height": 900}, timezone_id=zone, reduced_motion="reduce", **extra)
+    if script:
+        ctx.add_init_script(script)
+    ctx.route("**/api/osm?*", lambda route: route.fulfill(status=200, content_type="application/json", body=NO_OSM))
+    return ctx
+
+
+def _open(ctx, site, hash_: str):
+    """A new page of the context at the app's `hash_`, once its place map is there; its page errors in `page.errors`."""
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:300]))
+    page.goto(site[1] + hash_)
+    page.wait_for_function("() => !!window.FINDALINE_PLACE && !!window.FINDALINE_PLACE.map.getContainer().clientWidth",
+                           timeout=WAIT)
+    return page
+
+
+def _near(view, lat: float, lon: float, zoom: float, within: float = 0.02) -> bool:
+    return abs(view[0] - lat) <= within and abs(view[1] - lon) <= within and view[2] == zoom
+
+
+def _move(page, lat: float, lon: float, zoom: int):
+    """The map moved (a programmatic move, as a fit), and kept: waits for the key to hold the new view."""
+    page.evaluate(f"() => window.FINDALINE_PLACE.map.setView([{lat}, {lon}], {zoom}, {{animate: false}})")
+    page.wait_for_function(f"""() => {{ const k = JSON.parse(localStorage.getItem('findaline.map.view') || 'null');
+        return !!k && Math.abs(k.lat - {lat}) < 0.02 && Math.abs(k.lon - {lon}) < 0.02 && k.zoom === {zoom}; }}""",
+                           timeout=WAIT)
+
+
+@browser_test
+def test_first_visit_opens_at_the_time_zone(site):
+    """A fresh browser opens the new search at its time zone's city at zoom 6 (Warsaw, New York), and at the whole
+    world at zoom 2 for a zone of no place (UTC)."""
+    found = {}
+    for zone in ("Europe/Warsaw", "America/New_York", "UTC"):
+        ctx = _context(site, zone)
+        try:
+            page = _open(ctx, site, "#new")
+            found[zone] = [page.evaluate("() => Intl.DateTimeFormat().resolvedOptions().timeZone"),
+                           page.evaluate(VIEW), page.errors]
+        finally:
+            ctx.close()
+    assert found["Europe/Warsaw"][0] == "Europe/Warsaw" and _near(found["Europe/Warsaw"][1], 52.25, 21.0, 6), found
+    assert _near(found["America/New_York"][1], 40.71, -74.01, 6), found
+    # at zoom 2 a pixel is 0.35 degrees: the map's size settling moves the centre by a pixel's fraction
+    assert found["UTC"][0] in ("UTC", "Etc/UTC") and _near(found["UTC"][1], 35, 10, 2, within=0.7), found
+    assert all(not errors for _, _, errors in found.values()), found
+
+
+@browser_test
+def test_moved_view_kept_for_the_new_search_and_the_osm_page(site):
+    """A moved map is kept: the new search opens at it after a reload, the OSM page (#osm; the local app is an
+    administrator) opens at it and looks up its centre, and a move there is kept for the next new search."""
+    ctx = _context(site)
+    try:
+        page = _open(ctx, site, "#new")
+        _move(page, 47.05, 11.35, 9)
+        page.reload()
+        page.wait_for_function("() => !!window.FINDALINE_PLACE", timeout=WAIT)
+        reloaded = page.evaluate(VIEW)
+        kept = json.loads(page.evaluate(KEPT))
+        osm = _open(ctx, site, "#osm")
+        osm.wait_for_function("() => /\\d/.test(document.querySelector('.c-osm .c-admin-tools .u-mono')?.textContent || '')",
+                              timeout=WAIT)
+        at_osm = osm.evaluate(VIEW)
+        where = osm.text_content(".c-osm .c-admin-tools .u-mono")
+        _move(osm, 45.83, 6.86, 10)
+        again = _open(ctx, site, "#new").evaluate(VIEW)
+        errors = page.errors + osm.errors
+    finally:
+        ctx.close()
+    assert _near(reloaded, 47.05, 11.35, 9), reloaded
+    assert set(kept) == {"lat", "lon", "zoom"} and kept["zoom"] == 9, kept
+    assert _near(at_osm, 47.05, 11.35, 9), at_osm
+    lat, lon = (float(v) for v in where.split(","))
+    assert abs(lat - 47.05) < 0.02 and abs(lon - 11.35) < 0.02, where
+    assert _near(again, 45.83, 6.86, 10), again
+    assert errors == [], errors
+
+
+@browser_test
+def test_layer_keeps_its_view_and_opens_at_its_own(site):
+    """The highline layer opens at its own view (the country's fit; the address's view), not at the kept one, and
+    keeps the view it shows for the next new search."""
+    _, _, _, (west, south, east, north) = site
+    ctx = _context(site)
+    try:
+        page = _open(ctx, site, "#new")
+        _move(page, 38.72, -9.14, 8)  # Lisbon, far from the cube
+        layer = _open(ctx, site, "#layer")
+        layer.wait_for_function("""() => { const k = JSON.parse(localStorage.getItem('findaline.map.view') || 'null');
+            return !!k && Math.abs(k.lat - 38.72) > 1; }""", timeout=WAIT)
+        fitted, kept = layer.evaluate(VIEW), json.loads(layer.evaluate(KEPT))
+        addressed = _open(ctx, site, "#layer&view=48.9,19.4,9")
+        addressed.wait_for_function("() => Math.abs(window.FINDALINE_PLACE.map.getCenter().lat - 48.9) < 0.02", timeout=WAIT)
+        addressed.wait_for_function("""() => { const k = JSON.parse(localStorage.getItem('findaline.map.view') || 'null');
+            return !!k && Math.abs(k.lat - 48.9) < 0.02; }""", timeout=WAIT)
+        at_address = addressed.evaluate(VIEW)
+        after = _open(ctx, site, "#new").evaluate(VIEW)
+        errors = page.errors + layer.errors + addressed.errors
+    finally:
+        ctx.close()
+    assert south <= fitted[0] <= north and west <= fitted[1] <= east, (fitted, (west, south, east, north))
+    assert abs(kept["lat"] - fitted[0]) < 0.02 and abs(kept["lon"] - fitted[1]) < 0.02 and kept["zoom"] == fitted[2], (kept, fitted)
+    assert _near(at_address, 48.9, 19.4, 9), at_address
+    assert _near(after, 48.9, 19.4, 9), after  # the layer's view kept for the new search
+    assert errors == [], errors
+
+
+@browser_test
+def test_edit_moves_as_before_with_a_kept_zoom_of_six(site):
+    """Edit & run again with a kept view at zoom 6 (the time zone's start): a point's search centres the map on its
+    point at zoom 14 (useSearch's max(zoom, 14)), a drawn area's fits its outline (loadDrawn)."""
+    _, _, ids, _ = site
+    ctx = _context(site)
+    try:
+        page = _open(ctx, site, "#new")
+        _move(page, 52.25, 21.0, 6)
+        point =_open(ctx, site, f"#new&edit={ids['point']}")
+        point.wait_for_function("() => window.FINDALINE_PLACE.map.getZoom() >= 14", timeout=WAIT)
+        at_point = point.evaluate(VIEW)
+        _move(point, 52.25, 21.0, 6)
+        drawn = _open(ctx, site, f"#new&edit={ids['drawn']}")
+        drawn.wait_for_function("() => window.FINDALINE_PLACE.map.getZoom() > 10", timeout=WAIT)
+        at_drawn = drawn.evaluate(VIEW)
+        holds = drawn.evaluate("""() => { const b = window.FINDALINE_PLACE.map.getBounds();
+            return [b.getSouth() <= 49.22, b.getWest() <= 19.95, b.getNorth() >= 49.25, b.getEast() >= 20.0]; }""")
+        errors = page.errors + point.errors + drawn.errors
+    finally:
+        ctx.close()
+    assert _near(at_point, 49.2, 20.07, 14, within=0.001), at_point
+    assert abs(at_drawn[0] - 49.235) < 0.01 and abs(at_drawn[1] - 19.975) < 0.01 and at_drawn[2] > 10, at_drawn
+    assert holds == [True] * 4, holds
+    assert errors == [], errors
+
+
+@browser_test
+def test_storage_blocked_opens_at_the_zone(site):
+    """With the browser's storage blocked the map opens at the time zone's city, a move throws nothing, and the next
+    load opens at the zone again (nothing kept)."""
+    ctx = _context(site, script=BLOCKED)
+    try:
+        page = _open(ctx, site, "#new")
+        first = page.evaluate(VIEW)
+        page.evaluate("() => window.FINDALINE_PLACE.map.setView([47.05, 11.35], 9, {animate: false})")
+        page.wait_for_function("() => window.FINDALINE_PLACE.map.getZoom() === 9", timeout=WAIT)
+        kept = page.evaluate(KEPT)
+        page.reload()
+        page.wait_for_function("() => !!window.FINDALINE_PLACE", timeout=WAIT)
+        second = page.evaluate(VIEW)
+        errors = page.errors
+    finally:
+        ctx.close()
+    assert _near(first, 52.25, 21.0, 6) and _near(second, 52.25, 21.0, 6), (first, second)
+    assert kept == "blocked"
+    assert errors == [], errors
+
+
+@browser_test
+def test_click_on_a_copy_of_the_world(site):
+    """At zoom 2 (a zone of no place) the world repeats: a click on a copy (here east of the antimeridian, at a
+    longitude beyond 180 in the map's own coordinates) sets a centre within ±180, which the estimate is asked for."""
+    ctx = _context(site, "UTC")
+    try:
+        page = _open(ctx, site, "#new")
+        page.wait_for_function("() => document.querySelector('.s-panel')", timeout=WAIT)
+        page.evaluate("() => window.FINDALINE_PLACE.map.setView([20, 180], 2, {animate: false})")
+        target = page.evaluate("""() => { const m = window.FINDALINE_PLACE.map, s = m.getSize(),
+            r = m.getContainer().getBoundingClientRect(), x = s.x / 2 + 100, y = s.y / 2;
+            return [r.left + x, r.top + y, m.containerPointToLatLng([x, y]).lng]; }""")
+        page.mouse.click(target[0], target[1])
+        page.wait_for_function("() => !!window.FINDALINE_PLACE.marker", timeout=WAIT)
+        marker = page.evaluate("() => { const p = window.FINDALINE_PLACE.marker.getLatLng(); return [p.lat, p.lng]; }")
+        page.wait_for_function("() => ESTIMATES.some((e) => e.params && e.params.lon !== undefined)", timeout=WAIT)
+        asked = page.evaluate("() => ESTIMATES.filter((e) => e.params && e.params.lon !== undefined).map((e) => e.params.lon)")
+        errors = page.errors
+    finally:
+        ctx.close()
+    assert target[2] > 180, target  # the click lay on a copy
+    assert -180 <= marker[1] < 180 and abs(marker[1] - (target[2] - 360)) < 0.5, (marker, target)
+    assert asked and all(-180 <= lon < 180 for lon in asked), asked
+    assert errors == [], errors
