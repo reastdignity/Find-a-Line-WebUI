@@ -113,6 +113,8 @@ block or a file is read"). `usa` itself does not read OPR yet (wave B-2).
 **WESM** is cached as `usa/sheet-index/wesm/WESM.csv` (fetched once by a search when none is cached; renewed after
 28 days by `cache update usa` and by a renewal over a layer that reads it, asked with its ETag: 0 bytes when
 unchanged). In wave B-1 no download row holds the OPR layer, so a download pass does not renew it yet (wave B-2).
+The layer's cached index answers are asked again by `cache update usa` after 28 days, as the 1 m DEM's (the user's
+D3a, "every month").
 
 **The survey record** (`usa/sheet-index/opr-surveys/<work unit>.json`, `sources/layers/oprsurveys.py`), made when an
 index answer naming the survey is first read: the year, the height unit and its factor or "undecided", the pixel
@@ -121,7 +123,9 @@ the survey spread by name, then up to five windows of 200 m on them, each file's
 smallest overview, when at most 1024 px) and at fixed points by turns; the first window whose wrong reading (metres
 or feet against the 1/3″ DEM) is off by more than 3 m and five times the right one decides. A survey is left out
 and named once per run when its unit is undecided, its sampled pixel is coarser than 1.001 m, it is not lidar, its
-files have no projected CRS, or a file of it was cut at 4 GB (below).
+files have no projected CRS, or a file of it was cut at 4 GB (below). A file of a readable survey is still read by
+its own header (fix round 1, the user's D4): left out and named only for its own pixel above 1.001 m, a geographic
+or missing CRS, rotation terms, or another horizontal unit than the sampled files' (below).
 
 **The rule's choice** (gate B-1a, measured 2026-11-27 on the 45 surveys of gate 0 with a known unit and 20 more of
 the 357 drawn by a fixed seed; raw numbers in the task's local notes):
@@ -134,17 +138,25 @@ the 357 drawn by a fixed seed; raw numbers in the task's local notes):
 | five windows at the steepest 200 m by the 10 m DEM | 38 | 0 | 7 | 10 |
 | five windows at the highest 200 m by the 10 m DEM | 37 | 0 | 8 | 10 |
 | five windows at each file's highest ground by its own overview | 44 | 0 | 1 | 8 |
-| **as built** (highest ground and fixed points; `make_record` replayed) | **42** | **0** | **0** | **10** (3.1 s) |
+| **as built** (highest ground and fixed points; `make_record` replayed on the final code) | **40** | **0** | **0** | **10** (3.1 s) |
 
-As built, the other 3 of the 45 (`MI_MuskegonCo_2013`, `HI_Oahu_2012`, `IL_District4_Peoria_2014`) are left out
-because a file of theirs was cut at 4 GB (below); before that check went in the same rule decided all 45 right. The
+As built, the other 5 of the 45 (`MI_MuskegonCo_2013`, `HI_Oahu_2012`, `IL_District4_Peoria_2014`,
+`NC_SandyLot9_2014`, `IL_12_County_OgleCo_2008`) are left out because a sampled file of theirs was cut at 4 GB
+(below); before that check went in the same rule decided all 45 right (the replay on fix round 1's code: 446
+requests, 93 MB). The
 one-window and majority rules leave the cove's survey (coastal, its middle file at sea level) undecided; the built
 rule decides it in metres. The windows chosen by the 10 m DEM often land where the survey's file has no data. Of
 the 20 new surveys the built rule left two undecided (flat Louisiana coast). **Of the 357 surveys without a 1 m DEM,
-about 210 are left out** (*est.*: about 180 have a pixel coarser than 1.001 m by the file's header, scaled from
-WESM's pixel classes with the sample's headers; about 21 more are undecided, 4 of the sample's 34 surveys of 1 m or
-finer; about 10 more have a file cut at 4 GB: 10 of the 15 below are 1 m or finer by WESM, and all 5 of them that
-were checked are cut).
+about 212 are left out** as the built rule gives them (*est.*: about 180 have a pixel coarser than 1.001 m by the
+file's header, scaled from WESM's pixel classes with the sample's headers; about 21 more are undecided, 4 of the
+sample's 34 surveys of 1 m or finer; about 10 more have a file cut at 4 GB: 10 of the 15 below are 1 m or finer by
+WESM, and all 5 of them that were checked are cut).
+
+**One factor for a survey, guarded per file.** The height unit is measured once per survey. A survey that mixes a
+mosaic in metres with tiles in feet (gate 0 met one) would be read 3.28 times off for part of it, so the reader
+leaves out a file whose horizontal CRS's linear unit is not among those of the files the unit was measured on, and
+names it (`windows._opr_file`, `oprsurveys.units_of`). It is a heuristic: a file in feet horizontally with heights in
+metres beside files in metres would be left out too.
 
 **Files cut at 4 GB.** 15 of the 357 surveys have a largest file of 4,294,96x,xxx bytes, at the limit of a classic
 TIFF (`IL_12_County_KaneCo_2008`, `IL_JoDaviessCo_2008`, `IL_District4_Woodford_2014`, `IL_District4_Peoria_2014`,
@@ -152,12 +164,19 @@ TIFF (`IL_12_County_KaneCo_2008`, `IL_JoDaviessCo_2008`, `IL_District4_Woodford_
 `MI_MuskegonCo_2013`, `HI_Oahu_2012`, `NC_Sandy_L15_2014`, `NC_Sandy_Lot8_2014`, `NC_Sandy_Lot10_2014`,
 `NC_Sandy_Lot11_2014`). `MI_MuskegonCo_2013`'s file holds its full-resolution tiles down to about the middle of the
 image and none after (offset 0: GDAL reads them as nodata without an error), while its overviews cover all. Such a
-survey is left out and named (`oprsurveys.cut_at_4gb`: a classic TIFF within 64 KB of 2^32 bytes whose last tile has
-no offset; only the record's sampled files are looked at, and the count of 15 looks only at each survey's largest
-file).
+survey is left out and named (`oprsurveys.cut_at_4gb`: a classic TIFF of at least 2^32 bytes less 64 KB whose last
+tile has no offset; only the record's sampled files are looked at, and the count of 15 looks only at each survey's
+largest file within 64 KB of 2^32; `NC_SandyLot9_2014`'s file of 4.7 GB, a classic TIFF beyond the format's limit,
+is caught too).
 
 **Reading blocks** (gate B-1a): a 1 km block costs 2-16 requests and 1-10 MB from tiles and from mosaics of 21.8 and
-29.6 GB alike, 2-7 s; the process grows by 45-80 MB at most while reading.
+29.6 GB alike, 2-7 s; the process grows by 45-80 MB at most while reading, and a file kept open over several blocks
+holds 6 to 18 MB more a block (GDAL's cache of its decoded tiles).
+
+**`check_source`'s "files" check** compares each sampled block with its file read by the method the file's own
+header takes, times its survey's factor (fix round 1). Before that it read the file by nearest and without the
+factor: 15 m off at the cove (a 0.5 m pixel against the block's 2 x 2 mean at a cliff) and 2,044 m in Montana
+(heights in feet against metres) on 2026-11-27.
 
 **Not every OPR survey is in the TNM index.** At `CA_E_SanDiegoCo_2016`'s files (2.5 ft, State Plane) the index's OPR
 answer names three other surveys (`CA_SanDiegoCo_1_D24`, `CA_CaliforniaGaps_4_B23`, `CA_SanDiego_2015_C17_1`) and

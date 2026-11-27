@@ -165,7 +165,8 @@ an answer without a valid pixel missing (Geoscience Australia).
 USA wave B-1: `windows.py` `Windows(opr=)` (the OPR layer's `rule_of`: a file's factor, method and survey) composes
 a block by `compose_opr` in place of `_read_block`/`read_group`: each file's method by its own header (`opr_method`:
 a copy on the block's pixels, average below `OPR_FINER`, cubic to `OPR_MAX_PIXEL_M`, else skipped and named once;
-the survey record's method must agree), its window plus `OPR_MARGIN[method]` source pixels, `_clean` in its own unit,
+a file outside its survey's sampled methods read by its own all the same, named once; an error at the open
+raises `Incomplete` before the header decides anything), its window plus `OPR_MARGIN[method]` source pixels, `_clean` in its own unit,
 times the factor (`_opr_read`, retried as `_read_block` retries: `_opr_file_retried`), the files of one survey on one
 lattice joined before the one warp (`_same_lattice`, `_join`, `_opr_values`: within the block's own CRS as
 `_read_window` resamples), newest first; `OPR_METHODS` holds each method's version (in the block key:
@@ -365,8 +366,9 @@ record made when missing (`opr_items`), only readable surveys kept, with WESM's 
 (cached while the row's `fingerprint` and `RULE` are the same; `make_record`: lidar only, the headers of up to
 `UNIT_WINDOWS` files spread by name, windows of `WINDOW_M` at each file's highest ground by its smallest overview
 (`_highest`), the first that decides by `DECIDE_M` and `DECIDE_RATIO` against the 1/3 arc-second DEM
-(`_verdict`, `_reference_on`), the pixel of the sampled files, `MAX_PIXEL_M`), `method_for` (copy, average or cubic
-for a zone), `name_once`; imported only when an answer is read), `tnmbucket.py` (the 1 m files of USGS's bucket the TNM index does not list: `make_unlisted`
+(`_verdict`, `_reference_on`), the pixel of the sampled files, `MAX_PIXEL_M`), `methods_for` (the sorted methods the
+sampled headers take onto a zone's blocks, CRSs compared by `_same_crs`), a measurement that failed
+remembered a day (`<work unit>.failed.json`), `name_once`; imported only when an answer is read), `tnmbucket.py` (the 1 m files of USGS's bucket the TNM index does not list: `make_unlisted`
 lists the bucket's projects (`bucket_files`, `s3listing` with a host slot and a `PageBudget`), the index over the
 USA and its territories (`tnm_listed`, `REGIONS` split in four above `SPLIT_ABOVE`, a short page asked again, an
 empty page before `total` a dropped page, a 429 or 503 backing off longer, another 4xx at once an error), each part

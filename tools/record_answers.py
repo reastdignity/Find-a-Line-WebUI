@@ -196,7 +196,9 @@ def _bucket1m(cache_dir: str) -> bytes:
 
 def _wesm_extract(folder: str, expected: bytes):
     """wesm.csv beside an OPR case: WESM's header and the rows whose sourcedem_link holds a file of the answer (one
-    request, not part of the cassette: the index's test asks only the index), read by tests/test_opr.py."""
+    request, not part of the cassette: the index's test asks only the index), read by tests/test_opr.py. A tool path
+    run by hand only (it needs the network), with no test of its own: checked by recording the case (2026-11-27, one
+    row) and by test_recorded_answer_with_wesm reading what it wrote."""
     import csv
     import io
 

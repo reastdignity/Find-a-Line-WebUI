@@ -488,6 +488,18 @@ def check_files(layer, grid, cache_dir, samples: int) -> Check:
                 resampling = Resampling.average if getattr(layer, "average", 1) > 1 else Resampling.nearest
                 # A layer that warps its files onto its blocks (Cyprus: nearest for the DTM, average for the DSM)
                 resampling = getattr(getattr(layer, "reader", None), "warp", None) or resampling
+                # USGS's OPR DEMs (Windows(opr=)): each file by the method its own header takes, its heights times
+                # its survey's factor (without them the check compared a 0.5 m file's nearest pixel with the block's
+                # average, and heights in feet with metres: 15 m and 2,044 m on 2026-11-27)
+                rule = getattr(getattr(layer, "reader", None), "opr", None)
+                rule = rule(url) if rule else None
+                if rule is not None:
+                    with src.net._gdal_http(), src.net.open_gdal(_gdal_path(url)) as head:
+                        method, _ = windows.opr_method(head, profile["crs"], profile["transform"])
+                    if method is None:
+                        continue
+                    resampling = {"copy": Resampling.nearest, "average": Resampling.average,
+                                  "cubic": Resampling.cubic}[method]
                 # A ZippedTiles layer without members reads plain files (Trento's ASCII grids)
                 if isinstance(layer, src.ZippedTiles) and layer.members is not None:
                     source = _read_zip(layer, url, profile)
@@ -501,6 +513,8 @@ def check_files(layer, grid, cache_dir, samples: int) -> Check:
                     source = _read_ranged(url, profile, resampling, cache_dir)
                 else:
                     source = _read_source(url, profile, resampling, cache_dir)
+                if rule is not None:
+                    source = source * np.float32(rule[0])
                 geoid = getattr(layer, "geoid", None)
                 if geoid is not None:  # heights above the ellipsoid: the layer caches them above its geoid
                     source -= geoid.undulation(profile["crs"], profile["transform"],

@@ -144,9 +144,17 @@ neighbour's rasters; `tools/border_study.py --resampling` uses it to measure.
   measured 2 already equal to a warp of a window 150 m larger on two State Plane surveys turned about 1°; 4 holds
   at 10° in `tests/test_opr_reader.py`). The files of one survey that share a lattice are joined into one
   array before the one warp (tile by tile, the kernel lost the other tile at the edge: up to 0.94 m off at a
-  0.762 m edge, gate B-1a). The method's name and version (`OPR_METHODS`) and the survey's factor are in the
-  block's key (`versions.block_key`). A block equals the whole file's warp to float rounding (under 2 mm in
-  the tests, 0.0005 m on the real surveys).
+  0.762 m edge, gate B-1a). The survey's factor, the methods its sampled headers take (with their versions,
+  `OPR_METHODS`) and its `collect_end` are in the key of a block holding its files (`versions.block_key`). Every
+  file is still read by its own header's method; one outside its survey's sampled methods is named once. The
+  limit: a later change of one method's version reads again the blocks of the surveys whose record names that
+  method; a block holding an unsampled file of another class keeps its content until the layer's `processing` is
+  raised (which reads every OPR block again). A block equals the whole file warped onto that block to float
+  rounding (`tests/test_opr_reader.py`; 0.0005 m against a window 150 m larger on the real surveys). Against one
+  warp of a larger lattice (several blocks at once) it differs by up to 2.3 mm for a file turned 2 degrees and
+  10.9 mm for one turned 10 (the scope review's S1): GDAL's default error threshold approximates the transform per
+  warp, so its error depends on the warp's extent (with tolerance 0 the two agree to 0.1 mm); the default stays
+  (the user's choice: the warp as it is).
 - `sheetfile.py` `_xyz_grid`: a text file of points that holds several grids is written on its finest one, the
   others filling in **bilinearly**.
 - `wcsreader.py`: an answer of a WCS that is not on the asked pixels is brought onto them by **nearest**.
