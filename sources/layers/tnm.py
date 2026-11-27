@@ -1,6 +1,7 @@
 """TnmBlocks: blocks of the files of The National Map (USGS 3DEP), found through its API and composed newest
 survey first."""
 
+import json
 import math
 import re
 from typing import Dict, List, Optional
@@ -12,7 +13,7 @@ from rasterio.warp import transform_bounds
 import cache
 from grid import Grid
 
-from ..indexes.cached import CachedIndex, merge_items
+from ..indexes.cached import CachedIndex, IndexUnavailable, merge_items
 from ..indexes.listings import TnmProducts
 from ..indexes.versions import ComposedBlocks
 from ..readers.windows import Windows
@@ -202,8 +203,10 @@ class OprIndex(CachedIndex):
     onto blocks of the item's CRS, and collect_end). The cached
     answer stays what the index said (an item without year or token), so a survey's new record or a changed method
     gives its blocks another key, and nothing else. What is read for a file is kept by URL in `rules` for the reader
-    (windows.Windows(opr=)): its factor, its survey's sampled methods and its survey. A survey left out is named once per run. Every
-    reader of the files goes through answers(): ComposedBlocks.query, update_tile and has_data_near."""
+    (windows.Windows(opr=)): its factor, its survey's sampled methods, its survey and the sampled horizontal units.
+    A survey left out is named once per run; one whose record cannot be made now (its measurement failed: for a
+    day) fails the whole answer (SurveyNotRead). Every reader of the files goes through answers() or read_items():
+    ComposedBlocks.query, has_data_near, and update_tile (a fresh answer read before it is written)."""
 
     # The 1/3 arc-second DEM's layer against which a survey's unit is told (a DegreeBlocks: its url of a 1° tile);
     # None: the catalogue's (sources/catalogue/usa.py USGS_13)
@@ -224,8 +227,10 @@ class OprIndex(CachedIndex):
         return USGS_13
 
     def answers(self, cache_dir: str, lat: float, lon: float, update: Optional[str] = None) -> List[Dict]:
+        return self.read_items(cache_dir, super().answers(cache_dir, lat, lon, update))
+
+    def read_items(self, cache_dir: str, items: List[Dict]) -> List[Dict]:
         from . import oprsurveys  # imported here: the web process never reads WESM nor measures a survey
-        items = super().answers(cache_dir, lat, lon, update)
         if not items:
             return items
         oprsurveys.ensure_wesm(cache_dir, self.top)
@@ -238,9 +243,29 @@ class OprIndex(CachedIndex):
         return self.rules.get(url)
 
 
+class SurveyNotRead(IndexUnavailable):
+    """A survey of an answer has no record now because its measurement failed (oprsurveys.survey_record: for a day):
+    the answer counts as failed, as an index that cannot be asked does (a search uses the cached blocks, `cache update`
+    fails the tile and writes nothing), never as an answer without that survey (the second code review's N4)."""
+
+
+# methods_for's answer per (survey, zone, the record's sampled headers): once in a process, not per item (the second
+# code review's N3: 1.83 ms an item); a record made again with other headers gets its own entry
+_METHODS: Dict[tuple, tuple] = {}
+
+
+def _methods(record: Dict, workunit: str, crs: str) -> tuple:
+    from . import oprsurveys as ops
+    key = (workunit, crs, json.dumps(record.get("headers"), sort_keys=True))
+    if key not in _METHODS:
+        _METHODS[key] = ops.methods_for(record, crs)
+    return _METHODS[key]
+
+
 def opr_items(index: OprIndex, cache_dir: str, items: List[Dict], wesm) -> List[Dict]:
     """The readable items of an answer (OprIndex), each a copy with its survey's year, collect_end ("published"),
-    "survey" and "opr" (the key's token); their rules noted in index.rules."""
+    "survey" and "opr" (the key's token); their rules noted in index.rules. A survey whose record cannot be made now
+    raises SurveyNotRead."""
     from . import oprsurveys as ops
     from ..readers.windows import OPR_METHODS
     by_survey: Dict[str, List[Dict]] = {}
@@ -259,22 +284,23 @@ def opr_items(index: OprIndex, cache_dir: str, items: List[Dict], wesm) -> List[
         try:
             record = ops.survey_record(cache_dir, rows[workunit], [i["url"] for i in survey_items], reference,
                                        index.top)
-        except Exception as e:  # noqa: BLE001 (this survey's fault: the answer's other surveys are still read)
-            ops.name_once(f"opr-fail:{workunit}", f"{index.description}: survey {workunit} left out this time: its "
-                                                  f"record could not be made ({cache.clean_error(e)[:200]})")
-            continue
+        except Exception as e:  # noqa: BLE001 (any failure: the answer counts as failed, nothing read without it)
+            raise SurveyNotRead(f"survey {workunit}: its record could not be made ({cache.clean_error(e)[:200]}); "
+                                f"its answer counts as failed until it can") from e
         if not ops.readable(record):
             ops.name_once(f"opr-out:{workunit}", f"{index.description}: survey {workunit} left out: "
                                                  f"{record.get('reason') or 'not read'}")
             continue
+        units = ops.units_of(record)
         for item in survey_items:
             # the key's token: the factor, the methods the survey's sampled headers take onto blocks of the item's
-            # zone (with their versions) and collect_end (the rank's second part: a corrected date changes the order
-            # of two surveys of one year, so the block's name changes too)
-            methods = ops.methods_for(record, item["crs"])
+            # zone (with their versions), collect_end (the rank's second part: a corrected date changes the order
+            # of two surveys of one year, so the block's name changes too) and the sampled horizontal units (the
+            # reader's guard: a record made again with other units gives another key)
+            methods = _methods(record, workunit, item["crs"])
             token = (f"x{record['factor']:.10g}:{'+'.join(f'{m}{OPR_METHODS[m]}' for m in methods)}:"
-                     f"{record['collect_end']}")
-            index.rules[item["url"]] = (record["factor"], methods, workunit, ops.units_of(record))
+                     f"{record['collect_end']}:u{'+'.join(f'{u:.10g}' for u in units)}")
+            index.rules[item["url"]] = (record["factor"], methods, workunit, units)
             out.append(dict(item, year=record["year"] or item["year"], published=record["collect_end"],
                             survey=workunit, opr=token))
     return out

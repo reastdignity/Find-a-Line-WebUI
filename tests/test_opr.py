@@ -328,9 +328,10 @@ def test_a_file_cut_at_4gb(place, tmp_path, monkeypatch, capsys):
 
 def test_a_failed_measurement_waits_a_day(place, tmp_path, monkeypatch, capsys):
     """The code review's F5: a survey whose measurement failed (its host closing every connection) is measured once:
-    two answers read in a row ask its files once, the failure remembered for a day (<work unit>.failed.json) and
-    named "left out this time"; a CRS that cannot be transformed gives a record "not read" with the reason, not a
-    raise (it would be measured again at every answer)."""
+    two answers read in a row ask its files once, the failure remembered for a day (<work unit>.failed.json), and
+    each such answer fails (tnm.SurveyNotRead, an IndexUnavailable: the second review's N4); a CRS that cannot be
+    transformed gives a record "not read" with the reason, not a raise (it would be measured again at every
+    answer)."""
     cache_dir = str(tmp_path / "cache")
     place.wesm = [wesm_row("W_DOWN")]
     url = place.add_file("W_DOWN", "d0", ZONE, X0, Y0 + 600, 1.0, 600)
@@ -338,12 +339,13 @@ def test_a_failed_measurement_waits_a_day(place, tmp_path, monkeypatch, capsys):
     place.server.fault(path, "close", when=lambda n, r: True, plain=True)
     layer = place.layer()
     tile = _tile_of(make_grid((X0 + 10, Y0 + 10, X0 + 590, Y0 + 590), 1.0, ZONE))
-    assert layer.index.answers(cache_dir, *tile) == []
+    with pytest.raises(tnm.SurveyNotRead, match="survey W_DOWN: its record could not be made"):
+        layer.index.answers(cache_dir, *tile)
     asked = len(place.server.requests(path))
     assert asked >= 1 and os.path.exists(ops.record_path(cache_dir, "W_DOWN")[:-5] + ".failed.json")
-    assert layer.index.answers(cache_dir, *tile) == []
+    with pytest.raises(tnm.SurveyNotRead, match="its measurement failed at"):
+        layer.index.answers(cache_dir, *tile)
     assert len(place.server.requests(path)) == asked  # not measured again within the day
-    assert capsys.readouterr().out.count("survey W_DOWN left out this time") == 1
     # a CRS PROJ cannot transform (rasterio's CRSError, a ValueError) in every window: "not read", written
     place.wesm.append(wesm_row("W_CRS"))
     ok = place.add_file("W_CRS", "c0", ZONE, X0, Y0 + 600, 1.0, 600)
@@ -412,7 +414,7 @@ def test_items_rank_key_and_names(place, tmp_path, capsys):
     lat, lon = 39.7, -105.0
     items = layer.index.answers(cache_dir, *_tile_of(grid))
     by = {i["name"]: i for i in items}
-    assert by["n0"]["opr"] == "x1:average1:2021-03-01" and by["o0"]["opr"] == "x1:copy1:2015-09-09"
+    assert by["n0"]["opr"] == "x1:average1:2021-03-01:u1" and by["o0"]["opr"] == "x1:copy1:2015-09-09:u1"
     assert "z0" not in by
     assert by["n0"]["crs"] == ZONE and by["n0"]["published"] == "2021-03-01" and by["n0"]["survey"] == "W_NEW"
     e = by["o0"]["extent"]
@@ -586,8 +588,8 @@ def test_answers_renewed_after_28_days(place, tmp_path):
 def test_block_files_do_not_depend_on_the_box(tmp_path):
     """The code review's F1: an OPR block's files, key and year are the same whatever box chose it. A survey over the
     whole block and a newer survey's tile in its east quarter: a search's grid holding the block, a grid ending inside
-    the block (before the tile) and `cache update`'s update_tile (the block's inner half) give the same block, and
-    update_tile finds nothing to read again. Without reach (the 1 m DEM, IfSAR) the blocks are those of before."""
+    the block (before the tile) and the block's inner half give the same block, and `cache update`'s update_tile
+    finds nothing to read again. Without reach (the 1 m DEM, IfSAR) the blocks are those of before."""
     from sources.indexes.versions import ComposedBlocks
     import osm
     versions = ComposedBlocks("usa/3dep-opr", 1000, 1.0)
@@ -611,7 +613,10 @@ def test_block_files_do_not_depend_on_the_box(tmp_path):
             pass
 
         def fresh_answer(self, cache_dir, lat, lon):
-            return {"sheets": []}
+            return {"sheets": items}
+
+        def read_items(self, cache_dir, sheets):
+            return sheets
 
         def answers(self, cache_dir, lat, lon, update=None):
             return items
@@ -628,6 +633,341 @@ def test_block_files_do_not_depend_on_the_box(tmp_path):
     plain = next(b for b in versions._blocks(items, {ZONE: (X0 - 500, Y0 - 500, X0 + 780, Y0 + 1500)})
                  if (b.i, b.j) == (500, 4400))
     assert [n for n, _, _ in plain.files] == ["A"]
+
+
+# The one rule of a block's files (the second code review's N2 and N5): an index answering per 0.25° tile
+
+T = 0.25
+
+
+def _tnm_item(name, w, s, e, n, year):
+    """An OPR item as OprBlocks caches it (the zone under its box's centre, the box projected and rounded out) with
+    the fields opr_items adds, and its TNM box."""
+    item = tnm.OprBlocks._item(None, {"downloadURL": f"http://h/P/{name}/{name}.tif", "publicationDate": "",
+                                      "boundingBox": {"minX": w, "minY": s, "maxX": e, "maxY": n}})
+    item.update(year=year, published=f"{year}-06-01", opr=f"x1:cubic2:{year}-06-01:u1")
+    return item, (w, s, e, n)
+
+
+class TileIndex:
+    """An index answering per 0.25° tile the items whose TNM box meets the tile (TNM's bbox query), read as cached."""
+
+    def __init__(self, products):
+        self.products = list(products)
+
+    def answers(self, cache_dir, lat, lon, update=None):
+        return [dict(it) for it, (w, s, e, n) in self.products if w <= lon + T and e >= lon and s <= lat + T
+                and n >= lat]
+
+    def fresh_answer(self, cache_dir, lat, lon):
+        return {"sheets": self.answers(cache_dir, lat, lon)}
+
+    def read_items(self, cache_dir, items):
+        return items
+
+    def store(self, cache_dir, lat, lon, answer):
+        pass
+
+
+def _opr_versions():
+    from sources.indexes.versions import ComposedBlocks
+    versions = ComposedBlocks("usa/3dep-opr", 1000, 1.0)
+    versions.reach = src.readers.windows.OPR_REACH_M
+    return versions
+
+
+def _block_wgs84(crs, i, j):
+    return rio.warp.transform_bounds(crs, "EPSG:4326", i * 1000, j * 1000, (i + 1) * 1000, (j + 1) * 1000)
+
+
+def _again(versions, index, block, cache_dir, tile=None):
+    """What update_tile over tile (else the tile of the block's centre) reads again, the block cached."""
+    import math
+    path = versions.path(cache_dir, block)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "wb").close()
+    if tile is None:
+        w, s, e, n = _block_wgs84(block.crs, block.i, block.j)
+        tile = (math.floor((s + n) / 2 / T) * T, math.floor((w + e) / 2 / T) * T)
+    try:
+        return versions.update_tile(index, cache_dir, *tile)[0]
+    finally:
+        os.remove(path)
+
+
+def _block_across(line, lat0):
+    """A block of zone 13 whose west edge lies 0.0108-0.0125° west of an index tile line (its centre in the west
+    tile, its east part in the east one), within one row of tiles."""
+    import math
+    for step in range(400):
+        (x,), (y,) = rio.warp.transform("EPSG:4326", ZONE, [line], [lat0 + step * 0.001])
+        i, j = math.floor(x / 1000), math.floor(y / 1000)
+        w, s, e, n = _block_wgs84(ZONE, i, j)
+        if line - 0.0125 < w < line - 0.0108 and e > line + 0.0006 and math.floor(s / T) == math.floor(n / T):
+            return i, j, (w, s, e, n)
+    raise AssertionError("no such block")
+
+
+def test_one_rule_for_a_blocks_files(tmp_path):
+    """The second code review's N2: an OPR block's files are those listed in its own index tiles (the tiles its
+    square grown by the reach meets) whose extent meets the grown square, the same in a search (query) and in
+    `cache update` (update_tile), for every kind of grid. B: a block across a tile line (-103°), a newer file listed
+    only in the east tile, a circle grid whose own tiles are the west one: the block holds it and update_tile reads
+    nothing again. C: a polygon whose east edge lies 0.0105° west of the line inside the block (index_tiles' margin
+    of 0.01° misses the east tile): the same block. D: a newer file whose TNM box lies wholly east of the line but
+    whose extent (the box projected into the zone, rounded out) reaches a block wholly west of it: left out in both
+    (its box, and so its file, stays outside the block's square). E: a block of zone 14 at the corner of a grid of
+    zone 13 (the zone line -102° is a tile line), a newer file listed only east of the line: the block holds it, as
+    update_tile finds it."""
+    import math
+    from area import project
+    from shapely.geometry import box as sbox
+    from sources.indexes.cached import index_tiles
+    versions = _opr_versions()
+    cache_dir = str(tmp_path / "cache")
+    line = -103.0
+    i, j, (w, s, e, n) = _block_across(line, 45.1)
+    a = _tnm_item("A", line - 0.1, s - 0.03, line - 0.002, n + 0.03, 2015)        # the older survey, west tile only
+    a2 = _tnm_item("A2", line + 0.0001, s - 0.03, line + 0.1, n + 0.03, 2015)     # its east part, east tile only
+    b = _tnm_item("B", line + 0.0002, s + 0.001, line + 0.0062, s + 0.005, 2021)  # newer, east tile only, in the block
+    index = TileIndex([a, a2, b])
+
+    def block_of(grid, ij, crs=ZONE):
+        return next(blk for blk in versions.query(index, grid, cache_dir, None) if (blk.crs, blk.i, blk.j) == (crs, *ij))
+    grid = make_grid((i * 1000 - 4000, j * 1000 - 2000, i * 1000 + 300, (j + 1) * 1000 + 2000), 1.0, ZONE)
+    assert all(lon < line for _, lon in index_tiles(grid))
+    q = block_of(grid, (i, j))
+    assert [f for f, _, _ in q.files] == ["B", "A2", "A"] and q.year == 2021
+    assert _again(versions, index, q, cache_dir) == []
+    shape = project(sbox(w - 0.03, s - 0.01, line - 0.0105, n + 0.01), "EPSG:4326", ZONE)
+    pw, ps, pe, pn = shape.bounds
+    assert i * 1000 < pe < (i + 1) * 1000
+    polygon = make_grid((pw - 300, ps - 300, pe + 300, pn + 300), 1.0, ZONE)
+    polygon.area_shape = shape
+    assert all(lon < line for _, lon in index_tiles(polygon))
+    q2 = block_of(polygon, (i, j))
+    assert (q2.key, q2.year, q2.files) == (q.key, q.year, q.files) and _again(versions, index, q2, cache_dir) == []
+
+    # D: the easternmost block whose grown square stays west of the line, and a file east of it reaching it
+    found = None
+    for jj in range(j - 20, j + 20):
+        west = [c for c in range(i - 3, i + 3) if rio.warp.transform_bounds(
+            ZONE, "EPSG:4326", c * 1000 - 5, jj * 1000 - 5, (c + 1) * 1000 + 5, (jj + 1) * 1000 + 5)[2] < line]
+        if not west:
+            continue
+        ii = max(west)
+        bs = _block_wgs84(ZONE, ii, jj)[1]
+        for k in range(200):
+            lat_s = bs - 0.02 + k * 0.0002
+            d = _tnm_item("D", line + 1e-6, lat_s, line + 0.006, lat_s + 0.0045, 2022)
+            x0, y0, x1, y1 = d[0]["extent"]
+            if x0 - 5 < (ii + 1) * 1000 and x1 + 5 > ii * 1000 and y0 - 5 < (jj + 1) * 1000 and y1 + 5 > jj * 1000:
+                found = (ii, jj, d)
+                break
+        if found:
+            break
+    ii, jj, d = found
+    index = TileIndex([_tnm_item("AD", line - 0.2, 44.8, line - 0.0001, 45.4, 2015), d])
+    grid = make_grid((ii * 1000 - 3000, jj * 1000 - 3000, (ii + 1) * 1000 - 200, (jj + 1) * 1000 + 3000), 1.0, ZONE)
+    q = block_of(grid, (ii, jj))
+    assert [f for f, _, _ in q.files] == ["AD"] and _again(versions, index, q, cache_dir) == []
+
+    # E: a block of zone 14 at a grid's corner
+    zline, lat = -102.0, 45.1
+    (x13,), (y13,) = rio.warp.transform("EPSG:4326", ZONE, [zline], [lat])
+    # the line's westernmost x over the grid's height (a meridian bends toward the central one northwards)
+    xs, _ = rio.warp.transform("EPSG:4326", ZONE, [zline] * 3, [lat - 0.1, lat, lat + 0.1])
+    grid = make_grid((x13 - 6000, y13 - 10000, min(xs) - 300, y13 + 10000), 1.0, ZONE)
+    assert all(lon < zline for _, lon in index_tiles(grid))
+    z = _tnm_item("Z", zline - 0.06, lat - 0.15, zline + 0.08, lat + 0.15, 2015)  # zone 14, listed on both sides
+    assert z[0]["crs"] == "EPSG:26914"
+    left, bottom, right, top = rio.warp.transform_bounds(ZONE, "EPSG:26914", *grid.bounds)
+    corner = next((c, r) for c in range(math.floor(left / 1000), math.ceil(right / 1000))
+                  for r in range(math.floor(bottom / 1000), math.ceil(top / 1000))
+                  if _block_wgs84("EPSG:26914", c, r)[2] > zline + 0.003
+                  and c * 1000 < right and r * 1000 < top and (r + 1) * 1000 > bottom)
+    cw, cs, ce, cn = _block_wgs84("EPSG:26914", *corner)
+    f = _tnm_item("F", zline + 0.0005, (cs + cn) / 2, zline + 0.002, (cs + cn) / 2 + 0.001, 2022)
+    index = TileIndex([z, f])
+    q = block_of(grid, corner, "EPSG:26914")
+    assert [n_ for n_, _, _ in q.files] == ["F", "Z"] and _again(versions, index, q, cache_dir) == []
+
+
+def test_update_tile_checks_every_block_its_tile_feeds(tmp_path):
+    """`cache update` of one index tile checks every cached OPR block whose files may come from it, over the whole
+    block: a block whose one file lies in its east quarter, a newer file added there (the second code review's N5:
+    the inner half saw neither); a block centred in the west tile of a tile line whose newer file is listed only in
+    the east tile, found by the east tile's update (before, only blocks centred in the tile were checked)."""
+    versions = _opr_versions()
+    cache_dir = str(tmp_path / "cache")
+    # N5, on zone 13's central meridian (X0: one tile column)
+    edge0 = {"name": "edge0", "url": "http://h/P/E0/edge0.tif", "crs": ZONE, "extent": [X0 + 800, Y0 + 100,
+             X0 + 1300, Y0 + 900], "year": 2015, "published": "2015-01-01", "opr": "x1:cubic2:2015-01-01:u1"}
+    edge1 = dict(edge0, name="edge1", url="http://h/P/E1/edge1.tif", extent=[X0 + 850, Y0 + 200, X0 + 1200, Y0 + 800],
+                 year=2021, published="2021-01-01", opr="x1:cubic2:2021-01-01:u1")
+    old = TileIndex([(edge0, (-105.0, 39.0, -104.9, 39.9))])
+    cached = next(b for b in versions.query(old, make_grid((X0 + 100, Y0 + 100, X0 + 900, Y0 + 900), 1.0, ZONE),
+                                            cache_dir, None) if (b.i, b.j) == (500, 4400))
+    assert [f for f, _, _ in cached.files] == ["edge0"]
+    new = TileIndex([(edge0, (-105.0, 39.0, -104.9, 39.9)), (edge1, (-105.0, 39.0, -104.9, 39.9))])
+    again = _again(versions, new, cached, cache_dir)
+    assert [(b.i, b.j, [f for f, _, _ in b.files]) for b in again] == [(500, 4400, ["edge1", "edge0"])]
+    # a new file listed only in the east tile of a block centred in the west one
+    line = -103.0
+    i, j, (w, s, e, n) = _block_across(line, 45.1)
+    a = _tnm_item("A", line - 0.1, s - 0.03, line - 0.002, n + 0.03, 2015)
+    b = _tnm_item("B", line + 0.0002, s + 0.001, line + 0.0062, s + 0.005, 2021)
+    grid = make_grid((i * 1000 - 4000, j * 1000 - 2000, i * 1000 + 300, (j + 1) * 1000 + 2000), 1.0, ZONE)
+    cached = next(blk for blk in versions.query(TileIndex([a]), grid, cache_dir, None) if (blk.i, blk.j) == (i, j))
+    assert (w + e) / 2 < line and [f for f, _, _ in cached.files] == ["A"]
+    east = (s // T * T, line)
+    again = _again(versions, TileIndex([a, b]), cached, cache_dir, tile=east)
+    assert [(blk.i, blk.j, [f for f, _, _ in blk.files]) for blk in again] == [(i, j, ["B", "A"])]
+
+
+def _hand_record(cache_dir, row, headers, factor=1.0):
+    """A readable survey's record written as survey_record keeps it (current for row)."""
+    record = {"workunit": row["workunit"], "year": 2019, "collect_end": "2019-06-30", "wesm": ops.fingerprint(row),
+              "rule": ops.RULE, "read": True, "unit": "metre", "factor": factor, "pixel_m": 0.762, "crs": None,
+              "on_metres": False, "headers": headers}
+    ops._write_json(ops.record_path(cache_dir, row["workunit"]), record)
+
+
+class _Table:
+    """WESM as opr_items asks it: every file's survey is row."""
+
+    def __init__(self, row):
+        self.row = row
+
+    def survey_of(self, url):
+        return self.row
+
+
+def test_methods_once_per_survey_and_zone(tmp_path, monkeypatch):
+    """The second code review's N3: methods_for once per survey, zone and record in a process, not per item (an
+    answer of 2,000 items of one survey: one call; read again: none; items of another zone: one more; the survey's
+    record made again with other headers: one more). The sampled units are in the key's token."""
+    cache_dir = str(tmp_path / "cache")
+    row = wesm_row("W_BIG")
+    sp_wkt = rio.crs.CRS.from_epsg(2232).to_wkt()
+    _hand_record(cache_dir, row, [{"file": "t0.tif", "pixel_m": 0.762, "crs": sp_wkt, "on_metres": False,
+                                   "unit": 1200 / 3937}])
+    index = tnm.OprBlocks("Test OPR", "OPR", "opr", "usa/3dep-opr", 1.0, 1000, 2e6, api="http://127.0.0.1:9/").index
+    items = [{"name": f"t{k}", "url": f"http://h/{PROJECT}/P_2019/W_BIG/TIFF/t{k}.tif", "crs": ZONE,
+              "extent": [X0, Y0, X0 + 500, Y0 + 500], "year": 0, "published": ""} for k in range(2000)]
+    calls = []
+    real = ops.methods_for
+    monkeypatch.setattr(ops, "methods_for", lambda record, crs: calls.append(crs) or real(record, crs))
+    monkeypatch.setattr(tnm, "_METHODS", {})
+    out = tnm.opr_items(index, cache_dir, items, _Table(row))
+    assert len(out) == 2000 and calls == [ZONE]
+    assert {i["opr"] for i in out} == {"x1:cubic2:2019-06-30:u0.3048006096"}
+    tnm.opr_items(index, cache_dir, items, _Table(row))
+    assert calls == [ZONE]
+    tnm.opr_items(index, cache_dir, [dict(items[0], crs="EPSG:26912")], _Table(row))
+    assert calls == [ZONE, "EPSG:26912"]
+    _hand_record(cache_dir, row, [{"file": "m0.tif", "pixel_m": 0.5, "crs": rio.crs.CRS.from_epsg(26913).to_wkt(),
+                                   "on_metres": False, "unit": 1.0}])
+    again = tnm.opr_items(index, cache_dir, items[:1], _Table(row))
+    assert calls == [ZONE, "EPSG:26912", ZONE] and again[0]["opr"] == "x1:average1:2019-06-30:u1"
+
+
+def test_a_survey_in_two_units_is_not_read(place, tmp_path):
+    """A survey whose sampled files are in metres and in feet (a mosaic in metres beside State Plane tiles in US
+    survey feet) is not read: one height factor cannot serve both; nothing of it is measured. The foot and the US
+    survey foot count as two units (as the reader's guard compares them: relative 1e-9)."""
+    cache_dir = str(tmp_path / "cache")
+    metres = place.add_file("W_TWO", "m0", ZONE, X0, Y0 + 600, 0.5, 1200)
+    left, top = sp(X0 + 600, Y0 + 600)
+    feet = place.add_file("W_TWO", "f0", "EPSG:2232", left, top, 2.5, 800, unit=1200 / 3937)
+    record = ops.survey_record(cache_dir, wesm_row("W_TWO"), [metres, feet], ops.reference_url(tnm.OprIndex.reference))
+    assert not record["read"] and not ops.readable(record) and record["windows"] == []
+    assert record["reason"] == "its files are in metres and in US survey feet, one height factor cannot serve both"
+    assert ops._distinct_units([ops.FOOT, ops.US_FOOT, 1.0]) == [1.0, ops.US_FOOT, ops.FOOT]
+
+
+@pytest.mark.parametrize("outcome", ["not lidar", "cut", "no file"])
+def test_a_record_left_out_early_is_kept(place, tmp_path, monkeypatch, outcome):
+    """The second code review's N1: a survey left out before its headers are read (not lidar, a file cut at 4 GB,
+    no file that could be read: here a geographic CRS) has a record with "headers" too, so the second answer read
+    measures nothing."""
+    cache_dir = str(tmp_path / "cache")
+    if outcome == "not lidar":
+        place.wesm = [wesm_row("W_E", method="IfSAR")]
+        place.add_file("W_E", "e0", ZONE, X0, Y0 + 600, 1.0, 600)
+    elif outcome == "cut":
+        place.wesm = [wesm_row("W_E")]
+        path = place.add_file("W_E", "e0", ZONE, X0, Y0 + 600, 1.0, 600)
+        monkeypatch.setattr(ops, "cut_at_4gb", lambda *args, **kwargs: True)
+    else:
+        place.wesm = [wesm_row("W_E")]
+        to_deg = Transformer.from_crs(ZONE, "EPSG:4269", always_xy=True)
+        lon, lat = to_deg.transform(X0, Y0 + 600)
+        place.add_file("W_E", "e0", "EPSG:4269", lon, lat, 1e-5, 600)
+    made = []
+    real = ops.make_record
+    monkeypatch.setattr(ops, "make_record", lambda *args, **kwargs: made.append(1) or real(*args, **kwargs))
+    layer = place.layer()
+    tile = _tile_of(make_grid((X0 + 10, Y0 + 10, X0 + 590, Y0 + 590), 1.0, ZONE))
+    assert layer.index.answers(cache_dir, *tile) == []
+    asked = len(place.server.requests())
+    record = ops.read_record(ops.record_path(cache_dir, "W_E"))
+    assert made == [1] and record["headers"] == [] and not record["read"]
+    assert {"not lidar": "not lidar", "cut": "cut at 4 GB", "no file": "no file could be read"}[outcome] in \
+        record["reason"]
+    assert layer.index.answers(cache_dir, *tile) == []
+    assert made == [1] and len(place.server.requests()) == asked
+
+
+def test_a_failed_survey_changes_no_block(place, tmp_path):
+    """The second code review's N4: while a survey has no record because its measurement failed (the day of its
+    <work unit>.failed.json), the answer naming it counts as failed: `cache update` of its tile fails, the cached
+    blocks and their names stay (not rewritten with the older survey's heights, not pruned) and the answer's check
+    time is not written, so the next day, the host back, the tile is checked as usual and the block read again."""
+    import glob
+    from datetime import datetime, timedelta, timezone
+    import update
+    cache_dir = str(tmp_path / "cache")
+    place.wesm = [wesm_row("W_NEW", end="2019/06/30"), wesm_row("W_OLD", project="O_2015", end="2015/09/09")]
+    url = place.add_file("W_NEW", "n0", ZONE, X0 - 10, Y0 + 1010, 1.0, 1020)
+    place.add_file("W_OLD", "o0", ZONE, X0 - 20, Y0 + 1020, 1.0, 1040, project="O_2015")
+    layer = place.layer()
+    grid = make_grid((X0 + 100, Y0 + 100, X0 + 900, Y0 + 900), 1.0, ZONE)
+    layer.download(grid, cache_dir, None, "test")
+    folder = os.path.join(cache_dir, "usa", "3dep-opr", "epsg26913", "50_440")
+    before = sorted(os.listdir(folder))
+    assert len(before) == 1 and before[0].startswith("2019_500_4400_")
+    # WESM corrects the newer survey's date (its record is made again at the next answer read) while its files' host
+    # closes every connection
+    place.wesm[0] = wesm_row("W_NEW", end="2019/12/01")
+    place.etag = '"v2"'
+    os.remove(ops.wesm_path(cache_dir))
+    cache.forget(cache_dir, [ops.wesm_path(cache_dir)])
+    broken = [True]
+    place.server.fault("/" + url.split("/", 3)[3], "close", when=lambda n, r: broken[0], plain=True)
+    answer = layer.index.index_path(cache_dir, *_tile_of(grid))
+    _age(cache_dir, answer, 29)
+
+    def check():
+        return next(c for c in update.checks(cache_dir, "usa") if c.path.startswith("usa/sheet-index/opr/"))
+    with pytest.raises(IndexUnavailable, match="survey W_NEW: its record could not be made"):
+        check().action()
+    assert sorted(os.listdir(folder)) == before
+    with pytest.raises(IndexUnavailable, match="its measurement failed at"):
+        check().action()  # still due, and failed again without a request (the failure's day)
+    assert sorted(os.listdir(folder)) == before
+    # the next day, the host back
+    failed = ops.record_path(cache_dir, "W_NEW")[:-len(".json")] + ".failed.json"
+    with open(failed, encoding="utf-8") as f:
+        data = json.load(f)
+    data["at"] = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat(timespec="seconds")
+    with open(failed, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    broken[0] = False
+    check().action()
+    after = sorted(os.listdir(folder))
+    assert len(after) == 1 and after[0].startswith("2019_500_4400_") and after != before
+    assert not glob.glob(os.path.join(folder, before[0]))
 
 
 def _blocks_before(items, bounds, size):
@@ -720,12 +1060,12 @@ def test_recorded_answer_with_wesm(http_server, tmp_path, monkeypatch):
               "rule": ops.RULE, "read": True, "unit": "metre", "factor": 1.0, "pixel_m": 0.5,
               "crs": rio.crs.CRS.from_epsg(26910).to_wkt(), "on_metres": False,
               "headers": [{"file": "x", "pixel_m": 0.5, "crs": rio.crs.CRS.from_epsg(26910).to_wkt(),
-                           "on_metres": False}]}
+                           "on_metres": False, "unit": 1.0}]}
     ops._write_json(ops.record_path(cache_dir, row["workunit"]), record)
     items = layer.index.answers(cache_dir, case["lat"], case["lon"])
     assert len(items) == 35
     assert {(i["survey"], i["year"], i["published"], i["opr"], i["crs"]) for i in items} == {
-        ("CA_WestCoastElNinoUTM10_2016", 2016, "2016-05-28", "x1:average1:2016-05-28", "EPSG:26910")}
+        ("CA_WestCoastElNinoUTM10_2016", 2016, "2016-05-28", "x1:average1:2016-05-28:u1", "EPSG:26910")}
     assert not http_server.stray()
     assert [r.path for r in http_server.log] == ["/api/v1/products", "/wesm.csv"]
 

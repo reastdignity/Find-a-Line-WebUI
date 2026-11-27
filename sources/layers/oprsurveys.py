@@ -75,7 +75,9 @@ WESM_REFUSED_DAYS = 1.0   # ... unless a fetch at least this many days later agr
 WESM_LOCK_WAIT_S = 120
 
 # The survey's record
-RULE = "highest+fixed-5"  # the unit rule's name: a record made by another rule is made again
+# the unit rule's name: a record made by another rule is made again ("+units": a survey sampled in two horizontal
+# units is not read, fix round 2)
+RULE = "highest+fixed-5+units"
 UNIT_WINDOWS = 5    # windows at most
 WINDOW_M = 200      # the side of a window
 DECIDE_M = 3.0      # the wrong reading off by more than this ...
@@ -443,6 +445,24 @@ def units_of(record: Dict) -> Tuple[float, ...]:
     return tuple(sorted({h["unit"] for h in record.get("headers") or () if h.get("unit")}))
 
 
+def _distinct_units(units) -> List[float]:
+    """Linear units (metres per unit), each once, compared as the reader's guard compares them (windows._opr_file:
+    relative 1e-9, so the foot and the US survey foot are two units), the largest first (metres before feet)."""
+    found: List[float] = []
+    for u in sorted(units, reverse=True):
+        if not any(math.isclose(u, f, rel_tol=1e-9) for f in found):
+            found.append(u)
+    return found
+
+
+def _unit_name(unit: float) -> str:
+    """A linear unit in words, plural (metres, feet, US survey feet)."""
+    for value, name in ((1.0, "metres"), (FOOT, "feet"), (US_FOOT, "US survey feet")):
+        if math.isclose(unit, value, rel_tol=1e-9):
+            return name
+    return f"units of {unit:.10g} m"
+
+
 def methods_for(record: Dict, crs: str) -> Tuple[str, ...]:
     """The methods a readable survey's sampled headers take onto blocks in crs (a UTM zone), sorted: each sampled
     file's own (its pixel, its CRS compared with the zone's by _same_crs, never as text, whether it lies on whole
@@ -466,7 +486,10 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
     record = {"workunit": row["workunit"], "project": row.get("project", ""), "collect_end": collect_date(row),
               "year": int(collect_date(row)[:4]) if collect_date(row) else 0, "wesm": fingerprint(row), "rule": RULE,
               "made_at": cache.now_iso(), "read": False, "unit": None, "factor": None, "pixel_m": None, "crs": None,
-              "on_metres": False, "files": [], "windows": [], "reason": ""}
+              "on_metres": False, "files": [], "windows": [], "reason": "",
+              # in every record, those left out early too (not lidar, cut at 4 GB, no readable file): survey_record
+              # takes a record without it as one of before fix round 1 and makes it again (the second code review's N1)
+              "headers": []}
     method = (row.get("p_method") or "").lower()
     if "ifsar" in method or "lidar" not in method:
         record["reason"] = f"not lidar ({row.get('p_method') or 'no method'})"
@@ -495,8 +518,11 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
             except failures as e:
                 files[url] = {"error": cache.clean_error(e)[:200]}
                 failed.append(files[url]["error"])
+        units = _distinct_units(f["unit"] for f in files.values() if not f.get("error") and f.get("unit"))
         windows: Dict[str, List] = {}
         for k, i in enumerate(picks):
+            if len(units) > 1:
+                break  # one height factor cannot serve both: not read, nothing measured (below)
             url = urls[i]
             if files[url].get("error"):
                 continue
@@ -539,6 +565,12 @@ def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
                           "on_metres": f["on_metres"], "unit": f["unit"]} for u, f in files.items()
                          if not f.get("error")]
     record["on_metres"] = all(f["on_metres"] for f in good)
+    if len(units) > 1:
+        # a survey whose sampled files are in two horizontal units (a mosaic in metres beside tiles in feet): its one
+        # measured height factor would read one of them 3.28 times off (fix round 2, the unit guard's limit)
+        record["reason"] = (f"its files are in {' and in '.join(_unit_name(u) for u in units)}, one height factor "
+                            f"cannot serve both")
+        return record
     if decided is None:
         record["unit"] = "undecided"
         lasting = [w["error"] for w in record["windows"] if w.get("lasting")]
