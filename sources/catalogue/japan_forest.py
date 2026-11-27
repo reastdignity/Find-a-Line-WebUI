@@ -310,11 +310,10 @@ SY_YEARS = {"syounai": 2022}
 SY_CREDIT = rf_credit("Forestry Agency DEM 0.5 m, Shonai forest planning area (Yamagata; local bodies' surveys, "
                       "processed by the Forestry Agency)", "山形県森林ノミクス課及び庄内町農林課", "山形県（庄内森林計画区）DEM",
                       SY_RECORD)
-# bytes_per_tile: the record's 2.05 GB over the 5 838 blocks of 500 m that meet its data (0.35 MB); a search's full
-# blocks read more (mie: 1.6 times its record's mean), so 0.6 MB
+# bytes_per_tile: what GDAL downloaded in R101's cold search (2026-11-28): 7.59 MB for 12 blocks, 0.63 MB a block
 SY_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Shonai (terrain)",
                   f"yamagata/syounai-dem/{RF_EDITION}-{rf_stamp('syounai')}", ("syounai",), SY_ZONE, SY_YEARS,
-                  bytes_per_tile=0.6e6, credit=SY_CREDIT)
+                  bytes_per_tile=0.63e6, credit=SY_CREDIT)
 # Offline boxes: made as mie's, cells of 0.05 x 0.01 degree meeting a cell of data, kept where Yamagata's land is at
 # least each neighbouring prefecture's (or none: the sea, Tobishima), runs of kept cells a box. They hold 1 752 of
 # Yamagata's 9 244 km² and 12 km² of Niigata's and Akita's land, where Shonai's files hold data: online (Nominatim) a
@@ -361,11 +360,10 @@ INA_CREDIT = rf_credit("Forestry Agency DEM 0.5 m, Inadani forest planning area 
                        "processed by the Forestry Agency)", "長野県森林政策課及び同県森林づくり推進課",
                        "長野県（伊那谷森林計画区）DEM", INA_RECORD,
                        approval="（長野県林務部長承認（承認番号７森政第51-2号）に基づき林野庁作成）")
-# bytes_per_tile: the record's 6.39 GB over the 14 342 blocks of 500 m that meet its data (0.45 MB); a search's full
-# blocks read more, so 0.75 MB
+# bytes_per_tile: what GDAL downloaded in R105's cold search (2026-11-28): 10.83 MB for 16 blocks, 0.68 MB a block
 INA_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Inadani (terrain)",
                    f"nagano/inatani-dem/{RF_EDITION}-{rf_stamp('inatani')}", ("inatani",), INA_ZONE, INA_YEARS,
-                   bytes_per_tile=0.75e6, credit=INA_CREDIT)
+                   bytes_per_tile=0.68e6, credit=INA_CREDIT)
 # Offline boxes: as Yamagata's: 3 986 of Nagano's 13 695 km², 36 km² of the neighbours' land (Shizuoka 13,
 # Yamanashi 11, Aichi 8, Gifu 4). Offline, the first box holding a point wins and the japan family comes first, so
 # Yamanashi's and Shizuoka's boxes (cut when Nagano had no source) take some of Nagano's land: on a lattice of 0.005
@@ -414,16 +412,14 @@ H30_CREDIT = rf_credit("Forestry Agency DEM 0.5 m, the July 2018 rains (Hiroshim
                        "平成30年7月豪雨 DEM", H30_RECORD)
 HI_ZONE, OK_ZONE = 3, 5
 HI_CRS, OK_CRS = "EPSG:6671", "EPSG:6673"
-# bytes_per_tile: zone III's 14.09 GB over the 13 274 blocks of 500 m that meet its data (1.06 MB); a search's full
-# blocks read more, so 1.7 MB (R102's three tries, 44 blocks: 1.1 MB read and cached each)
+# bytes_per_tile: what GDAL downloaded in R102's cold search (2026-11-28): 26.76 MB for 16 blocks, 1.67 MB a block
 HI_DTM = RfBlocks("Forestry Agency DEM 0.5 m, July 2018 rains, Hiroshima (terrain)",
                   f"hiroshima/h30-dem/{RF_EDITION}-{rf_stamp('h30')}", ("h30",), HI_ZONE, H30_YEARS,
-                  bytes_per_tile=1.7e6, credit=H30_CREDIT)
-# bytes_per_tile: zone V's 12.23 GB over the 29 880 blocks of 500 m that meet its data (0.41 MB); a search's full
-# blocks read more, so 0.7 MB (R103's 12 blocks: 0.6 MB read and cached each)
+                  bytes_per_tile=1.67e6, credit=H30_CREDIT)
+# bytes_per_tile: what GDAL downloaded in R103's cold search (2026-11-28): 6.62 MB for 12 blocks, 0.55 MB a block
 OK_DTM = RfBlocks("Forestry Agency DEM 0.5 m, July 2018 rains, Okayama (terrain)",
                   f"okayama/h30-dem/{RF_EDITION}-{rf_stamp('h30')}", ("h30",), OK_ZONE, H30_YEARS,
-                  bytes_per_tile=0.7e6, credit=H30_CREDIT)
+                  bytes_per_tile=0.55e6, credit=H30_CREDIT)
 # Offline boxes, as Yamagata's (cells meeting data, kept where the prefecture's land is at least each other's):
 # Hiroshima's: 3 431 of its 8 301 km², none of the neighbours' land
 HI_BOXES = tuple(("jp-34", box) for box in (
@@ -468,11 +464,10 @@ R6_YEARS = {"r6": 2024}
 R6_CREDIT = rf_agency_credit("Forestry Agency DEM 0.5 m, the Noto Peninsula earthquake of 2024 (the Agency's survey "
                              "with the GSI)", R6_RECORD)
 ISH_ZONE, ISH_CRS = 7, "EPSG:6675"
-# bytes_per_tile: zone VII's 14.11 GB over the 11 377 blocks of 500 m that meet its data (1.24 MB); R104's 16 blocks
-# on the coast read and cached 0.93 MB each, so 1.3 MB
+# bytes_per_tile: what GDAL downloaded in R104's cold search (2026-11-28): 21.63 MB for 16 blocks, 1.35 MB a block
 ISH_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Noto earthquake 2024, Ishikawa (terrain)",
                    f"ishikawa/r6-dem/{RF_EDITION}-{rf_stamp('r6')}", ("r6",), ISH_ZONE, R6_YEARS,
-                   bytes_per_tile=1.3e6, credit=R6_CREDIT)
+                   bytes_per_tile=1.35e6, credit=R6_CREDIT)
 # Offline boxes, as Yamagata's: 2 188 of Ishikawa's 4 113 km², 7 km² of Toyama's land
 ISH_BOXES = tuple(("jp-17", box) for box in (
     (36.60, 36.65, 136.60, 136.68), (36.60, 36.65, 136.69, 136.77), (36.65, 36.70, 136.62, 136.78),

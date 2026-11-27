@@ -547,6 +547,22 @@ def test_strip_files_read_whole_and_masked_by_cells(tmp_path):
             forest_files.describe(row)
 
 
+def test_a_strip_file_read_whole_seeds_the_file_beside_it(tmp_path):
+    """The data cells of a strip file read whole seed the search of the tiled file beside it: a constant tile of the
+    empty size in 06NE4's first column, beside data in 06NE3's (a strip file's) last cell column, is read and is
+    data."""
+    h, size = _constant_height(str(tmp_path / "h.tif"))
+    west = np.full((40, 2048), -9999.0, dtype=np.float32)
+    west[:, 1900:] = 100.0 + np.arange(148, dtype=np.float32)
+    east = np.full((512, 2048), -9999.0, dtype=np.float32)
+    east[:, :512] = h
+    rows, counts = _masked({"06NE3": _strips(str(tmp_path / "w.tif"), west, origin=(18_976, -105_000)),
+                            "06NE4": _written(str(tmp_path / "e.tif"), east, zlevel=9)})
+    assert rows["06NE3"]["mask"].tolist() == [[False, False, False, True]] and rows["06NE3"]["whole"]
+    assert rows["06NE4"]["sizes"][0, 0] == size and counts["data"] == 1
+    assert rows["06NE4"]["mask"].tolist() == [[True, False, False, False]]
+
+
 def test_a_strip_file_too_large_to_read_whole_keeps_the_strip_rule(tmp_path, monkeypatch):
     """Over STRIP_WHOLE_BYTES a strip file is masked strip by strip, and the tool says so: the strips with data are
     data, the empty-sized strips beside them read and found empty; an uncompressed one is data in every strip; a short
@@ -1086,6 +1102,8 @@ def test_stage_two_sources(sid, inside, outside, neighbour, monkeypatch, tmp_pat
                                  "ishikawa": ("r6", 7, "EPSG:6675", "jp-17")}[sid]
     assert source.regions == (region,) and source.crs == crs and source.instead_without_data == "europe"
     assert isinstance(layer, jf.RfBlocks) and layer.reader.serial and layer.index.records == (record,)
+    assert layer.bytes_per_tile() == {"yamagata": 0.63e6, "nagano": 0.68e6, "hiroshima": 1.67e6, "okayama": 0.55e6,
+                                      "ishikawa": 1.35e6}[sid]  # GDAL's downloads in the entries' cold searches
     assert layer.folder == f"{sid}/{record}-dem/2025-{jf.rf_stamp(record)}"
     assert all(r.epsg == 6668 + zone for r in jf.rf_rows((record,), zone))
     assert layer.has_data_near(*inside, str(tmp_path)) is True
