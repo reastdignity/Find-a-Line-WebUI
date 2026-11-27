@@ -5473,6 +5473,154 @@
    "rasterio": "1.5.2"
   }
  },
+ "R102": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "b695608252555c874a4fe16703d4e2755c6a706f0f1184d064d3331e41d34ddf",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N34E132.tif": "39446e490178bcac3dc21d32fa0fd3ac8c9fffdc83a860f90076a7f3230ef975"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "hiroshima/h30-dem/2025-20261002": {
+    "files": {
+     "hiroshima/h30-dem/2025-20261002/0_-7/41_-323.tif": "ec2b6616e270e3918aec53e619efdc7acb713213971081ef2741b47eda49f71c",
+     "hiroshima/h30-dem/2025-20261002/0_-7/41_-324.tif": "5584c666013aa632e7b48c224e3a85f165d0a9d2690d9409ff0edc1ebd28d721",
+     "hiroshima/h30-dem/2025-20261002/0_-7/41_-325.tif": "b7f792aab2032927874a2194cd202c110a720b44e3a35184d243a9720ba1785a",
+     "hiroshima/h30-dem/2025-20261002/0_-7/41_-326.tif": "96e452fd61d85b3f3128ae38165b39b67e50fb5e465fafcac86f8aa06c35eba1",
+     "hiroshima/h30-dem/2025-20261002/0_-7/42_-323.tif": "e6174f895a615b3f5901e1b3469577f5c19958b5ab92b52017b7292ac8225843",
+     "hiroshima/h30-dem/2025-20261002/0_-7/42_-324.tif": "0706c806715257706c07386814835071aafd45a18c9c591b2db88824cb143166",
+     "hiroshima/h30-dem/2025-20261002/0_-7/42_-325.tif": "52b63c893dd501b43f3ad87bc1c60e9e3b49b25a6e2fae1da1e951791c1a284b",
+     "hiroshima/h30-dem/2025-20261002/0_-7/42_-326.tif": "47961f8b5e46e5dabe9c8dc0f7e7d1b0ed5e3119e5492381ba087167919fe355",
+     "hiroshima/h30-dem/2025-20261002/0_-7/43_-323.tif": "7e934f2c31a94bcb210c7661e1cbd83704b948c9ac438a4d0cc0faad94c5f690",
+     "hiroshima/h30-dem/2025-20261002/0_-7/43_-324.tif": "5a808997e0d36d051141a66f722bfba48e9d64a26114ed46b091aed4fd95c0c3",
+     "hiroshima/h30-dem/2025-20261002/0_-7/43_-325.tif": "eee6b50153adf1945bcdae1ab60a8c11c8a2fa1746ac0afa7e56b48d64458c1e",
+     "hiroshima/h30-dem/2025-20261002/0_-7/43_-326.tif": "4372eecc6c58e7a805c1e717eeb7966608af3120aa8af67b738271f967df1704",
+     "hiroshima/h30-dem/2025-20261002/0_-7/44_-323.tif": "a78cdc35cdf9c2a822079bc30c9ca65b6c3a9fc7832f74a9176872a4c2ebde2d",
+     "hiroshima/h30-dem/2025-20261002/0_-7/44_-324.tif": "e09808973eb2837be89115a6832f1833b0e9f861d1a4529ac59120168d14e3b2",
+     "hiroshima/h30-dem/2025-20261002/0_-7/44_-325.tif": "67a01849fb7f2e4ebc3ac88fbb4de259d56e504a49deaf74ac0c6b2744ff0df1",
+     "hiroshima/h30-dem/2025-20261002/0_-7/44_-326.tif": "cbdf87c272a89bbca53e2c5f3b3218634d6b8f57c0e9bdb919cdaf5054690ec3"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, July 2018 rains, Hiroshima (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "hiroshima",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R103": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "a910c407630b44793f8a0784cd20367378509d1d09dd38bc18a85b929be1fbe2",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N34E133.tif": "a97eddfe3cce202b8852465e723c0abb4f368fa6e599ea175f6f8d368f3045d1"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "okayama/h30-dem/2025-20261002": {
+    "files": {
+     "okayama/h30-dem/2025-20261002/-4_-6/-170_-261.tif": "3d78dfc8ffa314e63393bf3ac22e2d12c9e98cf58bd734954b54aa2f0a50228e",
+     "okayama/h30-dem/2025-20261002/-4_-6/-170_-262.tif": "aaa1c47b223176c4878ba032aed78e98d2205a3053ce646baacbfde2fdc21742",
+     "okayama/h30-dem/2025-20261002/-4_-6/-170_-263.tif": "353f268598930e37d926db925ad6154ca9c2082e6490823a3424eb0b3fe1208d",
+     "okayama/h30-dem/2025-20261002/-4_-6/-171_-261.tif": "eb51f39af0c930b169178ccb02ffe3208f12014826d7084d2a9ec41716b1aa1e",
+     "okayama/h30-dem/2025-20261002/-4_-6/-171_-262.tif": "6a6175a0f800a004a7a1c476a6d19d8e25da5e281530a83c5a4a42dbecf3fc90",
+     "okayama/h30-dem/2025-20261002/-4_-6/-171_-263.tif": "ba18018d8b81d0565a3296ab378352b5dd9879abba8dd3346ffe5a17cf23d72e",
+     "okayama/h30-dem/2025-20261002/-4_-6/-172_-261.tif": "a12ab7103544b7c970152afa8b907110e71990bd5f9fd7163eb7bb3e35e4c41b",
+     "okayama/h30-dem/2025-20261002/-4_-6/-172_-262.tif": "47744c046d7f9e4fe8c47fa1739d6b40eb77d01980f689d60f6faf103adf2efe",
+     "okayama/h30-dem/2025-20261002/-4_-6/-172_-263.tif": "e99988f331c44ca721aff365f542e94823f8fc0121afaa89f7968d73e5a43305",
+     "okayama/h30-dem/2025-20261002/-4_-6/-173_-261.tif": "722a892700104a0e99884b9585e18557a8940ef20cf68f782992a4bab5e70f57",
+     "okayama/h30-dem/2025-20261002/-4_-6/-173_-262.tif": "287dcbf232b713102f231d2f2b8bc19a36d1d823496f177dd564786d847c491a",
+     "okayama/h30-dem/2025-20261002/-4_-6/-173_-263.tif": "60dca202dc3230672819d4feff7d91124f8b7418f5b30da24e067ee45889b037"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, July 2018 rains, Okayama (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "okayama",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R104": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "75c529c64e4b56f7ee74f291ccddc97cba13ba5b029256a49fbecf7faef42800",
+   "type": "circle"
+  },
+  "coastline": {
+   "edition": "2026-10-23"
+  },
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N37E136.tif": "ee87c801bfcce41408103a07e3a4f7fb1b478fb09d66d55a609c356e1f963b99"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "ishikawa/r6-dem/2025-20261001": {
+    "files": {
+     "ishikawa/r6-dem/2025-20261001/-2_6/-67_301.tif": "6beb01ba4ab5c135fb8f71b905e941e208dc97dc5ae45d399e73cb46e1fec7b1",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-67_302.tif": "cc25d54b0d4fc477ec15743559e9c11309297e06b990f85ecd610c2228122118",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-67_303.tif": "528599bf45245749f6093493c842c098e65bac4499613b2f57ba162c45a616ce",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-67_304.tif": "6d768fe8ef4f0bae8e56742ef30333324e08eed739282bc3b7613ab82b8e0fc3",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-68_301.tif": "f4bc29cf3145b43d3b67fbca68f66f5068f46b25bbb4d8be9779a92c3a0246b5",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-68_302.tif": "e784cf24b254abf1ff7fd73308d464d5ab713ed1dfe150d8cb3a1de7d013c4f8",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-68_303.tif": "fffff1d42c173f531f40d54981ecd9647d60db92ca44548511928d7c296ca5ca",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-68_304.tif": "8b1ab04ffd21ee0d345d4a5df194ad1ee0d78245e2ec883abee9d17238b42c1c",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-69_301.tif": "ed6f1cbda9983aaafd122eed28c02aafd664343916719c39b3fb75aba2a79295",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-69_302.tif": "60689c731a7786eb6d4ae611b822eb36e7a065f61c7eafdcbffeb64b6b20059b",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-69_303.tif": "9b23a1cfd9ade80ae6c518a9cc43e3f61e097741cd03ff1bf1af0417e9fb8162",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-69_304.tif": "39e1cb70879a27b89e8307863744cbb9a013c42f4c4989a3ee02d39882d3b05c",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-70_301.tif": "41ae3a5173ed84f381e17b2167493ae2a7c77127c6f0106dd48e6d545530cfdd",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-70_302.tif": "ce72b8e5d4cc34edfd927b493f92d792766f713c3149518e6fea8f9fc1e1c962",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-70_303.tif": "4cfeb04f6afb46766b78a74f805b9f6d33b5ab3320f8f2b85ee6cf3a9267aaa9",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-70_304.tif": "937e0656f78f25d1dff01344e54f50e411d8d666f6ce142730f8de0c1d8571d5"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Noto earthquake 2024, Ishikawa (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "ishikawa",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
  "R105": {
   "access_skipped": null,
   "area": {
