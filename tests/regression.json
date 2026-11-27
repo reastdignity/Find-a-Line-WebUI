@@ -2750,5 +2750,34 @@
     },
     "notes": "added 2026-11-27: --source auto picks miyagi (JP-04); the centre on the steep pixels of the cached sheets (4 763 over 70 degrees within 700 m of the research point, their centroid 462 m W, 58 m S of it); the rows flagged -9999 keep the heights the provider interpolated (the user's decision of 2026-11-27; with them as no data 98 lines in 12 spots: 17 lines anchored on a block of 464 such cells across the seam of 10QD3311 and 10QD3312); the first search there asked gic-miyagi 6 times for 33.5 MB",
     "seconds": 43.0
+  },
+  "R99": {
+    "place": "Gozaisho, the Fujiuchi wall (Komono, JP-24): the Suzuka range's granite walls, the Forestry Agency's DEM 0.5 m of the Kitaise forest planning area (local bodies' lidar surveys of 2013-2023, processed by the Agency), read in blocks of 500 m from the quarter file 06NE4 in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS VI",
+    "args": "--lat 35.0217 --lon 136.4281 --radius 400 --min-length 20 --max-length 100",
+    "sets": [
+      "sources",
+      "jp"
+    ],
+    "expected": {
+      "anchors": 262043,
+      "open": 3583,
+      "checked": 2395,
+      "lines": 541,
+      "spots": 25,
+      "csv_sha256": "01f530f6bd4810b09b736f1f2f2e569298d9578235f4bd9ff86be51bf7cf31f5",
+      "length_km": 35.061,
+      "clearance_min": 0.0,
+      "clearance_mean": 0.826,
+      "clearance_max": 7.19,
+      "over_trees": 0,
+      "coverage": 100.0,
+      "empty_tiles": 0,
+      "source": "Mie (Forestry Agency lidar 0.5 m)",
+      "filled_km2": 0.11,
+      "filled_from": "FABDEM + Copernicus DEM",
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-11-27: --source auto picks mie (JP-24); the centre the research point on the Fujiuchi wall (the anchors' median slope 79 degrees in the cached blocks, none within 2 m of no data); the Shiga side of the ridge to the west has no data (filled from FABDEM); the first search there read 16 blocks of 06NE4 (16 file reads through GDAL: 81 distinct tiles, 37.1 MB by the file's header), a second one nothing",
+    "seconds": 2.6
   }
 }
