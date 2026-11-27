@@ -143,6 +143,46 @@ gone.fire("unload");
 threw = false;
 try { gone.fire("moveend"); } catch (e) { threw = true; }
 out.afterUnload = [threw, stored[m.VIEW_KEY] ?? null];
+// each guard alone: a map that still answers after its unload keeps nothing (`gone`); a getCenter that throws with no
+// unload throws nothing out of the handler (the try)
+const answering = fakeMap(20, 20, 5);
+m.keepView(answering);
+answering.fire("movestart");
+answering.fire("unload");
+answering.fire("moveend");
+out.answeringAfterUnload = stored[m.VIEW_KEY] ?? null;
+const broken = fakeMap(30, 30, 5);
+broken.getCenter = () => { throw new TypeError("no panes"); };
+m.keepView(broken);
+broken.fire("movestart");
+threw = false;
+try { broken.fire("moveend"); } catch (e) { threw = true; }
+out.throwingCentre = [threw, stored[m.VIEW_KEY] ?? null];
+// a moveend while the move still runs (a resize inside an animated pan) neither writes nor ends it: the move's own end
+// (its animation over) is kept
+const panning = fakeMap(40, 40, 7);
+m.keepView(panning);
+panning.fire("movestart");
+panning._panAnim = {_inProgress: true};
+panning.fire("moveend");
+out.midPan = stored[m.VIEW_KEY] ?? null;
+panning._panAnim._inProgress = false;
+panning.getCenter = () => ({lat: 41, lng: 42});
+panning.fire("moveend");
+out.panEnd = m.parseKept(stored[m.VIEW_KEY]);
+delete stored[m.VIEW_KEY];
+const zooming = fakeMap(45, 45, 8);
+m.keepView(zooming);
+zooming.fire("movestart");
+zooming._animatingZoom = true;
+zooming.fire("moveend");
+zooming.dragging = {moving: () => true};
+zooming._animatingZoom = false;
+zooming.fire("moveend");
+out.midZoomOrDrag = stored[m.VIEW_KEY] ?? null;
+zooming.dragging = {moving: () => false};
+zooming.fire("moveend");
+out.dragEnd = m.parseKept(stored[m.VIEW_KEY]);
 console.log(JSON.stringify(out));""")
     assert found["empty"] == {"center": [40.71, -74.01], "zoom": 6}
     assert found["kept"] == {"center": [47.1, 11.2], "zoom": 9}
@@ -157,6 +197,10 @@ console.log(JSON.stringify(out));""")
     assert found["settle"] is None and found["again"] is None  # only a move (movestart, then moveend) is kept
     assert found["blockedWrite"] is False
     assert found["afterUnload"] == [False, None]  # never after the map's unload (a late, debounced moveend)
+    assert found["answeringAfterUnload"] is None  # `gone` alone: a map that still answers keeps nothing after unload
+    assert found["throwingCentre"] == [False, None]  # the try alone: a throwing getCenter throws nothing out
+    assert found["midPan"] is None and found["panEnd"] == {"center": [41, 42], "zoom": 7}  # the pan's own end kept
+    assert found["midZoomOrDrag"] is None and found["dragEnd"] == {"center": [45, 45], "zoom": 8}
 
 
 @node
@@ -367,6 +411,33 @@ def test_resize_then_leaving_the_map_throws_nothing(site):
         ctx.close()
     assert errors == [], errors
     assert kept == moved, (moved, kept)
+
+
+@browser_test
+def test_resize_inside_an_animated_pan_keeps_its_end(site):
+    """A resize inside an animated pan (the ResizeObserver's invalidateSize: a moveend with no movestart, while the pan
+    runs) neither writes nor ends the move: the kept view is the pan's own end, the map's final centre."""
+    ctx = _context(site)
+    try:
+        page = _open(ctx, site, "#new")
+        page.wait_for_function(SIZED, timeout=WAIT)
+        _move(page, 47.05, 11.35, 9)
+        during = page.evaluate("""async () => { const m = window.FINDALINE_PLACE.map, c = m.getContainer();
+            m.panBy([300, 0]);  // an animated pan (a same-zoom fit, an arrow key, a drag's inertia)
+            await new Promise((done) => m._panAnim.once('step', done));  // its first frame: the pan runs
+            const running = !!m._panAnim._inProgress;
+            c.style.borderRight = '2px solid transparent';  // the map 2 px narrower in the pan's middle
+            m.invalidateSize();  // as the ResizeObserver
+            return running; }""")
+        page.wait_for_function("() => !window.FINDALINE_PLACE.map._panAnim._inProgress", timeout=WAIT)
+        page.evaluate(FRAMES)
+        final, kept, errors = page.evaluate(VIEW), json.loads(page.evaluate(KEPT)), page.errors
+    finally:
+        ctx.close()
+    assert during, "the resize did not land inside the pan"
+    assert abs(final[1] - 11.35) > 0.01, final  # the pan moved the map
+    assert [kept["lat"], kept["lon"], kept["zoom"]] == final, (kept, final)
+    assert errors == [], errors
 
 
 @browser_test

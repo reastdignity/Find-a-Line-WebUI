@@ -77,18 +77,28 @@ export function firstView(): View {
   return startView(keptView(), browserZone());
 }
 
+/** A move of Leaflet 1.9.4 still running: its pan animation, its zoom animation, a drag under the pointer. Each flag is
+ *  cleared before that move's own `moveend` (PosAnimation `_complete`, `_onZoomTransitionEnd`, Draggable
+ *  `finishDrag`); a drag's inertia is a pan animation. */
+export function stillMoving(map: object): boolean {
+  const m = map as {_panAnim?: {_inProgress?: boolean}; _animatingZoom?: boolean; dragging?: {moving?: () => boolean}};
+  return !!(m._panAnim?._inProgress || m._animatingZoom || m.dragging?.moving?.());
+}
+
 /** Keeps the map's view at the end of every move (a user's and a programmatic one: an edit's fit, the layer's
  *  country), written at once: no timer that a reload would lose. Only a `moveend` after a `movestart` is a move:
  *  invalidateSize's pan (the map's size settling) fires none, so a settle keeps nothing (it would creep a pixel per
- *  load where the size changes by an odd number), and nothing after the map's `unload` (Leaflet's debounced moveend
- *  of a resize comes after remove(), on a map whose panes are gone). */
+ *  load where the size changes by an odd number). A `moveend` while a move still runs (a resize inside an animated
+ *  pan, a zoom's animation or a drag: `stillMoving`) neither writes nor ends the move, so the move's own end is kept.
+ *  Nothing after the map's `unload` (Leaflet's debounced moveend of a resize comes after remove()), and a `getCenter`
+ *  that throws (a map whose panes are gone) throws nothing out of the handler. */
 export function keepView(map: Pick<L.Map, "on" | "getCenter" | "getZoom">) {
   let moving = false;
   let gone = false;
   map.on("movestart", () => { moving = true; });
   map.on("unload", () => { gone = true; });
   map.on("moveend", () => {
-    if (!moving || gone) return;
+    if (!moving || gone || stillMoving(map)) return;
     moving = false;
     try {
       const c = map.getCenter();
