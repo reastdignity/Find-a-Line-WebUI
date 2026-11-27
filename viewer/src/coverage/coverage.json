@@ -969,6 +969,23 @@
    "survey": "2022–2023",
    "trees": "no"
   },
+  "jp-14": {
+   "added": "2026-11-27",
+   "level": 1,
+   "notes": [
+    {
+     "code": "no_trees"
+    }
+   ],
+   "partial": true,
+   "provider": "Kanagawa Prefecture",
+   "res": [
+    1
+   ],
+   "source": "kanagawa",
+   "survey": "2019–2024",
+   "trees": "no"
+  },
   "jp-19": {
    "added": "2026-11-26",
    "level": 1,
@@ -1478,6 +1495,7 @@
   ],
   "jp": [
    "jp-13",
+   "jp-14",
    "jp-19",
    "jp-22"
   ],
