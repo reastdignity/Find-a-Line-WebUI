@@ -9,8 +9,8 @@
 // layers' button at the top right (its box closed until it is pressed; a press on the map closes it) and "Data
 // coverage" as a row of that box. Their look is the result view's (result/view/mapbar.css, one set of rules).
 // The first view (startView.ts, the user's picks of 2026-11-26): the view this browser kept last, else the main city of
-// the browser's time zone at zoom 6, else the whole world at zoom 2. Every place map keeps its view on every `moveend`
-// (the new search, Edit & run again, Search a cell, the OSM page, the highline layer), a programmatic move too (an
+// the browser's time zone at zoom 6, else the whole world at zoom 2. Every place map keeps its view at the end of every
+// move (the new search, Edit & run again, Search a cell, the OSM page, the highline layer), a programmatic move too (an
 // edit's fit, the layer fitting its country); the layer then sets its own first view in its effect, as before. At a
 // low zoom the world repeats: a click on a copy gives a longitude beyond ±180, so the point's click takes it wrapped
 // (startView.ts `wrapLon`), a drag onto a copy jumps back to the main one (`worldCopyJump`), and `viewBox` gives a box

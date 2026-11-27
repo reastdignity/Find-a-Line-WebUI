@@ -1,6 +1,6 @@
 // The place map's first view (PlaceMap; the user's picks D3, D4, D8-D11 of 2026-11-26): the view this browser kept
-// last (localStorage `findaline.map.view`, written by every place map on every `moveend`), else the main city of the
-// browser's IANA time zone at zoom 6 (zonePlaces.json: generated from tzdata by tools/zone_places.py, bundled; no
+// last (localStorage `findaline.map.view`, written by every place map at the end of every move), else the main city of
+// the browser's IANA time zone at zoom 6 (zonePlaces.json: generated from tzdata by tools/zone_places.py, bundled; no
 // request), else the whole world at zoom 2, centred as the coverage map. Only this module reads and writes the key;
 // tests and tools pin it to Żabi Koń through tools/start_view.py. With storage blocked the map opens at the zone or
 // the world and nothing is kept. Pure functions beside the two that touch the browser: Node tests bundle it

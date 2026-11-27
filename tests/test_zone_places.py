@@ -12,6 +12,17 @@ sys.path.insert(0, os.path.join(REPO, "tools"))
 import zone_places  # noqa: E402
 
 
+def test_tool_needs_the_standard_library_only():
+    """tools/zone_places.py imports the standard library only, its `__main__` block too (tzdata is read as a package's
+    files, never imported): it runs before `uv sync --group ...` and without the project's modules."""
+    import ast
+    with open(os.path.join(REPO, "tools", "zone_places.py"), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    imported = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    imported |= {node.module.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+    assert imported and imported <= set(sys.stdlib_module_names), sorted(imported - set(sys.stdlib_module_names))
+
+
 def test_committed_table_is_tzdata():
     """zonePlaces.json is a fresh table of the installed tzdata, in its one byte form (LF, sorted)."""
     with open(zone_places.OUT, "rb") as f:
