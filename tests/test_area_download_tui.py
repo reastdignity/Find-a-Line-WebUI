@@ -121,7 +121,7 @@ def test_the_whole_list_by_continent_and_country(settings):
             "group-oceania-australia": "Australia (3)", "group-south-america": "South America (3)",
             "group-asia": "Asia (5)", "group-asia-japan": "Japan (3)", "group-africa": "Africa (2)",
             "group-africa-france": "France (2)"}
-        assert len(app.area_rows()) == 147   # 84 areas of the map, 50 states, 13 provinces and territories
+        assert len(app.area_rows()) == 148   # 85 areas of the map, 50 states, 13 provinces and territories
         assert [row.row.name for row in _group(app, "North America", "France").query(tui.AreaRow)] == [
             "france-guadeloupe", "france-martinique", "saint-barthelemy", "saint-martin-france",
             "saint-pierre-and-miquelon"]
