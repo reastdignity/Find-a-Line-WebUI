@@ -76,7 +76,8 @@ def _spain(canary: bool) -> Source:
              "beyond the data's edge around Ceuta and Melilla and along the borders (filled from France's data or "
              "the 30 m models)."),
         coverage=Coverage(provider="IGN España", added="2026-10-23", areas=("es-cn",) if canary else (),
-                          survey="pnoa", min_length=30))
+                          survey="pnoa", min_length=30),
+        fallback_surface_with_terrain=not canary)
 
 
 SOURCES: List[Source] = [
