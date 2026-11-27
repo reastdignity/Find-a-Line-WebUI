@@ -192,6 +192,133 @@ class Usgs1mBlocks(TnmBlocks):
         return usgs_1m_item(product)
 
 
+class OprIndex(CachedIndex):
+    """The cached answers of the TNM index for USGS's OPR DEMs, each item made readable when an answer is read
+    (sources/layers/oprsurveys.py): its survey found in WESM by sourcedem_link (the table fetched when none is
+    cached), the survey's record made when it has none (its height unit measured), and the item kept only when the
+    survey is read (lidar, its unit decided, its sampled pixel 1 m or finer), with the survey's year and collect_end
+    (the rank in a block: year, collect_end, name) and the token of its block key (versions.block_key: the survey's
+    height factor and the name and version of the method its pixel takes onto blocks of the item's CRS). The cached
+    answer stays what the index said (an item without year or token), so a survey's new record or a changed method
+    gives its blocks another key, and nothing else. What is read for a file is kept by URL in `rules` for the reader
+    (windows.Windows(opr=)): its factor, its method and its survey. A survey left out is named once per run. Every
+    reader of the files goes through answers(): ComposedBlocks.query, update_tile and has_data_near."""
+
+    # The 1/3 arc-second DEM's layer against which a survey's unit is told (a DegreeBlocks: its url of a 1° tile);
+    # None: the catalogue's (sources/catalogue/usa.py USGS_13)
+    reference = None
+    wesm = True  # reads USGS's table of surveys: renewed by sources/renewal.py and checked by `cache update` (update.py)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.rules: Dict[str, tuple] = {}
+
+    def reference_layer(self):
+        if self.reference is not None:
+            return self.reference
+        from ..catalogue.usa import USGS_13
+        return USGS_13
+
+    def answers(self, cache_dir: str, lat: float, lon: float, update: Optional[str] = None) -> List[Dict]:
+        from . import oprsurveys  # imported here: the web process never reads WESM nor measures a survey
+        items = super().answers(cache_dir, lat, lon, update)
+        if not items:
+            return items
+        oprsurveys.ensure_wesm(cache_dir, self.top)
+        return opr_items(self, cache_dir, items, oprsurveys.table(cache_dir, self.top))
+
+    def rule_of(self, url: str) -> Optional[tuple]:
+        """(factor, method, survey) of a file the answers read, or None (windows.Windows(opr=))."""
+        return self.rules.get(url)
+
+
+def opr_items(index: OprIndex, cache_dir: str, items: List[Dict], wesm) -> List[Dict]:
+    """The readable items of an answer (OprIndex), each a copy with its survey's year, collect_end ("published"),
+    "survey" and "opr" (the key's token); their rules noted in index.rules."""
+    from . import oprsurveys as ops
+    from ..readers.windows import OPR_METHODS
+    by_survey: Dict[str, List[Dict]] = {}
+    rows = {}
+    for item in items:
+        row = wesm.survey_of(item["url"])
+        if row is None:
+            ops.name_once(f"opr-row:{item['url']}", f"{index.description}: {item['name']} left out: no survey of "
+                                                    f"USGS's table (WESM) holds it")
+            continue
+        by_survey.setdefault(row["workunit"], []).append(item)
+        rows[row["workunit"]] = row
+    reference = ops.reference_url(index.reference_layer())
+    out = []
+    for workunit, survey_items in by_survey.items():
+        try:
+            record = ops.survey_record(cache_dir, rows[workunit], [i["url"] for i in survey_items], reference,
+                                       index.top)
+        except Exception as e:  # noqa: BLE001 (this survey's fault: the answer's other surveys are still read)
+            ops.name_once(f"opr-fail:{workunit}", f"{index.description}: survey {workunit} left out this time: its "
+                                                  f"record could not be made ({cache.clean_error(e)[:200]})")
+            continue
+        if not ops.readable(record):
+            ops.name_once(f"opr-out:{workunit}", f"{index.description}: survey {workunit} left out: "
+                                                 f"{record.get('reason') or 'not read'}")
+            continue
+        for item in survey_items:
+            method = ops.method_for(record, item["crs"])
+            if method is None:
+                continue
+            token = f"x{record['factor']:.10g}:{method}{OPR_METHODS[method]}"
+            index.rules[item["url"]] = (record["factor"], method, workunit)
+            out.append(dict(item, year=record["year"], published=record["collect_end"], survey=workunit, opr=token))
+    return out
+
+
+class OprBlocks(TnmBlocks):
+    """USGS's OPR DEMs (the dataset "Original Product Resolution (OPR) Digital Elevation Model (DEM)" of The
+    National Map): each lidar survey's raster as delivered, in its own CRS (State Plane in feet, UTM, Albers), pixels
+    of 0.25 to 3 m, tiles or one or two mosaic files of up to 29.6 GB. Cached once as 1 km blocks of 1 m in the NAD83
+    UTM zone under the centre of each file's TNM box (the same squares as the 1 m DEM's blocks of that zone):
+    <folder>/<epsg>/<i // 10>_<j // 10>/<year>_<i>_<j>_<key>.tif. A block's files are those whose box (projected into
+    the zone, rounded outward) meets the square grown by OPR_REACH_M, so a tile ending just outside the block still
+    gives the kernel its pixels; they rank newest survey first (year, collect_end, name). Each file is brought onto
+    the block by its own header's pixel (windows.Windows(opr=): copied on the block's pixels, averaged below 0.75 m,
+    cubic from 0.75 to 1.001 m, skipped above), its heights times its survey's factor (OprIndex: the unit measured
+    per survey; a survey whose unit is undecided, or coarser than 1.001 m, or not lidar, gives no item and is named).
+    IfSAR products are left out. Its answers are cached under <top>/sheet-index/<prefix>/ like the 1 m DEM's, asked
+    again by `cache update` after the sheet index's 180 days (no update_ttl_days); the renewal of a download row or a
+    country run never reaches it in B-1 (no source with countries or a download row holds it: `usa_opr` has
+    neither)."""
+    index_class = OprIndex
+
+    def __init__(self, description: str, dataset: str, prefix: str, folder: str, native_res: float,
+                 block_m: float, bytes_per_tile: float, api: str = TNM_API):
+        super().__init__(description, dataset, prefix, folder, native_res, block_m, bytes_per_tile, api)
+        from ..readers.windows import OPR_REACH_M
+        self.index.versions.reach = OPR_REACH_M
+        self.reader = Windows(description, opr=self.index.rule_of)
+
+    def _item(self, product: Dict) -> Optional[Dict]:
+        """A product as cached ({name, url, crs, extent, year, published}): its zone the NAD83 / UTM zone (1-23,
+        north) under its box's centre, its extent the box projected into it and rounded outward; year: the year its
+        folders name, else 0, published: TNM's date (OprIndex puts the survey's in their place when it reads them).
+        None for anything else than a .tif, IfSAR, and a box outside the zones of NAD83 / UTM (Guam, American
+        Samoa, the Aleutians west of 180°)."""
+        url, box = product.get("downloadURL") or "", product.get("boundingBox")
+        name = url.rsplit("/", 1)[-1]
+        if not name.lower().endswith(".tif") or not box or "ifsar" in url.lower():
+            return None
+        lon, lat = (box["minX"] + box["maxX"]) / 2, (box["minY"] + box["maxY"]) / 2
+        zone = int((lon + 180) // 6) + 1
+        if not 1 <= zone <= 23 or not 0 < lat < 84:
+            return None
+        crs = f"EPSG:{26900 + zone}"
+        left, bottom, right, top = transform_bounds("EPSG:4326", crs, box["minX"], box["minY"], box["maxX"],
+                                                    box["maxY"], densify_pts=21)
+        # Whole metres, outwards: PROJ's last digits differ between platforms (their libm), the cached index must not
+        extent = [math.floor(left), math.floor(bottom), math.ceil(right), math.ceil(top)]
+        published = product.get("publicationDate") or ""
+        return {"name": name[:-4], "url": url, "crs": crs, "extent": extent, "year": folder_year(url) or 0,
+                "published": published}
+
+
 class IfsarBlocks(TnmBlocks):
     """Alaska's 5 m IfSAR DTM: cells of varying extent in Alaska Albers (EPSG:3338), on whole
     5 m pixels. Their extent is the box of the API projected (a little too large: a file

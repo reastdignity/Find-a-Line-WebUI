@@ -1,0 +1,678 @@
+"""What the OPR layer (tnm.OprBlocks) knows of each lidar survey: USGS's table of surveys (WESM) as a cached listing,
+and a record per survey with its year and its height unit, measured (the user's plan-v2: "undecided files are skipped
+and named").
+
+USGS's OPR DEMs are each survey's raster as it was delivered: its own CRS (State Plane in feet, UTM, Albers), pixels
+of 0.25 to 3 m, heights in metres or in feet. The table's height unit is unreliable (gate 0: of the surveys it calls
+"feet", the mosaics measured metres in 18 of 19), TNM dates every OPR product 1899-12-30, and a file's survey is
+found only by WESM's `sourcedem_link` (a prefix of the file's URL; the work unit's folder fails for 13.5 % of files).
+
+**WESM** (wesm_path: `<cache>/usa/sheet-index/wesm/WESM.csv`, about 2.3 MB, with its row in usa/index.sqlite) is
+fetched through the app's HTTP path (servicecounts, a slot of its host, the User-Agent; a cached table is asked again
+with its ETag, 304: nothing comes) and written atomically. A search fetches it only when none is cached
+(ensure_wesm); a download pass (sources/renewal.py) and `cache update usa` (update.py) make it again when it is older
+than WESM_MAX_AGE_DAYS (28, as the bucket's list of the 1 m files: renew_wesm), by the same rules as that list: one
+process at a time (a lock file), a fetch that fails or is refused (no table, columns missing, fewer rows than the
+cached table by more than WESM_MAX_DROP unless a fetch a day later agrees: wesm_refused.json) keeps the table there
+was, writes wesm_failed.json and is not tried again within WESM_FAILED_RETRY_DAYS.
+
+**A survey's record** (record_path: `<cache>/usa/sheet-index/opr-surveys/<work unit>.json`) is made when an index
+answer naming the survey is first read and no record exists, made again when its WESM row's collect_end,
+sourcedem_link, categories or method changed (fingerprint) or the unit rule's name changed (RULE). It holds the year
+(collect_end's), the height unit and factor or "undecided", the pixel of the sampled files in metres (their pixel
+in the CRS's unit times that unit in metres), their horizontal CRS and whether they lie on whole metres, when it was
+made and from which files and windows. The unit's rule (unit_of; gate B-1a's replay: local/ notes of 2026-11-27 and
+docs/usa-data.md, "OPR read by the app"): up to UNIT_WINDOWS windows of WINDOW_M on the survey's files of the answer
+spread by name, each at the highest ground of its file by the file's own heights (its smallest overview), the first
+window that decides wins: the file's heights read as metres, as feet and as US survey feet against the 1/3
+arc-second DEM bilinearly on the window's pixels (medians of the differences); decided when the wrong reading is off
+by more than DECIDE_M and more than DECIDE_RATIO times the right one (plan-v2's rule), else the next window. A
+survey is read (readable) only when its unit is decided, its sampled pixel is at most MAX_PIXEL_M, it is lidar
+(WESM's p_method; IfSAR never) and its files have a projected CRS; else its record says why, its files give no item
+and a run names it once ("survey X left out: ...").
+
+The web process never imports this module (tnm.OprIndex imports it when an answer is read)."""
+
+import contextlib
+import csv
+import io
+import json
+import math
+import os
+import re
+import threading
+from datetime import datetime, timezone
+from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+
+import numpy as np
+import rasterio as rio
+import requests
+from filelock import FileLock, Timeout
+from rasterio.warp import Resampling, reproject, transform_bounds
+from rasterio.windows import Window
+
+import cache
+import servicecounts
+
+from .. import net
+from ..indexes.cached import IndexUnavailable
+from ..indexes.tilings import degree_tile_name
+from ..layer import _clean
+from ..readers.windows import OPR_FINER, OPR_MAX_PIXEL_M, _horizontal, _same_crs
+
+TOP = "usa"
+WESM_URL = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/metadata/WESM.csv"
+# The columns the layer reads (the table has 28: docs/usa-data.md, "WESM")
+WESM_COLUMNS = ("workunit", "project", "collect_end", "p_method", "dem_gsd_meters", "vert_crs", "sourcedem_link",
+                "sourcedem_category", "onemeter_category")
+WESM_MAX_AGE_DAYS = cache.TTL_DAYS["usgs-1m-index"]  # 28: renewed with the bucket's list of the 1 m files
+WESM_FAILED_RETRY_DAYS = 1.0
+WESM_MAX_DROP = 0.02      # a table with fewer rows than the cached one by more than this share is refused ...
+WESM_REFUSED_DAYS = 1.0   # ... unless a fetch at least this many days later agrees with the refused count
+WESM_LOCK_WAIT_S = 120
+
+# The survey's record
+RULE = "highest-5"  # the unit rule's name: a record made by another rule is made again
+UNIT_WINDOWS = 5    # windows at most
+WINDOW_M = 200      # the side of a window
+DECIDE_M = 3.0      # the wrong reading off by more than this ...
+DECIDE_RATIO = 5.0  # ... and more than this many times the right one
+MIN_VALID = 0.3     # a window with fewer valid pixels in both rasters gives no verdict
+MAX_PIXEL_M = OPR_MAX_PIXEL_M  # the user's D4, "1 m or finer"; a pixel written as 3.2809 ft is 1.00002 m
+FOOT, US_FOOT = 0.3048, 1200 / 3937
+FINGERPRINT = ("collect_end", "sourcedem_link", "sourcedem_category", "onemeter_category", "p_method")
+
+
+# WESM
+
+def wesm_path(cache_dir: str, top: str = TOP) -> str:
+    return os.path.join(cache_dir, top, "sheet-index", "wesm", "WESM.csv")
+
+
+def _beside(cache_dir: str, name: str, top: str = TOP) -> str:
+    return os.path.join(os.path.dirname(wesm_path(cache_dir, top)), name)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _write_json(path: str, data: Dict):
+    tmp = net._part(path)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except OSError as e:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        print(f"{path} could not be written: {e}")
+
+
+def _read_json(path: str) -> Optional[Dict]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def parse_wesm(text: str) -> List[Dict[str, str]]:
+    """The table's rows; IndexUnavailable for a text that is no such table (columns missing, no rows)."""
+    reader = csv.DictReader(io.StringIO(text.lstrip("﻿")))
+    missing = [c for c in WESM_COLUMNS if c not in (reader.fieldnames or [])]
+    if missing:
+        raise IndexUnavailable(f"WESM: not the table of surveys (no column {', '.join(missing)})")
+    rows = [row for row in reader if row.get("workunit")]
+    if not rows:
+        raise IndexUnavailable("WESM: a table without rows")
+    return rows
+
+
+def _cached_rows(cache_dir: str, top: str = TOP) -> Optional[int]:
+    try:
+        return len(table(cache_dir, top).rows)
+    except (OSError, IndexUnavailable):
+        return None
+
+
+def _refused_again(cache_dir: str, count: int, top: str = TOP) -> bool:
+    """A table the row guard refuses: True when a refused fetch at least WESM_REFUSED_DAYS before counted as many rows
+    (within WESM_MAX_DROP: the table did shrink), else False after recording this count (a record that agrees keeps
+    its time)."""
+    path = _beside(cache_dir, "wesm_refused.json", top)
+    record = _read_json(path)
+    try:
+        at = datetime.fromisoformat(record["at"]) if record else None
+        agrees = record is not None and abs(count - int(record["rows"])) <= WESM_MAX_DROP * int(record["rows"])
+    except (KeyError, TypeError, ValueError):
+        at, agrees = None, False
+    if agrees and at is not None and at.tzinfo is not None:
+        return (_utc_now() - at).total_seconds() >= WESM_REFUSED_DAYS * 86400
+    _write_json(path, {"rows": count, "at": _utc_now().isoformat(timespec="seconds")})
+    return False
+
+
+def fetch_wesm(cache_dir: str, top: str = TOP, url: Optional[str] = None) -> str:
+    """Fetch the table into the cache: "made" (written) or "same" (the server's 304 for the cached table's ETag: only
+    its check time changes). Asked again net.RETRIES times while it fails (backoff); IndexUnavailable when it
+    cannot be had or is refused (parse_wesm; fewer rows than the cached table by more than WESM_MAX_DROP: _refused_again),
+    the cached table kept."""
+    url = url or WESM_URL
+    path = wesm_path(cache_dir, top)
+    row = cache.info(cache_dir, path) if os.path.exists(path) else None
+    headers = dict(cache.http_headers())
+    if row and row.get("etag"):
+        headers["If-None-Match"] = row["etag"]
+    response, error = None, None
+    for attempt in range(net.RETRIES):
+        try:
+            with net.host_slot(cache_dir, url):
+                net.rate_turn(url)
+                response = servicecounts.get(url, headers=headers, timeout=120)
+            if response.status_code in (200, 304):
+                break
+            error = f"HTTP {response.status_code}"
+        except requests.RequestException as e:
+            error = cache.clean_error(e)
+        response = None
+        if attempt < net.RETRIES - 1:
+            net._sleep(attempt)
+    if response is None:
+        raise IndexUnavailable(f"WESM could not be fetched ({error})")
+    if response.status_code == 304:
+        cache.record(cache_dir, path, url=url, etag=row.get("etag"), last_modified=row.get("last_modified"))
+        return "same"
+    rows = parse_wesm(response.content.decode("utf-8-sig", "replace"))
+    before = _cached_rows(cache_dir, top)
+    if before and len(rows) < (1 - WESM_MAX_DROP) * before and not _refused_again(cache_dir, len(rows), top):
+        raise IndexUnavailable(f"WESM has {len(rows)} rows, the cached table {before}: refused (a fetch at least a day "
+                               f"later that agrees is taken)")
+    tmp = net._part(path)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(tmp, "wb") as f:
+            f.write(response.content)
+        os.replace(tmp, path)
+    except OSError as e:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise IndexUnavailable(f"WESM could not be written ({path}): {e}") from e
+    cache.record(cache_dir, path, url=url, etag=response.headers.get("ETag"),
+                 last_modified=response.headers.get("Last-Modified"))
+    with contextlib.suppress(OSError):
+        os.remove(_beside(cache_dir, "wesm_refused.json", top))
+    return "made"
+
+
+def wesm_age_days(cache_dir: str, top: str = TOP) -> float:
+    """Days since the cached table was fetched or checked (its row); infinite without one."""
+    path = wesm_path(cache_dir, top)
+    row = cache.info(cache_dir, path) if os.path.exists(path) else None
+    return cache.age_days(row["checked_at"]) if row else float("inf")
+
+
+def _failed_recently(cache_dir: str, top: str = TOP) -> Optional[Dict]:
+    record = _read_json(_beside(cache_dir, "wesm_failed.json", top))
+    try:
+        at = datetime.fromisoformat(record["at"]) if record else None
+    except (KeyError, TypeError, ValueError):
+        return None
+    if at is None or at.tzinfo is None:
+        return None
+    if 0 <= (_utc_now() - at).total_seconds() < WESM_FAILED_RETRY_DAYS * 86400:
+        return {"at": at, "error": str(record.get("error", ""))}
+    return None
+
+
+def _lock(cache_dir: str, top: str = TOP) -> FileLock:
+    return FileLock(f"{net._locks(cache_dir, 'renewal')}/{top}-wesm.lock")
+
+
+def renew_wesm(cache_dir: str, say: Callable[[str], None] = print, force: bool = False, top: str = TOP) -> str:
+    """The table made again when it is older than WESM_MAX_AGE_DAYS (force: whatever its age; a failure less than a
+    day old still waits): "made", "same" (the server's 304), "kept" (fresh enough, made by another process, a recent
+    failure) or "failed" (the line said why; the cached table stays). Never raises for a failed fetch."""
+    age = wesm_age_days(cache_dir, top)
+    if age <= WESM_MAX_AGE_DAYS and not force:
+        return "kept"
+    failed = _failed_recently(cache_dir, top)
+    if failed is not None:
+        say(f"USGS's table of surveys (WESM) is not fetched again before a day has passed since its last try failed "
+            f"({failed['at']:%Y-%m-%d %H:%M} UTC: {failed['error'][:200]})")
+        return "kept"
+    try:
+        with _lock(cache_dir, top).acquire(timeout=WESM_LOCK_WAIT_S):
+            if wesm_age_days(cache_dir, top) < age and not force:
+                return "kept"  # another process fetched it meanwhile
+            try:
+                done = fetch_wesm(cache_dir, top)
+            except Exception as e:  # noqa: BLE001 (any failure: the table there was stays)
+                _write_json(_beside(cache_dir, "wesm_failed.json", top),
+                            {"at": _utc_now().isoformat(timespec="seconds"), "error": cache.clean_error(e)[:500]})
+                say(f"USGS's table of surveys (WESM) could not be fetched ({cache.clean_error(e)[:300]}): the table "
+                    f"there is is used; tried again after {WESM_FAILED_RETRY_DAYS:g} day")
+                return "failed"
+    except Timeout:
+        say("Another process is fetching USGS's table of surveys (WESM): the table there is is used")
+        return "kept"
+    with contextlib.suppress(OSError):
+        os.remove(_beside(cache_dir, "wesm_failed.json", top))
+    say(f"USGS's table of surveys (WESM): {'fetched' if done == 'made' else 'unchanged (checked)'}")
+    return done
+
+
+def ensure_wesm(cache_dir: str, top: str = TOP):
+    """A search's WESM: fetched only when none is cached (under the lock, so two searches fetch it once);
+    IndexUnavailable when it cannot be."""
+    path = wesm_path(cache_dir, top)
+    if os.path.exists(path):
+        return
+    try:
+        with _lock(cache_dir, top).acquire(timeout=WESM_LOCK_WAIT_S):
+            if not os.path.exists(path):
+                fetch_wesm(cache_dir, top)
+    except Timeout:
+        raise IndexUnavailable("another process is fetching USGS's table of surveys (WESM)")
+
+
+def wesm_status(cache_dir: str, top: str = TOP) -> str:
+    """The table in one line (for `cache status`)."""
+    age = wesm_age_days(cache_dir, top)
+    if age == float("inf"):
+        return "none fetched yet"
+    return f"{len(table(cache_dir, top).rows):,} surveys, checked {age:.0f} days ago" + \
+        (": due" if age > WESM_MAX_AGE_DAYS else "")
+
+
+class Wesm:
+    """The table's rows by work unit, and a file's survey by its URL: the row whose sourcedem_link (a folder of the
+    bucket) holds the file, the longest of them (rows found through the project's folder, so a URL is matched
+    against a few links, not all 3,300)."""
+
+    def __init__(self, rows: List[Dict[str, str]]):
+        self.rows = {row["workunit"]: row for row in rows}
+        self._links: Dict[str, List[Tuple[str, Dict]]] = {}
+        for row in rows:
+            key = link_key(row.get("sourcedem_link") or "")
+            if key:
+                self._links.setdefault(_project(key), []).append((key, row))
+        for links in self._links.values():
+            links.sort(key=lambda t: -len(t[0]))
+
+    def survey_of(self, url: str) -> Optional[Dict[str, str]]:
+        key = url_key(url)
+        for link, row in self._links.get(_project(key), ()):
+            if key.startswith(link + "/"):
+                return row
+        return None
+
+
+def link_key(link: str) -> str:
+    """A sourcedem_link as a folder of the bucket (StagedProducts/Elevation/OPR/Projects/<project>/<work unit>)."""
+    link = link.split("prefix=", 1)[-1] if "prefix=" in link else re.sub(r"^https?://[^/]+/", "", link)
+    return link.strip().strip("/")
+
+
+def url_key(url: str) -> str:
+    return re.sub(r"^https?://[^/]+/", "", url)
+
+
+def _project(key: str) -> str:
+    """The project's folder of a bucket path (the part after Projects/), else the path's first three parts."""
+    parts = key.split("/")
+    if "Projects" in parts:
+        k = parts.index("Projects")
+        return "/".join(parts[:k + 2])
+    return "/".join(parts[:3])
+
+
+_tables: Dict[str, Tuple[tuple, Wesm]] = {}
+_tables_lock = threading.Lock()
+
+
+def table(cache_dir: str, top: str = TOP) -> Wesm:
+    """The cached table (read once per process while the file stays the same); OSError without one."""
+    path = wesm_path(cache_dir, top)
+    st = os.stat(path)
+    stamp = (st.st_mtime_ns, st.st_size)
+    with _tables_lock:
+        known = _tables.get(path)
+        if known and known[0] == stamp:
+            return known[1]
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        found = Wesm(parse_wesm(f.read()))
+    with _tables_lock:
+        _tables[path] = (stamp, found)
+    return found
+
+
+# The survey's record
+
+def record_path(cache_dir: str, workunit: str, top: str = TOP) -> str:
+    return os.path.join(cache_dir, top, "sheet-index", "opr-surveys", re.sub(r"[^\w.-]", "_", workunit) + ".json")
+
+
+def fingerprint(row: Dict[str, str]) -> Dict[str, str]:
+    return {k: (row.get(k) or "") for k in FINGERPRINT}
+
+
+def collect_date(row: Dict[str, str]) -> str:
+    """collect_end as YYYY-MM-DD ("2016/05/28" in the table); "" when it has none."""
+    m = re.match(r"(\d{4})\D?(\d{1,2})?\D?(\d{1,2})?", (row.get("collect_end") or "").strip())
+    if not m:
+        return ""
+    return f"{m.group(1)}-{int(m.group(2) or 1):02d}-{int(m.group(3) or 1):02d}"
+
+
+def read_record(path: str) -> Optional[Dict]:
+    return _read_json(path)
+
+
+def survey_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str], reference: Callable[[float, float], str],
+                  top: str = TOP) -> Dict:
+    """The record of a survey: the cached one while its WESM row's fingerprint and the rule are the same, else made
+    now from these of its files (make_record) and written atomically (under the record's lock: two processes make
+    it once)."""
+    path = record_path(cache_dir, row["workunit"], top)
+
+    def current(record):
+        return record is not None and record.get("wesm") == fingerprint(row) and record.get("rule") == RULE
+    record = read_record(path)
+    if current(record):
+        return record
+    with net.tile_lock(cache_dir, path):
+        record = read_record(path)
+        if current(record):
+            return record
+        record = make_record(cache_dir, row, urls, reference)
+        _write_json(path, record)
+    return record
+
+
+def readable(record: Optional[Dict]) -> bool:
+    return bool(record) and record.get("read") is True
+
+
+def method_of(pixel_m: float, same_crs: bool, on_metres: bool) -> Optional[str]:
+    """The method a file's pixel takes onto 1 m blocks (the user's N4 and D4; windows.OPR_METHODS): copied on the
+    block's pixels, averaged below 0.75 m, cubic from 0.75 to MAX_PIXEL_M, None above."""
+    if pixel_m > MAX_PIXEL_M:
+        return None
+    if pixel_m < OPR_FINER:
+        return "average"
+    if same_crs and on_metres and abs(pixel_m - 1.0) <= 1e-6:
+        return "copy"
+    return "cubic"
+
+
+def method_for(record: Dict, crs: str) -> Optional[str]:
+    """The method a readable survey's files take onto blocks in crs (a UTM zone), from its record's sampled files."""
+    same = bool(record.get("crs")) and _same_crs(rio.crs.CRS.from_wkt(record["crs"]), crs)
+    return method_of(record["pixel_m"], same, bool(record.get("on_metres")))
+
+
+def make_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str],
+                reference: Callable[[float, float], str]) -> Dict:
+    """A survey's record, measured on its files (urls, sorted by name; the rule: the module's docstring). Requests
+    that fail are left out of the verdict (a window that cannot be read gives none); a survey none of whose windows
+    could be read is undecided this time, and its record is made again only when its WESM row changes or by hand
+    (the record deleted)."""
+    record = {"workunit": row["workunit"], "project": row.get("project", ""), "collect_end": collect_date(row),
+              "year": int(collect_date(row)[:4]) if collect_date(row) else 0, "wesm": fingerprint(row), "rule": RULE,
+              "made_at": cache.now_iso(), "read": False, "unit": None, "factor": None, "pixel_m": None, "crs": None,
+              "on_metres": False, "files": [], "windows": [], "reason": ""}
+    method = (row.get("p_method") or "").lower()
+    if "ifsar" in method or "lidar" not in method:
+        record["reason"] = f"not lidar ({row.get('p_method') or 'no method'})"
+        return record
+    urls = sorted(urls, key=lambda u: u.rsplit("/", 1)[-1])
+    picks = _spread(len(urls), UNIT_WINDOWS)
+    files: Dict[str, Dict] = {}
+    failures = (requests.RequestException, RuntimeError, rio.errors.RasterioError, net.Unreachable)
+    with _Files(cache_dir) as opened:
+        # the headers of every sampled file (the pixel and the CRS that count are those of all of them), then the
+        # windows until one decides
+        for url in dict.fromkeys(urls[i] for i in picks):
+            try:
+                files[url] = _file_facts(opened, url)
+            except failures as e:
+                files[url] = {"error": cache.clean_error(e)[:200]}
+        windows: Dict[str, List] = {}
+        for k, i in enumerate(picks):
+            url = urls[i]
+            if files[url].get("error"):
+                continue
+            try:
+                if url not in windows:
+                    windows[url] = _highest(opened, opened.get(url), files[url]["pixel_m"], picks.count(i))
+                nth = picks[:k].count(i)
+                if nth >= len(windows[url]):
+                    continue
+                verdict = _verdict(opened, url, windows[url][nth], reference)
+            except failures as e:
+                verdict = {"file": url.rsplit("/", 1)[-1], "verdict": "not read", "error": cache.clean_error(e)[:200]}
+            record["windows"].append(verdict)
+            if verdict.get("verdict") in ("metre", "foot"):
+                break
+    record["files"] = [u.rsplit("/", 1)[-1] for u in files]
+    good = [f for f in files.values() if not f.get("error")]
+    if not good:
+        errors = [f["error"] for f in files.values() if f.get("error")]
+        record["reason"] = f"no file could be read ({errors[0] if errors else 'no file'})"
+        return record
+    record["pixel_m"] = max(f["pixel_m"] for f in good)
+    record["crs"] = good[0]["crs"]
+    record["on_metres"] = all(f["on_metres"] and f["crs"] == good[0]["crs"] for f in good)
+    record["headers_agree"] = len({(round(f["pixel_m"], 6), f["crs"]) for f in good}) == 1
+    decided = next((w for w in record["windows"] if w.get("verdict") in ("metre", "foot")), None)
+    if decided is None:
+        record["unit"] = "undecided"
+        record["reason"] = "its height unit could not be told"
+        return record
+    if decided["verdict"] == "metre":
+        record["unit"], record["factor"] = "metre", 1.0
+    else:
+        foot = files[next(u for u in files if u.rsplit("/", 1)[-1] == decided["file"])]["foot"]
+        record["unit"], record["factor"] = ("US survey foot", US_FOOT) if foot == US_FOOT else ("foot", FOOT)
+    if record["pixel_m"] > MAX_PIXEL_M:
+        record["reason"] = f"its pixel is {record['pixel_m']:.3f} m (coarser than {MAX_PIXEL_M:g} m)"
+        return record
+    record["read"] = True
+    return record
+
+
+def _spread(n: int, k: int) -> List[int]:
+    """k indices spread over n files by name, the middle first when k is 1; repeats (more windows on a file) when
+    there are fewer files."""
+    if n >= k:
+        return [round(i * (n - 1) / (k - 1)) for i in range(k)] if k > 1 else [n // 2]
+    return [i % n for i in range(k)]
+
+
+class _Files:
+    """The remote files of a record, each opened once (ranges.open_remote inside net._gdal_http, net.gdal_errors
+    checked; every open and read under a slot of its host, held for that request only), closed in reverse order."""
+
+    def __init__(self, cache_dir: str):
+        self.cache_dir = cache_dir
+        self.stack = contextlib.ExitStack()
+        self.open: Dict[str, Tuple] = {}
+
+    def __enter__(self):
+        self.stack.__enter__()
+        self.stack.enter_context(net._gdal_http())
+        return self
+
+    def __exit__(self, *exc):
+        return self.stack.__exit__(*exc)
+
+    def get(self, url: str):
+        """(dataset, RangeFile) of url; ranges.Missing for a 404 (the caller's error), RuntimeError for a failed
+        open."""
+        from ..readers import ranges
+        if url not in self.open:
+            with net.host_slot(self.cache_dir, url), net.gdal_errors() as errors:
+                src, file = self.stack.enter_context(ranges.open_remote(url, tiff_only=True))
+            if errors or file.error is not None:
+                raise RuntimeError(f"could not open {url.rsplit('/', 1)[-1]}: "
+                                   f"{cache.clean_error(file.error or '; '.join(errors))}")
+            self.open[url] = (src, file, url)
+        return self.open[url]
+
+
+def _read(opened: _Files, entry, window: Window, out_shape=None) -> np.ndarray:
+    """A window of an open file as float32, its nodata and values below VALID_MIN as NaN; RuntimeError when GDAL
+    could not complete the read."""
+    src, file, url = entry
+    with net.host_slot(opened.cache_dir, url), net.gdal_errors() as errors:
+        band = src.read(1, window=window, out_shape=out_shape, masked=True, resampling=Resampling.nearest)
+    if errors or file.error is not None:
+        raise RuntimeError(f"could not read: {cache.clean_error(file.error or '; '.join(errors))}")
+    return _clean(band.astype(np.float32).filled(np.nan))
+
+
+def pixel_of(crs, transform) -> Optional[float]:
+    """A file's pixel in metres: its pixel in the CRS's unit times that unit in metres (US survey foot and foot both
+    occur); None for a geographic or missing CRS."""
+    if crs is None or not crs.is_projected:
+        return None
+    return abs(transform.a) * crs.linear_units_factor[1]
+
+
+def _foot_of(crs) -> float:
+    """The foot a file's heights in feet are taken in: its vertical CRS's when it names one, else its horizontal
+    unit's when that is a foot, else the US survey foot (they differ by 2 ppm: 8 mm at 4,000 m)."""
+    try:
+        import pyproj
+        parsed = pyproj.CRS.from_wkt(crs.to_wkt())
+        parts = parsed.sub_crs_list or [parsed]
+        for part in reversed(parts):
+            for axis in part.axis_info:
+                if math.isclose(axis.unit_conversion_factor, FOOT, rel_tol=1e-9):
+                    return FOOT
+                if math.isclose(axis.unit_conversion_factor, US_FOOT, rel_tol=1e-9):
+                    return US_FOOT
+    except Exception:  # noqa: BLE001 (a CRS pyproj cannot read: the default)
+        pass
+    return US_FOOT
+
+
+def _file_facts(opened: _Files, url: str) -> Dict:
+    """A sampled file's header facts: its pixel in metres, its horizontal CRS, whether it lies on whole metres at
+    1 m, the foot of its heights if they are in feet; an error for a file without a projected CRS."""
+    src = opened.get(url)[0]
+    p = pixel_of(src.crs, src.transform)
+    if p is None:
+        return {"error": "no projected CRS"}
+    t = src.transform
+    on_metres = (abs(p - 1.0) <= 1e-6 and abs(t.c - round(t.c)) < 0.01 and abs(t.f - round(t.f)) < 0.01
+                 and src.crs.linear_units_factor[1] == 1.0)
+    return {"pixel_m": p, "crs": _horizontal(src.crs).to_wkt(), "on_metres": on_metres, "foot": _foot_of(src.crs)}
+
+
+def _highest(opened: _Files, entry, p: float, k: int) -> List[Tuple[int, int, int]]:
+    """The k highest windows of WINDOW_M of a file by its own heights, where it has data, at least 1 km apart: its
+    smallest overview read whole (a file without one: read decimated to at most 256 px a side), as (col, row, side)
+    in the file's pixels. The highest raw value is the highest ground whatever the unit, and a window's verdict is
+    the clearer the higher the ground (the wrong reading is off by 0.695 times the height)."""
+    src = entry[0]
+    overviews = src.overviews(1)
+    f = overviews[-1] if overviews else max(1, math.ceil(max(src.width, src.height) / 256))
+    shape = (max(1, src.height // f), max(1, src.width // f))
+    small = _read(opened, entry, Window(0, 0, src.width, src.height), shape)
+    sy, sx = src.height / shape[0], src.width / shape[1]
+    side = min(max(8, math.ceil(WINDOW_M / p)), src.width, src.height)
+    s = max(1, round(side / sx))
+    found = []
+    for y in range(0, max(1, shape[0] - s + 1)):
+        for x in range(0, max(1, shape[1] - s + 1)):
+            part = small[y:y + s, x:x + s]
+            if np.isfinite(part).mean() >= 0.9:
+                found.append((float(np.nanmedian(part)), x, y))
+    found.sort(reverse=True)
+    out: List[Tuple[int, int, int]] = []
+    for _, x, y in found:
+        col, row = int(min(x * sx, src.width - side)), int(min(y * sy, src.height - side))
+        if any(math.hypot((col - c) * p, (row - r) * p) < 1000 for c, r, _ in out):
+            continue
+        out.append((col, row, side))
+        if len(out) >= k:
+            break
+    return out
+
+
+def _verdict(opened: _Files, url: str, at: Tuple[int, int, int], reference: Callable[[float, float], str]) -> Dict:
+    """One window's verdict: the file's heights against the 1/3 arc-second DEM on the window's pixels."""
+    from ..readers import ranges
+    entry = opened.get(url)
+    src = entry[0]
+    col, row, side = at
+    window = Window(col, row, side, side)
+    opr = _read(opened, entry, window)
+    out = {"file": url.rsplit("/", 1)[-1], "at": [col, row, side]}
+    if not np.isfinite(opr).any():
+        return dict(out, verdict="no data")
+    transform = src.window_transform(window)
+    (lon,), (lat,) = rio.warp.transform(src.crs, "EPSG:4269", [transform.c + side * transform.a / 2],
+                                        [transform.f + side * transform.e / 2])
+    try:
+        ref = _reference_on(opened, reference(lat, lon), src.crs, transform, (side, side))
+    except ranges.Missing:
+        return dict(out, verdict="no reference")
+    both = np.isfinite(opr) & np.isfinite(ref)
+    out["valid"] = round(float(both.mean()), 3)
+    if both.mean() < MIN_VALID:
+        return dict(out, verdict="no data")
+    meds = {"metre": float(np.median(opr[both] - ref[both])), "foot": float(np.median(opr[both] * FOOT - ref[both])),
+            "US survey foot": float(np.median(opr[both] * US_FOOT - ref[both]))}
+    m, ft = abs(meds["metre"]), abs(meds["foot"])
+    right, wrong = min(m, ft), max(m, ft)
+    out["medians"] = {k: round(v, 3) for k, v in meds.items()}
+    unit = "metre" if m < ft else "foot"
+    out["verdict"] = unit if wrong > DECIDE_M and wrong > DECIDE_RATIO * right else "undecided"
+    return out
+
+
+def _reference_on(opened: _Files, url: str, crs, transform, shape) -> np.ndarray:
+    """The 1/3 arc-second DEM bilinearly on a window's pixels (the file's window under them and 2 pixels more)."""
+    entry = opened.get(url)
+    src = entry[0]
+    h, w = shape
+    bounds = (transform.c, transform.f + h * transform.e, transform.c + w * transform.a, transform.f)
+    left, bottom, right, top = transform_bounds(crs, src.crs, *bounds, densify_pts=21)
+    t = src.transform
+    cols = sorted(((left - t.c) / t.a, (right - t.c) / t.a))
+    rows = sorted(((top - t.f) / t.e, (bottom - t.f) / t.e))
+    c1, c2 = max(math.floor(cols[0]) - 2, 0), min(math.ceil(cols[1]) + 2, src.width)
+    r1, r2 = max(math.floor(rows[0]) - 2, 0), min(math.ceil(rows[1]) + 2, src.height)
+    out = np.full(shape, np.nan, dtype=np.float32)
+    if r1 >= r2 or c1 >= c2:
+        return out
+    window = Window(c1, r1, c2 - c1, r2 - r1)
+    band = _read(opened, entry, window)
+    reproject(band, out, src_transform=src.window_transform(window), src_crs=src.crs, dst_transform=transform,
+              dst_crs=crs, src_nodata=np.nan, dst_nodata=np.nan, resampling=Resampling.bilinear, num_threads=1)
+    return out
+
+
+def reference_url(layer) -> Callable[[float, float], str]:
+    """The URL of the 1/3 arc-second DEM's file at a point, from its layer (DegreeBlocks: url(name of the 1° tile))."""
+    return lambda lat, lon: layer.url(degree_tile_name(math.floor(lon * 10), math.floor(lat * 10)))
+
+
+# Naming once per process
+
+_named: set = set()
+_named_lock = threading.Lock()
+
+
+def name_once(key: str, text: str):
+    """Print text the first time key is met in this process (a run names a survey or a file left out once)."""
+    with _named_lock:
+        if key in _named:
+            return
+        _named.add(key)
+    print(text, flush=True)

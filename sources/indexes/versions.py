@@ -254,11 +254,17 @@ def block_key(files: Sequence[Dict]) -> str:
     changes (the index lists it, with its own date in place of the upload time; or the list's date changes) the
     block gets another name, is read again and the block of the old name pruned, like a block whose set of files
     changed. A block without such a file keeps the name it always had (every block of every other layer; a list file
-    alone in its year, whose place in the order its date cannot change)."""
+    alone in its year, whose place in the order its date cannot change). A file of USGS's OPR DEMs (tnm.OprIndex)
+    enters by its name and its token ("opr": its survey's height factor and the name and version of the method its
+    pixel takes, windows.OPR_METHODS), so a corrected unit or a changed method gives the blocks holding such a file
+    another key, and no other block."""
     years = collections.Counter(f["year"] for f in files)
-    return hashlib.sha1(",".join(sorted(
-        f"{f['name']}@{f.get('published', '')}" if f.get(EXTRA) and years[f["year"]] > 1 else f["name"]
-        for f in files)).encode()).hexdigest()[:8]
+
+    def token(f):
+        if f.get(EXTRA) and years[f["year"]] > 1:
+            return f"{f['name']}@{f.get('published', '')}"
+        return f"{f['name']}#{f['opr']}" if f.get("opr") else f["name"]
+    return hashlib.sha1(",".join(sorted(token(f) for f in files)).encode()).hexdigest()[:8]
 
 
 @dataclass(frozen=True)
@@ -287,6 +293,8 @@ class ComposedBlocks(Versions):
     year, published}.
     """
 
+    reach = 0.0  # metres a block reaches beyond its square for its files (tnm.OprBlocks: the reader's margin)
+
     def __init__(self, folder: str, block_m: float, native_res: float):
         self.folder, self.block_m, self.native_res = folder, block_m, native_res
 
@@ -308,14 +316,17 @@ class ComposedBlocks(Versions):
 
     def _blocks(self, items: List[Dict], bounds: Dict[str, tuple], shape=None) -> List[Block]:
         """The blocks within bounds (per CRS: left, bottom, right, top), and under the shape
-        (in WGS84) if given, with the files over each, newest first."""
-        size = self.block_m
+        (in WGS84) if given, with the files over each, newest first; a file is over a block when its extent meets
+        the block's square grown by `reach` (0: the square itself)."""
+        size, reach = self.block_m, self.reach
         over: Dict[tuple, List[Dict]] = {}
         for item in items:
             if item["crs"] not in bounds:
                 continue
             left, bottom, right, top = bounds[item["crs"]]
             e_left, e_bottom, e_right, e_top = item["extent"]
+            if reach:
+                e_left, e_bottom, e_right, e_top = e_left - reach, e_bottom - reach, e_right + reach, e_top + reach
             left, bottom, right, top = max(left, e_left), max(bottom, e_bottom), min(right, e_right), min(top, e_top)
             if left >= right or bottom >= top:
                 continue

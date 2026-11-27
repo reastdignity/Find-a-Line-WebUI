@@ -122,7 +122,7 @@ def _on_server(layer, server, years=None):
 
 def test_recorded_cases_exist():
     assert CASES == ["arcgis/lidarbc-dem", "bucket1m/usgs-1m", "inegi/mexico-dtm", "stac/lgln-dgm1", "stac/swisstopo-swissalti3d", "tnm/dem1m",
-                     "tnm/ifsar5m", "wfs/geoportal-error", "wfs/geoportal-nmt", "wfs/sardinia-dtm",
+                     "tnm/ifsar5m", "tnm/opr", "wfs/geoportal-error", "wfs/geoportal-nmt", "wfs/sardinia-dtm",
                      "wfs/tuscany-lidar"]
     assert ERROR_CASES == ["wfs/geoportal-error"]
 
