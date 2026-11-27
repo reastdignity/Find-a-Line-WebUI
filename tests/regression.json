@@ -2674,22 +2674,22 @@
     "sets": [],
     "by_name": true,
     "expected": {
-      "anchors": 31529,
-      "open": 2363,
-      "checked": 2829,
-      "lines": 217,
+      "anchors": 31530,
+      "open": 2362,
+      "checked": 2857,
+      "lines": 220,
       "spots": 10,
-      "csv_sha256": "1af9e72b0146636e5fd737d18163483c0604e649232756378ce93613fc1a75b6",
-      "length_km": 29.143,
-      "clearance_min": 0.01,
-      "clearance_mean": 0.892,
-      "clearance_max": 3.34,
+      "csv_sha256": "0579d15466e8a3e70c8f1a909609c1d67fec906771698d064b0f25401c1bba15",
+      "length_km": 29.439,
+      "clearance_min": 0.0,
+      "clearance_mean": 0.9,
+      "clearance_max": 3.37,
       "over_trees": 0,
       "coverage": 100.0,
       "empty_tiles": 0,
       "coastline": "no sea in the area"
     },
-    "notes": "added 2026-11-27 (wave B-1 of the USA's OPR task), by name only until its data are in the real cache",
+    "notes": "added 2026-11-27 (wave B-1 of the USA's OPR task), by name only until its data are in the real cache; baselined again 2026-11-27 (fix round 2: the cubic kernel's scale fixed at the file's pixel ratio, the user's decision; 217 lines and 10 spots before, 220 and 10 after)",
     "seconds": 23.4
   }
 }

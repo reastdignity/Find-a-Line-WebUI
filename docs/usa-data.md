@@ -156,7 +156,19 @@ WESM, and all 5 of them that were checked are cut).
 mosaic in metres with tiles in feet (gate 0 met one) would be read 3.28 times off for part of it, so the reader
 leaves out a file whose horizontal CRS's linear unit is not among those of the files the unit was measured on, and
 names it (`windows._opr_file`, `oprsurveys.units_of`). It is a heuristic: a file in feet horizontally with heights in
-metres beside files in metres would be left out too.
+metres beside files in metres would be left out too. Its limit: a survey whose sampled files are themselves in two
+units is not read at all ("its files are in metres and in US survey feet, one height factor cannot serve both",
+fix round 2; the foot and the US survey foot count as two, as the guard compares them), and the sampled units are in
+the blocks' key, so a record made again with other units reads its blocks again.
+
+**A survey whose measurement failed.** Its failure is kept for a day (`<work unit>.failed.json` beside the records)
+and it is not measured again within it. During that day an answer naming it counts as failed, as an index that
+cannot be asked (`tnm.SurveyNotRead`): a search uses the cached blocks, `cache update` fails the tile and writes
+nothing (not its answer, not a block without that survey, no prune), so the tile is still due the next day.
+
+**A block's files** are those listed in the index tiles its square grown by 5 m meets, whose box projected into the
+zone meets that square: one rule for a search, for every kind of grid, and for `cache update`, which checks every
+cached block whose tiles hold the one it renews (fix round 2, the code review's N2 and N5).
 
 **Files cut at 4 GB.** 15 of the 357 surveys have a largest file of 4,294,96x,xxx bytes, at the limit of a classic
 TIFF (`IL_12_County_KaneCo_2008`, `IL_JoDaviessCo_2008`, `IL_District4_Woodford_2014`, `IL_District4_Peoria_2014`,
@@ -183,9 +195,15 @@ lies on the edge row of the one file the check compares with, where the check wa
 warps the joined window. Inside a file, the cove's blocks (average) equal it to 5 mm. Montana's 2018 survey
 (0.9144 m, cubic) differs inside by up to 4.9 cm, because GDAL's warper takes the kernel's scale from each chunk's
 source window. A file warped alone has a window cut to the file, so it gets another scale than the joined window.
-With the scale fixed (`XSCALE`, `YSCALE` 0.9144) the two are equal, and the reader's block lies within 8.4 mm of
-that. The error threshold plays no part (6e-5 m). `compose_opr` run again gives the cached tiles to 5 mm. Whether the
-reader should fix the kernel's scale is not decided.
+With the scale fixed (`XSCALE`, `YSCALE` 0.9144) the two are equal, and the reader's block lay within 8.4 mm of
+that. The error threshold plays no part (6e-5 m). `compose_opr` run again gives the cached tiles to 5 mm. Since fix
+round 2 the reader fixes the scale at the file's pixel ratio (the user's decision of 2026-11-27,
+docs/resampling.md), and the check uses the same scale. It still says WARN (2026-11-27): 0.51 m at the cove as
+before (average) and 0.31 m in Montana, "equal" 1.5 % and 1.2 %. Every maximum lies on a file's edge row, and more
+than 4 pixels inside a file both places now equal the files to the cache's 5 mm (Montana's 2018 survey: 4.9 cm
+before). On the same Montana tile the joined block and the file warped alone lie 0.06 mm apart (3.7 cm before), the
+check's warp of the file 0.12 mm from them. The edge rows stay: the check warps one file alone, and the reader joins
+it with its neighbours.
 
 **Not every OPR survey is in the TNM index.** At `CA_E_SanDiegoCo_2016`'s files (2.5 ft, State Plane) the index's OPR
 answer names three other surveys (`CA_SanDiegoCo_1_D24`, `CA_CaliforniaGaps_4_B23`, `CA_SanDiego_2015_C17_1`) and
