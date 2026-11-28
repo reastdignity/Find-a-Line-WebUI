@@ -481,8 +481,8 @@ the sheet indexes (WFS `Skorowidze`) in height system PL-EVRF2007-NH and downloa
 aerial photos, in the sheets compared they held the values of the earlier laser scan; the WCS services are not used:
 they take 30–50 s per tile, their downsampling loses data at coarse resolutions, and the PL-KRON86-NH coverages stop
 at 2019), `switzerland` (found through swisstopo's STAC API (`data.geo.admin.ch/api/stac/v1`, its recommended
-download service) and downloaded as 1 km cloud-optimized GeoTIFFs, LV95 (EPSG:2056) with LN02 heights, each checked
-against its published sha256; every tile exists per survey year, the newest is used, and older ones are deleted when
+download service) and downloaded as 1 km cloud-optimized GeoTIFFs, LV95 (EPSG:2056) with LN02 heights;
+every tile exists per survey year, the newest is used, and older ones are deleted when
 a newer one is downloaded; orthophoto SWISSIMAGE from the WMTS `wmts.geo.admin.ch` (Web Mercator)), `slovakia`
 (ÚGKK SR's DMR 5.0 / DMP 1.0 as our own 2 km tiles, S-JTSK [JTSK03] (EPSG:8353) with Baltic heights (Bpv); a search
 copies the tiles it needs into `cache/slovakia/`; orthophoto ZBGIS from `zbgisws.skgeodesy.sk` (WMS); `GridTiles`
@@ -493,14 +493,14 @@ float32 ULP apart in 7 ppm of the pixels, measured 2026-11-04), `malta` (DTM and
 LiDAR surveys (ERDF156), WCS at `malta.coverage.wetransform.eu`, UTM 33N), `spain` (the data requested as ASCII
 grids, which keep centimetres (the WCS GeoTIFF output is rounded to whole metres); land really at 0.000 m becomes a
 gap too (38 pixels in Melilla)), `usa` (Hawaii's offline box since 2026-11-08: TNM lists 1 m DEM files over every
-main island; found through the TNM Access API (`tnmaccess.nationalmap.gov`) and, for the 1 m files that API does not
-list, the bucket's own listing (a list of them ships with the code), and read from the files on
+main island; the data found through the TNM Access API (`tnmaccess.nationalmap.gov`) and read from the files on
 `prd-tnm.s3.amazonaws.com` by HTTP range requests, so only the blocks over the search area are fetched, never a whole
 file (10–450 MB); the 1 m DEM (lidar, NAD83 / UTM with NAVD88 heights, 10 km tiles) is published per project, and a
 newer project often covers only part of a tile: each 1 km block takes the newest project and fills its holes from
 the older ones, and the working grid is the NAD83 / UTM zone of the centre, so the blocks are used as they are;
 Alaska has the IfSAR DTM (radar, 5 m, Alaska Albers, statewide 2012–2019); orthophoto: USGS Imagery (USDA NAIP)
-tiles from `basemap.nationalmap.gov`, cached up to zoom 16 (the service has none deeper)), `austria`, `uk` (England: WCS with `split_on_error`, its
+tiles from `basemap.nationalmap.gov`, cached up to zoom 16 (the service has none deeper)), `austria`,
+`uk` (England: WCS with `split_on_error`, its
 tiles at the edge of the data answered HTTP 500 whole and asked again in pieces, `zero_is_nodata` False although the
 service answers 0.0 without a nodata tag over Welsh land and open sea where granules hold nothing (docs/roadmap.md,
 "To check"); Wales: one national COG; Scotland: the SRSP's S3 bucket, `S3Blocks`), `germany` (Hesse,
@@ -807,8 +807,8 @@ X-Amz-* and Signature=, also URL-encoded; OpenDataNI's redirects to Cloudflare R
 ## `update.py`
 
 `findaline.py cache status/update`, `cache migrate [folder] [--dry-run]` (every tile still in the older encoding
-written again: `migrate`, `old_tiles`, `rewriting_layer`; it prints the tiles and GB per folder, can be repeated, and
-leaves a tile that another process has open: exit code 1 when a tile stayed open elsewhere) and
+written again: `migrate`, `old_tiles`, `rewriting_layer`; it prints the tiles and GB per folder and can be
+repeated; exit code 1 when a tile stayed open elsewhere) and
 `osm download/update`: which cached data can change, checks, runs on changed data (`changed_runs`, `RunChange`: a
 run's data record against the index read-only, `_read_only`, one connection per index: for a run made since run.json
 records its data exactly, by each file's checksum against the cache's, the coastline file's date, the OpenStreetMap
@@ -817,7 +817,7 @@ again in the newer encoding counted apart (`_exact`); runs before the record by 
 changes no cached file, index or row and makes no folder (every index through
 `_query`: `cache.rows`, `cache.info` and `tnmbucket.list_status` with `read=_query`; no LAYOUT for a missing cache,
 `cache.check_layout(mark=False)`; SQLite's reader writes a `-shm` it finds and makes side files in two cases,
-`_read_only`: SQLite itself may write or leave its small side files, `-shm` and `-wal`, beside an index), reads
+`_read_only`: `-shm` and `-wal`, beside an index), reads
 again an immutable read a writer may have torn (`_query`: `_stamp` before and after, a file
 written within `STAMP_MARGIN_NS` waited out by `_settled`, up to `IMMUTABLE_TURNS` immutable reads, then `mode=ro`),
 names a folder whose index cannot be read now instead of failing (`NOT_NOW`, `_index_rows`' `unread`), and
