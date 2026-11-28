@@ -22,7 +22,7 @@ IDS = ["czechia", "geoportal", "france", "france_rgealti", "france_guadeloupe", 
        "france_spm", "france_mayotte", "france_reunion", "france_reunion_rgealti", "swisstopo", "slovakia", "malta", "malta2012", "porto_santo", "desertas", "selvagens", "madeira", "spain_canarias", "spain", "mexico", "alaska",
        "alaska_ifsar", "usa", "usa_opr", "usgs10m", "greenland", "svalbard", "nunavut", "british_columbia", "ontario", "canada", "canada_2m", "mrdem30", "slovenia", "austria", "northern_ireland", "northern_ireland_10m", "scotland", "wales", "england", "saba", "sint_eustatius", "bonaire", "netherlands", "hesse",
        "mecklenburg_vorpommern", "saxony_anhalt", "hamburg", "bremen", "bremerhaven", "lower_saxony", "saxony", "baden_wurttemberg", "bavaria", "saarland", "rhineland_palatinate", "north_rhine_westphalia", "brandenburg", "schleswig_holstein", "south_tyrol", "trento", "sardinia", "aosta_valley", "tuscany", "tinitaly", "luxembourg", "denmark",
-       "finland", "norway", "new_zealand", "nz8m", "tasmania", "queensland", "queensland_demh", "australia", "iceland", "islandsdem10", "uruguay", "faroe_islands", "cyprus", "estonia", "rio_de_janeiro", "mie", "yamagata", "nagano", "hiroshima", "okayama", "ishikawa", "niigata", "kanagawa", "yamanashi", "tokyo", "shizuoka", "miyagi", "hong_kong", "wallonia", "europe", "copernicus", "nasadem"]
+       "finland", "norway", "new_zealand", "nz8m", "tasmania", "queensland", "queensland_demh", "australia", "iceland", "islandsdem10", "uruguay", "faroe_islands", "cyprus", "estonia", "rio_de_janeiro", "mie", "yamagata", "nagano", "hiroshima", "okayama", "toyama", "ishikawa", "niigata", "kanagawa", "yamanashi", "tokyo", "shizuoka", "miyagi", "hong_kong", "wallonia", "europe", "copernicus", "nasadem"]
 
 # Every source and layer as it was declared on 2026-10-31 (sources.py before the package)
 DECLARED = {'czechia': {'crs': 'EPSG:5514',
@@ -2611,6 +2611,28 @@ DECLARED = {'czechia': {'crs': 'EPSG:5514',
                                       "y's survey and Okayama Prefecture's grid data, processed by the Forestry Agency)",
                             'shift': (0.0, 0.0)},
                     'nmpt': None},
+            'toyama': {'crs': 'EPSG:6675',
+                    'countries': ('jp',),
+                    'bbox': None,
+                    'fallbacks': ['europe'],
+                    'grid_origin': (0.0, 0.0),
+                    'default_resolution': 1.0,
+                    'instead_without_data': 'europe',
+                    'local_crs': 'utm_crs',
+                    'ortho': None,
+                    'credits': ["Forestry Agency DEM 0.5 m, the Noto Peninsula earthquake of 2024 (the Agency's s"
+                                 "urvey with the GSI)"],
+                    'nmt': {'class': 'RfBlocks',
+                            'description': 'Forestry Agency DEM 0.5 m, Noto earthquake 2024, Toyama (terrain)',
+                            'folder': 'toyama/r6-dem/2025-20261001',
+                            'prefix': None,
+                            'native_res': 0.5,
+                            'processing': 1,
+                            'ttl_days': None,
+                            'credit': "Forestry Agency DEM 0.5 m, the Noto Peninsula earthquake of 2024 (the Agency's s"
+                                      "urvey with the GSI)",
+                            'shift': (0.0, 0.0)},
+                    'nmpt': None},
             'ishikawa': {'crs': 'EPSG:6675',
                     'countries': ('jp',),
                     'bbox': None,
@@ -3176,6 +3198,7 @@ PATHS = [
     ("nagano", "nmt", (-115, -57), "nagano/inatani-dem/2025-20261002/-3_-2/-115_-57.tif", (-115, -57)),
     ("hiroshima", "nmt", (43, -324), "hiroshima/h30-dem/2025-20261002/0_-7/43_-324.tif", (43, -324)),
     ("okayama", "nmt", (-171, -262), "okayama/h30-dem/2025-20261002/-4_-6/-171_-262.tif", (-171, -262)),
+    ("toyama", "nmt", (-50, 161), "toyama/r6-dem/2025-20261001/-1_3/-50_161.tif", (-50, 161)),
     ("ishikawa", "nmt", (-69, 303), "ishikawa/r6-dem/2025-20261001/-2_6/-69_303.tif", (-69, 303)),
     ("niigata", "nmt", (53, 380), "niigata/r6-dem/2025-20261001/1_7/53_380.tif", (53, 380)),
     ("shizuoka", "nmt", "sheetset", "shizuoka/lp-grid/s/OF/04/2019_08OF0485_0123abcd.tif", None),
@@ -3623,6 +3646,21 @@ BOXES = CZ_BOXES + [("mt", (35.78, 36.10, 14.15, 14.60)), ("pl", (49.0, 54.9, 14
          ("jp-33", (35.15, 35.20, 134.22, 134.39)), ("jp-33", (35.20, 35.25, 133.52, 134.14)),
          ("jp-33", (35.25, 35.30, 133.56, 133.78)), ("jp-33", (35.25, 35.30, 133.86, 134.09)),
          ("jp-33", (35.30, 35.35, 133.95, 133.99)),
+         ("jp-16", (36.62, 36.63, 136.77, 136.84)), ("jp-16", (36.63, 36.64, 136.77, 136.86)),
+         ("jp-16", (36.64, 36.65, 136.78, 136.87)), ("jp-16", (36.65, 36.66, 136.78, 136.88)),
+         ("jp-16", (36.66, 36.68, 136.79, 136.89)), ("jp-16", (36.68, 36.69, 136.79, 136.91)),
+         ("jp-16", (36.69, 36.71, 136.78, 136.92)), ("jp-16", (36.71, 36.72, 136.78, 136.93)),
+         ("jp-16", (36.72, 36.73, 136.78, 136.94)), ("jp-16", (36.73, 36.74, 136.79, 136.96)),
+         ("jp-16", (36.74, 36.75, 136.81, 136.97)), ("jp-16", (36.75, 36.76, 136.81, 136.99)),
+         ("jp-16", (36.76, 36.77, 136.82, 137.06)), ("jp-16", (36.77, 36.78, 136.82, 137.07)),
+         ("jp-16", (36.78, 36.79, 136.82, 137.08)), ("jp-16", (36.79, 36.81, 136.83, 137.08)),
+         ("jp-16", (36.81, 36.82, 136.83, 137.06)), ("jp-16", (36.82, 36.83, 136.83, 137.04)),
+         ("jp-16", (36.83, 36.84, 136.84, 137.02)), ("jp-16", (36.84, 36.85, 136.84, 137.01)),
+         ("jp-16", (36.85, 36.86, 136.84, 137.00)), ("jp-16", (36.86, 36.88, 136.85, 137.00)),
+         ("jp-16", (36.88, 36.89, 136.86, 137.01)), ("jp-16", (36.89, 36.90, 136.87, 137.02)),
+         ("jp-16", (36.90, 36.91, 136.87, 137.03)), ("jp-16", (36.91, 36.92, 136.88, 137.04)),
+         ("jp-16", (36.92, 36.93, 136.89, 137.04)), ("jp-16", (36.93, 36.94, 136.91, 137.05)),
+         ("jp-16", (36.94, 36.95, 136.96, 137.05)), ("jp-16", (36.95, 36.96, 137.03, 137.04)),
          ("jp-17", (36.60, 36.65, 136.60, 136.68)), ("jp-17", (36.60, 36.65, 136.69, 136.77)),
          ("jp-17", (36.65, 36.70, 136.62, 136.78)), ("jp-17", (36.70, 36.75, 136.66, 136.78)),
          ("jp-17", (36.75, 36.80, 136.69, 136.82)), ("jp-17", (36.80, 36.85, 136.72, 136.83)),
@@ -3920,6 +3958,9 @@ ATTRIBUTIONS = {
     "ishikawa": ("出典：林野庁（https://www.geospatial.jp/ckan/dataset/r6_noto-penins"
                  "ula-earthquake）、PDL1.0（https://www.digital.go.jp/resources/o"
                  "pen_data/public_data_license_v1.0）"),
+    "toyama": ("出典：林野庁（https://www.geospatial.jp/ckan/dataset/r6_noto-penins"
+               "ula-earthquake）、PDL1.0（https://www.digital.go.jp/resources/o"
+               "pen_data/public_data_license_v1.0）"),
     "niigata": ("出典：林野庁（https://www.geospatial.jp/ckan/dataset/r6_noto-penins"
                 "ula-earthquake）、PDL1.0（https://www.digital.go.jp/resources/o"
                 "pen_data/public_data_license_v1.0）"),

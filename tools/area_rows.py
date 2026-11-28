@@ -94,7 +94,7 @@ REGION_CONTINENTS = {"fr-gp": "North America", "fr-mq": "North America", "fr-gf"
                      "fr-re": "Africa", "fr-yt": "Africa",
                      "jp-13": "Asia", "jp-22": "Asia", "jp-19": "Asia", "jp-14": "Asia", "jp-04": "Asia",
                      "jp-24": "Asia", "jp-06": "Asia", "jp-20": "Asia", "jp-34": "Asia", "jp-33": "Asia",
-                     "jp-17": "Asia", "jp-15": "Asia"}
+                     "jp-17": "Asia", "jp-15": "Asia", "jp-16": "Asia"}
 WHOLE = "Whole country"   # the label of a country-wide row: "Whole country · <source id>"
 
 

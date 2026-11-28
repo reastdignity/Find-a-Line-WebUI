@@ -455,9 +455,9 @@ OK_BOXES = tuple(("jp-33", box) for box in (
 # notes are the Agency's own variant (出典：林野庁（当該ページの URL）、PDL1.0（規約原文ページの URL）). The notes' sentence
 # 「公共測量に用いる場合は、別途、国土地理院が保有する成果の使用承認を得てください。」 concerns use in a public survey, not a credit.
 # The survey year is the title's, 2024. 32 files: 21 in zone VII (EPSG:6675) over Noto and Kaga's north, of which about
-# 490 km² of data cells lie in Toyama (07GD3, 07GD4, 07HD1, 07HD2, 07HD3: `ishikawa` holds them; online a centre in
-# Toyama is not ishikawa's, offline one in the 7 km² of Toyama inside ishikawa's boxes is), and 11 in zone VIII
-# (EPSG:6676) over Niigata's Chuetsu, the source `niigata` (below). The table's run: 32 files, 2 003
+# 478 km² of data cells lie in Toyama (07GD2, 07GD3, 07GD4, 07HD1, 07HD2, 07HD3: `ishikawa` reads them too, a search
+# centred in Ishikawa sees them; a centre in Toyama is the source `toyama`'s, below, over the same files), and 11 in
+# zone VIII (EPSG:6676) over Niigata's Chuetsu, the source `niigata` (below). The table's run: 32 files, 2 003
 # requests and 11.4 MB; 3 582 empty-sized tiles beside data read, none data; every file on the blocks' pixels
 R6_RECORD = "https://www.geospatial.jp/ckan/dataset/r6_noto-peninsula-earthquake"
 R6_YEARS = {"r6": 2024}
@@ -468,7 +468,8 @@ ISH_ZONE, ISH_CRS = 7, "EPSG:6675"
 ISH_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Noto earthquake 2024, Ishikawa (terrain)",
                    f"ishikawa/r6-dem/{RF_EDITION}-{rf_stamp('r6')}", ("r6",), ISH_ZONE, R6_YEARS,
                    bytes_per_tile=1.35e6, credit=R6_CREDIT)
-# Offline boxes, as Yamagata's: 2 188 of Ishikawa's 4 113 km², 7 km² of Toyama's land
+# Offline boxes, as Yamagata's: 2 188 of Ishikawa's 4 113 km², 7 km² of Toyama's land (3.4 of it still ishikawa's
+# offline with toyama's boxes first, TY_BOXES)
 ISH_BOXES = tuple(("jp-17", box) for box in (
     (36.60, 36.65, 136.60, 136.68), (36.60, 36.65, 136.69, 136.77), (36.65, 36.70, 136.62, 136.78),
     (36.70, 36.75, 136.66, 136.78), (36.75, 36.80, 136.69, 136.82), (36.80, 36.85, 136.72, 136.83),
@@ -506,6 +507,39 @@ NG_BOXES = tuple(("jp-15", box) for box in (
     (37.35, 37.40, 138.67, 139.11), (37.40, 37.50, 138.68, 139.18), (37.50, 37.55, 138.72, 139.16),
     (37.55, 37.60, 138.71, 139.03), (37.60, 37.65, 138.73, 138.89), (37.60, 37.65, 138.96, 139.01),
     (37.65, 37.70, 138.75, 138.83), (37.70, 37.75, 138.78, 138.82)))
+
+# --- Toyama: r6's zone VII files again, a layer of its own ------------------------------------------------------------
+# The user's decision "2. a" of 2026-11-28: a small source of what r6 holds in Toyama, over the same 21 files of zone
+# VII as ishikawa (EPSG:6675) in a layer of its own name and folder: a block along the border may be cached in both
+# folders (accepted); ISH_DTM, its folder and rows stay as they were. 478 km² of zone VII's data cells lie in Toyama
+# (11.0 % of its land, Natural Earth's admin-1; files 07GD2, 07GD3, 07GD4, 07HD1, 07HD2, 07HD3), the hills of Himi,
+# Oyabe and Takaoka's west along Ishikawa's border. The files are ishikawa's, checked there for ground (no new
+# read); the year is r6's title's, 2024; the credit r6's object. No neighbour pair: ishikawa reads the same files
+# (a pair would fill from identical data), niigata's data lie 114 km away
+# No regression entry (the user's rule of 2026-11-15): three places of radius 400 m gave no line (2026-11-28; the
+# steepest windows of a Copernicus GLO-30 screen, 36.8036, 136.8369, whose centre Nominatim puts in Ishikawa, and
+# 36.7869, 136.8753, then the roughest window of the files' headers away from the border, 36.7289, 136.8922): the
+# Himi and Oyabe hills are rounded, forested slopes without walls (145, 18 and 0 anchors with an open direction).
+# bytes_per_tile: what GDAL downloaded in toyama's two cold searches there: 52.17 MB for 32 blocks, 1.63 MB a block
+TY_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Noto earthquake 2024, Toyama (terrain)",
+                  f"toyama/r6-dem/{RF_EDITION}-{rf_stamp('r6')}", ("r6",), ISH_ZONE, R6_YEARS,
+                  bytes_per_tile=1.63e6, credit=R6_CREDIT)
+# Offline boxes: as Yamagata's, but in bands of 0.01 degree (not 0.05) and before ishikawa's in SOURCES (the first
+# box holding a point wins), so that Toyama's land beside Ishikawa's, where both sources read the same files, goes to
+# toyama: of Toyama's 479 km² of land with data 472 go to toyama, 3.3 still to ishikawa (7.4 before), 3.5 to no box;
+# they hold 497 of Toyama's 4 368 km² and 6.4 km² of Ishikawa's land (1.9 of it in ishikawa's boxes, now toyama's
+# offline: the same files either way)
+TY_BOXES = tuple(("jp-16", box) for box in (
+    (36.62, 36.63, 136.77, 136.84), (36.63, 36.64, 136.77, 136.86), (36.64, 36.65, 136.78, 136.87),
+    (36.65, 36.66, 136.78, 136.88), (36.66, 36.68, 136.79, 136.89), (36.68, 36.69, 136.79, 136.91),
+    (36.69, 36.71, 136.78, 136.92), (36.71, 36.72, 136.78, 136.93), (36.72, 36.73, 136.78, 136.94),
+    (36.73, 36.74, 136.79, 136.96), (36.74, 36.75, 136.81, 136.97), (36.75, 36.76, 136.81, 136.99),
+    (36.76, 36.77, 136.82, 137.06), (36.77, 36.78, 136.82, 137.07), (36.78, 36.79, 136.82, 137.08),
+    (36.79, 36.81, 136.83, 137.08), (36.81, 36.82, 136.83, 137.06), (36.82, 36.83, 136.83, 137.04),
+    (36.83, 36.84, 136.84, 137.02), (36.84, 36.85, 136.84, 137.01), (36.85, 36.86, 136.84, 137.00),
+    (36.86, 36.88, 136.85, 137.00), (36.88, 36.89, 136.86, 137.01), (36.89, 36.90, 136.87, 137.02),
+    (36.90, 36.91, 136.87, 137.03), (36.91, 36.92, 136.88, 137.04), (36.92, 36.93, 136.89, 137.04),
+    (36.93, 36.94, 136.91, 137.05), (36.94, 36.95, 136.96, 137.05), (36.95, 36.96, 137.03, 137.04)))
 
 SOURCES: List[Source] = [
     Source(
@@ -585,6 +619,21 @@ SOURCES: List[Source] = [
              "the sea have no data and are filled from the fallback model; the water of Kojima's lake is in the data "
              "at about 0 m.",
         coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2018")),
+    Source(  # before ishikawa: offline its boxes win on Toyama's land beside Ishikawa's (TY_BOXES)
+        id="toyama", name="Toyama (Forestry Agency lidar 0.5 m)",
+        description="Toyama Prefecture, the hills along Ishikawa's border: the Forestry Agency's DEM 0.5 m (terrain) "
+                    "of its lidar of 2024, JGD2011 / Japan Plane Rectangular CS VII; no surface model",
+        nmt=TY_DTM, countries=("jp",), regions=("jp-16",), crs=ISH_CRS, credits=(R6_CREDIT,),
+        listing=ReadmeRow("Toyama (JP), along Ishikawa's border", "Forestry Agency DEM 0.5 m, Noto earthquake (2024)",
+                          "–", "–"),
+        offline=TY_BOXES, sample=(36.7289, 136.8922),  # Oyabe's hills (no regression entry: TY_DTM's comment)
+        instead_without_data="europe",
+        note="Data: Forestry Agency (processed) from its lidar with the GSI after the Noto Peninsula earthquake of "
+             "2024, PDL 1.0. Terrain only (no surface model: trees and buildings are not in the data). Surveyed in "
+             "2024 over Noto and Kaga's north, the data reaching into Toyama along Ishikawa's border (the hills of "
+             "Himi, Oyabe and Takaoka's west), about a tenth of Toyama; the rest of Toyama and the sea have no data "
+             "and are filled from the fallback model.",
+        coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2024")),
     Source(
         id="ishikawa", name="Ishikawa (Forestry Agency lidar 0.5 m, Noto)",
         description="Ishikawa Prefecture, the Noto peninsula and Kaga's north: the Forestry Agency's DEM 0.5 m "
