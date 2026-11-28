@@ -1212,6 +1212,26 @@ def test_niigata_rows_and_offline():
         assert _offline(lat, lon) is None, (lat, lon)
 
 
+def test_registries_of_the_agencys_prefectures():
+    """The values beside each prefecture's source that no other test asserts: Geofabrik's extract that holds its data
+    (osm.py's comment: checked against each extract's .poly), its name for Nominatim (AREA_NAMES: an area download's
+    outline) and the coverage map's region names in both languages."""
+    import osm
+    extract = {"jp-24": "kansai", "jp-06": "tohoku", "jp-20": "chubu", "jp-34": "chugoku", "jp-33": "chugoku",
+               "jp-17": "chubu", "jp-15": "chubu", "jp-16": "chubu"}
+    names = {"jp-24": "三重県", "jp-06": "山形県", "jp-20": "長野県", "jp-34": "広島県", "jp-33": "岡山県", "jp-17": "石川県",
+             "jp-15": "新潟県", "jp-16": "富山県"}
+    assert {code: osm.GEOFABRIK_OF_CODE[code] for code in extract} == extract
+    assert {code: src.AREA_NAMES[code] for code in names} == names
+    assert {s.regions[0] for s in jf.SOURCES} == set(extract)
+    root = os.path.join(os.path.dirname(HERE), "locales", "coverage")
+    region = {"jp-15": "Niigata", "jp-16": "Toyama"}  # the same in Polish
+    for lang in ("en", "pl"):
+        with open(os.path.join(root, f"{lang}.json"), encoding="utf-8") as f:
+            texts = json.load(f)
+        assert {code: texts[f"region.{code}"] for code in region} == region, lang
+
+
 def test_r6_split_by_zone():
     """r6's 32 files: niigata reads the 11 of zone VIII, toyama and ishikawa the 21 of zone VII; no file in both."""
     seven, eight = jf.rf_rows(("r6",), 7), jf.rf_rows(("r6",), 8)
