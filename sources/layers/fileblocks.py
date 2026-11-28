@@ -8,7 +8,7 @@ from rasterio.warp import Resampling
 from ..credit import Credit
 from ..composed import ComposedLayer
 from ..indexes.tilings import FileBlockTiling, FileList
-from ..readers.windows import Windows
+from ..readers.windows import PIXEL_SLACK, Windows
 from ..vertical import Geoid
 
 
@@ -27,7 +27,9 @@ class FileBlocks(ComposedLayer):
     (Windows(force_crs=True)); a file with a real CRS other than crs is still not used, unless warp (a Resampling):
     then such a file is warped onto the blocks' pixels in crs (Windows(warp=): Cyprus' tiles in EPSG:4258 on blocks
     of Cyprus LTM, so res and origin are the blocks', not the files'). ranged: the files read through our own range
-    requests, never GDAL's /vsicurl/ (Windows(ranged=True): Estonia's PHP download address).
+    requests, never GDAL's /vsicurl/ (Windows(ranged=True): Estonia's PHP download address). pixel_slack: how far
+    (in the files' pixels) the files' pixels may lie off the blocks' and still be copied as they are
+    (Windows(pixel_slack=); the default windows.PIXEL_SLACK, more only for files measured off: Tokushima's).
     """
 
     def __init__(self, description: str, folder: str, crs: str, res: float, block_m: float,
@@ -35,13 +37,13 @@ class FileBlocks(ComposedLayer):
                  extent: Optional[Tuple[float, float, float, float]] = None, year: int = 0,
                  bytes_per_tile: float = 3e6, credit: Optional[Credit] = None, geoid: Optional[Geoid] = None,
                  serial: bool = False, force_crs: bool = False, warp: Optional[Resampling] = None,
-                 ranged: bool = False):
+                 ranged: bool = False, pixel_slack: float = PIXEL_SLACK):
         if geoid is not None and f"-{geoid.tag}" not in folder:
             raise ValueError(f"{folder}: the folder of heights moved to {geoid.name} must name it (-{geoid.tag})")
         self.description, self.folder, self.crs, self.native_res = description, folder, crs, res
         self.block_m, self._bytes, self.credit, self.geoid = block_m, bytes_per_tile, credit, geoid
         self.index = FileBlockTiling(crs, folder, res, block_m, files, origin, extent, year)
-        self.reader = Windows(description, geoid, serial, force_crs, warp, ranged)
+        self.reader = Windows(description, geoid, serial, force_crs, warp, ranged, pixel_slack=pixel_slack)
 
     def _download_and_record(self, tile, cache_dir: str, update: Optional[str] = None,
                              if_due: bool = False, role: str = "other") -> int:

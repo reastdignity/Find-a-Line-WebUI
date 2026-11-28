@@ -162,6 +162,17 @@ before, another real CRS still raises `WrongCrs`): the Caribbean Netherlands' AH
 in degrees), pixels checked to 1/1000 px and resampled by nearest only when the service answers on others, a 404 or
 an answer without a valid pixel missing (Geoscience Australia).
 
+Forestry Agency stage 3b: `windows.py` `PIXEL_SLACK` (0.01 px: how far a block's origin may lie off a file's pixel
+and the block still be copied from the file's own pixels, `_coincide(src, transform, slack=)`) and
+`Windows(pixel_slack=)` / `FileBlocks(pixel_slack=)`: one slack for every "own pixels" decision of a block, passed down
+`_read_block` (`_read_file`, `_read_ranged`) and `read_group` to `_values_on`, `_ranged_values`, `_group_values`,
+`_read_window` and `_coincide`, and taken by the probe's window (`probe._window`: the reader's `pixel_slack`); a slack
+other than the default is passed as a keyword only (`_slack`), so every other layer's calls are those of before. The OPR
+path (`opr_method`, `_opr_read`) always takes the default (`Windows(opr=)` refuses another); `Windows` refuses a slack
+below `PIXEL_SLACK` or at 0.5 px and above (NaN too). A non-OPR block's key is
+its files' names only: a slack changed later for a layer with cached blocks reads none of them again. One user:
+`tokushima` (`japan_forest.py`, the user's decision "3. a" of 2026-11-28; docs/resampling.md).
+
 USA wave B-1: `windows.py` `Windows(opr=)` (the OPR layer's `rule_of`: a file's factor, method and survey) composes
 a block by `compose_opr` in place of `_read_block`/`read_group`: each file's method by its own header (`opr_method`:
 a copy on the block's pixels, average below `OPR_FINER`, cubic to `OPR_MAX_PIXEL_M`, else skipped and named once;
@@ -570,18 +581,27 @@ Forestry Agency's 0.5 m DEMs (PDL 1.0), one BigTIFF per quarter of a 1/50000 she
 `rf_box`) on the bucket `gsic-opendata`, read in blocks of 500 m on the files' own pixels: `RfBlocks`
 (`FileBlocks`, serial) over `RfBlockTiling` (only blocks meeting a data cell are tiles; `has_data_near`: data
 within 2 km, from the masks, no request), `rf_files` (a block's own quarter first, then a neighbour's extra row
-or column), `rf_rows` (a record's files of one zone; a file off the blocks' pixels is refused), the shipped
+or column), `rf_rows` (a record's files of one zone; a file whose offset from the blocks' pixels is not below the
+layer's slack is refused), the shipped
 table `japan_forest_files.npz` (`RfFile`, `load_table`; per file its record, quarter, address, size, ETag, date,
-CRS from its tags, geotransform and a data mask of 512 px cells) made only by `tools/forest_files.py` (the lists
+CRS from its tags, geotransform, a data mask of 512 px cells, `on_pixels` by the reader's default test and
+`offset_px`, its worst offset from the blocks' pixels in pixels, `rf_offset`: the corner's and the far edge's, the
+larger axis; a table without the column loads, a file on the pixels then measured from its transform, one off them
+refused; `RfFile.window` takes a file's pixels within that offset of a box's edge as on it) made only by
+`tools/forest_files.py` (the lists
 from CKAN's `package_show`, the facts from each file's header; an empty-sized tile beside data is read and
-compared, a strip file up to 32 MB read whole; `--record`, `--strips`, `--max-requests`); `rf_stamp`: a record's
+compared, a strip file up to 32 MB read whole; a listed file without a plain address in the bucket reported missing,
+not in the table; `--record`, `--strips`, `--max-requests`); `rf_stamp`: a record's (or several records')
 cache folder is `<source>/<record>-dem/2025-<newest Last-Modified date>`, so a table made again after a file was
 replaced moves the record to a new folder; `rf_credit` (the local bodies' form) and `rf_agency_credit`. Sources,
 each one prefecture's region with `europe` where no data are near: `mie` (Kitaise, zone VI), `yamagata` (Shonai,
 X), `nagano` (Inadani, VIII; neighbours `yamanashi`, `shizuoka`; later the middle layer of Nagano's stack),
 `hiroshima` and `okayama` (the record h30 by zone, III and V), `ishikawa` (r6's zone VII), `niigata` (r6's zone
 VIII: Nagaoka and around it), `toyama` (r6's zone VII again: `TY_DTM` reads ishikawa's files in a folder of its own, its offline boxes
-before ishikawa's). Not built: Aichi and Oita (files unreachable), Tokushima (files off the pixels: stage 3b),
+before ishikawa's), `tokushima` (`TS_DTM`, one layer over two records, Yoshinokawa's first, zone IV, folder
+`tokushima/tokushima-yoshinokawa-dem/2025-<stamp of both>`, the one layer with a slack: `TS_SLACK` 0.055 px, above its
+ten own files' largest offset 0.054001 px, `RfBlocks(pixel_slack=)` to the reader, `rf_files` and the tiling;
+`rf_records_credit`: one 出典 naming both records). Not built: Aichi and Oita (files unreachable),
 Tottori (h30's cells over its land, 31.8 km², straddle Okayama's border; at the 17 places read that hold data, on
 Tottori's and Hyogo's borders, the pixels stop at it: dropped by the user), Hyogo (the user); the land numbers of the module's stage-3a comments: its LAND_NUMBERS comment;
 `jp_sheet`, `jp_quad_sheet`, `jp_cell`, `jp_quad_cell` and

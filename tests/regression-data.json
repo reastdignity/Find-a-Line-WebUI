@@ -5729,6 +5729,56 @@
    "rasterio": "1.5.2"
   }
  },
+ "R106": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "4d40035000a48cc41d20f1a98b85de78afb79c52b10d8a76a81ed4c79dd3f35f",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N33E133.tif": "8778e05e9b943cb33f42a5d0dd11939ab1e5128af6c5577fba7a189adea53f0d"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "tokushima/tokushima-yoshinokawa-dem/2025-20261002": {
+    "files": {
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/63_193.tif": "399d93498e0a9a937f0868f0b4f664eae22cf407de2aee661e2f8274dddbb972",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/63_194.tif": "f9b819126e4dbee6844f7af99e15f3151174a98d7968f6c86df084431546f06d",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/63_195.tif": "db3d99498b556222608b829f033bdecb0e27c6f18f1f12e2157dce8069aa27c4",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/63_196.tif": "2da649de7dacdbe0c189e7911d95f8eb98f3ab6ca637994cb03d09a4f1eb8b5b",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/64_193.tif": "b394db3b95a4ff55e545a25553d3c4586db8e51e9b93c8a93b354f9a82bbcf14",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/64_194.tif": "b9d9d60f52762a7245575e51275a8185c35036a3ca47ea6f0c3275446df92e74",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/64_195.tif": "9fca7697509ece7447c72a1893d50711a3d47d5f6d38066fc5550379f8a36bfa",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/64_196.tif": "52ec312fd57bca5455d518917956b72c073dd66f582692a1a0f0b89f22a947b4",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/65_193.tif": "732f9b56529bc82b3921757b27b8edf346e41c15118db9169cd81c1ce2cbedf9",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/65_194.tif": "460781a6cc0b5f83f4336cca4d73acf5ec61ee9deb40279541a8967655bbea69",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/65_195.tif": "4c874694e7f18aa489b315805aa76472cd45291e2e311884bb98aec0f33538f3",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/65_196.tif": "217c5ebcaa3d60edf8fc1427f258edb42912789b606f3ff2065fc7e55ddc4467",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/66_193.tif": "48d77f83b26da2ca6904db870a73f81f9c57612ba7e9942868e6d791957f57ce",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/66_194.tif": "787c4a3142a2bbd4b4c4de07cb853d4eb685fe9f2e4b6b286b25727d1598e541",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/66_195.tif": "6fcdd6c59eee86da0cede47dff9a65fddac1fb823ff0cb004b6668c04c8788ea",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/66_196.tif": "f16221b76d39cd4983926ddb8c624ce921f17a684d94698f37239403ae35166b"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Tokushima (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "tokushima",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
  "R107": {
   "access_skipped": null,
   "area": {
@@ -5781,6 +5831,49 @@
   "left_out": [],
   "mixed": false,
   "source": "niigata",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R108": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "d7f3742c81bf35b8980bf092fb3cc3667103ebfd381968e7ccd924eab4406d07",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N33E134.tif": "e18fef05f8467a3d7ab6c252732f85a433cabcf712fde05fd96a461802e9733e"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "tokushima/tokushima-yoshinokawa-dem/2025-20261002": {
+    "files": {
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/116_179.tif": "622aa6f35c683bff7f2d4e82cdaa0097c8db55103e9d64d1fb182d7de3da8caa",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/116_180.tif": "abea7e1ec8f950d3180e3860b11cc26fc27c241351eb1c3dc02c2d3889879840",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/116_181.tif": "93fa7f3110ef666431626ce13b4d113abef22c48bacb4990883b588d0567cfda",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/117_179.tif": "3af36621bcb0c6601b5a91ce51387f1aa99d204e1dbd69b88c978b1da3f511b2",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/117_180.tif": "7faa46f54de1b4b828cda92959547fc295ccb0d050db5fa18d945d6243ff1da7",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/117_181.tif": "497758d67d5926d09b5624d03542f5c29ef1cf520b61c50b05d3419397213ab5",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/118_179.tif": "04c1e75f857edbffc6129a6bde56be8e06384c1ba5bc4eeea1c4c462cecb75ce",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/118_180.tif": "0e38d7db1ee3daad1c81dc27c145514de9935cb28c58fcb08397e817dc9002d6",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/118_181.tif": "a83170c68dadf0776bd62c06c74562381a416ceb98f166ec49700c13c9c32d46"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Tokushima (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "tokushima",
   "versions": {
    "gdal": "3.12.2",
    "proj": "9.7.1",

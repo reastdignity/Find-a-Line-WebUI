@@ -13,7 +13,8 @@ literature (the error of a height, of a slope) do not say which of the two a met
 Every statement carries where it comes from:
 
 - **(code)**: read in the code of `main` c9add3ce (2026-11-24); no line of resampling changed up to df07f46e
-  (2026-11-27).
+  (2026-11-27); on 2026-11-28 (branch `japan-tokushima`) the window reader's test of a file's own pixels took a
+  per-layer slack (`_coincide`, [When a block or a file is read](#when-a-block-or-a-file-is-read-sourcesreaders)).
 - **(measured, reviewed)**: a measurement of this task whose numbers a second agent recomputed.
 - **(repository)**: a measurement written up in the repository's docs before this task; taken from there, not
   recomputed.
@@ -25,8 +26,10 @@ Every statement carries where it comes from:
 
 ## State
 
-Last change: 2026-11-27 (the user decided where the USA's lidar files are resampled: once, when their cached
-1 m block is made, in the block reader, not in a search's mosaic). Before it, on 2026-11-26: rounds 5 and 6 of
+Last change: 2026-11-28 (the window reader's slack: Tokushima's files, 1-2 cm off the 0.5 m grid, read on their
+own pixels by the user's decision, [When a block or a file is read](#when-a-block-or-a-file-is-read-sourcesreaders)).
+Before it, on 2026-11-27, the user decided where the USA's lidar files are resampled: once, when their cached
+1 m block is made, in the block reader, not in a search's mosaic. Before that, on 2026-11-26: rounds 5 and 6 of
 the comparison, cubic chosen for the USA's lidar files of 0.75 to 1.0 m that are not on the grid, GDAL's
 widening kept, a point in the roadmap for the general rule. The method question of this task is closed
 ([Decisions](#decisions)); the reader's rule is built in wave B-1 (the source `usa_opr`, on its branch; `usa`
@@ -128,7 +131,22 @@ neighbour's rasters; `tools/border_study.py --resampling` uses it to measure.
 ### When a block or a file is read (`sources/readers/`)
 
 - `windows.py` `_read_window`: a file read onto a block of its own CRS is copied when the pixels coincide (the
-  usual case) and resampled **bilinearly** otherwise.
+  usual case) and resampled **bilinearly** otherwise. "Coincide" (`_coincide`): the same pixel size (1e-6
+  relative) and the block's origin less than the layer's slack off one of the file's pixels on each axis, in the
+  file's pixels: `PIXEL_SLACK`, 0.01 px (float noise of a file's tags), for every layer and always for the OPR path
+  (`opr_method`, `_opr_read`). A layer may name a larger one (`Windows(pixel_slack=)`, `FileBlocks(pixel_slack=)`,
+  added 2026-11-28): its files are then copied pixel for pixel although their pixels lie up to that far off the
+  block's, so no height changes and positions shift by up to the files' measured offset. The slack must be at least
+  `PIXEL_SLACK` and below 0.5 px (`Windows` refuses another, NaN too): below 0.01 files read on their own pixels today
+  would be resampled; at 0.5 the nearest pixel is no longer one pixel. One value decides every
+  read of a block (`_read_block`, `read_group`, the ranged path's strips, `_read_window`, the probe's window). One
+  user: Tokushima's ten files of the Forestry Agency (0.49999987 m pixels, origins 0.65-2.2 cm off whole metres;
+  `sources/catalogue/japan_forest.py`), by the user's decision of 2026-11-28 ([Decisions](#decisions)). Measured: at
+  the worst 2.70 cm per axis (0.054001 px, 04GG4's and 04HG2's east edge); as a distance 3.14 cm at 04HG2's far
+  corner, where the file holds no data; over the table's data cells at most 2.43 cm per axis and under 2.73 cm as a
+  distance (`tests/test_japan_forest.py` pins them). A non-OPR
+  block's key is its files' names only: a slack changed later for a layer with cached blocks reads none of them
+  again (remove the layer's folder, or move it with a new folder name).
 - `windows.py` `_warp_window` (`Windows(warp=)`): a file kept in another CRS than the blocks'. Cyprus is the one
   user: the terrain by **nearest**, the surface model (0.5 m onto 1 m) by **average**
   (`sources/catalogue/cyprus.py`). Those tiles are resampled twice, once by the provider. One method for every
@@ -700,6 +718,7 @@ formula model, 354 with sag); "widened" is GDAL's default, as in every table abo
 | 2026-11-27 | The cubic kernel's scale is fixed at the file's true pixel ratio: `XSCALE` and `YSCALE` given, per axis, the file's pixel in metres over the block's (0.9144 for a 3 ft file onto 1 m), the same on both axes for a file turned against the zone. Found in fix round 1 (S6): GDAL takes the scale from each chunk's source window, so a group of files covering part of a block (a survey's edge, a file alone) got another widening than the same pixels inside the survey, up to 3.7 cm apart on a 3 ft survey in Montana, while the joined window lay 8.4 mm from the true ratio. Set in `windows.opr_scale` for cubic only (not average, not a copy, no other layer), the cubic method's version 2 | the user ("Fix it at the true ratio (Recommended)") |
 | 2026-11-27 | Those files are resampled once, when their cached 1 m block is made (the block reader), not in each search; a later change of a method reads the blocks made by it again from USGS (built in wave B-1: the method's version in the block's key) | the user ("Once, into 1 m blocks (Recommended)", after asking what a later change would take) |
 | 2026-11-26 | Cubic is for those files of the USA only; a change of the general rule (every reprojected layer at about the grid's pixel size, the border rule with it) is a point of docs/roadmap.md, "Resampling to the working resolution", to be evaluated | the user ("for this session 1 - save a roadmap point to evalute global change") |
+| 2026-11-28 | Tokushima's ten files of the Forestry Agency (0.49999987 m pixels, corners 1-2 cm off the 0.5 m grid), in the option's words: "On their own pixels: no height changes, positions off by at most 2.7 cm." Built as a copy pixel for pixel by a slack of their layer (`Windows(pixel_slack=)`), not resampled bilinearly as the reader's default 0.01 px would. Measured beside it, not part of the decision: at the worst 2.70 cm per axis (0.054001 px, 04GG4's and 04HG2's east edge); as a distance 3.14 cm at 04HG2's far corner, where the file holds no data; over the table's data cells at most 2.43 cm per axis and under 2.73 cm as a distance. The user accepted them the same day ("4. a": under 2.73 cm as a distance where the files hold data, 3.14 cm only at an empty corner) | the user ("3. a", then "4. a") |
 
 Built with the OPR wave (B-1) and not a decision of the user's: in the block reader the pixel of a file in feet is
 counted in metres, so that files finer than 0.75 m are averaged as the rule says. Two things follow from

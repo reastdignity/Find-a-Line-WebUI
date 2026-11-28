@@ -1182,6 +1182,23 @@
    "survey": "2018",
    "trees": "no"
   },
+  "jp-36": {
+   "added": "2026-11-28",
+   "level": 1,
+   "notes": [
+    {
+     "code": "no_trees"
+    }
+   ],
+   "partial": true,
+   "provider": "Forestry Agency",
+   "res": [
+    1
+   ],
+   "source": "tokushima",
+   "survey": "2018–2022",
+   "trees": "no"
+  },
   "li": {
    "added": "2026-10-26",
    "level": 1,
@@ -1675,7 +1692,8 @@
    "jp-22",
    "jp-24",
    "jp-33",
-   "jp-34"
+   "jp-34",
+   "jp-36"
   ],
   "pt": [
    "pt-30",
