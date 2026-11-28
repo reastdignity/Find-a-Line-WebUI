@@ -40,16 +40,36 @@ export function fromRequest(request: SearchRequest | null | undefined, byName: R
     buffer: Number(p.buffer ?? byName.buffer?.default ?? 100),
     preset: area?.startsWith("osm:") ? "osm" : area || "cliffs",
     osmName: area?.startsWith("osm:") ? area.slice(4) : "",
-    within: (p.within as string) || "",
+    within: withinText((p.within as string) || ""),
     name: (p.name as string) || "",
     values,
   };
+}
+
+/** Limit to's text of a request's --within: a name without its "osm:" (Enter looks the name up), where withinValue
+ *  gives the same value back (the request stays byte for byte as it was); else as it is. */
+export function withinText(within: string): string {
+  return within.startsWith("osm:") && withinValue(within.slice(4)) === within ? within.slice(4) : within;
 }
 
 /** --within as the server takes it: an OSM name gets "osm:", a box S,W,N,E stays. */
 export function withinValue(text: string): string {
   const trimmed = text.trim();
   return trimmed.startsWith("osm:") || /^[-\d.,\s]+$/.test(text) ? trimmed : "osm:" + trimmed;
+}
+
+/** Whether "Limit to"'s text reads as a box (withinValue keeps it as one, not as a name): Enter commits it with no
+ *  lookup (the user's P6 a). */
+export const readsAsBox = (text: string) => text.trim() !== "" && !withinValue(text).startsWith("osm:");
+
+/** A box S,W,N,E (degrees) of "Limit to"'s text as area.box_bounds takes it (-90 <= S < N <= 90, -180 <= W < E <=
+ *  180), or null: a name, or a text that reads as a box but is none (the estimate then says what is wrong). */
+export function boxOf(text: string): [number, number, number, number] | null {
+  if (!readsAsBox(text)) return null;
+  const parts = text.split(",");
+  if (parts.length !== 4 || parts.some((v) => v.trim() === "")) return null;
+  const [s, w, n, e] = parts.map(Number);
+  return -90 <= s && s < n && n <= 90 && -180 <= w && w < e && e <= 180 ? [s, w, n, e] : null;
 }
 
 /** The request of a search, or what is missing (a message). `drawn`: the drawn areas of the map. */

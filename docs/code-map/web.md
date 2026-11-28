@@ -82,7 +82,9 @@ not approved sent to `/`, and `/s/<token>/view3d` (`link_run`: 404 for a dead li
 `{"link": true}` for a share link's visitors; both addresses (`view3d_page`) get its CSP from
 `page_csp` (the ring's origins, `ortho_origins`, only while `settings.ViewSettings.ring` is on), its
 Permissions-Policy from `PAGE_PERMISSIONS` (the phone's motion sensors), `no-store`, or of two points measured on the
-map: `search.profile_of_line`) and `/api/place` (the place box: `osm.places`) answered by the worker's quick lane;
+map: `search.profile_of_line`) and `/api/place` (the place box: `osm.places`; with `"areas": true`, a bool or a 400,
+the two area pickers' areas: `osm.areas`, through `jobs.quick_place`; the same rate `place_rate` and quota) answered by
+the worker's quick lane;
 `/api/usage` (the user's use of the quotas and the quotas: `Jobs.usage`; `search`: the limits of one search (area,
 radius, longest line, box), null when unlimited; `area`: the km² of the user's finished searches, `Jobs.area`;
 `country`: the account's; read-only, no audit event); `POST /api/me/time-zone` (the browser's IANA zone →

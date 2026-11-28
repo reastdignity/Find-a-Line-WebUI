@@ -3,26 +3,39 @@
 // the live estimate and the start. useSearch() holds it, so a shell can show the panel (SearchPanel) and the
 // estimate with the start (EstimateBar) in different places; useUsage() is the user's use of the quotas
 // (/api/usage). The request is built by app/request.ts, Basic's values by basic.ts.
+// The two area pickers ("Named OSM area", "Limit to": NameBox) hold a typed text and a committed one; only the
+// committed text reaches the request, so typing asks no estimate (the user's D12, map-start). A pick, leaving the
+// field, Enter on a box, "Use the map view", the "Sea cliffs" goal's limit and Start commit, and a commit asks the
+// estimate at once (P12 a; other changes wait DEBOUNCE_MS). While a picker holds a typed text not yet left the bar
+// says what to do, the outline is hidden and the size word counts no area (P4 a, P5 a); Start uses that text (P11 a).
+// The map moves (app/placeMoves.ts) to a pick at once, to a typed box at once, and to a name committed without a pick
+// once, when its estimate answers with its outline (D7; the fit-once rule: never again for that name, never after a
+// refusal, a pause or no answer, never after the user's own move or "Go to a place": P13 a). An edit (Edit & run
+// again) of a named area or limit fits its first estimate; of a box, the box at once.
 
 import type { FeatureCollection } from "geojson";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { api, ApiError, type Estimate, type Field, type Preset, type Schema, type SearchRequest, type Usage } from "../app/api";
+import { api, ApiError, type Estimate, type Field, type Place as Match, type Preset, type Schema, type SearchRequest,
+  type Usage } from "../app/api";
 import { countAreas } from "../app/areas";
 import { COUNTRY_EVENT } from "../app/timeZone";
 import { readAreaFile } from "../app/files";
 import type { Mode, PlaceMap } from "../app/PlaceMap";
-import { buildRequest, fromRequest, valueProblem, withValue, type AreaFile, type Place } from "../app/request";
+import { dropWaitingFit, fitArea, fitBox, FIT_MAX_ZOOM, watchUserMoves } from "../app/placeMoves";
+import { boxOf, buildRequest, fromRequest, valueProblem, withinValue, withValue, type AreaFile, type Place } from "../app/request";
 import { t } from "../i18n";
 import {
   basicGoalOf, basicProblem, basicRequestValues, basicValues, BASIC_RADIUS, cellValues, changedOf, defaultsOf, GOAL_FIELDS,
   matchGoal,
   notInBasic, openingTab, same, whereForGoal, type CoastKind, type Tab, type Values, type WhereMode, type WhereState,
 } from "./basic";
+import type { ListState } from "./NameBox";
 import type { RigsState } from "./useRigs";
 
 export type SearchMode = WhereMode;
 export type AreaKind = "draw" | "osm";       // the Area mode: drawn on the map, or a named OSM area
 export type { CoastKind, Tab };               // the Along cliffs mode; the form's tabs
+export type PickerField = "osm" | "within";   // the two area pickers: Named OSM area, Limit to
 
 /** The key fields under the presets (the presets set the first three). */
 export const KEY_FIELDS = ["min_length", "max_length", "max_anchor_diff_m", "source"];
@@ -47,55 +60,76 @@ export interface EstimateState {
   retry(): void;      // ask again now (a button)
 }
 
-/** The estimate of a request, asked for DEBOUNCE_MS after its last change; an answer to an older
- *  request is dropped (and its fetch aborted, so the server forgets its task). The area it will
- *  search is drawn on `place` (the preview) while the estimate is current. */
-export function useEstimate(request: SearchRequest | string, place: PlaceMap | null): EstimateState {
+/** What a search asks of its estimate besides the request (useSearch's pickers; read as they are at the change). */
+export interface EstimateOptions {
+  /** This render's change of the request is a commit: it is asked at once, not after DEBOUNCE_MS (the user's P12 a). */
+  immediate?: boolean;
+  /** While true an answer's area is not drawn (a picker holds a typed text: P4 a). */
+  previewHidden?: {current: boolean};
+  /** Each answer of a request: the estimate, or null when it was refused, paused or not answered. */
+  onAnswer?(request: SearchRequest, estimate: Estimate | null): void;
+}
+
+/** The estimate of a request, asked for DEBOUNCE_MS after its last change (at once after a commit:
+ *  `options.immediate`); an answer to an older request is dropped (and its fetch aborted, so the server forgets
+ *  its task). The area it will search is drawn on `place` (the preview) while the estimate is current. A state of
+ *  another request (in the render of a change, before its effect) reads as waiting: a refusal of the name before
+ *  never turns Start off for the new one. */
+export function useEstimate(request: SearchRequest | string, place: PlaceMap | null,
+                            options: EstimateOptions = {}): EstimateState {
   const key = typeof request === "string" ? "" : JSON.stringify(request);
-  const [state, setState] = useState<Omit<EstimateState, "retry">>(
-    {status: "incomplete", estimate: null, message: "", retrying: false});
+  // `for`: the key of the request the state is of
+  const [state, setState] = useState<Omit<EstimateState, "retry"> & {for: string}>(
+    {status: "incomplete", estimate: null, message: "", retrying: false, for: ""});
+  const asking = useRef("");  // the key of the request asked for (the newest generation's)
   const generation = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const current = useRef(request);
   current.current = request;
+  const opts = useRef(options);
+  opts.current = options;
 
   const load = useCallback((asked: number, retried: boolean) => {
-    const r = current.current;
+    const r = current.current, of = asking.current;
     if (asked !== generation.current || typeof r === "string") return;
     controller.current?.abort();
     const mine = new AbortController();
     controller.current = mine;
-    setState({status: "loading", estimate: null, message: "", retrying: false});
+    setState({status: "loading", estimate: null, message: "", retrying: false, for: of});
     api.estimate(r, mine.signal).then((estimate) => {
       if (asked !== generation.current) return;
-      setState({status: "ready", estimate, message: "", retrying: false});
-      place?.showPreview(estimate.area);
+      setState({status: "ready", estimate, message: "", retrying: false, for: of});
+      if (!opts.current.previewHidden?.current) place?.showPreview(estimate.area);
+      opts.current.onAnswer?.(r, estimate);
     }, (e: Error) => {
       if (asked !== generation.current || mine.signal.aborted) return;
+      opts.current.onAnswer?.(r, null);
       const code = e instanceof ApiError ? e.status : 0;
       if (code === 429) {
-        setState({status: "paused", estimate: null, message: e.message, retrying: !retried});
+        setState({status: "paused", estimate: null, message: e.message, retrying: !retried, for: of});
         if (!retried) timer.current = setTimeout(() => load(asked, true), RETRY_MS);
       } else if (code >= 400 && code < 500) {
-        setState({status: "refused", estimate: null, message: e.message, retrying: false});
+        setState({status: "refused", estimate: null, message: e.message, retrying: false, for: of});
       } else {
-        setState({status: "unavailable", estimate: null, message: e.message, retrying: false});
+        setState({status: "unavailable", estimate: null, message: e.message, retrying: false, for: of});
       }
     });
   }, [place]);
 
   useEffect(() => {
     const asked = ++generation.current;
+    asking.current = key;
     controller.current?.abort();
     controller.current = null;
     place?.showPreview(null);
     if (!key) {
-      setState({status: "incomplete", estimate: null, message: "", retrying: false});
+      setState({status: "incomplete", estimate: null, message: "", retrying: false, for: key});
       return;
     }
-    setState({status: "waiting", estimate: null, message: "", retrying: false});
-    timer.current = setTimeout(() => load(asked, false), DEBOUNCE_MS);
+    const now = !!opts.current.immediate;  // a commit: at once (P12 a)
+    setState({status: now ? "loading" : "waiting", estimate: null, message: "", retrying: false, for: key});
+    timer.current = setTimeout(() => load(asked, false), now ? 0 : DEBOUNCE_MS);
     return () => clearTimeout(timer.current);
   }, [key, place]);
 
@@ -105,7 +139,10 @@ export function useEstimate(request: SearchRequest | string, place: PlaceMap | n
     clearTimeout(timer.current);
     load(generation.current, true);
   };
-  return {...state, message: typeof request === "string" ? request : state.message, retry};
+  const {for: of, ...mine} = state;
+  const shown = of === key ? mine : {status: key ? "waiting" as const : "incomplete" as const, estimate: null, message: "",
+                                     retrying: false};
+  return {...shown, message: typeof request === "string" ? request : shown.message, retry};
 }
 
 export interface UsageState {
@@ -216,10 +253,18 @@ export interface SearchState {
   setRadius(radius: number): void;
   buffer: number;
   setBuffer(buffer: number): void;
-  osmName: string;
-  setOsmName(name: string): void;
+  osmName: string;                     // the two pickers' committed texts: only they reach the request
   within: string;
-  setWithin(within: string): void;
+  osmText: string;                     // the texts in the pickers' fields (typed and not yet left, or the committed)
+  withinText: string;
+  setText(field: PickerField, text: string): void;   // typing in a picker: no estimate is asked (D12)
+  commit(field: PickerField): void;    // the field left, or Enter on a box: its text becomes the request's (at once)
+  pick(field: PickerField, match: Match): void;      // a match of a picker's list: in the field, the map goes there
+  takeMapView(): void;                 // "Use the map view": Limit to is the visible map (the map stays)
+  placeMoved(): void;                  // "Go to a place" moved the map: a waiting move is dropped (P13 a)
+  setList(field: PickerField, state: ListState): void;  // what a picker shows under its field (the bar's line)
+  held: "typed" | "emptied" | null;    // the active picker holds a text not yet left: a changed one, or none
+  list: ListState;                     // the active picker's list
   name: string;
   setName(name: string): void;
   file: AreaFile | null;
@@ -248,6 +293,19 @@ export interface SearchState {
 function mapMode(mode: SearchMode, areaKind: AreaKind): Mode {
   return mode === "point" ? "point" : mode === "file" ? "file" : mode === "area" && areaKind === "draw" ? "draw"
     : "preset";
+}
+
+/** The key of the fit-once rule for a picker's text: the place the request names ("area:osm:<name>",
+ *  "within:<osm:name or box>"), so a change of the settings keeps it. */
+export function placeKey(field: PickerField, text: string): string {
+  return field === "osm" ? `area:osm:${text.trim()}` : `within:${withinValue(text)}`;
+}
+
+/** placeKey of the place a request names (null: a point, a drawn area, a file). */
+export function placeKeyOf(request: SearchRequest): string | null {
+  const {area, within} = request.params;
+  if (typeof area === "string" && area.startsWith("osm:")) return `area:${area}`;
+  return typeof within === "string" && within ? `within:${within}` : null;
 }
 
 /** A new search: the state of the panel, its request, the live estimate and the start. */
@@ -281,6 +339,20 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
   const [point, setPoint] = useState(start0.point);
   const [radius, setRadius] = useState(start0.radius);
   const [osmName, setOsmName] = useState(start0.osmName);
+  // The pickers' typed texts (null: the field shows its committed text), read by start() through `typedNow`, which a
+  // keystroke sets at once (a Start pressed before that keystroke's render reads it), and what they list
+  const [typed, setTyped] = useState<Record<PickerField, string | null>>({osm: null, within: null});
+  const typedNow = useRef(typed);
+  const [lists, setLists] = useState<Record<PickerField, ListState>>({osm: "", within: ""});
+  // Commits (each asks its estimate at once: useEstimate's `immediate`) and those an estimate's change has used: after
+  // each render the commits made before it are used, so a commit that changes no request leaves nothing behind
+  const commits = useRef(0), used = useRef(0);
+  // The fit-once rule (placeKey): the place the map last went to, the name whose estimate is to move it (an edit's
+  // named area or limit from the start: its first estimate fits)
+  const fitted = useRef<string | null>(null);
+  const pending = useRef<string | null>(!initial || start0.mode !== "preset" ? null
+    : start0.preset === "osm" ? (start0.osmName.trim() ? placeKey("osm", start0.osmName) : null)
+    : start0.within.trim() && !boxOf(start0.within) ? placeKey("within", start0.within) : null);
   const [name, setName] = useState(start0.name);
   const [file, setFile] = useState<AreaFile | null>(null);
   const [fileKey, setFileKey] = useState(0);
@@ -304,7 +376,15 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
   useEffect(() => {  // a search to edit: its drawn or uploaded area becomes editable on the map
     if (initial?.geometry) place.loadDrawn(initial.geometry);
     if (start0.point) place.map.setView(start0.point, Math.max(place.map.getZoom(), 14));
+    const box = initial && start0.mode === "preset" && start0.preset !== "osm" ? boxOf(start0.within) : null;
+    if (box) {  // a limit given as a box: the map goes to it when the form opens
+      fitted.current = placeKey("within", start0.within);
+      fitBox(place.map, ...box);
+    }
   }, [place, initial]);
+  // The user's own move of the map (a drag, the wheel, keys, a zoom button, a double click, a pinch) drops a move
+  // still waiting for an estimate
+  useEffect(() => watchUserMoves(place.map, () => { pending.current = null; }), [place]);
   useEffect(() => { if (point) place.setPoint(point[0], point[1], radius); }, [place, point, radius]);
   useEffect(() => setError(""), [mode, areaKind, coastKind, point, radius, buffer, osmName, within, file, drawn, values]);
 
@@ -327,8 +407,18 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
 
   const matching = matchGoal(resolved, presets, defaults);
   const preset = custom || !matching ? (presets.some((p) => p.id === "custom") ? "custom" : "") : matching;
-  /** A goal moves Where for "Sea cliffs" (and back for another goal). */
-  const whereFor = (id: string) => { const view = place.viewBox(); setWhere((w) => whereForGoal(id, w, view)); };
+  /** A goal moves Where for "Sea cliffs" (and back for another goal). The limit "Sea cliffs" takes is the visible map,
+   *  a commit (its estimate at once) that moves nothing. */
+  const whereFor = (id: string) => {
+    const next = whereForGoal(id, where, place.viewBox());
+    setWhere(next);
+    if (next.within !== where.within) {
+      dropTyped("within");
+      pending.current = null;
+      fitted.current = placeKey("within", next.within);
+      if (id === "sea") commits.current++;
+    }
+  };
   const applyPreset = (id: string) => {
     const chosen = goalOf(id);
     if (!chosen || !chosen.available) return;
@@ -375,10 +465,62 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
     setTab("basic");
   };
 
-  const request = useMemo((): SearchRequest | string => {
+  // ---- the two area pickers
+  const field: PickerField | null = mode === "area" && areaKind === "osm" ? "osm" : mode === "cliffs" ? "within" : null;
+  const committedOf = (f: PickerField) => f === "osm" ? osmName : within;
+  const textOf = (f: PickerField) => typed[f] ?? committedOf(f);
+  const heldText = field ? textOf(field) : "", heldCommitted = field ? committedOf(field) : "";
+  const held = !field ? null : heldText !== heldCommitted && heldText.trim() ? "typed"
+    : !heldText.trim() && heldCommitted.trim() ? "emptied" : null;
+  const setText = (f: PickerField, text: string) => {
+    typedNow.current = {...typedNow.current, [f]: text};
+    setTyped(typedNow.current);
+  };
+  const dropTyped = (f: PickerField) => {
+    if (typedNow.current[f] === null) return;
+    typedNow.current = {...typedNow.current, [f]: null};
+    setTyped(typedNow.current);
+  };
+  /** The field's text becomes the request's (the estimate at once when it changes it). */
+  const setCommitted = (f: PickerField, text: string) => {
+    dropTyped(f);
+    if (text === committedOf(f)) return;
+    commits.current++;
+    if (f === "osm") setOsmName(text); else setWithin(text);
+  };
+  const commit = (f: PickerField) => {
+    const text = typedNow.current[f];
+    if (text === null || text === committedOf(f)) { dropTyped(f); return; }
+    setCommitted(f, text);
+    const key = placeKey(f, text), box = f === "within" ? boxOf(text) : null;
+    if (box) {  // a box: the map fits it at once, no lookup
+      pending.current = null;
+      fitted.current = key;
+      fitBox(place.map, ...box);
+    } else if (text.trim()) {  // a name left without a pick: the map follows its estimate's outline once
+      if (fitted.current !== key) pending.current = key;
+    } else pending.current = null;
+  };
+  const pick = (f: PickerField, match: Match) => {
+    setCommitted(f, match.name);  // the match's full name (D5)
+    pending.current = null;
+    fitted.current = placeKey(f, match.name);  // its outline brings no second move (P10 a)
+    if (match.bbox) fitBox(place.map, ...match.bbox);
+    else place.map.setView([match.lat, match.lon], FIT_MAX_ZOOM);
+  };
+  const takeMapView = () => {
+    const view = place.viewBox();
+    setCommitted("within", view);
+    pending.current = null;
+    fitted.current = placeKey("within", view);
+  };
+  const setList = (f: PickerField, state: ListState) => setLists((l) => l[f] === state ? l : {...l, [f]: state});
+
+  /** The request with these two texts of the pickers, or what is missing. */
+  const requestOf = (osmText: string, withinText: string): SearchRequest | string => {
     const placed: Place = {mode: mapMode(mode, areaKind), point, radius, buffer,
-                           preset: mode === "area" ? "osm" : coastKind, osmName,
-                           within: mode === "cliffs" ? within : "", name};
+                           preset: mode === "area" ? "osm" : coastKind, osmName: osmText,
+                           within: mode === "cliffs" ? withinText : "", name};
     // Basic sends the goal's fields, the model, the rig's seven values and the square rule also at their defaults;
     // a site whose limits leave one of the last out cannot take it
     const sent = tab === "basic" ? basicRequestValues(goalOf(goal), rigs.values, defaults) : values;
@@ -391,13 +533,36 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
       return [t("error.check_settings"), ...wrong.map(([, p]) => p)].join(" ");
     }
     return built;
-  }, [mode, areaKind, coastKind, point, radius, buffer, osmName, within, name, values, drawnAreas, file, problems,
-      tab, goal, rigs.values, defaults, byName]);
+  };
+  const request = useMemo(() => requestOf(osmName, within),
+    [mode, areaKind, coastKind, point, radius, buffer, osmName, within, name, values, drawnAreas, file, problems,
+     tab, goal, rigs.values, defaults, byName]);
 
-  const estimate = useEstimate(request, place);
-  const canStart = typeof request !== "string" && estimate.status !== "refused" && !busy;
-  // The worker charges a circle as π r² (jobs.charge_area); the estimate gives km² for areas only
-  const km2 = estimate.estimate?.km2 ?? (mode === "point" && point ? Math.PI * radius * radius / 1e6 : null);
+  // The estimate: a commit asks it at once; its answer moves the map when a name waits for it (the fit-once rule)
+  const previewHidden = useRef(false);
+  previewHidden.current = held !== null;  // P4 a: the outline goes while a picker holds a text not yet left
+  const answered = (r: SearchRequest, found: Estimate | null) => {
+    const key = placeKeyOf(r);
+    if (pending.current === null || pending.current !== key) return;
+    pending.current = null;  // one answer only: a refusal, a pause or no answer drops the move
+    if (found?.area && fitted.current !== key && fitArea(place.map, found.area)) fitted.current = key;
+  };
+  const made = commits.current;
+  const estimate = useEstimate(request, place, {immediate: made > used.current, previewHidden, onAnswer: answered});
+  useEffect(() => { used.current = Math.max(used.current, made); });  // after useEstimate's effect
+  useEffect(() => {  // the outline goes while a text is typed, and comes back with the estimate of the request
+    if (held) place.showPreview(null);
+    else if (estimate.status === "ready") place.showPreview(estimate.estimate?.area ?? null);
+  }, [held !== null, estimate.estimate]);
+  // While a picker holds a typed text Start uses it (P11 a): the request of that text decides
+  const typedRequest = held === "typed" && field
+    ? requestOf(field === "osm" ? heldText : osmName, field === "within" ? heldText : within) : null;
+  const canStart = !busy && (held === "typed" ? typeof typedRequest !== "string"
+    : held === null && typeof request !== "string" && estimate.status !== "refused");
+  // The worker charges a circle as π r² (jobs.charge_area); the estimate gives km² for areas only; none of an old
+  // area while a picker holds a text not yet left (P4 a)
+  const km2 = held ? null
+    : estimate.estimate?.km2 ?? (mode === "point" && point ? Math.PI * radius * radius / 1e6 : null);
 
   const clear = () => {
     place.clear();
@@ -406,15 +571,25 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
     setFileKey((k) => k + 1);
     setOsmName("");
     setWithin("");
+    typedNow.current = {osm: null, within: null};
+    setTyped(typedNow.current);
+    pending.current = fitted.current = null;
     setName("");
   };
 
   const start = async () => {
-    if (typeof request === "string" || busy) return;
+    if (busy) return;
+    let sent = request;
+    const draft = field ? typedNow.current[field] : null;
+    if (field && draft !== null && draft !== committedOf(field)) {  // Start reads the field: its text, never the last
+      sent = requestOf(field === "osm" ? draft : osmName, field === "within" ? draft : within);
+      setCommitted(field, draft);
+    }
+    if (typeof sent === "string") return;
     setBusy(true);
     setError("");
     try {
-      const {id} = await api.start(request);
+      const {id} = await api.start(sent);
       onStarted(id);
     } catch (e) {
       setError((e as Error).message);
@@ -442,7 +617,9 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
     base, resolved,
     differs: (key) => key in base && !same(resolved[key], base[key]),  // basic.differing, per field
     mode, setMode, seaBefore: where.before, areaKind, setAreaKind, coastKind, setCoastKind, point, radius, setRadius,
-    buffer, setBuffer, osmName, setOsmName, within, setWithin, name, setName, file, fileKey, readFile, shapes, areas,
+    buffer, setBuffer, osmName, within, osmText: textOf("osm"), withinText: textOf("within"), setText, commit, pick,
+    takeMapView, placeMoved: () => { pending.current = null; dropWaitingFit(place.map); }, setList, held, list: field ? lists[field] : "",
+    name, setName, file, fileKey, readFile, shapes, areas,
     values, value, setValue: (key, v) => { if (byName[key]) setAdvValues((now) => withValue(now, byName[key], v)); },
     setValues: setAdvValues, problems, preset, applyPreset, request, estimate, km2, canStart, busy, error, start, clear,
   };

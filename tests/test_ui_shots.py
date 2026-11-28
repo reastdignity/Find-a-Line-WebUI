@@ -785,13 +785,15 @@ def _all(pw, shown, tmp_path, devices=("desktop",), themes=("light",), strict=Fa
 
 def test_pass_context():
     """pass_context: the device's profile (DESKTOP for the desktop) without its browser type, the theme, HTTPS errors
-    ignored, Chromium's motion sensors (none on WebKit), the theme's init script; `extra` goes on to new_context."""
+    ignored, Chromium's motion sensors (none on WebKit), the theme's init script and the place map's first view
+    pinned (tools/start_view.py); `extra` goes on to new_context."""
+    import start_view
     pw = FakePlaywright()
     browser = pw.chromium.launch()
     context = ui_shots.pass_context(browser, pw, "desktop", "dark", bypass_csp=True)
     assert context.options == {**ui_shots.DESKTOP, "color_scheme": "dark", "ignore_https_errors": True,
                                "permissions": ["accelerometer", "gyroscope", "magnetometer"], "bypass_csp": True}
-    assert context.scripts == [ui_shots.CONTEXT_SCRIPT.format(theme='"dark"')]
+    assert context.scripts == [ui_shots.CONTEXT_SCRIPT.format(theme='"dark"') + start_view.SCRIPT]
     assert "localStorage.setItem('findaline-theme', \"dark\")" in context.scripts[0]
     context = ui_shots.pass_context(pw.webkit.launch(), pw, "iphone", "light")
     assert context.options == {"viewport": {"width": 390, "height": 664}, "color_scheme": "light",
