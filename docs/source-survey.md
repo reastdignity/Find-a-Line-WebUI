@@ -107,7 +107,7 @@ city (`jp-17-kanazawa`, low).
   (2026-11-26 to 2026-11-28) twelve Japanese sources were built: `yamanashi`, `kanagawa`, `miyagi`
   and nine of the Forestry Agency's (`mie`, `yamagata`, `nagano`, `hiroshima`, `okayama`, `ishikawa`, `niigata`,
   `toyama`, `tokushima`); the prefectures' archive sets wait, and a hosted copy of a Japanese set needs an approval
-  under the Survey Act's Article 43 ([Asia's notes](source-survey/asia.md#after-the-second-pass-what-the-builds-found-2026-11-25-to-2026-11-28)).
+  under the Survey Act's Article 43 ([Asia's notes](source-survey/asia.md#after-the-second-pass-what-the-builds-found-2026-11-26-to-2026-11-28)).
 - **South America, second pass**: Argentina's IGN answers again; its 5 m surface model covers Bariloche (Frey,
   Catedral), Los Gigantes and the Cuyo precordillera, but the files come only by mail; Córdoba's WCS of the same
   model works now. IGAC added about 120 municipal DTM services in 2026, the Chicamocha canyon among them, on a host
@@ -622,7 +622,10 @@ Added by the second pass (2026-11-24), one line each:
     Shizuoka sources (Yamanashi is the same case)? Gifu's licence is unknown. 2026-11-26: the Act's Article 43
     makes a copy of a public survey's results put where the public can receive it subject to the planning body's
     approval; the built sources read on demand into the cache, and a hosted copy needs approvals, none asked by
-    2026-11-28 ([Asia's notes](source-survey/asia.md#after-the-second-pass-what-the-builds-found-2026-11-25-to-2026-11-28)).
+    2026-11-28 ([Asia's notes](source-survey/asia.md#after-the-second-pass-what-the-builds-found-2026-11-26-to-2026-11-28)). Still open: whether the terrain the
+    public site itself sends to browsers (the 3D view's terrain patches, the lines' height profiles) needs an
+    approval; the builds go on and the question is to go into the requests to the providers (the user,
+    2026-11-27); none is sent yet (2026-11-28).
   - Niterói (no licence found), Belo Horizonte (the Zenodo copy's README says "TODO: confirm terms of use"),
     Pernambuco PE3D (an account's terms), Bogotá and Medellín (CC BY 4.0 and CC BY-SA 4.0 per a third party only).
   - GEM-15 is "Experimental (under review)"; NepalDTM and the High Mountain Asia mosaic rest on NextView imagery

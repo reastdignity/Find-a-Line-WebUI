@@ -322,7 +322,7 @@ fourteen new rows with Yamanashi at high priority; Hong Kong is built; Indonesia
 low to none); NepalDTM v2.1 and GEM-15 are new models; nothing else changed a verdict.
 
 ### Japan: the prefectures and the Forestry Agency
-After the second pass, 2026-11-28: see [the last section](#after-the-second-pass-what-the-builds-found-2026-11-25-to-2026-11-28) (twelve sources built, the Survey Act's Article 43, sizes and coverage corrected).
+After the second pass, 2026-11-28: see [the last section](#after-the-second-pass-what-the-builds-found-2026-11-26-to-2026-11-28) (twelve sources built, the Survey Act's Article 43, sizes and coverage corrected).
 
 What all the rows below share:
 - Every DTM is airborne lidar at 0.5 m (Hokkaido 2 m), in the JGD2011 plane rectangular zone of its area.
@@ -638,7 +638,7 @@ Researched by channel for Asia, Africa and South America. South America's and Af
 - **NSIDC, High Mountain Asia**: the file layout and on-demand reads by a public site under the NextView guidance (a
   login test, the user's decision). **The World Bank data catalogue** (API 429): drone DTMs in the region.
 
-## After the second pass: what the builds found (2026-11-25 to 2026-11-28)
+## After the second pass: what the builds found (2026-11-26 to 2026-11-28)
 
 The second pass's Japanese rows were checked again on 2026-11-26 (the files, sizes and terms of each set, and a sweep
 of all 47 prefectures), and twelve sources were built between 2026-11-26 and 2026-11-28, eleven of them from these
@@ -671,14 +671,14 @@ Kanazawa city (`jp-17-kanazawa`) are new rows.
 
 - Names that mislead: `toyama` and `nagano` are built on the Agency's data; the two prefectures' own sets (rows
   `jp-16`, `jp-20`) are not built. `hiroshima` is built on the Agency's h30, not on Hiroshima's DoboX (`jp-34`). The
-  row `jp-31` holds Tottori Prefecture's own set, which has nothing to do with the Agency's survey of 2018.
+  row `jp-31` holds Tottori Prefecture's own set, which is not the Agency's survey of 2018.
 - Where no data of Miyagi's or of the Agency's sources lie within 2 km of a search's centre, the 30 m source takes
   over.
 
 ### Not built, and why
 - **Aichi** (both areas: Owari-nishimikawa, 078, whose files can be read, and Higashimikawa, 079) and **Oita** (143):
   held until the provider's files answer again (the user, 2026-11-27). All 18 of Higashimikawa's files and all 8 of
-  Oita's answered HTTP 500 on 2026-11-26; Oita's answered 403 on 2026-11-28.
+  Oita's answered HTTP 500 on 2026-11-26; Oita's file answered 403 on 2026-11-28.
 - **Yoshinokawa's other 14 files** (HTTP 500 on 2026-11-26 and 2026-11-28): `tokushima` reads 12 files; the 30 m source
   covers the rest.
 - **Tottori's part of the Agency's survey of 2018** (h30): dropped (the user, 2026-11-28) once measured: its data stop
@@ -704,8 +704,12 @@ Kanazawa city (`jp-17-kanazawa`) are new rows.
   receive over a network, a web page included (the ordinance's Article 4), is made only with the prior approval of
   the body that planned that survey. The licences settle copyright; this approval is a separate matter. The
   project's reading: the built sources fetch the files on demand into the cache; a copy hosted on the project's data
-  server would need such approvals, and none has been asked for (2026-11-28). Toyama's second terms document requires an approval by the governor (its form 9) for copying the
-  survey's results, and Nagano's record of 2021–22 the prefecture's consent for redistributing processed data.
+  server would need such approvals, and none has been asked for (2026-11-28). Still open: whether the terrain the
+  public site itself sends to browsers (the 3D view's terrain patches, the lines' height profiles) needs an
+  approval; the builds go on and the question is to go into the requests to the providers (the user, 2026-11-27);
+  none is sent yet (2026-11-28). Toyama's second terms document requires an approval by the governor (its form 9)
+  for copying the survey's results, and Nagano's record of 2021–22 the prefecture's consent for redistributing
+  processed data.
 - **Kyoto** (`jp-26`): 12 ZIPs (seven more than the five on CKAN, in the bucket `gic-kyoto`), 39.55 GB, not about 8;
   the members are 6 660 quadrant GeoTIFFs of 1000 × 750 m.
 - **Hyogo** (`jp-28`): the folder `2022` holds all 523 sheets of `2021` (374 identical, 149 larger), so the 0.5 m DEM
@@ -721,10 +725,11 @@ Kanazawa city (`jp-17-kanazawa`) are new rows.
   14 288 members, 35.44 GB, private forest only; the Saku ZIP has 1 850 GeoTIFF members (not 1 851), and member
   `08KE3432_2013` reads 1978.30–2220.10 m (not 1978–2212). The Agency's Inadani and the set of 2013 come from the
   same survey contracts of 2013, processed differently.
-- **The Forestry Agency** (`jp-rinya`): the lidar records listed are kitaise, inatani, owarinishimikawa,
-  higashimikawa, yoshinokawa, tokushima, syounai and oita, and the surveys h28 (Kumamoto 2016), h30, r2 (the July
-  2020 rains) and r6: 280 DEM files, 123.2 GB, of which 40 (9.7 GB) answered HTTP 500; 223 files are tiled (72.2 GB),
-  h28 and r2 are one-row strips (41.3 GB). The important-notes PDF holds the survey-use sentence the recheck had not
+- **The Forestry Agency** (`jp-rinya`): the lidar records are 12, not the eleven the second pass counted:
+  kitaise, inatani, owarinishimikawa, higashimikawa, yoshinokawa, tokushima, syounai and oita, and the surveys h28
+  (Kumamoto 2016), h30, r2 (the July 2020 rains) and r6. They hold 280 DEM files, 123.2 GB, of which 40 (9.7 GB)
+  answered HTTP 500. Of the 240 that answer, h28's and r2's 58 files (41.30 GB) are one-row strips; the other 182
+  (72.21 GB) are tiled at 512 px, but for nine small edge files in strips. The important-notes PDF holds the survey-use sentence the recheck had not
   found (an approval under Articles 43 or 44 when the DEM is used for surveying or map making). The tile at Gozaisho
   decodes with GSI's PNG formula (0.01 m); the notes' formula is the Terrain-RGB layer's. Kitaise's files are in
   EPSG:6674 (its notes say 6675). The Agency's unification of FY2025 delivered its own planning areas and four

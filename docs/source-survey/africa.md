@@ -24,7 +24,8 @@ highline terrain. Two candidates are worth a mail:
 Everything else is low or none: project data held by ministries (Sudan's Nile valley lidar, N'Djamena, Nouakchott,
 Al Haouz, Tunisia's coast, Durban's 2016 metro lidar), research patches with no highline value (OpenTopography's
 fault and volcano sets, Kruger's 2018 models, a UAV surface model of Fogo's caldera floor), Rwanda's national 10 m
-model, and Ceuta and Melilla, which the built `spain` source serves already (with zeros to check). For 56 countries
+model, and Ceuta and Melilla, which the built `spain` source serves already (with zeros to check; fixed 2026-11-27: see
+[Spain's zeros, fixed](#after-the-survey-spains-zeros-fixed-2026-11-27)). For 56 countries
 and territories (rows of their own; South Africa's national row among them) nothing open finer than 30 m was
 found; each section below names the channels tried.
 
