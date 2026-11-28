@@ -1,6 +1,6 @@
 # Finding and adding a data source
 
-How to research a country's elevation data and decide how Find-a-Line gets it. Learned with Poland, Malta, Spain (2026-10-23/25), with Switzerland, Slovakia and Greece (2026-10-25) and with the USA (2026-10-26/30; see the roadmap, "New data sources"). The mechanics of adding a `Source` are in README.md, "Adding a country"; the data checks after it are in docs/regression-tests.md, "Data checks for a new source".
+How to research a country's elevation data and decide how Find-a-Line gets it. Learned with Poland, Malta, Spain (2026-10-23/25), with Switzerland, Slovakia and Greece (2026-10-25) and with the USA (2026-10-26/30; see the roadmap, "New data sources"). The mechanics of adding a `Source` are in section 6, "Adding a country: the catalogue entry"; the data checks after it are in docs/regression-tests.md, "Data checks for a new source".
 
 ## 1. What to find out
 For the terrain model (DTM, ground only) and the surface model (DSM, trees and buildings) separately:
@@ -168,10 +168,10 @@ Scripts from the 2026-10-25 research lived in the session scratchpad; the comman
   as land: look at a picture before calling a source partial.
 
 ## 4. After adding a source
-- The source's `listing` (its row of README's "Data sources", then `uv run tools/source_docs.py`), its `offline` boxes (the country without a lookup; with `neighbours`, also `border_boxes` where those stop short of a border: `uv run tools/border_study.py boxes` lists every declared direction, 97 % or more is the test) and its `sample` point (with data in every layer), and `tools/check_source.py` on its sample and a characteristic place, the numbers in docs/regression-tests.md.
+- The source's `listing` (its row of docs/data.md's "Data sources") and its credits (their rows of that page's credits table): then `uv run tools/source_docs.py`, its `offline` boxes (the country without a lookup; with `neighbours`, also `border_boxes` where those stop short of a border: `uv run tools/border_study.py boxes` lists every declared direction, 97 % or more is the test) and its `sample` point (with data in every layer), and `tools/check_source.py` on its sample and a characteristic place, the numbers in docs/regression-tests.md.
 - `findaline.py sources check <id>` (and `--deep`): the probe asks its index and files at the sample point; run it for all sources now and then, services change their addresses.
 - A regression test in a characteristic place (cliffs, coast, border), with the coverage and `empty_tiles` values stored; a pytest against a fake server for new download code (see `tests/test_sources.py`). The entry's data goes into the real cache before the merge and its baseline is stored from a run there (docs/regression-tests.md, "Which cache, and what to report"): an entry whose data lives only in a scratch cache cannot run once its provider is away.
-- Attribution in the map (`OrthoService.attribution`, the source's `note`) and in README's "Data" section; the licence in the roadmap's licence list.
+- Attribution in the map (`OrthoService.attribution`, the source's `note`) and, by `tools/source_docs.py`, in docs/data.md's credits table; the licence in the roadmap's licence list.
 - Update policy (cache.py `TTL_DAYS`): versioned releases never, "live" services after their interval, sheet indexes after 180 days (the USA's 1 m DEM after 28; its answers are also asked again at the start of an area download row and before a country cube's first tile: `sources/renewal.py`).
 - `cache status` and `cache update <folder>` on a scratch data folder with the index rows aged by hand (`checked_at` in `cache/<top>/index.sqlite`, with a time zone, e.g. `2024-01-01T00:00:00+00:00`).
 - New download code that uses GDAL's network access: read one window inside the Docker image too (HTTPS certificates of the slim image), and a job through the web app's queue.
