@@ -642,8 +642,9 @@ TY_BOXES = tuple(("jp-16", box) for box in (
 # their own pixels: no height changes, positions off by at most 2.7 cm." Measured (rf_offset, the table's offset_px;
 # tests/test_japan_forest.py pins them): at the worst 2.70 cm per axis (0.054001 px, 04GG4's and 04HG2's east edge); as a
 # distance 3.14 cm at 04HG2's far corner, where the file holds no data; over the table's data cells at most 2.43 cm per
-# axis and under 2.73 cm as a distance (an upper bound: a data cell's 512 px measured at their corners). Whether the
-# distances above 2.7 cm are accepted is the user's to say (asked 2026-11-28).
+# axis and under 2.73 cm as a distance (an upper bound: a data cell's 512 px measured at their corners). The user
+# accepted them the same day ("4. a": under 2.73 cm as a distance where the files hold data, 3.14 cm only at an empty
+# corner).
 # TS_SLACK is the smallest round value above the ten files' largest offset (0.054001 px: the block east of 04GG4 reads
 # its 40 001st column exactly that far off, and windows._coincide's test is strict): 0.055 px, 2.75 cm of ground. It is
 # the tolerance, not the offset (tests/test_japan_forest.py pins the table's offsets below 0.0541 px), and rf_rows

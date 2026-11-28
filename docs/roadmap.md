@@ -1698,7 +1698,8 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     for the OPR path; docs/resampling.md); the table stores each file's offset (`offset_px`) and refuses a file
     beyond its layer's slack. Measured: at the worst 2.70 cm per axis; as a distance 3.14 cm at 04HG2's far corner,
     where the file holds no data; over the data cells at most 2.43 cm per axis and under 2.73 cm as a distance.
-    Whether the distances above 2.7 cm are accepted: asked 2026-11-28, open. R106 at Iya (9 lines in 2 spots, on
+    The user accepted them the same day (under 2.73 cm as a distance where the files hold data, 3.14 cm only at an
+    empty corner). R106 at Iya (9 lines in 2 spots, on
     Yoshinokawa's file, which lies on the grid); R108 on the off-grid files (04GF3 and 04HF1, Naka; 93 lines in 3
     spots), which proves their read only when run cold. Yoshinokawa's 14 other
     files still answer 500 (2026-11-28): the 30 m source fills their area. Held by the user until the provider's files
