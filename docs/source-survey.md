@@ -5,7 +5,7 @@ source would be. It covers Europe, North and Central America with the Caribbean,
 Zealand), South America, Asia and Africa, in two passes: the first on 2026-10-31 (every continent but Africa), the
 second on 2026-11-24 (Africa for the first time, and a second look at Asia and South America aimed at what the
 first could miss). On 2026-11-28 the Japanese rows and Ceuta's and Melilla's were brought in step with the twelve
-Japanese sources built from them and with `spain`'s fix of its zeros, and two Japanese rows were added. Poland, Slovakia, Switzerland, Spain, Malta and the USA were sources already at the first pass,
+Japanese sources built since and with `spain`'s fix of its zeros, and two Japanese rows were added. Poland, Slovakia, Switzerland, Spain, Malta and the USA were sources already at the first pass,
 Greece was looked at before (roadmap, "New data sources") and again here; sources built since are named in the
 notes. How a source is researched: [data-sources.md](data-sources.md); how many sources could be built and
 maintained: [sources-architecture.md](sources-architecture.md).
@@ -104,7 +104,7 @@ city (`jp-17-kanazawa`, low).
   Toyama, Gifu, Hyogo and the Forestry Agency's eleven areas (medium) and seven more of low priority. Georgia (filed
   under Europe) has a 2016–2017 DEM on a WCS behind a firewall with a non-commercial condition: a mail first. New
   models: NepalDTM v2.1 (8 m) and Google's GEM-15 (15 m, nearly global, CC BY 4.0, void on most walls). Since then
-  (2026-11-26 to 2026-11-28) twelve Japanese sources were built from these rows: `yamanashi`, `kanagawa`, `miyagi`
+  (2026-11-26 to 2026-11-28) twelve Japanese sources were built: `yamanashi`, `kanagawa`, `miyagi`
   and nine of the Forestry Agency's (`mie`, `yamagata`, `nagano`, `hiroshima`, `okayama`, `ishikawa`, `niigata`,
   `toyama`, `tokushima`); the prefectures' archive sets wait, and a hosted copy of a Japanese set needs an approval
   under the Survey Act's Article 43 ([Asia's notes](source-survey/asia.md#after-the-second-pass-what-the-builds-found-2026-11-25-to-2026-11-28)).
@@ -584,7 +584,8 @@ Global models with a row of their own; the others are described in [Asia's notes
     partly one-row strips, Kochi's 40 000 × 30 000 px strips.
   - 2026-11-26: Hyogo is 172 GB (its folder `2022` holds `2021`'s sheets), Kyoto 39.55 GB in 12 ZIPs; Kanagawa's
     `.lem` codes −1111 and −9999 are no data, while Shimane's rows flagged −1111 carry heights; Tokushima's own
-    files have a pixel of 0.49999987 m and lie 1–2 cm off the grid (read on their own pixels: the roadmap).
+    files have a pixel of 0.49999987 m and corners 1–2 cm off the 0.5 m grid (read on their own pixels: the
+    roadmap).
   - GEM-15 heights are on EGM96, with a shared no-data mask on walls (pixels more than 50 m off GLO-30 are voided);
     its terrain model cuts the tops of domes.
   - Argentina's sheets are `.img` and Zenodo's `/content` URLs do not end in `.tif`: our GDAL setting reads only
@@ -663,7 +664,7 @@ Added by the second pass (2026-11-24), one line each:
   national lidar concession (MOP's private initiative IP 524 of 2026-06-22, stage "Presentación"; most likely not
   open data). Added 2026-11-28: the Forestry Agency's files that answered HTTP 500 (all of Higashimikawa's and
   Oita's, 14 of Yoshinokawa's 16; Aichi and Oita are held until they answer); the unification of FY2025 delivered
-  the Agency's own areas only; the buckets `gic-osaka` and `gic-okayama` exist with nothing published.
+  the Agency's own areas only; the buckets `gic-osaka` and `gic-okayama` exist, and no catalogue record points at them yet.
 
 ## The data file
 `source-survey/sources.json` is a JSON array, one object per source and line, as the agents wrote them plus:

@@ -641,9 +641,9 @@ Researched by channel for Asia, Africa and South America. South America's and Af
 ## After the second pass: what the builds found (2026-11-25 to 2026-11-28)
 
 The second pass's Japanese rows were checked again on 2026-11-26 (the files, sizes and terms of each set, and a sweep
-of all 47 prefectures), and twelve sources were built from them between 2026-11-26 and 2026-11-28. How each is built
-is in the roadmap ([New data sources](../roadmap.md#new-data-sources)); this section says only what changed against
-the second pass. The rows in [sources.json](sources.json) carry the same as dated clauses; Miyagi (`jp-04`) and
+of all 47 prefectures), and twelve sources were built between 2026-11-26 and 2026-11-28, eleven of them from these
+rows and Miyagi's from that check. How each is built is in the roadmap
+([New data sources](../roadmap.md#new-data-sources)); this section says only what changed against the second pass. The rows in [sources.json](sources.json) carry the same as dated clauses; Miyagi (`jp-04`) and
 Kanazawa city (`jp-17-kanazawa`) are new rows.
 
 ### Built since the second pass
@@ -669,9 +669,9 @@ Kanazawa city (`jp-17-kanazawa`) are new rows.
   | `niigata` | r6's 11 files of zone VIII: Nagaoka and the hills around it (the second pass found no grid of Niigata's own) |
   | `tokushima` | Tokushima's own record (the Naka-Kaifugawa area, 117: all 10 files) and Yoshinokawa's (116) two files that answer (04GE4: Iya; 04GG1) |
 
-- Names that mislead: the built `toyama` and `nagano` read the Agency's files, not the prefectures' own archive sets
-  of the rows `jp-16` and `jp-20`; `hiroshima` reads the Agency's h30, not Hiroshima's DoboX (`jp-34`); and the row
-  `jp-31` is Tottori Prefecture's own archive set, not the Agency's survey of 2018.
+- Names that mislead: `toyama` and `nagano` are built on the Agency's data; the two prefectures' own sets (rows
+  `jp-16`, `jp-20`) are not built. `hiroshima` is built on the Agency's h30, not on Hiroshima's DoboX (`jp-34`). The
+  row `jp-31` holds Tottori Prefecture's own set, which has nothing to do with the Agency's survey of 2018.
 - Where no data of Miyagi's or of the Agency's sources lie within 2 km of a search's centre, the 30 m source takes
   over.
 
@@ -679,8 +679,8 @@ Kanazawa city (`jp-17-kanazawa`) are new rows.
 - **Aichi** (both areas: Owari-nishimikawa, 078, whose files can be read, and Higashimikawa, 079) and **Oita** (143):
   held until the provider's files answer again (the user, 2026-11-27). All 18 of Higashimikawa's files and all 8 of
   Oita's answered HTTP 500 on 2026-11-26; Oita's answered 403 on 2026-11-28.
-- **Yoshinokawa's other 14 files** (HTTP 500 on 2026-11-26 and 2026-11-28): `tokushima` reads 12 files, and the 30 m
-  source fills the rest.
+- **Yoshinokawa's other 14 files** (HTTP 500 on 2026-11-26 and 2026-11-28): `tokushima` reads 12 files; the 30 m source
+  covers the rest.
 - **Tottori's part of the Agency's survey of 2018** (h30): dropped (the user, 2026-11-28) once measured: its data stop
   at Okayama's border. **Hyogo's part** of h30 (15.1 km² of cells) is left out too (the user, 2026-11-28).
 - **The sets that would work only as a hosted copy**: the Agency's two Kumamoto surveys (h28 and r2, one-row strips),
@@ -691,7 +691,7 @@ Kanazawa city (`jp-17-kanazawa`) are new rows.
   2026-11-27).
 - **GSI's national DEM1A** (`jp`): its use rests on an approval under the Survey Act, not on a licence; none asked.
 - **Gifu** (`jp-21`): `gis-gifu.jp` timed out again (2026-11-26); the record's terms were not read.
-- **Hiroshima's DoboX** (`jp-34`): its data host blocks access from abroad.
+- **Hiroshima's DoboX** (`jp-34`): its data host is geo-blocked from abroad.
 - **Kanazawa city** (`jp-17-kanazawa`, new: a 0.5 m DTM of the city's forests, 46 sheets, 1.34 GB) and **Shimane's
   road corridors**: to be built last (the user, 2026-11-27).
 
@@ -700,13 +700,12 @@ Kanazawa city (`jp-17-kanazawa`) are new rows.
   site" and that the Act's notes apply only when the data are used for surveying. Article 43 of the Act, read since:
   「公共測量の測量成果のうち図表等を測量の用に供し、刊行し、又は電磁的方法であつて国土交通省令で定めるものにより不特定多数の者が
   提供を受けることができる状態に置く措置をとるために複製しようとする者は、あらかじめ、当該測量成果を得た測量計画機関の承認を得なけ
-  ればならない。」: whoever copies a public survey's maps, tables and similar records to put them where an unspecified
-  number of people can receive them electronically needs the approval of the body that planned the survey (the
-  ordinance's Article 4: sending over a line, or offering for viewing over a line). The licences settle copyright; this
-  approval is a separate matter. The project's reading: reading on demand into the cache is what the built sources
-  do; a hosted copy on the project's data server needs approvals, and none has been asked for (2026-11-28). Toyama's
-  second terms document asks for the governor's approval (form 9) before survey results are copied, and Nagano's
-  record of 2021–22 for the prefecture's consent before processed data are redistributed.
+  ればならない。」. In short: a copy of a public survey's results (its maps, tables and the like) that the public can
+  receive over a network, a web page included (the ordinance's Article 4), is made only with the prior approval of
+  the body that planned that survey. The licences settle copyright; this approval is a separate matter. The
+  project's reading: the built sources fetch the files on demand into the cache; a copy hosted on the project's data
+  server would need such approvals, and none has been asked for (2026-11-28). Toyama's second terms document requires an approval by the governor (its form 9) for copying the
+  survey's results, and Nagano's record of 2021–22 the prefecture's consent for redistributing processed data.
 - **Kyoto** (`jp-26`): 12 ZIPs (seven more than the five on CKAN, in the bucket `gic-kyoto`), 39.55 GB, not about 8;
   the members are 6 660 quadrant GeoTIFFs of 1000 × 750 m.
 - **Hyogo** (`jp-28`): the folder `2022` holds all 523 sheets of `2021` (374 identical, 149 larger), so the 0.5 m DEM
@@ -737,8 +736,8 @@ Kanazawa city (`jp-17-kanazawa`) are new rows.
   the survey-use sentence, and GSI approval sentences to show.
 - **Hokkaido** (`jp-01`): about 37 of about 55 records hold a raster DEM, mostly 1 m (Rausu 0.5 m), in JGD2000; the
   portal's links lead to removed pages.
-- **Gifu** (`jp-21`): the prefecture's own catalogue has a record (`c11519-005`, licence field cc-by) that names grid
-  data on `gis-gifu.jp`.
+- **Gifu** (`jp-21`): the prefecture's own catalogue lists original, ground and grid data on `gis-gifu.jp` under the
+  record `c11519-005` (licence field cc-by).
 - **Found in the sweep of the 47 prefectures** (no row, as the second pass's point-cloud sets): Osaka (ground points as
   text, 48.6 GB, CC BY; no grid), Nagasaki (LAS of the whole prefecture, CC BY 4.0), Wakayama (points over about 65 %
   of the prefecture; its platform refuses scripts) and the Noto ground points (non-commercial). The buckets
