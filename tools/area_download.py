@@ -989,6 +989,10 @@ def supervise(area: Area, command: Sequence[str], retry_seconds: float = RETRY_S
                         now = frozenset(json.load(f))
                     this = ("failed", now)
                     message = f"{len(now)} tiles failed in pass {number}"
+                    if not now:  # no tile failed: a stack's lower member not read (Failures.not_read), named in the state
+                        why = read_state(area.state_dir, area.name).get("message") or ""
+                        message = f"{why} (pass {number})" if why else message
+                        this = ("failed", now, why.split(" (")[0])
                 elif code == EXIT_STOPPED:
                     this = ("stopped", message.split(", the last:")[0])  # Failures' last error differs by tile
                 else:  # a crash: what the log says last

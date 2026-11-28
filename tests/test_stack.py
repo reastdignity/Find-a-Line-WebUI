@@ -665,9 +665,8 @@ def test_a_download_row_over_a_stack(place, tmp_path, monkeypatch, capsys):
     assert ad.run_pass(area, 2) == ad.EXIT_DONE
     asked = [r for r in place.server.log[before:]]
     assert not [r for r in asked if "/OPR/" in r.path]  # no file read again
-    opr_answers = os.listdir(os.path.join(cache_dir, "usa", "sheet-index", "opr"))
     renewed = [dict(r.query)["bbox"] for r in asked if r.path == "/api/v1/products"]
-    assert len(renewed) <= len(opr_answers)  # the renewal asks the cached OPR answers only
+    assert renewed == []  # the start's renewal went through in pass 1 (only cached OPR answers: the test below)
     state = ad.read_state(area.state_dir, area.name)
     assert (state["tiles_done"], state["tiles_total"]) == (6, 6)
 
@@ -1062,3 +1061,66 @@ def test_the_stacks_layer_surface_by_its_members(place, tmp_path):
     assert stack.name_of(0, "Source") == "Source" and stack.name_of(1, "Source") == "Lower name"
     assert st.Stack(upper, lower).name_of(1, "Source") == lower.description
     assert stack.floor_of(path) is None and stack.member_of(path) == 0
+
+
+def test_the_renewal_over_a_stack_asks_the_cached_opr_answers_only(place, tmp_path):
+    """The renewal over usa-like stack (renewal.renew walks the members): the OPR member asks again only the answers
+    cached under the grid (renews_cached_only, the user's "Only cached answers, as built"), not the others."""
+    from sources import renewal
+    grid = make_grid(GRID, 1.0, ZONE)
+    stack = st.Stack(LocalBlocks(_holes(), name="renew"), place.layer())
+    cache_dir = str(tmp_path / "cache")
+    place.layer().download(grid, cache_dir, None, "usa_opr")
+    import osm
+    folder = os.path.join(cache_dir, "usa", "sheet-index", "opr")
+    own = f"{osm.tile_name(39.75, -105.0)}.json"  # the grid's own index tile; the others only its blocks' reach
+    assert own in os.listdir(folder) and len(os.listdir(folder)) > 1
+    from test_opr import _age
+    for name in os.listdir(folder):  # checked a day ago: a renewal skips an answer checked since its start
+        _age(cache_dir, os.path.join(folder, name), 1)
+    before = len(place.server.log)
+    renewal.renew([stack], grid, cache_dir, lambda text: None)
+    asked = {dict(r.query)["bbox"] for r in place.server.log[before:] if r.path == "/api/v1/products"}
+    assert asked == {"-105.0,39.75,-104.75,40.0"}
+    cache.forget(cache_dir, [os.path.join(folder, own)])  # not cached: not asked again
+    before = len(place.server.log)
+    renewal.renew([stack], grid, cache_dir, lambda text: None)
+    assert not [r for r in place.server.log[before:] if r.path == "/api/v1/products"]
+
+
+def test_the_country_tile_plan_fails_and_a_search_goes_on(place, tmp_path, capsys):
+    """search._download_layers with Plan.lower_fails (the country layer's tile) raises when the OPR it wants cannot
+    be read; the same plan without it (a search) goes on with its one line."""
+    import types
+    import search
+    from http_server import Answer
+    place.server.routes.insert(0, ("/api/v1/products", lambda request: Answer(500, b"down", {})))
+    grid = make_grid(GRID, 1.0, ZONE)
+    stack = st.Stack(LocalBlocks(_holes(), name="planned"), place.layer())
+    for fails, cache_dir in ((True, str(tmp_path / "a")), (False, str(tmp_path / "b"))):
+        plan = types.SimpleNamespace(layers=[stack], grid=grid, paths=types.SimpleNamespace(cache=cache_dir),
+                                     params=types.SimpleNamespace(update=None, water="off", fill_gaps="off"),
+                                     source=types.SimpleNamespace(fallback=None, neighbours=()), lower_fails=fails)
+        if fails:
+            with pytest.raises(src.layer.LowerNotRead):
+                search._download_layers(plan)
+        else:
+            search._download_layers(plan)
+            assert capsys.readouterr().out.count("Test OPR: not read here") == 1
+
+
+def test_f5_bites_without_the_rule(place, tmp_path, monkeypatch):
+    """The F5 test's case with A5's rule taken away (every cached OPR block placed, as the core review's r7 did): the
+    warm mosaic is no longer the cold one, so the test above tests the rule."""
+    from shapely.geometry import box
+    grid = make_grid(GRID, 1.0, ZONE)
+    grid.area_shape = box(X0 + 50, Y0 + 50, X0 + 1950, Y0 + 900)
+    upper, lower = LocalBlocks(_complete(), name="outline2", offset=0.0), place.layer()
+    stack = st.Stack(upper, lower)
+    cold = _mosaic(stack, grid, str(tmp_path / "cold"), str(tmp_path / "cold.npy"))
+    warm = str(tmp_path / "warm")
+    place.layer().download(make_grid(GRID, 1.0, ZONE), warm, None, "usa_opr")
+    monkeypatch.setattr(st.Stack, "lower_files", lambda self, k, g, c: [
+        self.members[k].tile_path(c, b) for b in self.members[k].cached_where(g, None, c)])
+    again = _mosaic(stack, grid, warm, str(tmp_path / "warm.npy"))
+    assert not np.array_equal(cold, again, equal_nan=True)

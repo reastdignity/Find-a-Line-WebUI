@@ -35,6 +35,7 @@ import cache
 from grid import Grid
 
 from ..credit import Credit
+from .. import layer as layer_module
 from ..layer import Fetched, Layer, count_file
 from ..readers.windows import _same_crs
 
@@ -222,7 +223,8 @@ def cover(stack: "Stack", k: int, grid: Grid, cache_dir: str, update: Optional[s
                 if box is not None:
                     boxes.append((box, COVER_OPEN if c is None or partly_empty(*c) else COVER_FULL))
             continue
-        states = cache.states(cache_dir, paths, member.processing)
+        # an area download asks a whole area's files folder by folder (layer.EXISTING), as its first member's listing
+        states = cache.states(cache_dir, paths, member.processing, layer_module.EXISTING)
         ok = [p for p, s in zip(paths, states) if s == "ok"]
         counts = dict(zip(ok, cache.counts(cache_dir, ok, count_file)))
         for tile, path, state in zip(tiles, paths, states):

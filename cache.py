@@ -677,19 +677,22 @@ def state(cache_dir: str, path: str, processing: int = 1) -> Optional[str]:
         db.close()
 
 
-def states(cache_dir: str, paths: Iterable[str], processing: int = 1) -> List[Optional[str]]:
+def states(cache_dir: str, paths: Iterable[str], processing: int = 1,
+           exists: Optional[Callable[[List[str]], List[bool]]] = None) -> List[Optional[str]]:
     """state() of each of many files (the tiles of a layer), in their order: the same answers on
-    one connection per top-level folder instead of one per file."""
+    one connection per top-level folder instead of one per file. exists: as due_many's (a stack's cover over an
+    area download's grid: sources.layer.EXISTING, one listing of a folder instead of a question a file)."""
     paths = list(paths)
     answers: List[Optional[str]] = [None] * len(paths)
     by_top: Dict[str, List[int]] = {}
     for k, path in enumerate(paths):
         by_top.setdefault(_split(cache_dir, path)[0], []).append(k)
     for top, ks in by_top.items():
+        there = dict(zip(ks, exists([paths[k] for k in ks]))) if exists is not None else {}
         db = _connect(cache_dir, top)
         try:
             for k in ks:
-                answers[k] = _state(db, paths[k], _split(cache_dir, paths[k])[1], processing)
+                answers[k] = _state(db, paths[k], _split(cache_dir, paths[k])[1], processing, there.get(k))
         finally:
             db.close()
     return answers
