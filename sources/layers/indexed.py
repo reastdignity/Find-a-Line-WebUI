@@ -98,6 +98,12 @@ class IndexedTiles(ComposedLayer):
         """The cached tiles over a grid, as files() takes them when the index cannot be reached."""
         return self.index.cached(grid, cache_dir)
 
+    def missing_tiles(self, grid: Grid, cache_dir: str) -> list:
+        """The tiles over a grid the cache's index records "missing" (ComposedBlocks.missing_where), [] for a layer
+        whose versions cannot tell: a stack's cover when this index cannot be reached."""
+        missing = getattr(self.index.versions, "missing_where", None)
+        return missing(cache_dir, grid) if missing is not None else []
+
     def tiles_where(self, grid: Grid, cover, cache_dir: str, update: Optional[str]) -> Tuple[list, list, List[str]]:
         """A lower member's blocks over a grid where the cover wants them, listed per wanted square
         (ComposedBlocks.query_where): (blocks, cached blocks of squares not read, why)."""

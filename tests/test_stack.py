@@ -445,6 +445,58 @@ def test_opr_not_read_a_search_goes_on(place, tmp_path, monkeypatch, capsys):
     assert np.isnan(surveyless[:900]).all() and np.isfinite(surveyless[1850:]).all()
 
 
+def test_one_of_two_index_tiles_failing(place, tmp_path, capsys):
+    """A grid over two index tiles of the lower member (across 39.75° N), the southern one failing (HTTP 500): the
+    blocks whose own index tiles are all northern are read, those reaching the southern tile are not (nothing of
+    them cached: empty, the fallback's), one line; nothing above (an empty first member)."""
+    from http_server import Answer
+    place.add_file("W_UTM", "u1", ZONE, X0 - 5, Y0, 0.5, 4010, project="U_2016")  # the 2 km south of Y0
+    place.server.routes.insert(0, ("/api/v1/products", lambda request: Answer(500, b"down", {})
+                                   if dict(request.query).get("bbox", "").split(",")[1:2] == ["39.5"] else None))
+    grid = make_grid((X0 + 50, Y0 - 1950, X0 + 1950, Y0 + 1950), 1.0, ZONE)  # y 4400010 is 39.75° N here
+    stack = st.Stack(LocalBlocks([], name="none"), place.layer())
+    mosaic = _mosaic(stack, grid, str(tmp_path / "cache"), str(tmp_path / "m.npy"))
+    out = capsys.readouterr().out
+    assert out.count("Test OPR: not read here") == 1
+    truth = _truth(grid)
+    north = slice(0, 950)  # y 4401000 and up: blocks j >= 4401, their 5 m reach north of 39.75°
+    assert np.abs(mosaic[north] - truth[north]).max() < 0.5
+    assert np.isnan(mosaic[950:]).all()  # j <= 4400: their reach meets the southern tile
+    assert any("bbox" in dict(r.query) and dict(r.query)["bbox"].split(",")[1] == "39.75" for r in place.server.log)
+
+
+def test_the_first_members_index_unreachable(place, tmp_path, capsys):
+    """A2 (changed after the core review): the first member's index cannot be reached: its part is what the cache
+    holds (as today) and a square is wanted only by what is known, a cached partly empty block or a `missing` row
+    (the strip and the missing block keep their OPR); a square with no cached block and no row (the one never
+    listed) is not wanted that day: as a run of `main` on such a day, nothing there (the fallback's); the estimate
+    says "at least"; Stack.tiles is None, as such a layer's (F4)."""
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="away"), place.layer()
+    stack = st.Stack(upper, lower)
+    cache_dir = str(tmp_path / "cache")
+    good = _mosaic(stack, grid, cache_dir, str(tmp_path / "good.npy"))
+    from sources.indexes.cached import IndexUnavailable
+
+    def away(lat, lon):
+        raise IndexUnavailable("the made-up index is away")
+    upper.listing.fetch = away
+    upper.index._listed.clear()
+    folder = os.path.join(cache_dir, "usa", "sheet-index", "away")
+    for name in os.listdir(folder):
+        os.remove(os.path.join(folder, name))
+    capsys.readouterr()
+    again = _mosaic(stack, grid, cache_dir, str(tmp_path / "again.npy"))
+    out = capsys.readouterr().out
+    assert "Local away: index not available" in out and "not read here" not in out
+    assert np.array_equal(good[950:], again[950:], equal_nan=True)  # j 4400: the full block and the strip's OPR
+    assert np.array_equal(good[:950, :950], again[:950, :950], equal_nan=True)  # the missing block's OPR
+    assert np.isnan(again[:950, 950:]).all() and np.isfinite(good[:950, 950:]).all()  # never listed: not wanted
+    assert sorted(b.i for b in upper.missing_tiles(grid, cache_dir)) == [500]
+    assert len(upper.cached_tiles(grid, cache_dir)) == 2
+    assert stack.estimate(grid, cache_dir, None).at_least and stack.tiles(grid) is None
+
+
 def test_an_opr_block_that_cannot_be_read(place, tmp_path, capsys):
     """Point 6: an OPR file cut short on every read: its blocks cannot be read after their retries; the download goes
     on with one line, the first member's data and no OPR block (none of them could be read)."""
@@ -503,14 +555,21 @@ def test_the_estimate_sentence(monkeypatch):
         access_on=False, nmpt=None, obstacles=None, source=types.SimpleNamespace(name="USGS 3DEP (1 m DEM)",
                                                                                   fallbacks=[], neighbours=(),
                                                                                   fallback=None))
-    for answer, word in (((10, 200, 400.0), "~400 MB"), (st.AtLeast((10, 200, 400.0), True), "at least 400 MB")):
+    parts = [("3DEP 1 m DEM (terrain)", 4, 100, 200.0, False), ("3DEP source DEMs, OPR (terrain)", 6, 100, 200.0, True)]
+    for answer, lines, word in (
+            ((10, 200, 400.0), ["3DEP 1 m DEM (terrain): 10 tiles, 200 to download (~400 MB)"], "about"),
+            (st.AtLeast((10, 200, 400.0), True, parts),
+             ["3DEP 1 m DEM (terrain): 4 tiles, 100 to download (~200 MB)",
+              "3DEP source DEMs, OPR (terrain): 6 tiles, 100 to download (at least 200 MB)"], "at least"),
+            (st.AtLeast((10, 200, 400.0), False, [p[:4] + (False,) for p in parts]),
+             ["3DEP 1 m DEM (terrain): 4 tiles, 100 to download (~200 MB)",
+              "3DEP source DEMs, OPR (terrain): 6 tiles, 100 to download (~200 MB)"], "about")):
         monkeypatch.setattr(src.layer, "estimate_layers", lambda *a, answer=answer, **k: [answer])
         monkeypatch.setattr(search, "CONFIRM_DOWNLOAD_MB", 100)
         messages.clear()
         estimate = search.estimate_search(plan)
-        assert messages[0] == f"3DEP 1 m DEM (terrain): 10 tiles, 200 to download ({word})"
-        assert estimate.reasons == [f"{'about' if word.startswith('~') else 'at least'} 400 MB to download "
-                                    f"(USGS 3DEP (1 m DEM))"]
+        assert messages[:len(lines)] == lines
+        assert estimate.reasons == [f"{word} 400 MB to download (USGS 3DEP (1 m DEM))"]
         assert estimate.download_mb == 400.0
 
 
@@ -565,3 +624,441 @@ def test_a_neighbours_stack_fills_a_border_gap(place, tmp_path):
     assert np.isfinite(filled[west]).all() and np.abs(filled[west] - truth[west]).max() < 0.5
     assert len(_opr_requests(place.server)) > 0
     assert json.dumps([e["layer"] for e in src.mosaic.used_data]) == json.dumps(["Local nb", "Test OPR"])
+
+
+# Milestone 2: around the layer (a download row, the country tile and its retry, the delete, the tools)
+
+def _row(tmp_path, monkeypatch, stack, grid, name="strip"):
+    """An area download's row over a made-up plan holding the stack (tools/area_download.py, its search never run)."""
+    import types
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+    import area_download as ad
+    data, state = tmp_path / "data", tmp_path / "state"
+    (data / "cache").mkdir(parents=True, exist_ok=True)
+    state.mkdir(exist_ok=True)
+    monkeypatch.setattr(ad, "machine_free_gb", lambda: (1000.0, 2.0))
+    plan = types.SimpleNamespace(layers=[stack], grid=grid, paths=types.SimpleNamespace(cache=str(data / "cache")))
+    monkeypatch.setattr(ad, "plan_of", lambda _: plan)
+    return ad, ad.Area(name, "osm:Strip", "fake", 1.0, str(data), str(state), min_free_gb=0), str(data / "cache")
+
+
+def test_a_download_row_over_a_stack(place, tmp_path, monkeypatch, capsys):
+    """A download row (point 2 of milestone 2): phase 1 as today, then OPR over the wanted squares only, in rows of
+    their own; the pass's counts and totals add up; a second pass fetches nothing and renews only the OPR answers
+    cached (renews_cached_only); OPR blocks nobody wants, cached before (a usa_opr search), deleted at the pass's end
+    under the full 1 m block (W2)."""
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="row"), place.layer()
+    stack = st.Stack(upper, lower)
+    ad, area, cache_dir = _row(tmp_path, monkeypatch, stack, grid)
+    place.layer().download(grid, cache_dir, None, "usa_opr")  # every OPR block of the grid, (500, 4400) too
+    unwanted = [p for p in lower.cached_where(grid, None, cache_dir) if (p.i, p.j) == (500, 4400)]
+    assert len(unwanted) == 1
+    assert ad.run_pass(area, 1) == ad.EXIT_DONE
+    state = ad.read_state(area.state_dir, area.name)
+    assert [(r["label"], r["tiles"], r["to_download"]) for r in state["layers"]] == [
+        ("terrain", 3, 3), ("terrain (Test OPR)", 3, 0)]
+    assert (state["tiles_done"], state["tiles_total"], state["failed"]) == (6, 6, 0)
+    assert not os.path.exists(lower.tile_path(cache_dir, unwanted[0]))  # deleted: under the full 1 m block
+    assert "1 cached blocks of Test OPR the Local row now covers deleted" in capsys.readouterr().out
+    before = len(place.server.log)
+    assert ad.run_pass(area, 2) == ad.EXIT_DONE
+    asked = [r for r in place.server.log[before:]]
+    assert not [r for r in asked if "/OPR/" in r.path]  # no file read again
+    opr_answers = os.listdir(os.path.join(cache_dir, "usa", "sheet-index", "opr"))
+    renewed = [dict(r.query)["bbox"] for r in asked if r.path == "/api/v1/products"]
+    assert len(renewed) <= len(opr_answers)  # the renewal asks the cached OPR answers only
+    state = ad.read_state(area.state_dir, area.name)
+    assert (state["tiles_done"], state["tiles_total"]) == (6, 6)
+
+
+def test_a_download_row_with_opr_unavailable(place, tmp_path, monkeypatch, capsys):
+    """An OPR survey unavailable (its index answers HTTP 500): the row downloads the first member, names OPR and is
+    not finished (EXIT_FAILED, its message), so the next pass tries the rest; the first member's index unreachable
+    still stops the row, as today."""
+    from http_server import Answer
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="rowx"), place.layer()
+    ad, area, cache_dir = _row(tmp_path, monkeypatch, st.Stack(upper, lower), grid)
+    place.server.routes.insert(0, ("/api/v1/products", lambda request: Answer(500, b"down", {})))
+    assert ad.run_pass(area, 1) == ad.EXIT_FAILED
+    state = ad.read_state(area.state_dir, area.name)
+    assert state["message"].startswith("Test OPR: not read here") and state["stage"] != "done"
+    assert len(upper.files(grid, cache_dir)) == 2 and "NOT READ Test OPR" in capsys.readouterr().out
+    place.server.routes.pop(0)
+    assert ad.run_pass(area, 2) == ad.EXIT_DONE  # the next pass tries the rest
+    assert len(lower.cached_where(grid, None, cache_dir)) == 3
+
+
+def test_remove_parts_walks_the_members_only(place, tmp_path, monkeypatch):
+    """_remove_parts over a stack: the old .part files of each member's folder, never the whole cache."""
+    import time as clock
+    grid = make_grid(GRID, 1.0, ZONE)
+    stack = st.Stack(LocalBlocks(_holes(), name="parts"), place.layer())
+    ad, area, cache_dir = _row(tmp_path, monkeypatch, stack, grid)
+    old = clock.time() - ad.PART_AGE_SECONDS - 60
+    made = []
+    for folder in ("usa/parts/x", "usa/3dep-opr/epsg26913", "elsewhere/data"):
+        path = os.path.join(cache_dir, *folder.split("/"), "a.tif.part")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "wb").close()
+        os.utime(path, (old, old))
+        made.append(path)
+    plan = ad.plan_of(area)
+    assert ad._remove_parts([plan]) == 2
+    assert [os.path.exists(p) for p in made] == [False, False, True]
+
+
+def test_the_delete_and_a_usa_opr_search_after_it(place, tmp_path, monkeypatch):
+    """W2's delete (milestone 2's point 4): only the OPR blocks under cached, counted, full blocks of the member above
+    (a partly empty one, a missing one, one listed and not cached never delete); never by a search; at `cache
+    update`'s end (update._delete_covered); a usa_opr search there fetches the block again."""
+    import update
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="del"), place.layer()
+    stack = st.Stack(upper, lower)
+    cache_dir = str(tmp_path / "cache")
+    alone = place.layer()
+    alone.download(grid, cache_dir, None, "usa_opr")  # all four OPR blocks
+    assert len(lower.cached_where(grid, None, cache_dir)) == 4
+    assert st.delete_covered(stack, grid, cache_dir) == 0  # the first member not cached yet: nothing deleted
+    _mosaic(stack, grid, cache_dir, str(tmp_path / "m.npy"))  # a search: it deletes nothing
+    assert len(lower.cached_where(grid, None, cache_dir)) == 4
+    monkeypatch.setitem(src.SOURCES, "zz_stack", types_source(stack))
+    update._delete_covered(cache_dir, "usa", None)
+    left = sorted((b.i, b.j) for b in lower.cached_where(grid, None, cache_dir))
+    assert left == [(500, 4401), (501, 4400), (501, 4401)]  # (500, 4400) under the full block: gone
+    db = sqlite3.connect(os.path.join(cache_dir, "usa", "index.sqlite"))
+    rows = [r[0] for r in db.execute("SELECT path FROM files WHERE path LIKE '3dep-opr/%' AND status = 'ok'")]
+    db.close()
+    assert not any("_500_4400_" in r for r in rows)
+    alone.download(grid, cache_dir, None, "usa_opr")  # a usa_opr search fetches it again
+    assert len(lower.cached_where(grid, None, cache_dir)) == 4
+
+
+def types_source(stack):
+    import types
+    return types.SimpleNamespace(nmt=stack, nmpt=None)
+
+
+def test_a_country_tile_fails_without_opr(place, tmp_path):
+    """The country tile (search.Plan.lower_fails: lower_not_read): a tile over a wanted square whose OPR cannot be
+    read raises LowerNotRead (the count's attempts, then failed); a tile that wants no OPR goes on."""
+    from http_server import Answer
+    place.server.routes.insert(0, ("/api/v1/products", lambda request: Answer(500, b"down", {})))
+    grid = make_grid(GRID, 1.0, ZONE)
+    holes = st.Stack(LocalBlocks(_holes(), name="tile"), place.layer())
+    with pytest.raises(src.layer.LowerNotRead, match="Test OPR: not read here"):
+        src.download_layers([(holes, "terrain")], grid, str(tmp_path / "a"), on_lower=src.layer.lower_not_read)
+    complete = st.Stack(LocalBlocks(_complete(), name="tile-full"), place.layer())
+    src.download_layers([(complete, "terrain")], grid, str(tmp_path / "b"), on_lower=src.layer.lower_not_read)
+    import country
+    import inspect
+    assert "tile_plan_.lower_fails = True" in inspect.getsource(country.TileWork.count)
+
+
+def test_country_run_retry_failed(tmp_path, monkeypatch):
+    """`country run --retry-failed`: the failed tiles of the run's bands back to pending with their attempts at 0
+    before the run (the other bands', the done tiles and the pending ones as they were); without it a run leaves
+    them failed; the option reaches run()."""
+    import country
+    m = country.Manifest(str(tmp_path))
+    tiles = [type("T", (), {"name": n, "core": (0, 0, 1, 1)}) for n in ("a", "b", "c")]
+    m.add_tiles("S", tiles)
+    m.add_tiles("M", tiles[:1])
+    m.set_run(["S", "M"], None, 1)
+    for _ in range(country.ATTEMPTS):  # a fails twice: failed; b done; c pending
+        band, name, *_ = m.claim("w", 1)
+        m.fail(band, name, "OPR not read")
+    claimed = m.claim("w", 1)
+    m.done(claimed[0], claimed[1], 1.0, 0, 0)
+    status = {(r["band"], r["name"]): (r["status"], r["attempts"]) for r in m.rows()}
+    failed = [k for k, v in status.items() if v[0] == "failed"]
+    assert len(failed) == 1
+    assert m.retry_failed(["M" if failed[0][0] == "S" else "S"]) == 0  # another band's: untouched
+    assert m.retry_failed([failed[0][0]]) == 1
+    after = {(r["band"], r["name"]): (r["status"], r["attempts"]) for r in m.rows()}
+    assert after[failed[0]] == ("pending", 0)
+    assert {k: v for k, v in after.items() if k != failed[0]} == {k: v for k, v in status.items() if k != failed[0]}
+    m.close()
+    calls = []
+    monkeypatch.setattr(country, "run", lambda *a: calls.append(a) or 0)
+    country.main(["run", "slovakia", "--retry-failed", "--data-dir", str(tmp_path)])
+    country.main(["run", "slovakia", "--data-dir", str(tmp_path)])
+    assert [c[-1] for c in calls] == [True, False]
+
+
+def test_the_credits_and_links_of_usa():
+    """usa's credits name OPR's (the README table, the About page); a row's links hold usa/3dep-opr."""
+    import web
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+    import area_rows
+    usa = src.SOURCES["usa"]
+    assert [c.data for c in usa.credits] == ["3DEP 1 m DEM (USGS)", "USGS 3DEP source DEMs (OPR)"]
+    assert area_rows.layer_folders("usa") == ["usa/3dep-1m", "usa/3dep-opr"]
+    assert area_rows.link_folders("usa") == ["usa/3dep-1m", "usa/3dep-opr", "usa/3dep-13/live"]
+    page = web.about_page("someone")
+    assert "USGS 3DEP source DEMs (OPR)" in page and "3DEP 1 m DEM (USGS)" in page
+
+
+# The core review's fix list (2026-11-28)
+
+def _forget_answers(cache_dir):
+    """The cached OPR answers removed: a stand-in for an answer renewed since (the index asked again)."""
+    folder = os.path.join(cache_dir, "usa", "sheet-index", "opr")
+    for name in os.listdir(folder):
+        os.remove(os.path.join(folder, name))
+
+
+def test_f1_a_withdrawn_file_is_never_placed(place, tmp_path):
+    """F1 (fix before merge): the index no longer lists the survey's file (USGS withdrew it): a warm cache places
+    none of its cached blocks while the answers read (a cold cache has none either); the run records none."""
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="gone"), place.layer()
+    stack = st.Stack(upper, lower)
+    warm = str(tmp_path / "warm")
+    _mosaic(stack, grid, warm, str(tmp_path / "first.npy"))
+    assert len(lower.cached_where(grid, None, warm)) == 3
+    place.products.clear()
+    _forget_answers(warm)
+    again = _mosaic(stack, grid, warm, str(tmp_path / "again.npy"))
+    cold = _mosaic(stack, grid, str(tmp_path / "cold"), str(tmp_path / "cold.npy"))
+    assert np.array_equal(again, cold, equal_nan=True) and np.isnan(again[:900]).all()
+    assert [e["layer"] for e in src.mosaic.used_data] == ["Local gone"]
+
+
+def test_f1_a_survey_left_out_is_never_placed(place, tmp_path, monkeypatch):
+    """F1: the rules now leave the survey out (its record not readable) while its answer reads: its cached blocks
+    are not placed."""
+    from sources.layers import oprsurveys
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="out"), place.layer()
+    stack = st.Stack(upper, lower)
+    cache_dir = str(tmp_path / "cache")
+    _mosaic(stack, grid, cache_dir, str(tmp_path / "first.npy"))
+    monkeypatch.setattr(oprsurveys, "readable", lambda record: False)
+    again = _mosaic(stack, grid, cache_dir, str(tmp_path / "again.npy"))
+    assert np.isnan(again[:900]).all() and st.Stack.lower_files(stack, 1, grid, cache_dir) == []
+
+
+def test_f1_a_new_key_recorded_missing_keeps_the_old_block_out(place, tmp_path):
+    """F1: the survey's file is replaced by one with no data there (another name: a new key, recorded missing, so
+    the old key's block is never pruned): the old block is not placed."""
+    from test_opr import write_tif
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="newkey"), place.layer()
+    stack = st.Stack(upper, lower)
+    cache_dir = str(tmp_path / "cache")
+    _mosaic(stack, grid, cache_dir, str(tmp_path / "first.npy"))
+    old = lower.cached_where(grid, None, cache_dir)
+    place.products.clear()
+    path = place.file_path("W_UTM", "u9", "U_2016")
+    write_tif(path, ZONE, from_origin(X0 - 5, Y0 + 2005, 0.5, 0.5), np.full((4010, 4010), np.nan, np.float32))
+    place.add_path("W_UTM", "u9", "U_2016")
+    _forget_answers(cache_dir)
+    again = _mosaic(stack, grid, cache_dir, str(tmp_path / "again.npy"))
+    assert all(os.path.exists(lower.tile_path(cache_dir, b)) for b in old)  # kept: the new ones are missing
+    assert np.isnan(again[:900]).all()
+
+
+def test_f5_unwanted_blocks_that_would_write(place, tmp_path):
+    """F5: cached OPR blocks nobody wants that would write if placed. A grid smaller than its outline's box (a
+    country tile's): the squares of the grid's box outside the outline are wanted by nobody, the first member lists
+    no block there, and the OPR blocks a usa_opr search cached there would fill those pixels; a cold cache leaves
+    them empty: the warm mosaic is the cold one, and the record names no such block."""
+    from shapely.geometry import box
+    grid = make_grid(GRID, 1.0, ZONE)
+    grid.area_shape = box(X0 + 50, Y0 + 50, X0 + 1950, Y0 + 900)  # the southern blocks only
+    upper, lower = LocalBlocks(_complete(), name="outline", offset=0.0), place.layer()
+    stack = st.Stack(upper, lower)
+    cold = _mosaic(stack, grid, str(tmp_path / "cold"), str(tmp_path / "cold.npy"))
+    warm = str(tmp_path / "warm")
+    plain = make_grid(GRID, 1.0, ZONE)
+    alone = place.layer()
+    alone.download(plain, warm, None, "usa_opr")  # all four OPR blocks of the grid's box
+    everything = src.build_mosaic(alone.files(plain, warm), grid, str(tmp_path / "opr.npy"), "opr")
+    would = np.isnan(cold) & np.isfinite(everything)
+    assert would[:900].all()  # the north: no first-member block there, the OPR blocks would write
+    again = _mosaic(stack, grid, warm, str(tmp_path / "warm.npy"))
+    assert np.array_equal(cold, again, equal_nan=True)
+    assert [e["layer"] for e in src.mosaic.used_data] == ["Local outline"]
+
+
+def test_f6_the_survey_rule_guard_is_no_lower_failure(place, tmp_path, monkeypatch):
+    """The survey-rule guard (windows.NoSurveyRule: an OPR file read without its survey's record in the process) is a
+    fault of the code: the download raises it, never one printed line and the fallback."""
+    from sources.readers import windows
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="guard"), place.layer()
+    stack = st.Stack(upper, lower)
+    monkeypatch.setattr(lower.reader, "opr", lambda url: None)
+    with pytest.raises(windows.NoSurveyRule):
+        src.download_layers([(stack, "terrain")], grid, str(tmp_path / "cache"))
+    assert issubclass(windows.NoSurveyRule, RuntimeError)
+
+
+def test_counts_stored_in_batches(tmp_path, monkeypatch):
+    """F2: counts are stored as they are taken, in batches: a stop halfway keeps those of the batches done."""
+    folder = tmp_path / "cache" / "usa" / "b"
+    folder.mkdir(parents=True)
+    paths = []
+    for k in range(7):
+        path = str(folder / f"{k}.tif")
+        _write_tile(path, np.ones((4, 4), np.float32), ZONE, from_origin(0, 4, 1, 1))
+        paths.append(path)
+    monkeypatch.setattr(cache, "COUNTS_BATCH", 2)
+    taken = []
+
+    def take(path):
+        if len(taken) == 5:
+            raise RuntimeError("stopped")
+        taken.append(path)
+        return (16, 16)
+    with pytest.raises(RuntimeError):
+        cache.counts(str(tmp_path / "cache"), paths, take)
+    db = sqlite3.connect(str(tmp_path / "cache" / "usa" / "index.sqlite"))
+    assert db.execute("SELECT count(*) FROM counts").fetchone() == (4,)
+    db.close()
+
+
+def test_a_row_stops_when_the_first_members_index_is_away(place, tmp_path, monkeypatch):
+    """F4 / A4: a download row over a stack stops as today when the first member's index cannot be reached, and its
+    listing takes no cover (the lower member is never listed before the first member's download)."""
+    from sources.indexes.cached import IndexUnavailable
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="awayrow"), place.layer()
+    stack = st.Stack(upper, lower)
+    ad, area, cache_dir = _row(tmp_path, monkeypatch, stack, grid)
+
+    def away(lat, lon):
+        raise IndexUnavailable("away")
+    upper.listing.fetch = away
+    monkeypatch.setattr(st, "cover", lambda *a, **k: pytest.fail("a cover in the listing"))
+    assert ad.run_pass(area, 1) == ad.EXIT_STOPPED
+    assert "could not be reached" in ad.read_state(area.state_dir, area.name)["message"]
+
+
+def test_listed_and_a_stop_before_phase_two(place, tmp_path):
+    """listed= keyed by the stack holds phase 1 (the first member not listed again); what on_error raises in phase 1
+    skips phase 2 (no OPR request)."""
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="listed"), place.layer()
+    stack = st.Stack(upper, lower)
+    cache_dir = str(tmp_path / "a")
+    known = stack.to_download(grid, cache_dir, None)
+    calls = upper.listing.calls
+    src.download_layers([(stack, "terrain")], grid, cache_dir, listed={id(stack): known})
+    assert upper.listing.calls == calls and len(lower.cached_where(grid, None, cache_dir)) == 3
+
+    class Broken(LocalReader):
+        def fetch(self, request, path):
+            raise RuntimeError("broken")
+    bad = LocalBlocks(_holes(), name="listed-bad", reader=Broken)
+    before = len(_opr_requests(place.server))
+
+    def stop(layer, tiles, error):
+        raise RuntimeError("stop")
+    with pytest.raises(RuntimeError, match="stop"):
+        src.download_layers([(st.Stack(bad, place.layer()), "terrain")], grid, str(tmp_path / "b"), on_error=stop)
+    assert len(_opr_requests(place.server)) == before
+
+
+def test_prune_tiles_deletes_an_older_key(place, tmp_path):
+    """Phase 2's prune: a wanted square's block of an older key is deleted once its new key is cached (a new file of
+    the survey there)."""
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="prune"), place.layer()
+    stack = st.Stack(upper, lower)
+    cache_dir = str(tmp_path / "cache")
+    _mosaic(stack, grid, cache_dir, str(tmp_path / "first.npy"))
+    old = [lower.tile_path(cache_dir, b) for b in lower.cached_where(grid, None, cache_dir)]
+    place.add_file("W_UTM", "u1", ZONE, X0 + 995, Y0 + 2005, 0.5, 2020, project="U_2016")  # a second file there
+    _forget_answers(cache_dir)
+    _mosaic(stack, grid, cache_dir, str(tmp_path / "again.npy"))
+    new = [lower.tile_path(cache_dir, b) for b in lower.cached_where(grid, None, cache_dir)]
+    assert len(new) == 3 and set(new) != set(old) and not any(os.path.exists(p) for p in set(old) - set(new))
+
+
+def test_forget_without_the_count_table(tmp_path):
+    """cache.forget on an index without the table counts: no error, no table made (every source without a stack)."""
+    cache_dir = str(tmp_path / "cache")
+    path = os.path.join(cache_dir, "plain", "a.tif")
+    _write_tile(path, np.ones((4, 4), np.float32), ZONE, from_origin(0, 4, 1, 1))
+    cache.record(cache_dir, path)
+    cache.forget(cache_dir, [path])
+    db = sqlite3.connect(os.path.join(cache_dir, "plain", "index.sqlite"))
+    assert [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")] == ["files"]
+    db.close()
+
+
+def test_work_bytes_terrain_sources_and_masks_through_a_stack(place, tmp_path):
+    """search.work_bytes counts a byte per lower member where gaps are filled; _terrain_sources reads the member masks
+    prepare_layer(masks=True) wrote and names the lower member's share."""
+    import types
+    import search
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="ws"), place.layer()
+    stack = st.Stack(upper, lower, names=(None, "Lower name"))
+    source = types.SimpleNamespace(nmt=stack, name="Upper name", fallback="usgs10m", fallbacks=["usgs10m"],
+                                   neighbours=(), sea_fill=None)
+    params = types.SimpleNamespace(water="off", fill_gaps="on", slope_file=None)
+    plan = types.SimpleNamespace(params=params, source=source, nmpt=None, obstacles=None, grid=grid,
+                                 emit=lambda kind, text: None)
+    plain = types.SimpleNamespace(**{**vars(plan), "source": types.SimpleNamespace(**{**vars(source),
+                                                                                       "nmt": upper})})
+    assert search.work_bytes(plan) == search.work_bytes(plain) + 1
+    path = str(tmp_path / "nmt.npy")
+    _mosaic(stack, grid, str(tmp_path / "cache"), path, masks=True)
+    filled = np.zeros((grid.height, grid.width), bool)
+    filled[:10] = True
+    np.save(tmp_path / "f.npy", filled)
+    origins = search._terrain_sources(plan, path, np.ones((grid.height, grid.width), bool), None, [],
+                                      [str(tmp_path / "f.npy")], [(types.SimpleNamespace(name="Fallback",
+                                                                                         nmt=upper), 10)],
+                                      None, None, None)
+    names = [(l["role"], l["name"]) for l in origins["layers"]]
+    assert names == [("source", "Upper name"), ("source", "Lower name"), ("fallback", "Fallback")]
+
+
+def test_the_probe_and_the_renewal_over_a_stack(tmp_path):
+    """The probe takes a stack by its first member (its note names the members below); renewal.renewing walks the
+    members (usa: the 1 m DEM and OPR, both renew)."""
+    import types
+    from sources import probe, renewal
+    _write_tile(str(tmp_path / "x.tif"), np.ones((4, 4), np.float32), ZONE, from_origin(X0, Y0 + 4, 1, 1))
+    first = src.FileLayer("A file", str(tmp_path / "x.tif"))
+    stack = st.Stack(first, LocalBlocks([], name="pl"))
+    row = probe.probe_layer(types.SimpleNamespace(id="s", sample=(39.8, -105.0)), stack, "terrain", str(tmp_path),
+                            str(tmp_path), False)
+    assert probe.strategy(stack) == "stack" and "the first of a stack of 2" in " ".join(row.notes)
+    usa = src.SOURCES["usa"].nmt
+    assert renewal.renewing([usa]) == [src.USGS_1M, src.catalogue.usa.USGS_OPR]
+    assert renewal.renewing([usa, src.USGS_1M]) == [src.USGS_1M, src.catalogue.usa.USGS_OPR]
+
+
+def test_the_stacks_layer_surface_by_its_members(place, tmp_path):
+    """The Layer surface a stack keeps, each method by the member a tile belongs to: tile_of, tile_path, tile_url,
+    download_tile, _download_and_record, source_date, missing, to_download, downloaded, used, keys, reach, name_of,
+    tiles."""
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="surf"), place.layer()
+    stack = st.Stack(upper, lower, names=(None, "Lower name"))
+    cache_dir = str(tmp_path / "cache")
+    upper._use(cache_dir)  # what its index needs before tiles() (a download's listing gives it)
+    assert stack.tiles(grid) == [st.StackTile(0, t) for t in upper.tiles(grid)]
+    assert len(stack.missing(grid, cache_dir, None)) == 3 and stack.to_download(grid, cache_dir, None)[1]
+    block = upper.tiles(grid)[0]
+    tile = st.StackTile(0, block)
+    path = stack.tile_path(cache_dir, tile)
+    assert stack._download_and_record(tile, cache_dir) > 0 and os.path.exists(path)
+    lower.tile_of = lambda p: "t" if p.startswith("usa/3dep-opr/") else None  # its index cannot tell; patched
+    assert stack.tile_of("usa/3dep-opr/x.tif") == st.StackTile(1, "t") and stack.tile_of("usa/other/x.tif") is None
+    assert stack.tile_url(tile) is None and stack.source_date(tile) == "2020"
+    other = upper.tiles(grid)[1]
+    assert stack.download_tile(st.StackTile(0, other), str(tmp_path / "x.tif")).received > 0
+    stack.downloaded(grid, cache_dir)
+    assert stack.used(grid, cache_dir)["layer"] == "Local surf"
+    assert stack.keys == () and stack.reach() is None and stack.unavailable() is None
+    assert stack.name_of(0, "Source") == "Source" and stack.name_of(1, "Source") == "Lower name"
+    assert st.Stack(upper, lower).name_of(1, "Source") == lower.description
+    assert stack.floor_of(path) is None and stack.member_of(path) == 0

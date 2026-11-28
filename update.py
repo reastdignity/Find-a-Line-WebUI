@@ -88,16 +88,22 @@ class Check:
     first: bool = False           # checked before the others (the list of the USA's unlisted 1 m files)
 
 
+def _members(source) -> List[src.Layer]:
+    """A source's layers as `cache update` and `cache status` walk them: its terrain's and surface's members (a
+    stack, sources/layers/stack.py: usa's 1 m DEM and OPR, each checked as itself), each layer itself otherwise."""
+    return [m for layer in (source.nmt, source.nmpt) if layer is not None for m in src.members_of(layer)]
+
+
 @lru_cache(maxsize=None)
 def _live_layers() -> List[src.Layer]:
-    layers = {id(layer): layer for s in src.SOURCES.values() for layer in (s.nmt, s.nmpt)
-              if layer is not None and layer.ttl_days is not None}
+    layers = {id(layer): layer for s in src.SOURCES.values() for layer in _members(s)
+              if layer.ttl_days is not None}
     return list(layers.values())
 
 
 @lru_cache(maxsize=None)
 def _sheet_layers() -> List[src.IndexedTiles]:
-    layers = {id(layer): layer for s in src.SOURCES.values() for layer in (s.nmt, s.nmpt)
+    layers = {id(layer): layer for s in src.SOURCES.values() for layer in _members(s)
               if isinstance(layer, src.IndexedTiles)}
     return list(layers.values())
 
@@ -176,7 +182,7 @@ def _sheets(layer: src.IndexedTiles, cache_dir: str, lat: float, lon: float) -> 
 
 @lru_cache(maxsize=None)
 def _layers_with_folders() -> List[src.Layer]:
-    layers = {id(layer): layer for s in src.SOURCES.values() for layer in (s.nmt, s.nmpt) if layer is not None}
+    layers = {id(layer): layer for s in src.SOURCES.values() for layer in _members(s)}
     layers[id(src.WATER_MASK)] = src.WATER_MASK
     return [layer for layer in layers.values() if getattr(layer, "folder", "")]
 
@@ -374,12 +380,36 @@ def checks(cache_dir: str, folder: Optional[str] = None, update: str = "stale",
 
 def run_update(cache_dir: str, folder: Optional[str] = None, update: str = "stale",
                bbox: Optional[Tuple[float, float, float, float]] = None) -> int:
-    """Check and update; returns the number of failed checks (each is reported, none stops the rest)."""
+    """Check and update; returns the number of failed checks (each is reported, none stops the rest). Last, for a
+    source whose terrain is a stack (usa), the cached blocks of its lower member that the member above now covers
+    whole with cached full blocks are deleted (W2: sources/layers/stack.py delete_covered)."""
     todo = checks(cache_dir, folder, update, bbox)
     if not todo:
         print("Nothing to check" + (" (everything was checked recently; --all checks it anyway)"
                                     if update == "stale" else ""))
+        _delete_covered(cache_dir, folder, bbox)
         return 0
+    failed = _run_checks(cache_dir, todo)
+    _delete_covered(cache_dir, folder, bbox)
+    return failed
+
+
+def _delete_covered(cache_dir: str, folder: Optional[str], bbox: Optional[Tuple[float, float, float, float]]):
+    """`cache update`'s last step: Stack.delete_covered_everywhere for each stack whose first member's top folder is
+    updated (W2, "Delete at renewal")."""
+    stacks = {id(s.nmt): s.nmt for s in src.SOURCES.values() if isinstance(s.nmt, src.Stack)}
+    for stack in stacks.values():
+        top = stack.folder.split("/")[0]
+        if (folder and folder != top) or not os.path.isdir(os.path.join(cache_dir, top)):
+            continue
+        removed = stack.delete_covered_everywhere(cache_dir, bbox)
+        if removed:
+            print(f"{', '.join(m.description for m in stack.members[1:])}: {removed} cached blocks the "
+                  f"{stack.members[0].description} now covers deleted")
+
+
+def _run_checks(cache_dir: str, todo: List[Check]) -> int:
+    """The checks, group by group (run_update's): the number that failed."""
     groups: Dict[str, List[Check]] = {}
     for check in todo:
         groups.setdefault(check.what, []).append(check)

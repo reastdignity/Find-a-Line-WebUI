@@ -429,7 +429,8 @@ def download_layers(layers: Sequence[Tuple], grid: Grid, cache_dir: str,
                     update: Optional[str] = None, group_m: Optional[float] = None,
                     on_error: Optional[Callable[[Layer, Sequence, Exception], None]] = None,
                     reencode_cached: bool = True, listed: Optional[Dict[int, Tuple[list, Optional[str]]]] = None,
-                    on_lower: Optional[Callable[[Layer, Sequence[str]], None]] = None):
+                    on_lower: Optional[Callable[[Layer, Sequence[str]], None]] = None,
+                    on_listed: Optional[Callable[[Layer, list, int], None]] = None):
     """Download what the layers (layer, label) miss over the grid in one pool of DOWNLOAD_THREADS,
     so a slow tile of one layer does not hold the others: one progress bar for all their tiles,
     a line per layer of how many it has. Each tile under its lock and a slot of its host
@@ -469,7 +470,8 @@ def download_layers(layers: Sequence[Tuple], grid: Grid, cache_dir: str,
     (Stack.lower_part, the cover from the cache) and downloads them one by one in a second pool (phase 2), its
     older versions of those blocks pruned. A lower member that cannot be read (an answer or a survey unavailable, a
     block whose read failed) never fails the call: on_lower(member, reasons) gets it (default: one printed line), and
-    what is cached of it is used."""
+    what is cached of it is used. on_listed(member, tiles, to download): a lower member's listing, before its pool
+    (tools/area_download.py: the pass's rows, totals and count of tiles grow by it)."""
     # The layers' indexes asked at the same time too (a WFS query of geoportal.gov.pl takes
     # seconds), each layer once; the lines in the order of the layers
     from .layers.stack import Stack  # here: stack.py builds on this module
@@ -509,7 +511,7 @@ def download_layers(layers: Sequence[Tuple], grid: Grid, cache_dir: str,
         raise stopped
     lower = []  # (layer, tile) fetched in phase 2
     for stack, label, own in stacks:
-        lower += _lower_phase(stack, label, own, cache_dir, update, on_error, on_lower or _say_not_read)
+        lower += _lower_phase(stack, label, own, cache_dir, update, on_error, on_lower or _say_not_read, on_listed)
     if reencode_cached:
         fetched = {layer.tile_path(cache_dir, tile) for layer, tile in todo + lower}  # in the current encoding
         paths = [p for layer in distinct if layer.rewrites for p in layer.files(grids[id(layer)], cache_dir)
@@ -569,6 +571,18 @@ def _pool(todo: Sequence[Tuple[Layer, Any]], layers: Sequence[Tuple[Layer, str]]
 LOWER_FAILURES = (RuntimeError, requests.RequestException)
 
 
+class LowerNotRead(RuntimeError):
+    """A stack's lower member could not be read where a caller may not go on without it (lower_not_read: the country
+    layer's tile, the user's "The tile fails")."""
+
+
+def lower_not_read(layer: Layer, reasons: Sequence[str]):
+    """download_layers' on_lower for the country layer's tiles (search.Plan.lower_fails): the tile fails."""
+    more = f" (and {len(reasons) - 1} more)" if len(reasons) > 1 else ""
+    raise LowerNotRead(f"{layer.description}: not read here ({reasons[0]}{more}); the tile fails and a later "
+                       f"`country run --retry-failed` counts it again")
+
+
 def _say_not_read(layer: Layer, reasons: Sequence[str]):
     """download_layers' default on_lower: one line naming the member and why."""
     more = f" (and {len(reasons) - 1} more)" if len(reasons) > 1 else ""
@@ -578,7 +592,8 @@ def _say_not_read(layer: Layer, reasons: Sequence[str]):
 
 def _lower_phase(stack: Layer, label: str, grid: Grid, cache_dir: str, update: Optional[str],
                  on_error: Optional[Callable[[Layer, Sequence, Exception], None]],
-                 on_lower: Callable[[Layer, Sequence[str]], None]) -> List[Tuple[Layer, Any]]:
+                 on_lower: Callable[[Layer, Sequence[str]], None],
+                 on_listed: Optional[Callable[[Layer, list, int], None]] = None) -> List[Tuple[Layer, Any]]:
     """Phase 2 of download_layers for one stack: each lower member in turn lists the blocks the members above leave
     wanted (Stack.lower_part), downloads the due ones one by one (no group: an OPR group would hold every block's
     array, spec-b2.md A3) and prunes its older versions of them; what could not be read goes to on_lower. on_error
@@ -601,16 +616,19 @@ def _lower_phase(stack: Layer, label: str, grid: Grid, cache_dir: str, update: O
                   f"download)")
         if servicecounts.enabled():
             servicecounts.tiles(member.folder, role, cached=len(tiles) - len(todo))
+        if on_listed is not None:  # an area download: its counts and totals grow by this member's tiles
+            on_listed(member, tiles, len(todo))
         failures: List[Exception] = []
 
         def failed(layer, tiles_, error):
-            if not isinstance(error, LOWER_FAILURES):
+            from .readers.windows import NoSurveyRule  # here: the readers build on this module
+            if not isinstance(error, LOWER_FAILURES) or isinstance(error, NoSurveyRule):  # a fault of the code
                 raise error
             failures.append(error)
             if on_error is not None:
                 on_error(layer, tiles_, error)
         stopped = _pool(todo, [(member, label)], {id(member): role}, cache_dir, update, None, failed)
-        if stopped is not None and not isinstance(stopped, LOWER_FAILURES):
+        if stopped is not None and (not isinstance(stopped, LOWER_FAILURES) or type(stopped).__name__ == "NoSurveyRule"):
             raise stopped
         member.prune_tiles(cache_dir, tiles)
         fetched += todo

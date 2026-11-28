@@ -230,6 +230,42 @@ it with its neighbours.
 answer names three other surveys (`CA_SanDiegoCo_1_D24`, `CA_CaliforniaGaps_4_B23`, `CA_SanDiego_2015_C17_1`) and
 none of this one's 499 files: `usa_opr` does not see such a survey.
 
+## OPR in `usa`'s terrain: the stack (wave B-2, 2026-11-28)
+
+`usa.nmt` is `Stack(USGS_1M, USGS_OPR)` (`sources/layers/stack.py`; the user's D1, "second member of usa's
+terrain"); `alaska.nmt` stays the 1 m DEM alone until wave B-3, and `usa_opr` reads OPR alone as before.
+
+- **The cover:** an OPR block is wanted over a square where the 1 m DEM lists no block, records one `missing`, or
+  holds a cached block whose count of valid pixels is below its pixels (`stack.partly_empty`, the user's "Every partly
+  empty block"); a listed 1 m block not cached yet counts as full. Squares compare on one lattice where the two share
+  it, else by their boxes. When the 1 m index cannot be reached a square is wanted only by what is known (a cached
+  partly empty block, a `missing` row): no OPR on a guess.
+- **The counts** live in a table `counts` of `usa/index.sqlite` beside `files` (whose 11 columns stay), made on first
+  use, stored as they are taken (in batches) and ignored when the file's size or time changed. The table appears in
+  that file with the first `usa` run, an `alaska` download of a 1 m block or a `cache update` of 1 m blocks (the 1 m
+  layer is one object for `usa` and `alaska`, and the five US sources share the index: accepted). The first pass over
+  a cache whose 1 m blocks were cached before reads each one once: about 8 ms a block (R22's nine), so Utah's about
+  200,000 blocks take about half an hour, once (an estimate); afterwards a cover reads only the table (R22's grid: 74
+  ms the first time, 4 ms after).
+- **The download** runs in two phases (`download_layers`): the 1 m DEM as before, then OPR listed per wanted square
+  only (the answers of the index tiles holding an uncovered part of the grid; none over complete 1 m data) and read
+  block by block. The mosaic places the 1 m DEM's files as before, then the OPR blocks the index lists now for the
+  wanted squares; a cached block of another key (a file USGS withdrew, a survey left out, a new key recorded
+  `missing`) is placed only for a square whose answers cannot be read that day.
+- **When OPR cannot be read** (an answer or a survey unavailable, a block that fails after its retries): a search, a
+  job or a profile goes on with one printed line, the cached OPR blocks of those squares and the fallback; a download
+  row downloads the 1 m DEM and what OPR it can, names what failed and is not finished; a country tile fails (its two
+  attempts), and `country run --retry-failed` puts the failed tiles back to pending. The 1 m DEM's own failures are
+  what they were.
+- **The record:** run.json's data names the 1 m DEM as before and OPR's blocks only where they wrote a pixel;
+  `terrain_sources` (when a fallback or a neighbour filled land) gives OPR its own share, "USGS 3DEP (lidar source
+  DEMs, OPR)". The estimate counts OPR only over wanted squares whose answers are cached and says "at least" when its
+  part is not known; the download limit is checked on it alone.
+- **The delete (W2):** cached OPR blocks under cached, counted, full 1 m blocks are deleted at the end of a download
+  pass, at the end of `cache update` and at `country run`'s renewal step, never by a search; a `usa_opr` search there
+  fetches them again. The renewal asks the OPR answers already cached only (the user's "Only cached answers, as
+  built").
+
 ## Where the 1 m DEM is missing, and what could fill it
 
 Measured on 2026-11-22 before any code for task 4 of [tasks-usa.md](tasks-usa.md) ("gate 0": two measuring agents, each report checked by a reviewer). The decisions the user took from it stand at the end of this section.

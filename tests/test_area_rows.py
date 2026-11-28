@@ -399,8 +399,10 @@ def test_a_source_without_a_surface_model_has_one_link_of_its_own(settings):
     """... and its stand-in's: a pass of a state downloads the 10 m tiles too (Source.instead_without_data), and
     they belong on the share with the others."""
     needed, problem = ar.links_of(_row(ar.rows_of(settings), "utah"), _nas(settings))
-    assert problem is None and _linked(needed, _nas(settings)) == ["usa/3dep-1m", "usa/3dep-13/live"]
-    assert ar.layer_folders("usa") == ["usa/3dep-1m"] and ar.stand_in_folders("usa") == ["usa/3dep-13/live"]
+    assert problem is None and _linked(needed, _nas(settings)) == ["usa/3dep-1m", "usa/3dep-opr", "usa/3dep-13/live"]
+    # usa's terrain is a stack (wave B-2): the 1 m DEM's folder and OPR's, which a row fills over its holes
+    assert ar.layer_folders("usa") == ["usa/3dep-1m", "usa/3dep-opr"]
+    assert ar.stand_in_folders("usa") == ["usa/3dep-13/live"]
 
 
 def test_the_stand_ins_folders_of_other_sources(settings):
@@ -423,11 +425,11 @@ def test_a_stand_ins_folder_follows_the_rule_of_the_sources_own(settings, monkey
     target = _nas(settings)
     rows = ar.rows_of(settings)
     utah, nevada = _row(rows, "utah"), _row(rows, "united-states-nevada")
-    assert ar.link_folders("usa") == ["usa/3dep-1m", "usa/3dep-13/live"]
+    assert ar.link_folders("usa") == ["usa/3dep-1m", "usa/3dep-opr", "usa/3dep-13/live"]
     local = os.path.join(target.data_dir, "cache", "usa", "3dep-13", "live")
     os.makedirs(local)
     needed, problem = ar.links_of(utah, target)
-    assert problem is None and _linked(needed, target) == ["usa/3dep-1m", "usa/3dep-13/live"]
+    assert problem is None and _linked(needed, target) == ["usa/3dep-1m", "usa/3dep-opr", "usa/3dep-13/live"]
     assert not os.path.lexists(local)      # the empty folder removed for its link
     os.makedirs(local)
     open(os.path.join(local, "n38w110.tif"), "wb").close()

@@ -302,6 +302,10 @@ class Plan:
     # access grid even in its smallest blocks; the run records it (run.json's and the heads' "access_skipped").
     # None: the mark made, or not asked
     access_skipped: Optional[str] = None
+    # A stack's lower member that cannot be read in step 1's download (sources/layers/stack.py; OPR in usa): False
+    # (a search, a job, a profile: the user's "Go on, as today", one printed line), True (the country layer's tile:
+    # "The tile fails", LowerNotRead raised, the count's attempts and `country run --retry-failed`)
+    lower_fails: bool = False
 
     @property
     def access_on(self) -> bool:
@@ -880,8 +884,11 @@ def estimate_search(plan: Plan) -> Estimate:
     for layer, counted in zip(plan.layers, estimated):
         n_tiles, n_missing, mb = counted
         download_mb += mb
-        amount = f"at least {mb:.0f}" if getattr(counted, "at_least", False) else f"~{mb:.0f}"
-        emit("info", f"{layer.description}: {n_tiles} tiles, {n_missing} to download ({amount} MB)")
+        # a stack: one line per member, each under its own name, as its download prints them
+        for name, n_part, missing_part, mb_part, unknown in getattr(counted, "parts", ()) or \
+                [(layer.description, n_tiles, n_missing, mb, False)]:
+            amount = f"at least {mb_part:.0f}" if unknown else f"~{mb_part:.0f}"
+            emit("info", f"{name}: {n_part} tiles, {missing_part} to download ({amount} MB)")
     about = "at least" if at_least else "about"
     if p.water == "fill" and p.coastline == "world" and coast.world_file(plan.paths.cache) is None:
         download_mb += coast.WORLD_MB
@@ -962,7 +969,8 @@ def _download_layers(plan: Plan):
     layers = list(zip(plan.layers, ("terrain", "surface")))
     if _water_mask(plan):
         layers.append((src.WATER_MASK, "water mask"))
-    src.download_layers(layers, plan.grid, plan.paths.cache, plan.params.update)
+    src.download_layers(layers, plan.grid, plan.paths.cache, plan.params.update,
+                        on_lower=src.layer.lower_not_read if plan.lower_fails else None)
 
 
 def download_data(plan: Plan):

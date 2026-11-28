@@ -463,10 +463,12 @@ def _plain(path: str) -> str:
 
 
 def layer_folders(source_id: str) -> List[str]:
-    """The tile folders of a source's terrain and surface models, relative to a cache."""
+    """The tile folders of a source's terrain and surface models, relative to a cache: a stack's each member's
+    (usa: `usa/3dep-1m`, then `usa/3dep-opr`, which a row fills over the 1 m DEM's holes)."""
     import sources as src
     source = src.SOURCES[source_id]
-    return [layer.folder for layer in (source.nmt, source.nmpt) if layer is not None]
+    return list(dict.fromkeys(member.folder for layer in (source.nmt, source.nmpt) if layer is not None
+                              for member in src.members_of(layer) if member.folder))
 
 
 def stand_in_folders(source_id: str) -> List[str]:

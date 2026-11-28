@@ -677,9 +677,10 @@ class ComposedBlocks(Versions):
 
     def cached_where(self, cache_dir: str, grid: Grid, cover,
                      keep: Optional[Callable[[str, int, int], bool]] = None) -> List[Block]:
-        """The cached blocks over a grid that cover.wanted takes (and keep, if given), from a listing of the folders of
-        the grid's squares in each zone folder there is (no answer read): in query's order, a square's newer year
-        first. A stack's lower member over a grid in the mosaic, and the squares whose answers could not be read."""
+        """The cached blocks over a grid that cover.wanted takes (cover None: every one; and keep, if given), from a
+        listing of the folders of the grid's squares in each zone folder there is (no answer read): in query's order,
+        a square's newer year first. A stack's lower member over a grid in the mosaic, the squares whose answers could
+        not be read, and the cached blocks of a member above for the delete (stack.cover(cached_only=True))."""
         root = os.path.join(cache_dir, self.folder)
         try:
             zones = [name for name in os.listdir(root) if re.fullmatch(r"epsg\d+", name)]
@@ -705,9 +706,26 @@ class ComposedBlocks(Versions):
                         block = self._block_of(os.path.join(folder, name))
                         if block is None or not (i0 <= block.i <= i1 and j0 <= block.j <= j1):
                             continue
-                        if cover.wanted(*self.box(block)) and (keep is None or keep(crs, block.i, block.j)):
+                        if (cover is None or cover.wanted(*self.box(block))) and \
+                                (keep is None or keep(crs, block.i, block.j)):
                             found.append(block)
         return sorted(found, key=lambda b: (not _same_crs(b.crs, grid.crs), b.crs, b.j, b.i, -b.year, b.key))
+
+    def missing_where(self, cache_dir: str, grid: Grid) -> List[Block]:
+        """The blocks over a grid the cache's index records "missing" (no data there; no file), from the index rows
+        alone: a stack's cover when this layer's index cannot be reached (stack.cover)."""
+        found = []
+        for path in cache.missing_under(cache_dir, self.folder):
+            block = self._block_of(path)
+            if block is None:
+                continue
+            s = block.size
+            left, bottom, right, top = transform_bounds(block.crs, grid.crs, block.i * s, block.j * s,
+                                                        (block.i + 1) * s, (block.j + 1) * s)
+            g_left, g_bottom, g_right, g_top = grid.bounds
+            if left < g_right and right > g_left and bottom < g_top and top > g_bottom:
+                found.append(block)
+        return found
 
     def estimate_where(self, index: CachedIndex, grid: Grid, cache_dir: str, cover) -> Tuple[int, int, bool]:
         """(wanted blocks, of them to download, unknown) over a grid from the cached answers as the index gave them

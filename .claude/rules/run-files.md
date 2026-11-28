@@ -137,7 +137,8 @@ What each module holds: docs/code-map/search.md and docs/code-map/viewer.md. Rel
   nothing was filled) and the head's only when known (`mapping.map_head`: a run without it keeps the head of
   before; `runs._listed` leaves it out), and `TerrainSources` of `viewer/src/types.ts`; its land takes
   the statistics' rule (`water_with_data`) after the gap filling, so `land_km2` less the neighbours' and fallbacks'
-  km² is the run's `terrain.km2` (the source's own land, counted before the filling).
+  km² is the run's `terrain.km2` (the source's own land, counted before the filling). A stack's lower member that
+  gave land (usa's OPR) is a second role-`source` entry, counted by its mask (`mosaic.member_masks`) on that land.
 - A tiled search keeps what `save_run` needs of step 1 in its run folder, written after step 1 and read back by a
   search resumed with no tile left (it skips step 1): `shore.json`, `terrain_sources.json` and `data_used.json`
   (`search.SHORE_FILE`, `ORIGINS_FILE`, `USED_FILE`: the shore, the terrain's origins, `src.used_data` for run.json's

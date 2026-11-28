@@ -530,9 +530,17 @@ def counts(cache_dir: str, paths: Sequence[str], take: Callable[[str], Optional[
                 if taken is not None:
                     out[k] = (int(taken[0]), int(taken[1]))
                     fresh.append((inner, out[k][0], out[k][1], *stats[paths[k]]))
+                if len(fresh) >= COUNTS_BATCH:  # stored as they are taken: a stop keeps what was counted (F2)
+                    db.executemany("INSERT OR REPLACE INTO counts VALUES (?,?,?,?,?)", fresh)
+                    db.commit()
+                    fresh.clear()
             db.executemany("INSERT OR REPLACE INTO counts VALUES (?,?,?,?,?)", fresh)
         db.close()
     return out
+
+
+# Counts taken (a file read each: about 8 ms a 1 m block) that cache.counts stores at once, in one transaction
+COUNTS_BATCH = 50
 
 
 def _dicts(db: sqlite3.Connection, query: str, args: Sequence = ()) -> List[Dict]:
@@ -703,6 +711,21 @@ def count_missing(cache_dir: str, paths: Iterable[str]) -> int:
         finally:
             db.close()
     return count
+
+
+def missing_under(cache_dir: str, folder: str) -> List[str]:
+    """The files of a folder (relative to the cache, with /) recorded "missing" (the service has none there), as full
+    paths: a stack's cover when the first member's index cannot be reached (sources/layers/stack.py)."""
+    top, _, inner = folder.partition("/")
+    if not os.path.exists(os.path.join(cache_dir, top, "index.sqlite")):
+        return []
+    db = _connect(cache_dir, top)
+    try:
+        found = db.execute("SELECT path FROM files WHERE status = 'missing' AND substr(path, 1, ?) = ?",
+                           (len(inner) + 1, inner + "/")).fetchall()
+    finally:
+        db.close()
+    return [os.path.join(cache_dir, top, *path.split("/")) for (path,) in found]
 
 
 def touch(cache_dir: str, paths: Iterable[str],

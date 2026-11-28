@@ -750,7 +750,7 @@ DECLARED = {'czechia': {'crs': 'EPSG:5514',
                     'instead_without_data': 'usgs10m',
                     'local_crs': 'nad83_utm_crs',
                     'ortho': 'usa/ortho/live',
-                    'credits': ['3DEP 1 m DEM (USGS)'],
+                    'credits': ['3DEP 1 m DEM (USGS)', 'USGS 3DEP source DEMs (OPR)'],
                     # the stack of wave B-2 (sources/layers/stack.py): the 1 m DEM, then OPR in its holes
                     'nmt': {'class': 'Stack',
                             'description': '3DEP 1 m DEM (terrain)',

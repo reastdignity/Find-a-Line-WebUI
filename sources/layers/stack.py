@@ -44,6 +44,7 @@ TileBox = Tuple[str, float, float, float, float]  # (crs, left, bottom, right, t
 # covered: the noise of boxes projected between two CRSs (far below a pixel)
 COVER_TOLERANCE_M2 = 0.01
 DENSIFY = 21  # points per edge of a box projected into another CRS
+PARTS_KEPT = 8  # the lower members' listings (Stack.lower_part) a stack keeps for the mosaics after their downloads
 
 
 def partly_empty(valid: int, pixels: int) -> bool:
@@ -61,12 +62,14 @@ class StackTile(NamedTuple):
 
 class AtLeast(tuple):
     """Layer.estimate's (tiles, to download, MB) of a stack, with `at_least`: the lower members' part is not known
-    (spec-b2.md A9: the estimate's sentence says "at least" then)."""
+    (spec-b2.md A9: the estimate's sentence says "at least" then), and `parts`: each member's (description, tiles,
+    to download, MB, at least), for one line per member (search.estimate_search)."""
     at_least = False
+    parts: Tuple = ()
 
-    def __new__(cls, values, at_least: bool = False):
+    def __new__(cls, values, at_least: bool = False, parts: Sequence = ()):
         out = super().__new__(cls, values)
-        out.at_least = at_least
+        out.at_least, out.parts = at_least, tuple(parts)
         return out
 
 
@@ -119,12 +122,16 @@ class Cover:
     """What the members above a lower member cover over a grid (cover): their tiles' boxes, each full (cached,
     counted, not partly empty), pending (listed, not cached yet: counts as full) or open (recorded missing, partly
     empty), on the grid's area (its box, within its outline: grid.area_shape). known: no tile pending (the estimate's
-    "about"; else "at least")."""
+    "about"; else "at least"). open_only (the first member's index not reached, spec-b2.md A2 after the core review):
+    a square is wanted only where an open tile lies (a cached partly empty block, a `missing` row), never on a guess
+    where nothing is known."""
 
-    def __init__(self, grid: Grid, boxes: Sequence[Tuple[TileBox, str]], known: bool):
+    def __init__(self, grid: Grid, boxes: Sequence[Tuple[TileBox, str]], known: bool, open_only: bool = False):
         from shapely import STRtree
         from shapely.geometry import box
-        self.grid, self.known = grid, known
+        self.grid, self.known, self.open_only = grid, known, open_only
+        opened = [_box_polygon(*b, grid.crs) for b, s in boxes if s == COVER_OPEN] if open_only else []
+        self.opened, self.open_tree = opened, (STRtree(opened) if opened else None)
         area = box(*grid.bounds)
         if grid.area_shape is not None:
             area = area.intersection(grid.area_shape)
@@ -146,6 +153,11 @@ class Cover:
         poly = _box_polygon(crs, left, bottom, right, top, self.grid.crs)
         if clip:
             poly = poly.intersection(self.area)
+            if self.open_only:  # only where something open is known
+                near = [self.opened[k] for k in self.open_tree.query(poly)] if self.open_tree is not None else []
+                if not near:
+                    return False
+                poly = poly.intersection(unary_union(near))
         if poly.is_empty or poly.area <= COVER_TOLERANCE_M2:
             return False
         if self.tree is None:
@@ -175,27 +187,41 @@ class Cover:
         return not self._left_over(crs, left, bottom, right, top, (COVER_FULL,), False)
 
 
-def cover(stack: "Stack", k: int, grid: Grid, cache_dir: str, update: Optional[str] = None) -> Cover:
+def cover(stack: "Stack", k: int, grid: Grid, cache_dir: str, update: Optional[str] = None,
+          cached_only: bool = False) -> Cover:
     """The cover of member k (1 or more) by the members above it over a grid, from the cache alone: the first
     member's tiles over the grid (its index's answer, as its download listed them; its cached tiles when the index
     cannot be reached), a later member's cached wanted ones; each tile's state by its index row and its count
     (cache.counts: read from the file once, then stored). The one function phase 2, the mosaic, the estimate and the
     delete use."""
     boxes: List[Tuple[TileBox, str]] = []
-    known = True
+    known, open_only = True, False
     for j in range(k):
         member = stack.members[j]
-        if j == 0:
+        if cached_only:  # the delete: the cached tiles alone, no index asked (a listing of their folders)
+            tiles = member.cached_where(grid, None, cache_dir) if hasattr(member, "cached_where") else \
+                member.cached_tiles(grid, cache_dir) if hasattr(member, "cached_tiles") else []
+        elif j == 0:
             use = getattr(member, "_use", None)
             if use is not None:  # without an update given, the member's own (the mosaic after a --update download)
                 use(cache_dir, update if update is not None else getattr(getattr(member, "index", None), "update", None))
             tiles = member.tiles(grid)
-            if tiles is None:  # the index cannot be reached: what the cache holds (spec-b2.md A2)
-                known = False
-                tiles = member.cached_tiles(grid, cache_dir) if hasattr(member, "cached_tiles") else []
+            if tiles is None:  # the index cannot be reached: what the cache holds, its files and its `missing` rows,
+                # and a square wanted only where one of them is open (spec-b2.md A2, changed after the core review)
+                known, open_only = False, True
+                tiles =(member.cached_tiles(grid, cache_dir) if hasattr(member, "cached_tiles") else []) + \
+                    (member.missing_tiles(grid, cache_dir) if hasattr(member, "missing_tiles") else [])
         else:
             tiles = member.cached_where(grid, cover(stack, j, grid, cache_dir, update), cache_dir)
         paths = [member.tile_path(cache_dir, t) for t in tiles]
+        if cached_only:  # what is in the folders is cached; no row read, nothing adopted
+            counts = dict(zip(paths, cache.counts(cache_dir, paths, count_file)))
+            for tile, path in zip(tiles, paths):
+                c = counts.get(path)
+                box = member.tile_box(tile) or _header_box(path)
+                if box is not None:
+                    boxes.append((box, COVER_OPEN if c is None or partly_empty(*c) else COVER_FULL))
+            continue
         states = cache.states(cache_dir, paths, member.processing)
         ok = [p for p, s in zip(paths, states) if s == "ok"]
         counts = dict(zip(ok, cache.counts(cache_dir, ok, count_file)))
@@ -210,7 +236,56 @@ def cover(stack: "Stack", k: int, grid: Grid, cache_dir: str, update: Optional[s
             box = member.tile_box(tile) or (_header_box(path) if state != COVER_PENDING else None)
             if box is not None:
                 boxes.append((box, state))
-    return Cover(grid, boxes, known)
+    return Cover(grid, boxes, known, open_only)
+
+
+def delete_covered(stack: "Stack", grid: Grid, cache_dir: str) -> int:
+    """W2 ("Delete at renewal"): the cached blocks of each lower member over the grid whose square the members above
+    now cover whole with cached, counted, full blocks (Cover.deletable on cover(cached_only=True): a block listed and
+    not cached yet never deletes) are deleted with their rows (cache.forget). Called at the end of a download pass, at
+    `cache update`'s end for a source with a stack and at `country run`'s renewal step; never by a search. A usa_opr
+    search there fetches such a block again (the user knew, W2). Returns how many."""
+    removed = 0
+    for k, member in enumerate(stack.members[1:], 1):
+        if not hasattr(member, "cached_where"):
+            continue
+        c = cover(stack, k, grid, cache_dir, cached_only=True)
+        doomed = [member.tile_path(cache_dir, t) for t in member.cached_where(grid, None, cache_dir)
+                  if member.tile_box(t) is not None and c.deletable(*member.tile_box(t))]
+        cache.forget(cache_dir, doomed)
+        removed += len(doomed)
+    return removed
+
+
+def delete_covered_everywhere(stack: "Stack", cache_dir: str,
+                              bbox: Optional[Tuple[float, float, float, float]] = None) -> int:
+    """delete_covered over every cached folder of the lower members' blocks (`cache update`: no grid of its own), each
+    folder of ten blocks a side its own grid; bbox (west, south, east, north): only the folders meeting it."""
+    from rasterio.warp import transform_bounds
+    from grid import make_grid
+    removed = 0
+    for member in stack.members[1:]:
+        versions = getattr(getattr(member, "index", None), "versions", None)
+        root = os.path.join(cache_dir, member.folder)
+        if versions is None or not os.path.isdir(root):
+            continue
+        size = versions.block_m * 10
+        for zone in sorted(os.listdir(root)):
+            if not zone.startswith("epsg") or not os.path.isdir(os.path.join(root, zone)):
+                continue
+            crs = zone.upper().replace("EPSG", "EPSG:")
+            for name in sorted(os.listdir(os.path.join(root, zone))):
+                try:
+                    fi, fj = (int(v) for v in name.split("_"))
+                except ValueError:
+                    continue
+                box = (fi * size, fj * size, (fi + 1) * size, (fj + 1) * size)
+                if bbox is not None:
+                    w, s, e, n = transform_bounds(crs, "EPSG:4326", *box)
+                    if w > bbox[2] or e < bbox[0] or s > bbox[3] or n < bbox[1]:
+                        continue
+                removed += delete_covered(stack, make_grid(box, versions.block_m, crs), cache_dir)
+    return removed
 
 
 class Stack(Layer):
@@ -232,6 +307,7 @@ class Stack(Layer):
         self.shift, self.height_offset = first.shift, first.height_offset
         self._credit: Optional[Credit] = None
         self._cache_dir: Optional[str] = None
+        self._parts: Dict[tuple, Tuple[list, list, list]] = {}  # lower_part's listing per member and grid
         for member in members[:-1]:
             member.counted = True
 
@@ -261,7 +337,7 @@ class Stack(Layer):
     def keys(self) -> Tuple[str, ...]:
         return tuple(dict.fromkeys(k for m in self.members for k in m.keys))
 
-    def _of(self, tile) -> Tuple[Layer, Any]:
+    def of(self, tile) -> Tuple[Layer, Any]:
         if isinstance(tile, StackTile):
             return self.members[tile.member], tile.tile
         return self.members[0], tile
@@ -278,25 +354,29 @@ class Stack(Layer):
     def floor_of(self, path: str) -> Optional[float]:
         return self.members[self.member_of(path)].floor_of(path)
 
-    def tiles(self, grid: Grid) -> list:
-        return self.tiles_over(grid, self._cache_dir) if self._cache_dir else \
-            [StackTile(0, t) for t in (self.members[0].tiles(grid) or [])]
+    def tiles(self, grid: Grid) -> Optional[list]:
+        """None when the first member's index cannot be reached (as such a layer's: an area download's row stops, the
+        core review's F4); else the first member's tiles over the grid (the whole stack's: tiles_over)."""
+        first = self.members[0].tiles(grid)
+        if first is None:
+            return None
+        return self.tiles_over(grid, self._cache_dir) if self._cache_dir else [StackTile(0, t) for t in first]
 
     def tiles_over(self, grid: Grid, cache_dir: str) -> List[StackTile]:
         """The first member's tiles over the grid (its cached ones when its index cannot be reached), then each lower
-        member's cached tiles of the wanted squares (no request)."""
+        member's tiles of the wanted squares that are cached (lower_tiles)."""
         self._cache_dir = cache_dir
         first = self.members[0]
         tiles = first.tiles(grid)
         if tiles is None:
             tiles = first.cached_tiles(grid, cache_dir) if hasattr(first, "cached_tiles") else []
         out = [StackTile(0, t) for t in tiles]
-        for k, member in enumerate(self.members[1:], 1):
-            out += [StackTile(k, t) for t in member.cached_where(grid, cover(self, k, grid, cache_dir), cache_dir)]
+        for k in range(1, len(self.members)):
+            out += [StackTile(k, t) for t in self.lower_tiles(k, grid, cache_dir)]
         return out
 
     def tile_path(self, cache_dir: str, tile) -> str:
-        member, own = self._of(tile)
+        member, own = self.of(tile)
         return member.tile_path(cache_dir, own)
 
     def tile_of(self, path: str):
@@ -307,27 +387,27 @@ class Stack(Layer):
         return None
 
     def tile_box(self, tile) -> Optional[TileBox]:
-        member, own = self._of(tile)
+        member, own = self.of(tile)
         return member.tile_box(own)
 
     def bytes_per_tile(self) -> float:
         return self.members[0].bytes_per_tile()
 
     def tile_url(self, tile) -> Optional[str]:
-        member, own = self._of(tile)
+        member, own = self.of(tile)
         return member.tile_url(own)
 
     def download_tile(self, tile, path: str) -> Fetched:
-        member, own = self._of(tile)
+        member, own = self.of(tile)
         return member.download_tile(own, path)
 
     def _download_and_record(self, tile, cache_dir: str, update: Optional[str] = None,
                              if_due: bool = False, role: str = "other") -> int:
-        member, own = self._of(tile)
+        member, own = self.of(tile)
         return member._download_and_record(own, cache_dir, update, if_due, role)
 
     def source_date(self, tile) -> Optional[str]:
-        member, own = self._of(tile)
+        member, own = self.of(tile)
         return member.source_date(own)
 
     def missing(self, grid: Grid, cache_dir: str, update: Optional[str]) -> list:
@@ -345,14 +425,17 @@ class Stack(Layer):
         answers are cached (estimate_where: no request, no survey measured); at_least when a lower member's part is
         not known (a tile above not cached yet, the first member's index not reached, a needed answer not cached)."""
         self._cache_dir = cache_dir
-        n, missing, mb = self.members[0].estimate(grid, cache_dir, update)
-        at_least = False
+        first = self.members[0]
+        n, missing, mb = first.estimate(grid, cache_dir, update)
+        parts, at_least = [(first.description, n, missing, mb, False)], False
         for k, member in enumerate(self.members[1:], 1):
             c = cover(self, k, grid, cache_dir, update)
             wanted, due, unknown = member.estimate_where(grid, c, cache_dir)
-            n, missing, mb = n + wanted, missing + due, mb + due * member.bytes_per_tile() / 1e6
+            part_mb = due * member.bytes_per_tile() / 1e6
+            n, missing, mb = n + wanted, missing + due, mb + part_mb
+            parts.append((member.description, wanted, due, part_mb, unknown or not c.known))
             at_least = at_least or unknown or not c.known
-        return AtLeast((n, missing, mb), at_least)
+        return AtLeast((n, missing, mb), at_least, parts)
 
     def downloaded(self, grid: Grid, cache_dir: str):
         self.members[0].downloaded(grid, cache_dir)
@@ -368,14 +451,32 @@ class Stack(Layer):
 
     def lower_files(self, k: int, grid: Grid, cache_dir: str) -> List[str]:
         member = self.members[k]
-        return [member.tile_path(cache_dir, t)
-                for t in member.cached_where(grid, cover(self, k, grid, cache_dir), cache_dir)]
+        return [member.tile_path(cache_dir, t) for t in self.lower_tiles(k, grid, cache_dir)]
+
+    def lower_tiles(self, k: int, grid: Grid, cache_dir: str) -> list:
+        """Member k's tiles a mosaic over the grid places (spec-b2.md A5, after the core review's F1): of the wanted
+        squares, the blocks its index lists now that are cached (never a cached block of another key: a file USGS
+        withdrew, a survey the rules leave out, a new key recorded missing), and, only for a square whose answers
+        could not be read that day, the cached blocks as they lie in its folder. The listing is phase 2's of this
+        grid (lower_part, kept for it), else asked now (from the cached answers when they are fresh)."""
+        member = self.members[k]
+        listed, unread, _ = self._parts.get(self._part_key(k, grid, cache_dir)) or self.lower_part(k, grid, cache_dir)
+        return [t for t in listed if os.path.exists(member.tile_path(cache_dir, t))] + list(unread)
+
+    @staticmethod
+    def _part_key(k: int, grid: Grid, cache_dir: str) -> tuple:
+        return k, cache_dir, str(grid.crs), tuple(grid.bounds), grid.res, id(grid.area_shape)
 
     def lower_part(self, k: int, grid: Grid, cache_dir: str, update: Optional[str] = None) -> Tuple[list, list, list]:
         """Member k's blocks the members above leave wanted over the grid, listed per wanted square (phase 2 of
-        download_layers): (tiles, the cached tiles of squares whose answers could not be read, why)."""
+        download_layers): (tiles, the cached tiles of squares whose answers could not be read, why). Kept for the
+        grid (the mosaic after the download places these: lower_tiles), the last few grids only."""
         self._cache_dir = cache_dir
-        return self.members[k].tiles_where(grid, cover(self, k, grid, cache_dir, update), cache_dir, update)
+        part = self.members[k].tiles_where(grid, cover(self, k, grid, cache_dir, update), cache_dir, update)
+        if len(self._parts) >= PARTS_KEPT:
+            self._parts.pop(next(iter(self._parts)))
+        self._parts[self._part_key(k, grid, cache_dir)] = part
+        return part
 
     def used(self, grid: Grid, cache_dir: str, files: Optional[List[str]] = None) -> Dict:
         return self.members[0].used(grid, cache_dir)
@@ -404,6 +505,14 @@ class Stack(Layer):
 
     def reach(self) -> Optional[str]:
         return self.members[0].reach()
+
+    def delete_covered(self, grid: Grid, cache_dir: str) -> int:
+        """delete_covered (W2) over a grid: a download pass's end, `country run`'s renewal step."""
+        return delete_covered(self, grid, cache_dir)
+
+    def delete_covered_everywhere(self, cache_dir: str, bbox: Optional[Tuple[float, float, float, float]] = None) -> int:
+        """delete_covered_everywhere (W2): `cache update`'s end."""
+        return delete_covered_everywhere(self, cache_dir, bbox)
 
     def name_of(self, k: int, source_name: str) -> str:
         """What a run's terrain line calls member k (spec-b2.md A6: "USGS 3DEP (lidar source DEMs, OPR)")."""
