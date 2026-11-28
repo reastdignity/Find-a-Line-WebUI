@@ -656,17 +656,18 @@ SOURCES: List[Source] = [
              "the rest of Ishikawa have no data and are filled from the fallback model.",
         coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2024")),
     Source(
-        id="niigata", name="Niigata (Forestry Agency lidar 0.5 m, Chuetsu)",
-        description="Niigata Prefecture, the hills of Chuetsu: the Forestry Agency's DEM 0.5 m (terrain) of its lidar "
-                    "of 2024, JGD2011 / Japan Plane Rectangular CS VIII; no surface model",
+        id="niigata", name="Niigata (Forestry Agency lidar 0.5 m)",
+        description="Niigata Prefecture, Nagaoka and the hills around it: the Forestry Agency's DEM 0.5 m (terrain) of "
+                    "its lidar of 2024, JGD2011 / Japan Plane Rectangular CS VIII; no surface model",
         nmt=NG_DTM, countries=("jp",), regions=("jp-15",), crs=NG_CRS, credits=(R6_CREDIT,),
-        listing=ReadmeRow("Niigata (JP), Chuetsu", "Forestry Agency DEM 0.5 m, Noto earthquake (2024)", "–", "–"),
+        listing=ReadmeRow("Niigata (JP), Nagaoka and around it", "Forestry Agency DEM 0.5 m, Noto earthquake (2024)", "–",
+                          "–"),
         offline=NG_BOXES, sample=(37.7133, 138.8008),  # a gully between Mt. Kakuda and Mt. Yahiko (R107)
         instead_without_data="europe",
         note="Data: Forestry Agency (processed) from its lidar with the GSI after the Noto Peninsula earthquake of "
              "2024, PDL 1.0. Terrain only (no surface model: trees and buildings are not in the data). Surveyed in "
-             "2024 over the hills of Chuetsu (Kashiwazaki's east, Izumozaki, Nagaoka's hills, Ojiya, Yamakoshi, "
-             "Tochio), about a tenth of Niigata; the rest of Niigata, the towns and the sea have no data and are filled "
-             "from the fallback model.",
+             "2024 over Nagaoka and the hills around it (from Tokamachi, Ojiya and Kashiwazaki's east to Sanjo and the "
+             "Yahiko hills), about a tenth of Niigata; the rest of Niigata, the towns and the sea have no data and are "
+             "filled from the fallback model.",
         coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2024")),
 ]

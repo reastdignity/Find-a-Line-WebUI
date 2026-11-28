@@ -2972,13 +2972,13 @@
       "over_trees": 0,
       "coverage": 99.01,
       "empty_tiles": 0,
-      "source": "Niigata (Forestry Agency lidar 0.5 m, Chuetsu)",
+      "source": "Niigata (Forestry Agency lidar 0.5 m)",
       "filled_km2": 0.46,
       "filled_from": "FABDEM + Copernicus DEM",
       "coastline": "no sea in the area"
     },
-    "notes": "added 2026-11-28: --source auto picks niigata (JP-15); the second try (the first, the steepest window of a screen of Copernicus GLO-30 slopes inside the data, above Yamakoshi at 37.3911, 138.9233, found no line), the second window of that screen; 99.0 % of the area from the source, the rest beyond the record's last row of files to the north; the lines span a narrow gully cut into a slope, anchors at a median 81 degrees, none within 2 m of no data or of a file's edge; the first search asked gsic-opendata 30 times (GDAL: 28 GETs, 2 HEADs, 18.2 MB)",
-    "seconds": 2.5
+    "notes": "added 2026-11-28: --source auto picks niigata (JP-15); the second try (the first, the steepest window of a screen of Copernicus GLO-30 slopes inside the data, above Yamakoshi at 37.3911, 138.9233, found no line), the second window of that screen; 99.0 % of the area from the source, the rest beyond the record's last row of files to the north; the lines span a narrow ravine (cross-sections every 10 m: its floor 2-7 m wide, falling 30 % along it, the walls 30-48 m above it within 40 m, their steepest pixels 60-84 degrees), anchors at a median 81 degrees, none within 2 m of no data or of a file's edge; the first search asked gsic-opendata 30 times (GDAL: 28 GETs, 2 HEADs, 18.2 MB)",
+    "seconds": 2.4
   },
   "R110": {
     "place": "The Oregon cove (Otter Crest) as --source usa_opr: no 1 m DEM within 2 km, terrain from the lidar survey's own DEM (CA_WestCoastElNinoUTM10_2016: 0.5 m UTM 10N tiles, averaged onto 1 m blocks; its unit measured in metres); the rest from the 1/3 arc-second DEM",

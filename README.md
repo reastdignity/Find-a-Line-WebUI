@@ -176,7 +176,7 @@ Anchors are taken at ground level, as with the formula. With the default values 
 | `okayama` | Okayama (JP), where the 2018 rains were surveyed | JP | Forestry Agency DEM 0.5 m, July 2018 rains (2018) | – | – | 1 m | `europe` |
 | `toyama` | Toyama (JP), along Ishikawa's border | JP | Forestry Agency DEM 0.5 m, Noto earthquake (2024) | – | – | 1 m | `europe` |
 | `ishikawa` | Ishikawa (JP), Noto | JP | Forestry Agency DEM 0.5 m, Noto earthquake (2024) | – | – | 1 m | `europe` |
-| `niigata` | Niigata (JP), Chuetsu | JP | Forestry Agency DEM 0.5 m, Noto earthquake (2024) | – | – | 1 m | `europe` |
+| `niigata` | Niigata (JP), Nagaoka and around it | JP | Forestry Agency DEM 0.5 m, Noto earthquake (2024) | – | – | 1 m | `europe` |
 | `kanagawa` | Kanagawa (JP) | JP | Kanagawa point cloud grid 0.5 m (forests, 2019-2024) | – | – | 1 m | `tokyo`, `shizuoka`, `yamanashi` at the border, then `europe` |
 | `yamanashi` | Yamanashi (JP) | JP | Yamanashi point cloud grid 0.5 m (2019-2022) | Yamanashi point cloud grid 0.5 m, DSM2 (2019-2022) | – | 1 m | `tokyo`, `shizuoka`, `kanagawa`, `nagano` at the border, then `europe` |
 | `tokyo` | Tokyo (JP) | JP | Tokyo Digital Twin lidar grid 0.5 m (Tama, Izu islands 2022-2023; 23 wards 2023) | – (point clouds only) | – | 1 m | `yamanashi`, `kanagawa` at the border, then `europe` |
