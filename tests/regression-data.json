@@ -5972,5 +5972,122 @@
    "proj": "9.7.1",
    "rasterio": "1.5.2"
   }
+ },
+ "R112": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "08bb4c976ac1015d408775d3e214e848845203447a770511706c576207b66189",
+   "type": "circle"
+  },
+  "coastline": {
+   "edition": "2026-10-23"
+  },
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N44W125.tif": "1114805b6cb9aeba607cf3d789ae2c053b8e35465d8d2cfbec3a188f2e635f2f"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "usa/3dep-13/live": {
+    "files": {
+     "usa/3dep-13/live/n45w125/-1241_447.tif": "098be28f19d4fdbf8c9d8c1045a9c1a969ddb25662811ad2ebdf86f687ecccbf"
+    },
+    "layers": [
+     "3DEP 1/3 arc-second DEM (terrain)"
+    ]
+   },
+   "usa/3dep-1m": {
+    "files": {},
+    "layers": [
+     "3DEP 1 m DEM (terrain)"
+    ]
+   },
+   "usa/3dep-opr": {
+    "files": {
+     "usa/3dep-opr/epsg26910/41_495/2016_414_4957_fc757c5c.tif": "1aee7379eda64538847764aafa7ecf82f4838dd897da399b50fd8b1c0436c5d0",
+     "usa/3dep-opr/epsg26910/41_495/2016_414_4958_c319557e.tif": "b4ddb1c66c1285bff34a71ba4cbc90eb54653949b534338fa2a8b48ae66ecac5",
+     "usa/3dep-opr/epsg26910/41_495/2016_415_4956_b14421b6.tif": "0eda2f19f7d37a3522a72d4486aed2b105f45df4a72b41b79b609bc7bb1ab3a8",
+     "usa/3dep-opr/epsg26910/41_495/2016_415_4957_dcd4bece.tif": "91b9bce60f4da2924df7d107730e5767f5e992f31305a38ec70d0bdd1c54f0bc",
+     "usa/3dep-opr/epsg26910/41_495/2016_415_4958_c7ecc775.tif": "822e48d10389114cb44cef542aa25aa4862a1277aeda06e3ab7c57a820fcfebf",
+     "usa/3dep-opr/epsg26910/41_495/2016_416_4956_490ce77b.tif": "afdbc49dec0308f6d1d435a37b8b708bf14f490c34eec377f7a56c3fc4c454e1"
+    },
+    "layers": [
+     "3DEP source DEMs, OPR (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "usa",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R113": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "370252954950c373c4075b9e7960f82ee1ecbe68c9b8f1a2513f5b6bfdaec6e6",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N40W112.tif": "ed61ee50fb84fea2dbc3884ffd50f8849c932cd0ac6b6e38b50b7e058154eb5e"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "usa/3dep-1m": {
+    "files": {
+     "usa/3dep-1m/epsg26912/43_448/2023_433_4488_d25eaf8c.tif": "a0323f2763a3c67e4c3a8d0dbc4188b4539259a95d88d3b84eb71040b23b4a55",
+     "usa/3dep-1m/epsg26912/43_448/2023_433_4489_d25eaf8c.tif": "4a286976539314f1e0ed4466789394a31835cc92ee73e6d3d412a7b265459454",
+     "usa/3dep-1m/epsg26912/43_448/2023_434_4488_d25eaf8c.tif": "1a2b128e576abbd1d985bbac332f6e66c15c460d07e981f27c994f97cdb8208b",
+     "usa/3dep-1m/epsg26912/43_448/2023_434_4489_d25eaf8c.tif": "8b47513528574017213329385dafb7c195221cef578a10685275d90e1e8513e8",
+     "usa/3dep-1m/epsg26912/43_448/2023_435_4488_d25eaf8c.tif": "a96cd597c1f166365a39623316dbe5531c9244496f4af24e2e06f3af1c891a4f",
+     "usa/3dep-1m/epsg26912/43_448/2023_435_4489_d25eaf8c.tif": "20e7a22ffe5ed3d33648f128c95e9a0114f1b145dce1ca7769cd3ba6f3b5fe7a",
+     "usa/3dep-1m/epsg26912/43_448/2023_436_4488_d25eaf8c.tif": "c5c4430db45552cc385964cf56e2f4804f486b5510c7dba09561c17f722719cb",
+     "usa/3dep-1m/epsg26912/43_448/2023_436_4489_d25eaf8c.tif": "52728cc3c2cdf5d9c990deeddce557a525562939cb4a5cc253fdb51d08d0053a",
+     "usa/3dep-1m/epsg26912/43_449/2023_433_4490_429c7c08.tif": "76cb6fdab5c05bb6e011f0c5c600b981063617bbba444f39a93793fe8ca44a43",
+     "usa/3dep-1m/epsg26912/43_449/2023_433_4491_429c7c08.tif": "2ce4f7ece9141c8ed1e28ed2e9ca74a2175a7f176f9c45f5112ba5c45cbf7adb",
+     "usa/3dep-1m/epsg26912/43_449/2023_434_4490_429c7c08.tif": "005639715520d29cdc7f5fdc092e235950c10aa9fea45d343619c76b0c971b01",
+     "usa/3dep-1m/epsg26912/43_449/2023_434_4491_429c7c08.tif": "a16c6ff29ac82e8a9a4c544005478e8df6c4f0a49f0253780eb7860a59b5890b",
+     "usa/3dep-1m/epsg26912/43_449/2023_435_4490_429c7c08.tif": "9c8490e3b38dce298a68a6851bc902aa7595fc9a6aa3cfab1d6666e6059ffa05",
+     "usa/3dep-1m/epsg26912/43_449/2023_435_4491_429c7c08.tif": "fa2bbb1294ad871b3fa1adf063a53ecf597eceefaccd2289d6abe20e05e9ad24",
+     "usa/3dep-1m/epsg26912/43_449/2023_436_4490_429c7c08.tif": "ba044e2367d08a8949058defff22519e7c48562bd131aafc406401c96c9d1a53",
+     "usa/3dep-1m/epsg26912/43_449/2023_436_4491_429c7c08.tif": "f8a6f6b42fa704e0cde50c7e3d8064446026fc795fa32cd7130a11f867d97640"
+    },
+    "layers": [
+     "3DEP 1 m DEM (terrain)"
+    ]
+   },
+   "usa/3dep-opr": {
+    "files": {
+     "usa/3dep-opr/epsg26912/43_448/2020_434_4489_5496b379.tif": "6146d5ae6168b66481db5650c6ba6a00398a252e15f26b3d25644ae8502ee78c",
+     "usa/3dep-opr/epsg26912/43_448/2020_435_4489_254df633.tif": "a2915d9e66bcb7c5b7b061087bb2c76e9de910d72e5b977466d7cf2ffcbee753",
+     "usa/3dep-opr/epsg26912/43_448/2020_436_4489_99014fa2.tif": "0ac90d5f22a459d86ba0dd6c68619fe66553f18cc583f17942983c8fd98e3282",
+     "usa/3dep-opr/epsg26912/43_448/2023_433_4489_95ee7140.tif": "a4c28cffe0113e9e2ef122c9b5f4768dbed8e45453bec2b123c6c0130d5c5f4e"
+    },
+    "layers": [
+     "3DEP source DEMs, OPR (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "usa",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
  }
 }

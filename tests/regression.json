@@ -3088,5 +3088,58 @@
     },
     "notes": "added 2026-11-27 (wave B-1 of the USA's OPR task), by name only until its data were in the real cache; in the set us since 2026-11-27 (the user allowed the download of the place into the real cache); baselined again 2026-11-27 (fix round 2: the cubic kernel's scale fixed at the file's pixel ratio, the user's decision; 217 lines and 10 spots before, 220 and 10 after)",
     "seconds": 23.4
+  },
+  "R112": {
+    "place": "The Oregon cove (Otter Crest) as --source auto: usa picked (its stack sees OPR, no 1 m DEM within 2 km), the terrain from the lidar survey's own DEM (CA_WestCoastElNinoUTM10_2016) as usa's lower member, the rest from the 1/3 arc-second DEM: R110's numbers expected (the same files, the same fallback)",
+    "args": "--lat 44.767488 --lon -124.070346",
+    "sets": [],
+    "by_name": true,
+    "expected": {
+      "anchors": 109976,
+      "open": 4366,
+      "checked": 380320,
+      "lines": 22700,
+      "spots": 146,
+      "csv_sha256": "33fde362acaf113bb88a435b331d781553ca91911bccec434460420a6737eec0",
+      "length_km": 4434.075,
+      "clearance_min": 0.0,
+      "clearance_mean": 2.104,
+      "clearance_max": 17.1,
+      "over_trees": 0,
+      "coverage": 31.76,
+      "empty_tiles": 6,
+      "filled_km2": 2.38,
+      "filled_from": "USGS 3DEP (1/3 arc-second DEM)",
+      "sea_km2": 3.06,
+      "water_lines": 21779,
+      "water_spots": 122,
+      "coastline": "OpenStreetMap water polygons (world file)"
+    },
+    "notes": "added 2026-11-28 (wave B-2 of the USA's OPR task: usa's terrain a stack of the 1 m DEM and OPR), by name only, in no set, until its data are in the real cache on the user's word",
+    "seconds": 5.5
+  },
+  "R113": {
+    "place": "Above South Dry Creek, the Wasatch Front, Utah, 1.5 km north of R94 (gate B-2a's mixed place): usa's 1 m DEM (2023) with three partly empty blocks whose top rows the 2020 lidar survey's own DEM (OPR) fills, a seam on steep ground (the 1/3 arc-second DEM's mean slope 31-37 degrees over those blocks; tools/stack_seams.py)",
+    "args": "--lat 40.55817 --lon -111.77367 --radius 1200",
+    "sets": [],
+    "by_name": true,
+    "expected": {
+      "anchors": 967716,
+      "open": 11779,
+      "checked": 231729,
+      "lines": 4746,
+      "spots": 112,
+      "csv_sha256": "aaf8787bcdf1ff0935bc3af03808a83c7ea7e60db5eeef9b123caf610316de20",
+      "length_km": 2773.319,
+      "clearance_min": 0.0,
+      "clearance_mean": 0.861,
+      "clearance_max": 5.58,
+      "over_trees": 0,
+      "coverage": 100.0,
+      "empty_tiles": 0,
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-11-28 (wave B-2 of the USA's OPR task), by name only, in no set, until its data are in the real cache on the user's word",
+    "seconds": 4.8
   }
 }

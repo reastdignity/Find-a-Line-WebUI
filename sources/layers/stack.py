@@ -450,18 +450,20 @@ class Stack(Layer):
         return files
 
     def lower_files(self, k: int, grid: Grid, cache_dir: str) -> List[str]:
+        """The files of lower_tiles that are there: what a mosaic over the grid places of member k."""
         member = self.members[k]
-        return [member.tile_path(cache_dir, t) for t in self.lower_tiles(k, grid, cache_dir)]
+        paths = [member.tile_path(cache_dir, t) for t in self.lower_tiles(k, grid, cache_dir)]
+        return [p for p in paths if os.path.exists(p)]
 
     def lower_tiles(self, k: int, grid: Grid, cache_dir: str) -> list:
-        """Member k's tiles a mosaic over the grid places (spec-b2.md A5, after the core review's F1): of the wanted
-        squares, the blocks its index lists now that are cached (never a cached block of another key: a file USGS
-        withdrew, a survey the rules leave out, a new key recorded missing), and, only for a square whose answers
-        could not be read that day, the cached blocks as they lie in its folder. The listing is phase 2's of this
-        grid (lower_part, kept for it), else asked now (from the cached answers when they are fresh)."""
-        member = self.members[k]
+        """Member k's tiles over the grid (spec-b2.md A5, after the core review's F1): of the wanted squares, the
+        blocks its index lists now (a mosaic places those cached, lower_files: never a cached block of another key,
+        a file USGS withdrew, a survey the rules leave out, a new key recorded missing; those recorded missing are
+        counted as the tiles without data), and, only for a square whose answers could not be read that day, the
+        cached blocks as they lie in its folder. The listing is phase 2's of this grid (lower_part, kept for it),
+        else asked now (from the cached answers when they are fresh)."""
         listed, unread, _ = self._parts.get(self._part_key(k, grid, cache_dir)) or self.lower_part(k, grid, cache_dir)
-        return [t for t in listed if os.path.exists(member.tile_path(cache_dir, t))] + list(unread)
+        return list(listed) + list(unread)
 
     @staticmethod
     def _part_key(k: int, grid: Grid, cache_dir: str) -> tuple:

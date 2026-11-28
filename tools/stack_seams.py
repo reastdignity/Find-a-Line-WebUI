@@ -50,12 +50,14 @@ def _grid(lat: float, lon: float, radius: float, crs: Optional[str] = None):
     return make_grid((x - radius, y - radius, x + radius, y + radius), 1.0, crs)
 
 
-def _mean_slope(cache_dir: str, crs: str, box) -> Optional[float]:
+def _mean_slope(cache_dir: str, crs: str, box, fetch: bool = False) -> Optional[float]:
     """The mean slope (degrees) of the 1/3 arc-second DEM's cached tiles over a box (crs), None without them."""
     import sources as src
     from grid import make_grid
     layer = src.SOURCES["usgs10m"].nmt
     grid = make_grid(box, 10.0, crs)
+    if fetch:  # its tile through the app's path (one window of USGS's file)
+        layer.download(grid, cache_dir, None, "slope")
     files = [f for f in layer.files(grid, cache_dir) if os.path.exists(f)]
     if not files:
         return None
@@ -69,7 +71,7 @@ def _mean_slope(cache_dir: str, crs: str, box) -> Optional[float]:
     return float(np.nanmean(slope))
 
 
-def squares(stack, grid, cache_dir: str, slopes: bool = True) -> List[Dict]:
+def squares(stack, grid, cache_dir: str, slopes: bool = True, fetch: bool = False) -> List[Dict]:
     """The squares of the grid the first member does not cover (the module's docstring), as dicts."""
     import cache
     from sources.layers import stack as st
@@ -105,7 +107,8 @@ def squares(stack, grid, cache_dir: str, slopes: bool = True) -> List[Dict]:
         wrote = _writes(first, lower, block, cache_dir)
         out.append({"crs": crs, "i": block.i, "j": block.j, "kind": kinds.get(key, "no first-member block"),
                     "beside_first": beside, "wrote_px": wrote, "mb": round(os.path.getsize(path) / 1e6, 3),
-                    "slope": (round(s, 1) if (s := _mean_slope(cache_dir, crs, (left, bottom, right, top))) is not None
+                    "slope": (round(s, 1) if (s := _mean_slope(cache_dir, crs, (left, bottom, right, top), fetch))
+                              is not None
                               else None) if slopes else None})
     out.sort(key=lambda r: (not r["beside_first"], -(r["slope"] or 0)))
     return out
@@ -233,6 +236,7 @@ def main(argv=None) -> int:
     s.add_argument("--lon", type=float, required=True)
     s.add_argument("--radius", type=float, default=1000.0)
     s.add_argument("--no-slope", action="store_true", help="no slope (needs the 1/3 arc-second DEM's cached tiles)")
+    s.add_argument("--fetch-slope", action="store_true", help="download the 1/3 arc-second DEM's tiles it lacks")
     s.add_argument("--json", action="store_true")
     m = sub.add_parser("seam", help="the numbers and a picture of one square's seam")
     m.add_argument("--crs", required=True)
@@ -250,7 +254,8 @@ def main(argv=None) -> int:
     cache_dir = os.path.join(cache.data_dir(args.data_dir), "cache")
     stack = _stack(args.source)
     if args.command == "squares":
-        rows = squares(stack, _grid(args.lat, args.lon, args.radius), cache_dir, slopes=not args.no_slope)
+        rows = squares(stack, _grid(args.lat, args.lon, args.radius), cache_dir, slopes=not args.no_slope,
+                       fetch=args.fetch_slope)
         if args.json:
             print(json.dumps(rows, indent=1))
         else:
