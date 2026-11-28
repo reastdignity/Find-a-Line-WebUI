@@ -3,6 +3,7 @@ credit, the cache paths of sample tiles and the offline country boxes. Any refac
 must keep these (the cache would be fetched again or not found otherwise)."""
 
 import os
+import re
 import sys
 
 import pytest
@@ -3872,8 +3873,10 @@ def test_exports_are_the_objects_of_their_modules():
 
 
 def test_docs_list_every_source():
-    """The "Data sources" table of docs/data.md and the ids of --source in docs/command-line.md are generated from
-    the catalogue: run `uv run tools/source_docs.py` after changing a source."""
+    """The "Data sources" table and the credits table of docs/data.md and the ids of --source in
+    docs/command-line.md are generated from the catalogue: run `uv run tools/source_docs.py` after changing a
+    source. The credits table holds every credit of the sources and their layers word for word, once, with the
+    ids of the sources that carry it, and the water body mask's."""
     sys.path.insert(0, os.path.join(REPO, "tools"))
     import source_docs
     texts = {}
@@ -3886,6 +3889,39 @@ def test_docs_list_every_source():
     for sid in src.SOURCES:
         assert f"| `{sid}` |" in texts["docs/data.md"] and f"`{sid}`" in source_docs.ids()
         assert f"`{sid}`" in texts["docs/command-line.md"]
+
+    # The credits table, read back from the file: the cells unescaped by Markdown's rules, not by the tool's code
+    start, end = source_docs.CREDITS
+    block = texts["docs/data.md"].split(start, 1)[1].split(end, 1)[0]
+    assert src.YEAR not in block
+    # no HTML tag but the line breaks: "<year of the run>" unescaped would vanish from the page
+    assert not re.search(r"(?<!\\)<(?!br>)|(?<!\\)(?<!<br)>", block)
+    rows = [re.split(r"(?<!\\)\|", line.strip())[1:-1] for line in block.strip().splitlines()[2:]]
+
+    def plain(text):
+        text = re.sub(r"\\(.)", r"\1", text.strip().replace("<br>", "\n"))
+        return text.replace("&amp;", "&")
+    expected = {}
+    for sid, source in src.SOURCES.items():
+        layers = tuple(layer.credit for layer in (source.nmt, source.nmpt) if layer is not None and layer.credit)
+        for credit in source.credits + layers:
+            expected.setdefault(credit, [])
+            if sid not in expected[credit]:
+                expected[credit].append(sid)
+    expected.setdefault(src.WATER_MASK_CREDIT, [])
+    assert len(rows) == len(expected)
+    named = set()
+    for cells, (credit, sids) in zip(rows, expected.items()):
+        ids, _, data, notice, licence = cells
+        assert re.findall(r"`([a-z0-9_]+)`", ids) == sids
+        named.update(sids)
+        assert plain(data) == credit.data
+        assert plain(notice) == "\n".join(src.dated(text, src.YEAR_TEXT)
+                                          for text in (credit.attribution, credit.notice) if text)
+        link = re.fullmatch(r"\[(.*)\]\((https://[^)\s]+)\)", licence.strip())
+        assert link and plain(link[1]) == credit.licence and link[2] == credit.url, licence
+    assert named == {sid for sid, source in src.SOURCES.items()
+                     if source.credits or any(layer is not None and layer.credit for layer in (source.nmt, source.nmpt))}
 
 
 # Queensland's 'Copyright Text', verbatim (its service's description, 2026-11-02)
