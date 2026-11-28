@@ -322,15 +322,18 @@ fourteen new rows with Yamanashi at high priority; Hong Kong is built; Indonesia
 low to none); NepalDTM v2.1 and GEM-15 are new models; nothing else changed a verdict.
 
 ### Japan: the prefectures and the Forestry Agency
+After the second pass, 2026-11-28: see [the last section](#after-the-second-pass-what-the-builds-found-2026-11-25-to-2026-11-28) (twelve sources built, the Survey Act's Article 43, sizes and coverage corrected).
 
 What all the rows below share:
 - Every DTM is airborne lidar at 0.5 m (Hokkaido 2 m), in the JGD2011 plane rectangular zone of its area.
 - The licences are CC BY 4.0, PDL1.0 (公共データ利用規約 第1.0版, CC BY-compatible) or a prefectural rule that states
-  CC BY compatibility; all allow redistribution, commercial use and a public site, with attribution.
+  CC BY compatibility; all allow redistribution, commercial use and a public site, with attribution. (2026-11-26:
+  a hosted copy also needs an approval under the Survey Act's Article 43; see the last section.)
 - The Survey Act notes in Kyoto's terms and in the Forestry Agency's PDL notes apply only when the data are used
   *for surveying* (「公共測量に用いる場合は、別途、国土地理院が保有する成果の使用承認を得てください」): cleaner than GSI's
   DEM1A. The repository has no recorded decision on the Survey Act for prefectural data; the built Tokyo and Shizuoka
   sources were built as CC BY prefectural open data with no approval sought, and Yamanashi is the same case.
+  (Corrected 2026-11-26 by the Act's Article 43: see the last section.)
 - No usage limits are published anywhere (anonymous S3 buckets and the G-Spatial CKAN).
 - The last column is GSI's DEM1A at the place, from one z17 tile per place (tested live).
 
@@ -372,6 +375,7 @@ Act approvals (Mapterhorn, approval R 8JHs 131; UN Smart Maps, R8JHf51; read on 
 granted; they belong to those holders.
 
 #### Yamanashi (jp-19): high
+After the second pass: built as `yamanashi` (2026-11-26), the surface model from folder `02`; see the last section.
 - **Terms** (read on a page: https://www.geospatial.jp/ckan/dataset/yamanashi-pointcloud-2024): 「データは、CC BY
   4.0/ODbL のデュアルライセンスです」 (rechecked: `license_id` cc-by); `license_agreement` 「利用規約及び免責事項による」,
   a one-page PDF (https://gic-yamanashi.s3.ap-northeast-1.amazonaws.com/2024/doc/license.pdf, rechecked): a
@@ -405,6 +409,7 @@ granted; they belong to those holders.
   bucket too (`Tokyo/2023/01`, Grid TIFF, 13 347 files, 58.6 GB).
 
 #### Forestry Agency (jp-rinya): medium
+After the second pass: nine sources built from it (2026-11-27 and 2026-11-28), the files that answer counted; see the last section.
 - **Terms** (tested live; rechecked): CKAN organisation `rinya`, eleven lidar datasets with licence id `ogl`; the
   notes of `owarinishimikawa_078`: 「本サイトのコンテンツには特段の記載が無い限り公共データ利用規約（第1.0版）（PDL1.0）
   が適用されています」 (https://www.digital.go.jp/resources/open_data/public_data_license_v1.0). The survey-use
@@ -423,6 +428,7 @@ granted; they belong to those holders.
   page (according to a search summary of tender PDFs).
 
 #### Nagano, Kanagawa, Toyama: medium
+After the second pass: Kanagawa built as `kanagawa` (2026-11-27); Nagano's second set, Toyama's coverage, both not built; see the last section.
 - **Nagano** (`jp-20`; read on a page: https://www.geospatial.jp/ckan/dataset/nagano-dem, CC BY): the Saku ZIP's
   central directory, read by Range, lists 1 851 GeoTIFF members (Deflate) in 3.76 GB; member `08KE3432_2013.tif`
   fetched by Range (2.07 MB): 2000 × 1500, transform (0.5, 17000, −10500), nodata −9999, 1978–2212 m, all values on
@@ -440,6 +446,7 @@ granted; they belong to those holders.
   alpine national park (Tsurugi, Tateyama)? DEM1A is only 69 % valid at Tsurugi.
 
 #### Hyogo (jp-28): medium, own hosting only
+After the second pass: 172 GB at 0.5 m, not about 275; not built; see the last section.
 - Terms (read on a page, a PDF): Hyogo's open data terms, CC BY 4.0 unless stated otherwise, credit
   「出典：[title]、兵庫県」.
 - Counts (tested live): 0.5 m DEM text in 2021: 523 ZIPs, 96.9 GB; 2022: 797 ZIPs, 172 GB; 2025: 31 ZIPs, 6 GB.
@@ -450,6 +457,7 @@ granted; they belong to those holders.
   Terrain-RGB tiles (0.1 m, Web Mercator) where they are not blank. Effort L.
 
 #### The others: low
+After the second pass: Kyoto's size, Ehime's coverage at Sadamisaki, Shimane's grid, and why none of these is built; see the last section.
 - **Kochi** (`jp-39`): `dem_04gd3.tif` 40 000 × 30 000, EPSG:6672, DEFLATE, row strips; Terrain-RGB z18 200 at
   Ashizuri (tested live).
 - **Tottori** (`jp-31`): `dem_05lc3.zip` has 52 members (Deflate, 48 MB each); the PNG tile at Uradome 200 (tested
@@ -617,7 +625,8 @@ Researched by channel for Asia, Africa and South America. South America's and Af
 - **Gifu**: `gis-gifu.jp` times out; the 0.5 m grid's layout and licence.
 - **Hiroshima DoboX**: geo-blocked; access from abroad.
 - **Yamanashi**: the credit wording (the prefecture's 新事業チャレンジ推進課). **Toyama**: the index PNG for
-  Tsurugi and Tateyama.
+  Tsurugi and Tateyama. (Since: Toyama's answered; Yamanashi credited with the dataset's title and owner; see the
+  last section.)
 - **Taiwan, TGOS** (403 to scripts): whether foreign automated download of the 20 m ZIPs is allowed (the dataset's
   contact). **South Korea, V-World** (502): a DEM or terrain API and its key terms.
 - **Thailand, data.go.th** (403): the RTSD lidar listings. **Malaysia, archive.data.gov.my**: the JUPEM DTM and DSM
@@ -628,3 +637,110 @@ Researched by channel for Asia, Africa and South America. South America's and Af
   likely exclude foreigners). **Şeffaf Ankara**: any elevation data.
 - **NSIDC, High Mountain Asia**: the file layout and on-demand reads by a public site under the NextView guidance (a
   login test, the user's decision). **The World Bank data catalogue** (API 429): drone DTMs in the region.
+
+## After the second pass: what the builds found (2026-11-25 to 2026-11-28)
+
+The second pass's Japanese rows were checked again on 2026-11-26 (the files, sizes and terms of each set, and a sweep
+of all 47 prefectures), and twelve sources were built from them between 2026-11-26 and 2026-11-28. How each is built
+is in the roadmap ([New data sources](../roadmap.md#new-data-sources)); this section says only what changed against
+the second pass. The rows in [sources.json](sources.json) carry the same as dated clauses; Miyagi (`jp-04`) and
+Kanazawa city (`jp-17-kanazawa`) are new rows.
+
+### Built since the second pass
+- **Yamanashi** (`jp-19`) as `yamanashi` (2026-11-26): the terrain from folder `03`, the surface model DSM2 from
+  folder `02` (without wires, the user's choice), not folder `01` as the second pass proposed. It is credited with the
+  dataset's title and owner under CC BY 4.0: no document prescribes a wording.
+- **Kanagawa** (`jp-14`) as `kanagawa` (2026-11-27): the MESH grids of 2019–2024 (7.99 GB in 3 282 sheets), the
+  newest folder first, terrain only; the surface model exists for 2022's area only and is not built.
+- **Miyagi** (`jp-04`, new) as `miyagi` (2026-11-27): the prefecture's 1 m grid (CC BY 4.0, labelled 2023) from the
+  bucket `gic-miyagi`, which denies listing, so its 9 570 sheets come from the portal's index; the mountainous west
+  whole, much of the eastern lowlands and the coast without a grid.
+- **The Forestry Agency's tiled areas** (`jp-rinya`), one source per prefecture (the user, 2026-11-27), read in
+  windows of the quarter files, terrain only, built on 2026-11-27 and 2026-11-28:
+
+  | Source | What it reads of `jp-rinya` |
+  | --- | --- |
+  | `mie` | the Kitaise forest planning area (081) |
+  | `yamagata` | the Shōnai forest planning area (028) |
+  | `nagano` | the Inadani forest planning area (067) |
+  | `hiroshima`, `okayama` | the survey after the July 2018 rains (h30), by prefecture |
+  | `ishikawa` | the survey after the Noto earthquake of 2024 (r6), its zone VII files |
+  | `toyama` | r6's zone VII files again, for Toyama's land along Ishikawa's border |
+  | `niigata` | r6's 11 files of zone VIII: Nagaoka and the hills around it (the second pass found no grid of Niigata's own) |
+  | `tokushima` | Tokushima's own record (the Naka-Kaifugawa area, 117: all 10 files) and Yoshinokawa's (116) two files that answer (04GE4: Iya; 04GG1) |
+
+- Names that mislead: the built `toyama` and `nagano` read the Agency's files, not the prefectures' own archive sets
+  of the rows `jp-16` and `jp-20`; `hiroshima` reads the Agency's h30, not Hiroshima's DoboX (`jp-34`); and the row
+  `jp-31` is Tottori Prefecture's own archive set, not the Agency's survey of 2018.
+- Where no data of Miyagi's or of the Agency's sources lie within 2 km of a search's centre, the 30 m source takes
+  over.
+
+### Not built, and why
+- **Aichi** (both areas: Owari-nishimikawa, 078, whose files can be read, and Higashimikawa, 079) and **Oita** (143):
+  held until the provider's files answer again (the user, 2026-11-27). All 18 of Higashimikawa's files and all 8 of
+  Oita's answered HTTP 500 on 2026-11-26; Oita's answered 403 on 2026-11-28.
+- **Yoshinokawa's other 14 files** (HTTP 500 on 2026-11-26 and 2026-11-28): `tokushima` reads 12 files, and the 30 m
+  source fills the rest.
+- **Tottori's part of the Agency's survey of 2018** (h30): dropped (the user, 2026-11-28) once measured: its data stop
+  at Okayama's border. **Hyogo's part** of h30 (15.1 km² of cells) is left out too (the user, 2026-11-28).
+- **The sets that would work only as a hosted copy**: the Agency's two Kumamoto surveys (h28 and r2, one-row strips),
+  Kochi and Tochigi (one-row strips), Ehime (Deflate64 ZIPs) and Hokkaido (project patches; its terms not read): none
+  is built until the provider approves a hosted copy (the user, 2026-11-27).
+- **The prefectures' archive sets**, which need a reader of sheets inside large archives: Kyoto (`jp-26`), Tottori
+  (`jp-31`), Toyama (`jp-16`), both Nagano sets (`jp-20`) and Hyogo (`jp-28`): dropped for now (the user,
+  2026-11-27).
+- **GSI's national DEM1A** (`jp`): its use rests on an approval under the Survey Act, not on a licence; none asked.
+- **Gifu** (`jp-21`): `gis-gifu.jp` timed out again (2026-11-26); the record's terms were not read.
+- **Hiroshima's DoboX** (`jp-34`): its data host blocks access from abroad.
+- **Kanazawa city** (`jp-17-kanazawa`, new: a 0.5 m DTM of the city's forests, 46 sheets, 1.34 GB) and **Shimane's
+  road corridors**: to be built last (the user, 2026-11-27).
+
+### Corrections of the second pass (read 2026-11-26)
+- **The Survey Act.** The second pass wrote that the licences "all allow redistribution, commercial use and a public
+  site" and that the Act's notes apply only when the data are used for surveying. Article 43 of the Act, read since:
+  「公共測量の測量成果のうち図表等を測量の用に供し、刊行し、又は電磁的方法であつて国土交通省令で定めるものにより不特定多数の者が
+  提供を受けることができる状態に置く措置をとるために複製しようとする者は、あらかじめ、当該測量成果を得た測量計画機関の承認を得なけ
+  ればならない。」: whoever copies a public survey's maps, tables and similar records to put them where an unspecified
+  number of people can receive them electronically needs the approval of the body that planned the survey (the
+  ordinance's Article 4: sending over a line, or offering for viewing over a line). The licences settle copyright; this
+  approval is a separate matter. The project's reading: reading on demand into the cache is what the built sources
+  do; a hosted copy on the project's data server needs approvals, and none has been asked for (2026-11-28). Toyama's
+  second terms document asks for the governor's approval (form 9) before survey results are copied, and Nagano's
+  record of 2021–22 for the prefecture's consent before processed data are redistributed.
+- **Kyoto** (`jp-26`): 12 ZIPs (seven more than the five on CKAN, in the bucket `gic-kyoto`), 39.55 GB, not about 8;
+  the members are 6 660 quadrant GeoTIFFs of 1000 × 750 m.
+- **Hyogo** (`jp-28`): the folder `2022` holds all 523 sheets of `2021` (374 identical, 149 larger), so the 0.5 m DEM
+  is 172 GB (797 ZIPs, 11 084 members of 1000 × 750 m), not 97 + 172 + 6 GB; the folder `2025` (31 ZIPs) is linked
+  from no record. Rokko is full in the files (05OG6121: 100 % valid, maximum slope 83.4°) though blank in the tiles.
+  The 0.5 m set joins surveys of the Rokko Sabo Office, Himeji and Sayo, which the terms' clause on third parties does
+  not mark as cleared.
+- **Toyama** (`jp-16`): the alpine east is not covered (Tsurugi, Tateyama and the upper Kurobe: the second pass's open
+  question); 17 ZIPs, 3 808 sheets, 17.65 GB.
+- **Nagano** (`jp-20`): a second set, R3-4 50cmDEM (record `r3-4-50cmdem`, organisation `nagano-rinsei`, lidar of the
+  prefecture's sabo division of FY2021–22): 88 ZIPs, 75.15 GB, members of 3000 × 2500 m, licence cc-by with the
+  consent clause above; it reaches Ogawayama (data to 35.900 N), which the set of 2013–14 does not. That set: 12 ZIPs,
+  14 288 members, 35.44 GB, private forest only; the Saku ZIP has 1 850 GeoTIFF members (not 1 851), and member
+  `08KE3432_2013` reads 1978.30–2220.10 m (not 1978–2212). The Agency's Inadani and the set of 2013 come from the
+  same survey contracts of 2013, processed differently.
+- **The Forestry Agency** (`jp-rinya`): the lidar records listed are kitaise, inatani, owarinishimikawa,
+  higashimikawa, yoshinokawa, tokushima, syounai and oita, and the surveys h28 (Kumamoto 2016), h30, r2 (the July
+  2020 rains) and r6: 280 DEM files, 123.2 GB, of which 40 (9.7 GB) answered HTTP 500; 223 files are tiled (72.2 GB),
+  h28 and r2 are one-row strips (41.3 GB). The important-notes PDF holds the survey-use sentence the recheck had not
+  found (an approval under Articles 43 or 44 when the DEM is used for surveying or map making). The tile at Gozaisho
+  decodes with GSI's PNG formula (0.01 m); the notes' formula is the Terrain-RGB layer's. Kitaise's files are in
+  EPSG:6674 (its notes say 6675). The Agency's unification of FY2025 delivered its own planning areas and four
+  disaster surveys only: no prefecture's DEM was under `rinya` on 2026-11-26.
+- **Ehime** (`jp-38`): Sadamisaki is covered (sheet 04IA65); the 404 there was GSI's DEM1A. 19 ZIPs, 49.14 GB.
+  **Kochi** (`jp-39`): 48 files, 88.96 GB; **Tochigi** (`jp-09`): 28 files, 48.49 GB.
+- **Shimane** (no row): the grid is road disaster-inspection lidar of 2017, not sabo: 1/1000 sheets of zone III (800 ×
+  600 m), 95.19 GB at 0.5 m in 6 541 ZIPs; rows flagged −1111 lie outside the corridor yet carry heights; PDL1.0 with
+  the survey-use sentence, and GSI approval sentences to show.
+- **Hokkaido** (`jp-01`): about 37 of about 55 records hold a raster DEM, mostly 1 m (Rausu 0.5 m), in JGD2000; the
+  portal's links lead to removed pages.
+- **Gifu** (`jp-21`): the prefecture's own catalogue has a record (`c11519-005`, licence field cc-by) that names grid
+  data on `gis-gifu.jp`.
+- **Found in the sweep of the 47 prefectures** (no row, as the second pass's point-cloud sets): Osaka (ground points as
+  text, 48.6 GB, CC BY; no grid), Nagasaki (LAS of the whole prefecture, CC BY 4.0), Wakayama (points over about 65 %
+  of the prefecture; its platform refuses scripts) and the Noto ground points (non-commercial). The buckets
+  `gic-yamagata`, `gic-saitama`, `gic-ishikawa`, `gic-osaka` and `gic-okayama` exist but do not list; no record points
+  at `gic-osaka` or `gic-okayama` yet.

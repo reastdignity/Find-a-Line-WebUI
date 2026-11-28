@@ -46,6 +46,7 @@ as closed project deliveries or as one research point cloud. The useful result i
 app serves already.
 
 ### Spain: Ceuta and Melilla (es-ce, es-ml): served by `spain`; zeros to check
+Fixed in `spain` on 2026-11-27: see [Spain's zeros, fixed](#after-the-survey-spains-zeros-fixed-2026-11-27).
 - **Data** (tested live: GetCoverage of 500 × 500 m boxes, `application/asc`, EPSG:25830, 5 m): MDT05
   (`https://servicios.idee.es/wcs-inspire/mdt`, coverage `Elevacion25830_5`) covers both cities with real heights
   (Monte Hacho 10.1–179.0 m in cm values; Ceuta centre −0.36 to 27.0 m; Melilla 12.0–47.3 m, 33 % of values on whole
@@ -421,6 +422,21 @@ part), Digital Earth Africa (30 m), the KOICA and JICA report libraries. The Wor
 - **eThekwini GIS**: the 2016 metro lidar and its licence.
 - **MASDAP, Malawi**: unreachable from here.
 - **The World Bank data catalogue**: a search by a person (the API answered 429).
+
+## After the survey: Spain's zeros, fixed (2026-11-27)
+Measured with real searches and fixed in `spain` (the user's decisions of 2026-11-26 and 2026-11-27; the detail in the
+roadmap's "A surface model that covers less than the terrain" and in `sources/catalogue/spain.py`):
+- MDT05 and MDS05 answer 0.000 without a nodata value for the sea and for the land beyond their data, in rectangular
+  blocks around Ceuta (ending north of Fnideq) and Melilla, and at the borders (Portugal at Elvas, France at
+  Banyuls). As heights they made false walls of up to 322 m at the blocks' edges, and the four best spots of a 5 km
+  search at Ceuta were false: the open questions above, answered.
+- `spain` now takes heights of exactly 0 m as no data in both models: the sea is filled as sea from the coastline,
+  the land from France's data or the 30 m models. Land at exactly 0.000 m becomes a gap too (38 pixels in Melilla).
+  `spain_canarias` keeps its zeros (its sea is 0 m in the data).
+- Where MDS05 holds only zeros (Ceuta, Melilla) the surface stays empty instead of being filled from the 30 m radar
+  model: a line wholly over it reads "not measured" (the regression entry R96, a 5 km search at Ceuta: 4 797 lines in
+  281 spots, none over trees). A line that also crosses sea the terrain model has no data for is measured on those
+  sea pixels alone (445 of 2 554 lines of a wide Melilla search), kept so by the user.
 
 ## Links
 - https://geoservicos-ingt.gov.cv/geoserver/ows?service=WCS&request=GetCapabilities&version=2.0.1,

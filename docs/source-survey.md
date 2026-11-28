@@ -1,10 +1,11 @@
-# Elevation data around the world: a survey of sources (2026-10-31, second pass 2026-11-24)
+# Elevation data around the world: a survey of sources (2026-10-31, second pass 2026-11-24, additions 2026-11-28)
 
 What each country or region publishes, how Find-a-Line could get it, under which terms, and how much work each
 source would be. It covers Europe, North and Central America with the Caribbean, Oceania (Australia and New
 Zealand), South America, Asia and Africa, in two passes: the first on 2026-10-31 (every continent but Africa), the
 second on 2026-11-24 (Africa for the first time, and a second look at Asia and South America aimed at what the
-first could miss). Poland, Slovakia, Switzerland, Spain, Malta and the USA were sources already at the first pass,
+first could miss). On 2026-11-28 the Japanese rows and Ceuta's and Melilla's were brought in step with the twelve
+Japanese sources built from them and with `spain`'s fix of its zeros, and two Japanese rows were added. Poland, Slovakia, Switzerland, Spain, Malta and the USA were sources already at the first pass,
 Greece was looked at before (roadmap, "New data sources") and again here; sources built since are named in the
 notes. How a source is researched: [data-sources.md](data-sources.md); how many sources could be built and
 maintained: [sources-architecture.md](sources-architecture.md).
@@ -65,13 +66,15 @@ maintained: [sources-architecture.md](sources-architecture.md).
 | North America | 1 | 9 | 16 | 27 | 53 |
 | Oceania | 2 | 3 | 3 | 2 | 10 |
 | South America | 0 | 3 | 16 | 13 | 32 |
-| Asia | 3 | 8 | 14 | 43 | 68 |
+| Asia | 3 | 9 | 15 | 43 | 70 |
 | Africa | 0 | 2 | 7 | 62 | 71 |
 | World | 0 | 0 | 1 | 0 | 1 |
-| All | 20 | 51 | 88 | 170 | 329 |
+| All | 20 | 52 | 89 | 170 | 331 |
 
 The first pass had 231 rows (19 high, 41 medium, 63 low, 108 none). The second added 98 (71 of Africa, 17 of Asia,
-9 of South America, GEM-15 as World) and replaced 22; Georgia and Armenia, filed under Europe, moved up.
+9 of South America, GEM-15 as World) and replaced 22; Georgia and Armenia, filed under Europe, moved up. On
+2026-11-28 two rows were added from the checks before the Japanese builds: Miyagi (`jp-04`, medium) and Kanazawa
+city (`jp-17-kanazawa`, low).
 
 - **Europe** has most of the open data, thanks to the High Value Datasets regulation (2023/138): all 16 German
   Länder publish 1 m terrain models, so do Austria, France (0.5 m), the UK's nations, Norway, the Benelux, Czechia
@@ -94,12 +97,17 @@ The first pass had 231 rows (19 high, 41 medium, 63 low, 108 none). The second a
   rest is project data held by ministries (Sudan's Nile valley lidar, N'Djamena, Nouakchott), research patches
   without highline value (OpenTopography's fault and volcano sets, Kruger's 2018 models) and Rwanda's 10 m model.
   Réunion, Mayotte, the Canaries and Madeira are built sources; Ceuta and Melilla are served by `spain`, with zeros
-  to check.
+  to check. Since 2026-11-27 `spain` takes heights of exactly 0 m as no data
+  ([Africa's notes](source-survey/africa.md#after-the-survey-spains-zeros-fixed-2026-11-27)).
 - **Asia, second pass**: Japan's prefectures and Forestry Agency publish 0.5 m lidar DTMs under CC BY-like terms:
   **Yamanashi** (the whole prefecture as zipped GeoTIFF sheets in a listable bucket: high), Nagano, Kanagawa,
   Toyama, Gifu, Hyogo and the Forestry Agency's eleven areas (medium) and seven more of low priority. Georgia (filed
   under Europe) has a 2016–2017 DEM on a WCS behind a firewall with a non-commercial condition: a mail first. New
-  models: NepalDTM v2.1 (8 m) and Google's GEM-15 (15 m, nearly global, CC BY 4.0, void on most walls).
+  models: NepalDTM v2.1 (8 m) and Google's GEM-15 (15 m, nearly global, CC BY 4.0, void on most walls). Since then
+  (2026-11-26 to 2026-11-28) twelve Japanese sources were built from these rows: `yamanashi`, `kanagawa`, `miyagi`
+  and nine of the Forestry Agency's (`mie`, `yamagata`, `nagano`, `hiroshima`, `okayama`, `ishikawa`, `niigata`,
+  `toyama`, `tokushima`); the prefectures' archive sets wait, and a hosted copy of a Japanese set needs an approval
+  under the Survey Act's Article 43 ([Asia's notes](source-survey/asia.md#after-the-second-pass-what-the-builds-found-2026-11-25-to-2026-11-28)).
 - **South America, second pass**: Argentina's IGN answers again; its 5 m surface model covers Bariloche (Frey,
   Catedral), Los Gigantes and the Cuyo precordillera, but the files come only by mail; Córdoba's WCS of the same
   model works now. IGAC added about 120 municipal DTM services in 2026, the Chicamocha canyon among them, on a host
@@ -373,6 +381,7 @@ download, cache and show lines derived from the data.
 | Japan (`jp`) | 1 m / – | grid → XYZ tiles | GSI terms (attribution) | unclear | M | high | Ogawayama / Mizugaki (granite domes), Jogasaki sea cliffs (Izu)… |
 | Japan, Shizuoka (VIRTUAL SHIZUOKA) (`jp-22`) | 0.5 m / – | grid → file (`DegreeTiles / GridTiles`) | CC BY 4.0 / ODbL | yes | M | high | Jogasaki sea cliffs (Izu, a known highline spot), Izu coast, Fuji… |
 | Hong Kong (`hk`) | 0.5 m / 0.5 m | API → file (`CellSheetTiles`) | CSDI terms | yes | S | medium | Lion Rock, Kowloon Peak, Shek O, Tung Lung Chau, Lantau |
+| Japan, Miyagi (【宮城県】3次元点群データ, 1 m grid) (`jp-04`) | 1 m / – | API → file (`CellSheetTiles`) | CC BY 4.0 | yes | M | medium | Banji-iwa's rock walls (the Futakuchi gorge, 87 deg in the data), Zao… |
 | Japan, Tokyo (Tokyo Digital Twin point clouds) (`jp-13`) | 0.5 m / – | listing → file | CC BY | yes | M | medium | Okutama gorges and crags (Hatonosu, Mitake), Izu Islands sea cliffs… |
 | Japan, Kanagawa (3次元点群データ, grid 0.5 m) (`jp-14`) | 0.5 m / – | listing → file | CC BY 4.0 | yes | M | medium | Yugawara Makuiwa (a major crag), Tanzawa, Hakone, Miura coast: medium |
 | Japan, Toyama (数値標高モデル DEM 0.5m) (`jp-16`) | 0.5 m / – | API → ZIP members (`ZipMemberTiles`) | Toyama terms (CC BY-compatible) | yes | M | medium | Tsurugi / Tateyama alpine walls (DEM1A 69% valid at Tsurugi), Kurobe… |
@@ -381,13 +390,14 @@ download, cache and show lines derived from the data.
 | Japan, Forestry Agency processed lidar DEMs (林野庁加工): planning areas and disaster surveys (`jp-rinya`) | 0.5 m / – | API → COG windows (`FileBlocks`) | PDL1.0 | yes | M | medium | Gozaisho (Mie), Tokushima Oboke/Iya gorge, Inadani (Central/Southern… |
 | Japan, Hyogo (whole prefecture 1 m 2010-2018; 0.5 m 2021-2022 and 2025) (`jp-28`) | 0.5 m / 0.5 m | own copy → own copy | CC BY 4.0 | yes | L | medium | Rokko (Kobe) crags, Hyogo's Tajima coast (Sea of Japan cliffs)… |
 
-<details><summary>57 sources of low priority or without open data</summary>
+<details><summary>58 sources of low priority or without open data</summary>
 
 | Source | DTM / DSM | Access | Licence | Priority |
 | --- | --- | --- | --- | --- |
 | High Mountain Asia (kg, kz, tj, uz, af, pk, in, np, bt, cn), lat 26-46 N, lon 67-103 E, mountain areas (`hma`) | – / 8 m | API-key, index+files | UseConstraints (CMR): cite per NSIDC and 'follow… | low |
 | Japan, Hokkaido (航空レーザー測量ポータル: 28 project areas) (`jp-01`) | 2 m / – | index+files | CC BY (CKAN) | low |
 | Japan, Tochigi (数値標高モデル 0.5m) (`jp-09`) | 0.5 m / – | archives, XYZ tiles | CC BY (CKAN) | low |
+| Japan, Ishikawa, Kanazawa city (172014_dtm_forest: the city's forests, 0.5 m) (`jp-17-kanazawa`) | 0.5 m / – | index+files | the catalogue's licence field cc-by; terms not… | low |
 | Japan, Kyoto (数値標高モデル DEM 0.5m) (`jp-26`) | 0.5 m / – | archives | PDL1.0 with Kyoto's notes (2025-03-10) | low |
 | Japan, Tottori (数値標高モデル 0.5m) (`jp-31`) | 0.5 m / – | archives, XYZ tiles | 公共データ利用規約 第1.0版 (PDL1.0, CC BY 4.0 compatible)… | low |
 | Japan, Hiroshima (DoboX 3次元点群データ_オープン: grid, contours, ortho) (`jp-34`) | – / – | portal-manual | CC BY 4.0 (resource pages: 'クリエイティブ・コモンズ表示'… | low |
@@ -557,7 +567,7 @@ Global models with a row of their own; the others are described in [Asia's notes
 - **Versions**: Austria publishes yearly editions of the whole country; Scotland, British Columbia, New Zealand's
   surveys and Canada's projects overlap and need composing per block (as `TnmBlocks`); Thuringia has two survey
   periods.
-- **No surface model** in 22 of the 71 high and medium sources (Saxony-Anhalt, Sweden, Finland, Japan and most of
+- **No surface model** in 23 of the 72 high and medium sources (Saxony-Anhalt, Sweden, Finland, Japan and most of
   its prefectures, Tasmania, Queensland, Cabo Verde...): lines over trees are not marked there, as in the USA.
 - **No open orthophoto** for the UK, Canada, Australia (national) and parts of Italy: the map falls back to Esri or
   OpenStreetMap.
@@ -565,11 +575,16 @@ Global models with a row of their own; the others are described in [Asia's notes
   - Spain's WCS answers 0 with no nodata at Ceuta and Melilla: the surface model everywhere there, the terrain
     model on Moroccan land beyond a buffer of 1–3 km (Fnideq). `spain` stores both as heights of 0 m: false walls
     or water filling near the border are to be checked.
+  - 2026-11-27: fixed: `spain` takes heights of exactly 0 m as no data and leaves its surface empty where MDS05
+    holds only zeros ([Africa's notes](source-survey/africa.md#after-the-survey-spains-zeros-fixed-2026-11-27)).
   - Cabo Verde's DTM is whole metres, in EPSG:4826 with axes `M P`, its origin off whole metres and different per
     island (`grid_origin` per island); its orthophoto WMS fails, the 0.4 m pyramids answer as WCS coverages.
   - Yamanashi: the ground model is folder `03` (`01` and `02` are surface models), sheets clipped at the
     prefecture border. Hyogo and Kanagawa are text grids, Ehime's ZIPs Deflate64, the Forestry Agency's files
     partly one-row strips, Kochi's 40 000 × 30 000 px strips.
+  - 2026-11-26: Hyogo is 172 GB (its folder `2022` holds `2021`'s sheets), Kyoto 39.55 GB in 12 ZIPs; Kanagawa's
+    `.lem` codes −1111 and −9999 are no data, while Shimane's rows flagged −1111 carry heights; Tokushima's own
+    files have a pixel of 0.49999987 m and lie 1–2 cm off the grid (read on their own pixels: the roadmap).
   - GEM-15 heights are on EGM96, with a shared no-data mask on walls (pixels more than 50 m off GLO-30 are voided);
     its terrain model cuts the tops of domes.
   - Argentina's sheets are `.img` and Zenodo's `/content` URLs do not end in `.tif`: our GDAL setting reads only
@@ -603,7 +618,10 @@ Added by the second pass (2026-11-24), one line each:
   - Argentina: do IGN's terms (free sharing, credit "FUENTE: Instituto Geográfico Nacional", the data's date) cover
     the 5 m sheets? Córdoba: IDECOR states no terms of its own.
   - Japan's prefectures: is a caching public site free of a Survey Act approval, as assumed for the built Tokyo and
-    Shizuoka sources (Yamanashi is the same case)? Gifu's licence is unknown.
+    Shizuoka sources (Yamanashi is the same case)? Gifu's licence is unknown. 2026-11-26: the Act's Article 43
+    makes a copy of a public survey's results put where the public can receive it subject to the planning body's
+    approval; the built sources read on demand into the cache, and a hosted copy needs approvals, none asked by
+    2026-11-28 ([Asia's notes](source-survey/asia.md#after-the-second-pass-what-the-builds-found-2026-11-25-to-2026-11-28)).
   - Niterói (no licence found), Belo Horizonte (the Zenodo copy's README says "TODO: confirm terms of use"),
     Pernambuco PE3D (an account's terms), Bogotá and Medellín (CC BY 4.0 and CC BY-SA 4.0 per a third party only).
   - GEM-15 is "Experimental (under review)"; NepalDTM and the High Mountain Asia mosaic rest on NextView imagery
@@ -622,7 +640,8 @@ Added by the second pass (2026-11-24), one line each:
     2019 point clouds. IGC São Paulo: the 2023–24 lidar of the Serra da Mantiqueira and the Serra do Mar.
     Prodabel, Belo Horizonte: the terms of the lidar ground points. CIREN, Chile: the licence of the island ZIP (Isla
     de Pascua, Juan Fernández); the DGA: its glacier lidar DEMs.
-  - Yamanashi: the credit wording. Hiroshima DoboX: access from abroad. Taiwan's dataset contact: foreign
+  - Yamanashi: the credit wording (2026-11-26: built crediting the dataset's title and owner, as no document
+    prescribes a wording). Hiroshima DoboX: access from abroad. Taiwan's dataset contact: foreign
     automated download of the 20 m ZIPs. BIG, Indonesia: DEMNAS terms and a download without a captcha. UP TCAGP:
     the final Taal licence.
   - Low value, for completeness: Sudan's DIU (the Nile lidar), Chad's MATUH (N'Djamena), Mali's IGM (any DEM from
@@ -642,7 +661,9 @@ Added by the second pass (2026-11-24), one line each:
   the prefectures' lidar; Rio Grande do Sul's state lidar (2026–27) and Paraná's new survey; São Paulo's state lidar;
   IGAC's new services; Bénin's geoportal (geo.ign.bj); GEM-15 leaving its experimental status; Chile's proposed
   national lidar concession (MOP's private initiative IP 524 of 2026-06-22, stage "Presentación"; most likely not
-  open data).
+  open data). Added 2026-11-28: the Forestry Agency's files that answered HTTP 500 (all of Higashimikawa's and
+  Oita's, 14 of Yoshinokawa's 16; Aichi and Oita are held until they answer); the unification of FY2025 delivered
+  the Agency's own areas only; the buckets `gic-osaka` and `gic-okayama` exist with nothing published.
 
 ## The data file
 `source-survey/sources.json` is a JSON array, one object per source and line, as the agents wrote them plus:
@@ -657,7 +678,9 @@ Rows of the second pass (2026-11-24) carry the group `r2-AFN`, `r2-AFW`, `r2-AFS
 (South America), `r2-CHL` (Chile's dedicated pass), `r2-ASE`, `r2-ASW` (Asia's two parts) or `r2-AGG` (aggregators and regional models); the continent
 `World` marks a global model. A row the second pass replaced keeps its old group, its first-pass tests (`tested`
 holds both dates) and links, and any field the new row left empty. A priority qualified by the research ("after
-the mail", "watch") is written as one of the four values, the qualifier at the front of `risks`.
+the mail", "watch") is written as one of the four values, the qualifier at the front of `risks`. The two rows
+added on 2026-11-28 (`jp-04`, `jp-17-kanazawa`) carry `r2-ASE`; what was learnt later is appended to a row's
+fields as a dated clause, the earlier text kept.
 
 ## Links
 All 662 links of the rows were requested on 2026-10-31 (HEAD, else GET): 558 answered, 29 certificate error, 25 no connection or timeout, 25 refused (401/403), 22 not found (404/410), 1 other (503), 1 other (400), 1 other (406). Government servers often refuse scripts or foreign networks, and the INSPIRE geoportal's certificate had expired, so only a 404 says much: these pages have moved or the address is wrong, and should be found again before they are used:
