@@ -3,7 +3,8 @@ The coverage map's data, generated from the catalogue (sources/catalogue/, `Sour
 
 Writes viewer/src/coverage/coverage.json (its schema: `Coverage` of viewer/src/coverage/types.ts): an area per
 country or region of a source on the map, its level, resolutions, trees, survey, provider and notes, and the
-date it went live (the timeline). tests/test_coverage.py fails while the file is out of date.
+date it went live (the timeline). The sources held off the public site (sources.HELD_SOURCES) are left out.
+tests/test_coverage.py fails while the file is out of date.
 
     uv run tools/coverage_data.py           # rewrite coverage.json
     uv run tools/coverage_data.py --check   # exit 1 if coverage.json is out of date
@@ -89,7 +90,7 @@ def coverage() -> dict:
     """The content of coverage.json."""
     areas: Dict[str, dict] = {}
     for source in src.SOURCES.values():
-        if source.coverage is None:
+        if source.coverage is None or source.id in src.HELD_SOURCES:
             continue
         for area in areas_of(source):
             if area in areas:

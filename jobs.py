@@ -1707,8 +1707,10 @@ def run_phase(data_dir: str, job_id: str, phase: str, limits: Optional[Limits] =
 
     import progress as pg
     import search
+    import sources as src
     from progress import progress
 
+    src.choose.PUBLIC_SITE = public  # auto never chooses the held sources there (sources.HELD_SOURCES)
     jobs = Jobs(data_dir, public)
     job = jobs.get(job_id)
     request = json.loads(job["request"])
@@ -2002,9 +2004,11 @@ def run_quick(data_dir: str, worker_id: str, parent: int, limits: Optional[Limit
 
     import progress as pg
     import search
+    import sources as src
     global SLOT_MEMORY, PUBLIC_TEXTS, LANE_LIMITS
     SLOT_MEMORY = memory  # an estimate's tiles as its job's (search.slot_memory)
     PUBLIC_TEXTS = public
+    src.choose.PUBLIC_SITE = public  # an estimate's auto as its job's (sources.HELD_SOURCES)
     LANE_LIMITS = limits
     pg.utf8_output()  # the bars' text lines ("sea 0.31 km²") on a redirected stdout
     jobs = Jobs(data_dir, public)
