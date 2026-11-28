@@ -10,7 +10,7 @@ NASADEM and your own raster files are supported too ([below](#nasadem-and-your-o
 
 With the default `--source auto`, the country of the search centre is looked up in OpenStreetMap (offline: rough boxes of the countries). The first source whose *`auto`* column lists it is used. A source of a region, such as a German Land, wins in its region. `spain_canarias` and `alaska` apply only within their own boxes; anywhere else `europe`.
 
-Giving `--elevation-file` selects `files`. The table is generated from the catalogue ([sources/catalogue/](../sources/catalogue)), in the order `--source auto` tries the sources. The [coverage map](#coverage-map) shows the same on a map.
+Giving `--elevation-file` selects `files`. The table is generated from the catalogue ([sources/catalogue/](../sources/catalogue)), in the order `--source auto` tries the sources. The [coverage map](#coverage-map) shows the same on a map. Other countries can be added: [docs/data-sources.md](data-sources.md).
 
 <!-- sources-table:start -->
 | `--source` | Where | `auto` | Terrain (DTM) | Surface (DSM, trees/buildings) | Orthophoto (cached) | Resolution | Gaps from |
