@@ -1,6 +1,6 @@
 # Running a public site
 
-For whoever runs a public Find-a-Line site for others. This page holds its settings, accounts, limits, what it stores and its metrics; the setup on a server, step by step, is in [docs/deployment.md](deployment.md).
+For whoever runs a public Find-a-Line site for others. This page holds its settings, accounts, limits, what it stores and its metrics.
 
 ## How it runs
 
@@ -8,14 +8,14 @@ The public site runs in Docker. `Dockerfile` builds one image: Python and the lo
 
 | Service | Command | Good to know |
 | --- | --- | --- |
-| `web` | `findaline.py web --public` | Serves the site behind a reverse proxy and never runs the worker itself. `--host` other than 127.0.0.1 only with `--public`. The accounts and sessions are in a volume of this service alone, `/accounts`. |
-| `worker` | `findaline.py worker --public` | Runs the searches, the estimates and the profiles |
+| `web` | `findaline.py web --public` | Serves the site behind a reverse proxy. `--host` other than 127.0.0.1 only with `--public`. The accounts and sessions are in a volume of this service alone, `/accounts`. |
+| `worker` | `findaline.py worker --public` | The worker, which `web --public` never runs itself |
 
 Both share the data volume (`/data`) and have read-only root file systems: the work goes to the volumes and `/tmp`.
 
 nginx on the host serves it over HTTPS: [docs/deployment.md](deployment.md) has the whole setup, and `deploy/vps.sh` runs its steps (`setup`, `update`, `check`).
 
-The web service publishes its ports on the host's loopback only: the site's (`127.0.0.1:8765`), where nginx finds it, and its metrics' (`127.0.0.1:8766`), which Telegraf of the monitoring reads. On your own computer the page of a test is at `http://127.0.0.1:8765/`, with `FINDALINE_PUBLIC_URL=http://127.0.0.1:8765`.
+The web service publishes its ports on the host's loopback only: the site's (`127.0.0.1:8765`), where nginx finds it, and its metrics' (`127.0.0.1:8766`), which Telegraf of the monitoring reads, never through nginx. On your own computer the page of a test is at `http://127.0.0.1:8765/`, with `FINDALINE_PUBLIC_URL=http://127.0.0.1:8765`.
 
 `docker compose up -d --build` needs `findaline.env` and `secrets/`; `.env` is optional.
 
@@ -39,7 +39,7 @@ The web service publishes its ports on the host's loopback only: the site's (`12
 | `FINDALINE_SIGNUP` | `findaline.env` | `approval` | New accounts: `approval` (they wait for an administrator), `open` (approved at once) or `closed` (only the administrators can sign in) |
 | `FINDALINE_LIMIT_<NAME>` | `findaline.env` | The public site's values | The limits: [Limits of the web app](#limits-of-the-web-app) |
 | `FINDALINE_MIRROR_URL` | `findaline.env` | `https://mirror.findaline.lukawski.org` | The project's data server, where the worker downloads the project's own tiles; `off`: none |
-| `FINDALINE_3D_RING`, `FINDALINE_3D_RING_URL` | `findaline.env` | `off` | The 3D view's terrain ring: [below](#the-3d-views-terrain-ring) |
+| `FINDALINE_3D_RING`, `FINDALINE_3D_RING_URL` | `findaline.env` | `off` (`FINDALINE_3D_RING`) | The 3D view's terrain ring: [below](#the-3d-views-terrain-ring) |
 
 `web --public` needs the session secret and the OAuth client of at least one provider: both its client id and secret. A provider without them is not offered.
 
@@ -61,8 +61,7 @@ A source whose key is missing is not offered by `--source auto` (it says why) an
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
-| `WORKER_CPUS` | 3 | The worker's cores: the number of cores minus one |
-| `WORKER_MEMORY` | `8g` | The worker's memory |
+| `WORKER_CPUS` / `WORKER_MEMORY` | 3 / `8g` | The worker's cores and memory: the number of cores minus one, and what the host can spare |
 | `WORKER_COMPUTE_SLOTS` / `WORKER_DOWNLOAD_SLOTS` | 1 / 1 | Searches computed / downloaded at once: 3 / 2 on 8 cores with `WORKER_MEMORY=20g`. They set `COMPUTE_SLOTS` / `DOWNLOAD_SLOTS` of the limits. |
 | `FINDALINE_MIRROR_DIR` | None | A local copy of the project's own tiles; without it the worker downloads them from the project's data server, `FINDALINE_MIRROR_URL` in `findaline.env` |
 | `WEB_PORT` | 8765 | The host's port of the web service |
@@ -78,15 +77,15 @@ Every request names Find-a-Line, its version and who runs it in its User-Agent: 
 
 Visitors sign in with GitHub, Google or Microsoft, whichever providers the site has set up. With `FINDALINE_SIGNUP=approval` new accounts wait for an administrator's approval. With `open` the sign-in page's note leaves out the wait, and accounts still waiting are approved when `web --public` starts.
 
-Each user sees only their own searches and runs; an administrator sees every search. When `web --public` starts, runs that have no owner, such as those a local app saved in the data folder, go to the first administrator of `FINDALINE_ADMINS`.
+Each user sees only their own searches and runs; an administrator sees every search. When `web --public` starts, the runs without an owner go to the first administrator of `FINDALINE_ADMINS`, as private runs: those of the command line and of the local app in the same data folder, with the local app's favourite lines.
 
 ### Kinds of account
 
 | Kind | Good to know |
 | --- | --- |
-| *User* | Has all the limits of the table [Limits of the web app](#limits-of-the-web-app) |
+| User | Has all the limits of the table [Limits of the web app](#limits-of-the-web-app) |
 | *Without limits* | An administrator makes a user so. The limits on options, the search limits, the quotas and the rates do not apply to them, and they may set the options of `NOT_ALLOWED`. They still see only their own searches and runs, and have no administrator's rights. |
-| *Administrator* | Named in `FINDALINE_ADMINS`; without limits too |
+| Administrator | Named in `FINDALINE_ADMINS`; without limits too |
 
 The time limits, `QUEUE_MAX` and `FREE_DISK_GB_MIN` apply to everyone. The source `nasadem` (it uses the server's OpenTopography key) is offered to administrators only.
 
@@ -178,7 +177,7 @@ Other rules of the public site:
 
 ### The audit log
 
-It keeps an audit log (`audit.sqlite` in the data folder), with the user id and no IP address, for 90 days. It records:
+The site keeps an audit log (`audit.sqlite` in the data folder), with the user id and no IP address, for 90 days. It records:
 
 - sign-ins and sign-ups, approvals and blocks;
 - searches and cancels;
@@ -198,11 +197,11 @@ There is no viewer in the app: `sqlite3 audit.sqlite "SELECT * FROM audit ORDER 
 
 `web --public` also serves the site's statistics for its monitoring in the Prometheus format on its own port, `--metrics-port`: 8766 by default with `--public`, on every address of its container; `0`: none. The local app serves them only when given, on 127.0.0.1.
 
-compose.yaml publishes it on the host's loopback (`127.0.0.1:8766`), never through nginx. What the metrics hold is under [What the site stores](#what-the-site-stores); the monitoring is in [docs/monitoring.md](monitoring.md).
+compose.yaml publishes it on the host's loopback ([How it runs](#how-it-runs)). What the metrics hold is under [What the site stores](#what-the-site-stores); the monitoring is in [docs/monitoring.md](monitoring.md).
 
 ## The 3D view's terrain ring
 
-The view can also show the terrain around its patch, a coarse ring of a few kilometres that the browser loads itself from a tile server of Terrarium-encoded elevation (Mapterhorn by default). It is off: Mapterhorn's maintainer has not been asked yet whether a public site may use its tiles, and it is switched on only once they agree.
+The 3D view of a line can also show the terrain around its patch, a coarse ring of a few kilometres that the browser loads itself from a tile server of Terrarium-encoded elevation (Mapterhorn by default). It is off: Mapterhorn's maintainer has not been asked yet whether a public site may use its tiles, and it is switched on only once they agree.
 
 While it is on, the page's Content-Security-Policy lets the browser fetch the ring's tiles and their imagery (the tile server, Esri and the orthophoto services of the catalogue), the privacy page says that the browser asks Mapterhorn, and the about page credits it.
 
