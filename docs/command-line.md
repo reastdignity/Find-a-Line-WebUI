@@ -1,54 +1,73 @@
 # The command line
 
-## Getting Started
-New here, or not at home in a terminal? [Getting started](../getting-started.md) takes you through a first search on the website and through running the app on your own computer (Windows, macOS, Linux), with pictures. The rest of this section is the command line.
+For anyone who runs searches from a terminal and reads a run's files. A first search in the browser is in [Getting started](../getting-started.md); the result in the app is in [Using the app](using-the-app.md).
 
-Get the code and install the dependencies with [uv](https://docs.astral.sh/uv/) (it also installs Python 3.12 or newer if needed); `pyproject.toml` and `uv.lock` pin the tested versions:
+## Install
 
-```
-git clone https://github.com/reastdignity/Find-a-Line-WebUI.git
-cd Find-a-Line-WebUI
-uv sync
-```
-
-Then run the script with the centre of the area you want to search:
-
-```
-uv run findaline.py --lat 49.2320 --lon 19.9817
-```
+1. Get the code: `git clone https://github.com/reastdignity/Find-a-Line-WebUI.git`.
+2. Go into its folder: `cd Find-a-Line-WebUI`.
+3. Install the dependencies with [uv](https://docs.astral.sh/uv/): `uv sync`. It also installs Python 3.12 or newer if needed; `pyproject.toml` and `uv.lock` pin the tested versions.
+4. Search around a centre: `uv run findaline.py --lat 49.2320 --lon 19.9817`.
 
 Without uv, install the libraries listed under `dependencies` in `pyproject.toml` with pip into a Python 3.12+ environment and run `python findaline.py ...`. The examples below use `python findaline.py`; with uv write `uv run findaline.py`.
 
-No data files are needed; everything is downloaded automatically into the `cache` folder. The `cache`, `runs` and `work` folders are kept in the folder of the script; `--data-dir` or the environment variable `FINDALINE_DATA` moves all three elsewhere (for example to another disk).
+No data files are needed: everything is downloaded into the `cache` folder. The `cache`, `runs` and `work` folders are kept in the folder of the script; `--data-dir` or `FINDALINE_DATA` moves all three elsewhere, for example to another disk.
 
-The search centre can be given in either of two coordinate systems:
-- **WGS84** (`--lat`, `--lon`), as shown in Google Maps or a GPS. Example: `--lat 49.2320 --lon 19.9817`
-- **PL-1992 / EPSG:2180** (`--northing`, `--easting`), in metres. Note that geoportal.gov.pl labels the northing as **X** and the easting as **Y**. Example: `--northing 152074 --easting 571448`
+## Choose where to search
 
-Instead of a circle, `--area` searches any area; both anchors of a line lie inside it, while the webbing may leave it (e.g. over a bay):
-- `--area coast --buffer 100 --within osm:"Gozo"`: within 100 m of the OpenStreetMap coastline of Gozo and of everything within `--max-length` of it: islets off its coast, the sea side of the coastline and the cliff edges are included (the named area itself is only the land of the island); coastline a little further away is reported. A box (`--within S,W,N,E`) clips the band instead;
-- `--area cliffs --buffer 50 --within 50.14,19.73,50.18,19.78`: within 50 m of OSM cliffs (`natural=cliff`) and crags (`climbing=crag`);
-- `--area my-area.geojson` (or KML, GPX): polygons as they are, points and lines grown by `--buffer`;
-- `--area osm:"Ojcowski Park Narodowy"`: a named OpenStreetMap area (Nominatim). Its answers are cached in `cache/osm/nominatim.sqlite` (a name that found nothing is asked again after 30 days). All searches on the same data folder share the limits of the public servers: at most one Nominatim request per second and one Overpass query at a time, so a search may wait for another one's requests. Every request names Find-a-Line, its version and who runs it in its User-Agent: `Find-a-Line/<version> (highline finder; self-hosted)` from the command line and the local app, the site's address (`FINDALINE_PUBLIC_URL`) from a public site's worker; a public site sets `FINDALINE_CONTACT` (an e-mail or URL) to add its operator's contact, as the Nominatim and Overpass usage policies ask.
+### A circle
 
-The script shows the size of the area, the number of tiles and the download before it starts, and asks to go on (`--yes` skips the question). Large areas are computed tile by tile (`--tile-size`, by default as large as a quarter of the free memory allows; each tile also reads `--max-length` around it, but looks for lines only from the anchors inside it); every finished tile is saved, so running the same command again after an interruption carries on where it stopped. In the map of an area (and of a circle whose profiles would take more than 500 MB, about 26 000 lines at 1 m) only the line shown for each group has a terrain profile saved (any other line gets its profile computed in about half a second when the map is opened from the app, `findaline.py web`), and detailed aerial photos are kept for the best `--ortho-detail` groups (50; swisstopo and Iceland 20, for circles too); the run's store holds every line, and its CSV and GeoJSON exports too.
+A search is a circle of `--radius` metres around its centre. Give the centre in WGS84, as Google Maps or a GPS shows it, or in PL-1992 (EPSG:2180), in metres:
 
-### Options
+```
+python findaline.py --lat 49.2320 --lon 19.9817
+python findaline.py --northing 152074 --easting 571448
+```
+
+To search several places with one command, use `--point`: see its row under [Options](#options).
+
+### An area
+
+`--area` searches any area in place of a circle. Both anchors of a line lie inside it; the webbing may leave it, over a bay for example.
+
+| `--area` | What it searches | Example |
+| --- | --- | --- |
+| `coast` | Within `--buffer` metres of the OpenStreetMap coastline of the `--within` area and of everything within `--max-length` of it: islets off its coast, the sea side of the coastline and the cliff edges are included (the named area itself is only the land of the island). Coastline a little further away is reported. A box, `--within S,W,N,E`, clips the band instead. | `--area coast --buffer 100 --within osm:"Gozo"` |
+| `cliffs` | Within `--buffer` metres of OpenStreetMap cliffs (`natural=cliff`) and crags (`climbing=crag`) | `--area cliffs --buffer 50 --within 50.14,19.73,50.18,19.78` |
+| A GeoJSON, KML or GPX file | Its polygons as they are, its points and lines grown by `--buffer` | `--area my-area.geojson` |
+| `osm:<name>` | A named OpenStreetMap area, found through Nominatim | `--area osm:"Ojcowski Park Narodowy"` |
+
+A search may wait for another search's requests to Nominatim or Overpass: all searches of a data folder share their limits, which are in [Data](data.md).
+
+### Before the search starts
+
+The script shows the size of the area, the number of tiles and the download, and asks to go on. `--yes` skips the question.
+
+A large area is computed in square tiles. By default a tile is as large as half of the free memory allows, at most 100 million pixels with its margin, in steps of 500 m; `--tile-size` sets its side. Each tile also reads `--max-length` around it, but looks for lines only from the anchors inside it.
+
+Every finished tile is saved in the run's folder, so the same command run again after an interruption carries on where it stopped.
+
+## Options
+
 | Option | Default | Description |
 | --- | --- | --- |
-| `--point` | | `LAT,LON[,NAME]`: search around this point; repeat for several places (one run each) |
+| `--lat` | | Latitude, WGS84 (for example 49.2320) |
+| `--lon` | | Longitude, WGS84 (for example 19.9817) |
+| `--northing` | | PL-1992 (EPSG:2180) northing in metres; geoportal shows it as X |
+| `--easting` | | PL-1992 (EPSG:2180) easting in metres; geoportal shows it as Y |
+| `--point` | | `LAT,LON[,NAME]` (WGS84): search around this point; repeat for several places (one run each), searched one after another with the same options. Example: `--point 50.15595,19.75627,"Żabi Koń" --point 50.17332,19.74092` |
 | `--area` / `--buffer` / `--within` | – / 100 / – | Search an area instead of a circle: `coast`, `cliffs`, a GeoJSON/KML/GPX file or `osm:<name>`; `--buffer` around coastline, cliffs, points and lines; `--within` (needed for `coast` and `cliffs`): `osm:<name>` takes the coastline or cliffs within `--max-length` of that area, a box `S,W,N,E` clips the band |
 | `--tile-size` | from the free memory | Side of the square tiles a large area is computed in, metres |
 | `--ortho-detail` | 50 for an area, all for a circle; swisstopo and Iceland: 20 | Detailed orthophoto only around this many best groups; the others load it online |
-| `--source` | `auto` | Data source: <!-- source-ids:start -->`auto`, `czechia`, `geoportal`, `france`, `france_rgealti`, `france_guadeloupe`, `france_martinique`, `france_guiana`, `france_spm`, `france_mayotte`, `france_reunion`, `france_reunion_rgealti`, `swisstopo`, `slovakia`, `malta`, `malta2012`, `porto_santo`, `desertas`, `selvagens`, `madeira`, `spain_canarias`, `spain`, `mexico`, `alaska`, `alaska_ifsar`, `usa`, `usa_opr`, `usgs10m`, `greenland`, `svalbard`, `nunavut`, `british_columbia`, `ontario`, `canada`, `canada_2m`, `mrdem30`, `slovenia`, `austria`, `northern_ireland`, `northern_ireland_10m`, `scotland`, `wales`, `england`, `saba`, `sint_eustatius`, `bonaire`, `netherlands`, `hesse`, `mecklenburg_vorpommern`, `saxony_anhalt`, `hamburg`, `bremen`, `bremerhaven`, `lower_saxony`, `saxony`, `baden_wurttemberg`, `bavaria`, `saarland`, `rhineland_palatinate`, `north_rhine_westphalia`, `brandenburg`, `schleswig_holstein`, `south_tyrol`, `trento`, `sardinia`, `aosta_valley`, `tuscany`, `tinitaly`, `luxembourg`, `denmark`, `finland`, `norway`, `new_zealand`, `nz8m`, `tasmania`, `queensland`, `queensland_demh`, `australia`, `iceland`, `islandsdem10`, `uruguay`, `faroe_islands`, `cyprus`, `estonia`, `rio_de_janeiro`, `mie`, `yamagata`, `nagano`, `hiroshima`, `okayama`, `toyama`, `ishikawa`, `niigata`, `tokushima`, `kanagawa`, `yamanashi`, `tokyo`, `shizuoka`, `miyagi`, `hong_kong`, `wallonia`, `europe`, `copernicus`, `nasadem`, `files`<!-- source-ids:end --> (see *Data sources*) |
+| `--source` | `auto` | Data source: <!-- source-ids:start -->`auto`, `czechia`, `geoportal`, `france`, `france_rgealti`, `france_guadeloupe`, `france_martinique`, `france_guiana`, `france_spm`, `france_mayotte`, `france_reunion`, `france_reunion_rgealti`, `swisstopo`, `slovakia`, `malta`, `malta2012`, `porto_santo`, `desertas`, `selvagens`, `madeira`, `spain_canarias`, `spain`, `mexico`, `alaska`, `alaska_ifsar`, `usa`, `usa_opr`, `usgs10m`, `greenland`, `svalbard`, `nunavut`, `british_columbia`, `ontario`, `canada`, `canada_2m`, `mrdem30`, `slovenia`, `austria`, `northern_ireland`, `northern_ireland_10m`, `scotland`, `wales`, `england`, `saba`, `sint_eustatius`, `bonaire`, `netherlands`, `hesse`, `mecklenburg_vorpommern`, `saxony_anhalt`, `hamburg`, `bremen`, `bremerhaven`, `lower_saxony`, `saxony`, `baden_wurttemberg`, `bavaria`, `saarland`, `rhineland_palatinate`, `north_rhine_westphalia`, `brandenburg`, `schleswig_holstein`, `south_tyrol`, `trento`, `sardinia`, `aosta_valley`, `tuscany`, `tinitaly`, `luxembourg`, `denmark`, `finland`, `norway`, `new_zealand`, `nz8m`, `tasmania`, `queensland`, `queensland_demh`, `australia`, `iceland`, `islandsdem10`, `uruguay`, `faroe_islands`, `cyprus`, `estonia`, `rio_de_janeiro`, `mie`, `yamagata`, `nagano`, `hiroshima`, `okayama`, `toyama`, `ishikawa`, `niigata`, `tokushima`, `kanagawa`, `yamanashi`, `tokyo`, `shizuoka`, `miyagi`, `hong_kong`, `wallonia`, `europe`, `copernicus`, `nasadem`, `files`<!-- source-ids:end --> (see [Data sources](data.md#data-sources)) |
 | `--elevation-file` / `--surface-file` | | Your own terrain / surface raster (GeoTIFF, ASC...) |
 | `--water` | `fill` | Fill the sea and lakes where the data has none (`off` to skip) |
-| `--coastline` | `overpass` | Where the sea is: `overpass`, `world` or `copernicus` (see *Sea, lakes and gaps*) |
+| `--coastline` | `overpass` | Where the sea is: `overpass`, `world` or `copernicus` (see [Sea, lakes and gaps](data.md#sea-lakes-and-gaps-in-the-data)) |
 | `--shore-buffer` | 20 | Metres around the sea where pixels without data are still taken as water, or as the cliff's face where the surface model has data |
-| `--fill-gaps` | `on` | Fill gaps in the data on land from other sources, in turn (each source's are in *Data sources*) |
+| `--fill-gaps` | `on` | Fill gaps in the data on land from other sources, in turn (each source's are in [Data sources](data.md#data-sources)) |
 | `--opentopo-key` | `OPENTOPOGRAPHY_API_KEY` (environment or Docker secret) | OpenTopography API key for `--source nasadem` |
 | `--radius` | 1000 | Search radius around the centre, in metres |
-| `--resolution` | the data's own, at least 1 | Working resolution in metres, at least 1 (each source's default is in *Data sources*) |
+| `--resolution` | the data's own, at least 1 | Working resolution in metres, at least 1 (each source's default is in [Data sources](data.md#data-sources)) |
 | `--min-length` / `--max-length` | 30 / 1000 | Line length constraints, in metres |
 | `--slope-threshold` | 45 | Minimum terrain slope (degrees) for an anchor |
 | `--min-elevation` / `--max-elevation` | | Keep only lines whose anchors both lie at least / at most this many metres above sea level (in the height system of the data source); anchors outside are left out before the pairs are searched |
@@ -56,22 +75,22 @@ The script shows the size of the area, the number of tiles and the download befo
 | `--slope-file` | | Your own slope raster in degrees (GeoTIFF or ASC) instead of computing it from NMT |
 | `--nmpt` | `mark` | `mark` or `reject` lines that pass too close to trees or buildings; `off` skips the check and the NMPT download |
 | `--high-above` | 20 | Height of the webbing above the terrain, in metres, from which a part of a line counts as high (`high_pct`) |
-| `--min-height` / `--min-mean-height` | | Keep only lines whose webbing gets at least this many metres above the terrain somewhere / on average (see *Height above the terrain*) |
+| `--min-height` / `--min-mean-height` | | Keep only lines whose webbing gets at least this many metres above the terrain somewhere / on average (see [Height above the terrain](#height-above-the-terrain)) |
 | `--min-high-share` | | Keep only lines at least `--high-above` above the terrain over this % of their length |
 | `--max-wall-angle` | | Keep only lines that leave both anchors at most this many degrees from the downslope direction (0: straight out over the drop, 90: along the wall) |
-| `--min-prominence` / `--min-prominence-both` | | Keep only lines with one anchor / both anchors at least this many metres prominent (see *Prominence and drop*) |
+| `--min-prominence` / `--min-prominence-both` | | Keep only lines with one anchor / both anchors at least this many metres prominent (see [Prominence and drop](#prominence-and-drop)) |
 | `--prominence-span` | 300 | Width in metres from which terrain no longer counts as the anchor's own rock |
 | `--min-drop` / `--drop-radius` | / 50 | Keep only lines whose anchors are both at least this many metres above the lowest terrain within `--drop-radius` metres |
-| `--access` | off (on in the web app's form) | Mark whether an athlete can walk to each anchor: easy access, cannot tell or hard access (`access1`, `access2` in the CSV export: 2, 1, 0), read from the terrain alone; no line is filtered out (see *Access to the anchors*) |
+| `--access` | off (on in the web app's form) | Mark whether an athlete can walk to each anchor: easy access, cannot tell or hard access (`access1`, `access2` in the CSV export: 2, 1, 0), read from the terrain alone; no line is filtered out (see [Access to the anchors](#access-to-the-anchors)) |
 | `--threads` | CPU count - 1 | Number of threads for the line search (at most a container's CPU quota by default) |
-| `--model` | `formula` | Clearance model for the search: `formula` or `sag` (see *Sag Estimator*) |
+| `--model` | `formula` | Clearance model for the search: `formula` or `sag` (see [Sag Estimator](how-it-works.md#sag-estimator)) |
 | `--pretension` / `--stretch` | 2.5 / 5 | Pretension in kN / webbing stretch at 10 kN in % |
 | `--webbing-weight` / `--athlete-mass` | 70 / 80 | Webbing weight in g/m / athlete mass in kg |
-| `--fall-zone` | 6 | Height below the sagged webbing that must stay free, in metres (3 until 2026-11-14) |
+| `--fall-zone` | 6 | Height below the sagged webbing that must stay free, in metres |
 | `--end-zone` / `--anchor-lift` | 0 / 0 | No-fall zone at both ends: within this many metres of each anchor (at most a quarter of the line's length) the terrain need only stay below the loaded webbing, not the fall zone or leash fall below it, 0 to 20 m / height of an A-frame at both anchors, the webbing that much above each anchor, 0 to 3 m; 0: off. Either finds many more lines and takes longer |
-| `--same-line-square` | 0 | The square rule: of all valid lines between the same two anchor squares only one is kept (the one that needs the least rigging: no no-fall zone and no A-frames, then no A-frames; then the highest mean height above the terrain), and it knows how many found lines it stands for. The squares' side in metres, on data coarser than 1 m in pixels (5: 5 m squares at 1 m, 10 m at 2 m); 2 to 20, 0: off, every line is kept. See *One line per pair of anchor squares* under Results |
+| `--same-line-square` | 0 | The square rule: of all valid lines between the same two anchor squares only one is kept (the one that needs the least rigging: no no-fall zone and no A-frames, then no A-frames; then the highest mean height above the terrain), and it knows how many found lines it stands for. The squares' side in metres, on data coarser than 1 m in pixels (5: 5 m squares at 1 m, 10 m at 2 m); 2 to 20, 0: off, every line is kept. See [One line per pair of anchor squares](#one-line-per-pair-of-anchor-squares) |
 | `--data-dir` | `FINDALINE_DATA`, else the folder of the script | Folder holding `cache/` (downloaded data), `runs/` (saved runs) and `work/` (working grids of a search, deleted when it ends) |
-| `--update` | | `stale` or `all`: check the cached data of the search area before the search (see *Keeping the cache up to date*) |
+| `--update` | | `stale` or `all`: check the cached data of the search area before the search (see *Keeping the cache up to date* in [Data sources](data.md#data-sources)) |
 | `--group-distance` | 20 (2 × resolution if more) | Group similar lines: both anchors within this many metres |
 | `--group-by` | `clearance` | Line shown for each group: `clearance` (largest), `longest` or `height` (highest above the terrain) |
 | `--all-lines` | | List every line instead of one line per group |
@@ -82,54 +101,173 @@ The script shows the size of the area, the number of tiles and the download befo
 
 Run `python findaline.py --help` for the full list.
 
-### Results
-A steep rock face produces many near-identical lines (anchors shifted by a metre or two). Such lines are grouped into one spot: two lines belong to the same group when both of their anchors are within `--group-distance` metres of each other. Each group is shown as one line, the one with the largest clearance (or the longest one, `--group-by longest`, or the one highest above the terrain, `--group-by height`). Lines over trees/buildings are grouped separately from clear lines. The map shows each spot's line with the highest mean height above the terrain first (*Highest on average*, the default of *Show per spot*), which need not be the representative that the CSV export and the terminal give.
+## While it runs
 
-- The coordinates are printed in the terminal (WGS84, latitude and longitude), one line per group with the number of similar lines. Use `--all-lines` to list every line.
-- Every run is saved in its own folder, `runs/<date>_<time>_<place>_<random>/`: its lines and their profiles (`lines.arrow`, `profiles.arrow`, the run's store), the interactive map's page (`map.html`; the viewer itself is shared by all runs in `runs/_viewer/`), the parameters (`run.json`) and the licences of the data used (`ATTRIBUTION.txt`). Runs are named after the nearest rock, peak or valley in OpenStreetMap and the locality (for example "Żabi Koń, Gaj Kobylański"); use `--name` to choose your own. The app's Home lists all runs; a search ends by printing the command that opens its run: `View it: findaline.py view <run>`.
-- `python findaline.py view [<run>]` opens a run in the app: `<run>` is a run's folder or its id (in the data folder, `--data-dir`), nothing for the newest run. When the app already runs on its port (8765, `--port`) and holds the run, the browser opens it there; when nothing runs there, the command starts the app as `findaline.py web` does (it keeps running; close the window or press Ctrl+C to stop it); an app of another data folder on the port is left alone, with a message. A run's `map.html` opened from disk (a double-click) no longer loads the run: it says to run this command.
-- Runs saved by older versions of Find-a-Line without a store (before 2026-11-15) no longer open: their map shows that their data could not be loaded (from disk every map shows how to open a run). Runs with a store from before the result view's columns still open in the result page of before. `runs remove-old` removes both kinds: `python findaline.py runs remove-old --dry-run` lists them (with their size, and in the app's data folder their favourite lines) and deletes nothing; `python findaline.py runs remove-old --yes` deletes them with their favourite lines, prints the list of what it deleted, and the searches that saved them leave the list on Home; a run with a file held open by another program is left whole and named (run the command again later), and a run whose store cannot be read at that moment is never taken for an old one. To keep favourite lines of such a run, save them first with *Export for the trip* on the *Favourites* page; a run's lines can be saved with `findaline.py export` before.
-- `python findaline.py export <run> --format csv|geojson [--out FILE]` writes a run's lines as CSV or GeoJSON made from its `lines.arrow` (the text the runs of older versions kept as `lines.csv` and `lines.geojson`): `<run>` is a run's folder or its id (in the data folder, `--data-dir`), and the file goes to `<run id>.csv` or `<run id>.geojson` in the current folder unless `--out` names another, never into the run folder.
-- The interactive map opens in the app (`findaline.py view`, or a result on Home). Since 2026-11-22 a run opens in the result view; the result page of before is one address away, `?view=today` before the address's `#` (the browser then keeps that choice until `?view=b`), and opens by itself for a run saved before the view's columns. The view has a bar at the top, the list on the left, the selected spot's details on the right and the map between them (on a phone the map with a sheet that slides up from the bottom, in three steps: low, half height, full height; a phone held sideways is asked to turn upright, and the page does not zoom outside the map). The side panels can be resized and folded, and the browser remembers their sizes. The bar at the top (on a phone a pill) names the run, leads back to the app (a share link has none) and holds the run's actions: *Edit & run again*, *Measure*, *Compare*, *Share* and *Download* on a desktop, the same as icons in a phone's pill but *Compare*. You can switch between OpenTopoMap, OpenStreetMap and the source's orthophoto with the layers button; the credits and licences of the run's data, with *notices* opening its `ATTRIBUTION.txt`, and the tile credits with OpenStreetMap's *report a map issue* link are at the bottom of the map; while the profile card is open (and on a phone) they fold behind *Data credits*. The map draws a run at one of four levels, chosen at the top of the map: *Area* (squares coloured by how many spots or lines are anchored in them, their best clearance or longest line; a press on a square zooms to it), *Spots* (each spot's shown line, the best ones bold and numbered B1, B2 …), *Lines* (the best spots' other lines too) and *Auto*, which follows the zoom. *Best* (10, 30, 100 or All) sets how many of the best spots in view are numbered; the numbers stand on their lines clear of the map's controls, and a number too close to a better one is left out (its row in the list keeps it). A spot's shown line is its best by mean height above the terrain among those that pass the filters, and *Top level only*, on at every start, hides the lines that hang lower on the same face (the sentence under the filters says how many). The search area is a dashed outline, a favourite line has a gold halo, and the legend at the bottom of the map lists what is drawn; the map's "i" explains the levels and *Best*. A right click (on a phone: press and hold) on the map opens *Lines from here*: the lines with an end within 10 m of the point, at most 40 rows, numbered L1, L2 … on the map, sorted by mean height, clearance, length, height difference or direction. Clicking a line, its number or its row selects it: its spot's details open in the right panel (the spot's name with a star, *Previous spot* and *Next spot* through the list's spots, and ×; the line's length, mean height, clearance and highest point; *Reaching the anchors* in a run with the access mark; *‹ Line 1 of N ›* through the spot's lines by mean height; *Stands for*; *Lines from anchor A1* and *A2*; *3D view*, *Copy link* and, on the public site, *Report this line*; the facts) and its terrain profile: on a desktop a card over the bottom of the map, on a phone under the four values: terrain (NMT), trees and buildings (NMPT) and the safety limit used by the search, with the point of smallest clearance marked. The sag estimator adds the webbing under its own weight, the sag envelope, the fall zone and, under the mouse cursor or the finger, the webbing with the athlete standing there; each can be switched on and off, and the rigging values can be changed in the panel to see the effect immediately. Moving over the profile shows the values at that point and marks it on the map; the button switches between a fitted and a true (1:1) vertical scale. A click beside the lines, Esc or × of the details ends the selection; a profile closed with × comes back with *Profile*. *Download* makes the run's lines as CSV or GeoJSON for the browser to save (in the app's result).
-- *Measure* (in the bar at the top, on a phone in the pill; only in a map opened from the app, `findaline.py web`, or by a share link of the public site): click (on a phone tap) two points and the profile between them opens at the bottom, computed from the run's data like the profile of a found line, so you can see why there is no line where you expected one (the sag, the anchors, or the terrain in the way). The anchors are on the ground; set how many metres above it each one is (a mast, a tree) in the profile. The title tells the smallest clearance and whether the line fits; the length may be outside the search's limits, up to 6000 pixels of the run's grid (6 km at 1 m). Esc or *Cancel* stops measuring.
-- *Height above the terrain*: every line has the largest and the mean height of its webbing above the terrain and the share of its length that is at least `--high-above` (20 m) above it (`height_max_m`, `height_mean_m`, `high_pct` in the CSV export). The webbing is the one of the clearance model: with `--model sag` the chord between the anchors minus the sag under the athlete, so the heights follow the rigging values of the search; with the formula the minimum elevation formula without its leash fall (lower anchor − 0.15 × distance to the nearer anchor). The profile marks the highest point; a line's details show all three values. A line that stays high from anchor to anchor has a high mean and `high_pct`; a line that is high only over one gully has a large maximum only. In steep mountains, where a search finds millions of lines, `--min-height`, `--min-mean-height` and `--min-high-share` keep only the high ones already in the search: the others are dropped right after the clearance check, before they are grouped and saved, which saves memory and time (the same lines as the map's filters would leave, but the groups are formed of the kept lines only).
-- *Access to the anchors* (`--access`, off by default on the command line; in the app every Basic search marks it, and in Advanced it is the ticked field *Mark anchors you can walk to* under More settings, Anchors): every anchor gets one of three marks, read from the terrain alone. The result shows them as dots (green with a walking person: easy access; amber with "?": cannot tell; slate with a person on a rope: hard access): two in every row of the list (anchor 1, anchor 2), *Reaching the anchors* in a line's details, the selected line's two anchors on the map, and rows of the legend while an anchor of the selected line is in view, explained by the map's "i". A run made without the option looks as before; on the result page of before (`?view=today`) with *Compare*, its lines show "–" in the column *Anchors*. *Easy access*: you can walk to the anchor on foot, over ground of at most 40° without knife-edge crests, at most 500 m from open ground (under 30°, not water, a connected area of at least 1 ha), to within 3 m of the anchor (2 m below to 3 m above it). *Hard access*: no such walk, not even over ground of up to 50° (scrambling): an anchor that hangs in the face. *Cannot tell*: only the steeper walk reaches it; or the heights are whole metres and lightly smoothed heights give the other answer; or no walk reaches it but its ground comes within 500 m of the end of the data (open ground may lie beyond), which near the edge of the search's grid happens more often; or open ground is under 5 % of the land within 250 m (on alpine walls the measure is not sure enough to say *hard access*). An anchor on data filled from a coarser model, or on a sea cliff's face taken from the surface model where the terrain model has none, gets the answer of the ground around it: those pixels are no ground to walk on. The map cannot see paths, fences, private land or trees, nor tell rock from grass: *easy access* means the ground allows a walk. No line is filtered out. The marks are `access1` and `access2` of the CSV and GeoJSON exports (2 easy access, 1 cannot tell, 0 hard access; runs made without the option have no such columns). The measure is computed once on the search's whole grid (also of a large area in tiles): at once when about 50 bytes per pixel of that grid fit the memory, else in blocks (the same answers), only those that hold a part of the search area: about 4 bytes per pixel of the grid, 0.14 GB and 50 bytes per pixel of a block's window; a search whose memory (a compute slot's on the site; on the command line and in the local app the memory free when the search starts, so the same search may be marked on one day and not on another) cannot hold even small blocks runs without the mark, and says so: the anchors' access is not marked because the area is too wide (`run.json` and the map's data: `access_skipped`). On the public site, with a compute slot's 4.95 GB, the mark is left out where the box around the area is larger than about 34 by 34 km at 1 m data, about 69 km at 2 m (computed). About 0.25 to 0.35 s per million pixels at once (the coast of Gozo at 1 m: 31 s at once, or 38 s in a compute slot's blocks, three of its four blocks computed).
-- *One line per pair of anchor squares* (`--same-line-square 5`; in the app: More settings, Lines): most lines of a steep face are the same line with an anchor moved by a pixel or two, and a large area may find tens of millions of them, more than fit into memory or a browser. With the option the ground is cut into squares (5 m wide; on data coarser than 1 m five pixels wide) and of all lines between the same two squares one is kept while the search runs: one that needs neither the no-fall zone nor A-frames if there is one, else one that needs no A-frames, and among those the one with the highest mean height above the terrain. The others are counted, not kept: the run says how many lines it found (the map's head: "503 651 lines", under it "24 480 100 found. *Why so many?*", which says what the found lines are and, with the no-fall zone or A-frames, how many lines need each, with a *Show* to hide each kind; `summary.found` in `run.json`) and every line how many found lines it stands for (`stands_for`, the last column of the CSV export; *Stands for* in the line's details). The whole coast of Gozo with a no-fall zone of 5 m and A-frames of 2 m keeps 503 651 of 24 480 100 lines this way. What it costs: a few small spots lose their only line to a neighbouring spot (each still has a kept line within 8 m), and the best-clearance line of a spot may be the one dropped. Squares of 3 m lose less and keep about three times as many lines; from 10 m some dropped lines have no kept line near them. The grouping into spots works on the kept lines as before.
-- *Angle to the wall*: at each anchor, the angle between the line and the direction in which the terrain falls there (the gradient of the 3 × 3 pixels around the anchor): 0° means the line leaves the edge straight out over the drop, 90° that it runs along the wall, which usually means it starts on a ledge or skims the face (`anchor1_wall_angle`, `anchor2_wall_angle` in the CSV export). The map filters by the larger of the two; `--max-wall-angle` does the same in the search, before the pixels of a pair are checked.
-- *Prominence and drop* of the anchors tell how far they stand out. The prominence is the height of the anchor above the level at which the rock it stands on joins terrain wider than `--prominence-span` (300 m): imagine water rising from the valley, and the level at which the anchor's island becomes smaller than 300 m across. A free-standing tower gets its height above the saddle that joins it to the rest, the edge of a plateau or of a wall that goes on uphill about 0, a ridge narrower than the span the height of the ridge. A tower joined to a hillside by a high saddle is only a few metres prominent (Żabi Koń: mostly 0–6 m, at most 17 m); its exposure shows in the drop instead: the anchor's height above the lowest terrain within `--drop-radius` (50 m; 25–50 m at Żabi Koń). Both are in the CSV export (`anchor1_prominence_m`, `anchor1_drop_m`...) and in a line's details. In the search, `--min-prominence` keeps the lines with one prominent anchor (a tower to the mainland), `--min-prominence-both` those between two (tower to tower), `--min-drop` those with a drop below both anchors; anchors that cannot reach them are left out before the pairs are searched, which is where these limits save the most. The grid of every search reaches `max(--prominence-span, --drop-radius)` beyond the area, so the values do not depend on where the area ends (and the data of that margin is downloaded too).
-- *Filters*: the chips under the panel's summary set the main ones (length, clearance, height above the terrain, *Top level only*; a set chip shows its value, × removes it, *Clear all* clears all but *Top level only*), and *More filters* holds the others, each with a slider and a number field: length from and to, the smallest clearance over the terrain and over trees/buildings, the largest height difference of the anchors, the lowest anchor height and the highest one, the percentile of each anchor among the heights of the search area's land (the lower anchor's at least, the upper one's at most; each run's lines against its own area, lines of runs saved without these statistics pass), the largest and the mean height above the terrain, the share of the line at least `--high-above` above the terrain, the largest angle to the wall, the prominence of one or both anchors, the drop below both anchors, lines over water only or over land only, no lines over filled gaps and only favourite lines. The spots are made when the run is saved, so the view has no grouping to set; a spot's shown line is its best line that passes the filters. The filters apply to the lines of other runs too, and the browser remembers them for every map; when no line passes, the list says so with *Clear all*.
-- The list in the panel starts with *Best in view*: the numbered best spots in the map's view (at *Area*: *Start here*, a few picks such as *Highest on average*, *Highest above the ground* and *Most lines in one spot*, numbered P1 …), with a button that raises *Best*. Under it *All spots* lists every spot in a tree of sectors (parts of the area named by their direction, "Sector 1, south-east"), 20 rows a page and 40 more at a press. A row shows the spot's number or name ("1.3"), its length, mean height above the terrain, clearance and the number of its lines; a line with less than 1 m of clearance (with the run's A-frames up) is marked, rounded down to 0.1 m, and a line over trees or buildings says so in words; nothing is hidden by these marks. *Sort by* sorts the tree by mean height (the default), clearance, length, highest point or lines, and the button beside it turns the order (*Largest first* / *Smallest first*; *Best in view* stays best first); a column's heading does the same: a press sorts by it, a second press reverses it, and the headings stay at the top while the rows scroll. The "i" beside the headings and beside *Top level only* explains them. A selection from the map scrolls the list to its row. The browser remembers the sort and its direction.
-- *Another line of a spot*: the line shown for a spot is its best by mean height. Any other of its lines that pass the filters can be shown instead: step through them with ‹ › in the details (*Line 1 of N*), or click one of the thin lines of the selected spot on the map. The spots themselves stay the same. A link to a line, `map.html#line=<lat1>,<lon1>,<lat2>,<lon2>` (the anchors as in the CSV export; *Copy link* in the details gives it, and the address follows the selection), opens the map with that line selected in its spot; if only *Top level only* hides it, the chip is turned off; if other filters hide it, the list says so and offers to clear them; a line that is not in the run is measured as with *Measure* where the page may compute profiles.
-- *Favourites* (in a map opened from the app, `findaline.py web`; on the public site for signed-in users): the star in the spot's head and the star of each row in the list open the folders (the top level, a folder, or *New folder*); for a favourite the same list moves it to another folder or has *Remove from favourites*. Favourite lines are marked in the list and with a gold halo on the map, and a spot with a favourite shows it as its line. *only favourite lines* in *More filters* hides the others. The favourites are kept by the app, not the browser; a map opened by a share link has none. The app's *Favourites* page shows them in folders, as a browser's bookmarks: the folder tree and the chosen folder's folders and lines, with *New folder* and a ⋯ menu on each (*Rename*, *Move to…*, *Delete…*; *Open*, *Move to…*, *Remove*); folders and lines can also be dragged onto a folder. Folders go at most 8 deep (1000 per user); deleting a folder deletes the folders and favourite lines in it, after a confirmation that says how many. *GeoJSON* and *CSV* on that page export the chosen folder with the folders in it (the columns of the CSV export, with the run's id and name and the favourite's folder).
-- *Compare* (in the bar at the top; not on a phone) draws the lines of other saved runs on the map, each run in its own colour (dashed over trees/buildings) with its search area and a row of the legend: the runs within 20 km first, the others under *Farther away*. They are drawn apart: one line per spot of the other run (every line of a run saved before the view's columns), not counted in the levels, *Best* or the list, and they cannot be selected (the result page of before, `?view=today`, can open them). A share link has no other runs.
-- In Switzerland the orthophoto is SWISSIMAGE (10 cm, tiles up to zoom 20, enlarged at 21); swisstopo's terms ask for no bulk downloads, so detailed tiles are cached for the 20 best groups only (`--ortho-detail`).
-- In Iceland the orthophoto is the Natural Science Institute's "Grunnkort - Loftmynd" (25 cm or better); its service takes about a second per tile, so detailed tiles are cached for the 20 best groups only (`--ortho-detail`).
-- In Poland the orthophoto is geoportal's high-resolution one (10 cm or finer) where it exists, and its standard one (25 cm, all of Poland) elsewhere: the high-resolution service covers mostly towns and answers with white outside them, so those parts of a tile come from the standard one.
-- Orthophoto tiles for the map are saved in the source's folder (for example `cache/poland/ortho/live/wm256`), so the aerial photos also work without internet: the whole search area up to zoom 16, and a 30 m strip around each group's line up to the maximum zoom (21). Elsewhere the map loads the orthophoto online. They are downloaded after the run and its map are saved (in the app after the search is done, so the result is shown meanwhile and the map loads online whatever is not cached yet). The first run in an area can download a couple of thousand tiles (for example about 1700 tiles, 26 MB and 8 minutes for 66 spots within 1 km); later runs reuse them. Maps find the tiles through a relative path, so keep the `runs` and `cache` folders where they are; a map moved elsewhere loads everything online.
-- A static map is shown in a separate window (close it to finish the program), with one line per group.
+The search runs in five steps: data, slopes, anchor pairs, coordinates and groups and profiles, saving. Each has its stages: anchor pairs, checking lines, coordinates, over water and filled gaps, line profiles, grouping, saving results.
 
-### Progress
-The search runs in five steps (data, slopes, anchor pairs, coordinates/groups/profiles, saving), each with its stages: anchor pairs, checking lines, coordinates, over water and filled gaps, line profiles, grouping, saving results. The app shows the step (and the tile of a large area) above the bar of the current stage.
-While the script runs, two progress bars at the bottom of the terminal show downloads (elevation and orthophoto tiles) and computations (stitching tiles, finding anchors, evaluating anchor pairs, profiles, grouping), each with the current stage, speed and remaining time. When the output is written to a file instead of a terminal, a line of text with the progress is printed every 10 seconds. Set `FINDALINE_PROGRESS=bars` or `FINDALINE_PROGRESS=text` to force one of the two.
+Two progress bars at the bottom of the terminal show downloads (elevation and orthophoto tiles) and computations (stitching tiles, finding anchors, evaluating anchor pairs, profiles, grouping), each with the current stage, speed and remaining time.
 
-### Run time and data size
-With the defaults (1 km radius at 1 m, NMPT on) the first run in Poland downloads about 100 MB and takes a minute or two (in Switzerland about 300 MB, which downloads in seconds), mostly downloading NMPT, which is much slower than NMT. The line search itself takes seconds. Larger areas grow quickly in data: a 20 km radius at 2 m is about 1.5 GB for NMT alone. Before downloading, the script prints an estimate and asks for confirmation if the download looks large. If it is too slow, compromise by doing at least one of the following:
-- Use a smaller `--radius`
-- Use a coarser `--resolution` (2 metres finds the longer lines with a quarter of the pixels; 5 or 10 metres is good for a first look at a large area)
-- Raise `--slope-threshold`
-- Change your minimum or maximum line lengths
+When the output goes to a file instead of a terminal, a line of text with the progress is printed every 10 seconds. `FINDALINE_PROGRESS=bars` or `FINDALINE_PROGRESS=text` forces one of the two.
 
-### A whole country: the highline layer
-A whole country can be searched offline, keeping only how many lines and spots each square kilometre holds (for every combination of length, prominence, wall angle, clearance, webbing height, over trees and over water), and shown as a layer in the app (*Highline layer* in the account menu of the local app; on the public site for administrators only). A spot here is a pair of 50 m clusters of anchors with a line between them, coarser than the groups of a search. The counts are made in fixed tiles and length bands, each on its own grid: S 30–300 m at 1 m (the formula), M 300–1000 m at 2 m and L 1000–5000 m at 5 m (the sag estimator with a pretension growing with the span: 2.5 kN at 300 m, 6 kN at 1.5 km, 15 kN at 5 km, Silk 99 webbing), with a control band M2 (1000–2000 m at 2 m) that measures what L's coarser grid loses. Only Slovakia is defined so far, without its surface model (see [docs/country-precompute.md](country-precompute.md) and docs/roadmap.md, "Country layer").
+## Results
 
-```bash
-python findaline.py country run slovakia [--processes K] [--bands S,M,L,M2] [--max-tiles N] [--redo] [--yes]
-python findaline.py country status slovakia                 # the tiles by band and status, lines, spots, times
-python findaline.py country profile slovakia                # where the time and the memory went, per band and stage
-python findaline.py country build slovakia [--partial]      # the cube of the layer bands (run builds it at the end)
-python findaline.py country compare slovakia [--control M2] [--against L]
-```
+### In the terminal
 
-`run` downloads what the country needs into the cache first (Slovakia: about 60 GB of DMR 5.0 tiles copied from the local mirror, `FINDALINE_MIRROR`, or downloaded from the project's data server, and the Copernicus water mask), then counts the tiles in as many processes as the memory and the physical cores allow (the tiles under the most lines found already first; a tile counted while the others end takes their cores), with a progress line every 30 s and the processes' logs in `countries/<id>/logs/`. It resumes where it stopped: Ctrl+C is safe, and the tiles that were being counted are counted again at the next run. `--redo` counts everything again; it is needed after a change of the country's configuration or outline. Everything goes into `countries/<id>/` of the data folder (its tiles' grids into `work/country-<id>/`, removed after each tile); `compare` writes `compare.json` there.
+The lines' coordinates are printed in WGS84 (latitude and longitude), one line per group with the number of similar lines. The search ends by printing the command that opens its run: `View it: findaline.py view <run>`.
 
-Countries in one data folder share the map without overlapping: a country's outline is never simplified and loses what the countries set up before it hold, and `run` warns of any overlap left. A cell on a border is drawn, and its density counted, over its part inside the country. A study area, a box of a country (`within`, `tools/band_study.py`), is shown alone in the layer and never added to its country.
+A static map is shown in a separate window, with one line per group; close it to finish the program. `--no-plot` skips it.
+
+### In the app
+
+`findaline.py view` opens a run in the app, described in [Using the app](using-the-app.md#the-result); the app's Home lists all runs. A few things the app does not say: the browser remembers the list's sort and its direction, and the page's address follows the selected line.
+
+Favourite lines and folders can be dragged onto a folder. The anchor percentile filter passes the lines of runs saved without the terrain's statistics. On a phone the page does not zoom outside the map.
+
+### The run's folder
+
+Every run is saved in its own folder, `runs/<date>_<time>_<place>_<random>/`. Runs are named after the nearest rock, peak or valley in OpenStreetMap and the locality, for example "Żabi Koń, Gaj Kobylański"; `--name` chooses your own.
+
+| File | What it holds |
+| --- | --- |
+| `lines.arrow` | The run's lines, a row per line. With `profiles.arrow` it is the run's store. |
+| `profiles.arrow` | The saved terrain profiles, a row per profile |
+| `map.html` | The interactive map's page (not with `--no-html`). Opened from disk with a double-click it does not load the run: it says to run `findaline.py view`. |
+| `run.json` | The parameters and the summary, written last |
+| `ATTRIBUTION.txt` | The licences and notices of the data used |
+| `progress.json` | An area searched in tiles: its state, `running` until the run is saved, then `done`. The same command resumes a run that is still `running`. |
+| `tiles/` | An area searched in tiles: each finished tile's lines (`<k>.table.pkl.gz`), which a resumed search skips |
+| `data_used.json`, `shore.json`, `terrain_sources.json` | An area searched in tiles: what saving the run needs of step 1 (the record of the data used, the shore, where the terrain came from), so a resumed search with no tile left skips step 1 |
+
+The viewer of the maps is shared by all runs, in `runs/_viewer/`.
+
+The store holds every line, and so do the CSV and GeoJSON exports. In an area, and in a circle whose profiles would take more than 500 MB (about 26 000 lines at 1 m), only the line shown for each group has its terrain profile saved.
+
+### Commands for saved runs
+
+`<run>` is a run's folder, or its id in the data folder (`--data-dir`).
+
+| Command | What it does |
+| --- | --- |
+| `python findaline.py view [<run>]` | Opens the run in the app; without `<run>`, the newest run |
+| `python findaline.py export <run> --format csv\|geojson [--out FILE]` | Writes the run's lines as CSV or GeoJSON, made from its `lines.arrow`. The file goes to `<run id>.csv` or `<run id>.geojson` in the current folder unless `--out` names another, never into the run folder. |
+| `python findaline.py runs remove-old --dry-run` | Lists the old runs with their size, and in the app's data folder their favourite lines. Deletes nothing. |
+| `python findaline.py runs remove-old --yes` | Deletes the old runs with their favourite lines and prints the list of what it deleted. The searches that saved them leave the list on Home. |
+
+When the app already runs on its port (8765, `--port`) and holds the run, `view` opens it there in the browser. When nothing runs there, `view` starts the app as `findaline.py web` does; it keeps running until you close its window or press Ctrl+C. An app of another data folder on the port is left alone, with a message.
+
+An old run is one saved by an older version of Find-a-Line, without a store of the current format: it does not open. `remove-old` leaves a run whole and names it when another program holds one of its files open; run the command again later. A run whose store cannot be read at that moment is never taken for an old one.
+
+To keep the favourite lines of an old run, save them first with *Export for the trip* on the *Favourites* page. A run's lines can be saved with `findaline.py export` before.
+
+### Columns of the export
+
+The CSV has one row per line, group by group, each group's representative first. The GeoJSON has one feature per line, from anchor to anchor, with the same columns as its properties. A column ending in `_m` is in metres; `length_m` is the line's length.
+
+| Column | What it holds |
+| --- | --- |
+| `group` | The number of the line's group (its spot) |
+| `representative` | Whether the line is the one shown for its group (`--group-by`) |
+| `group_size` | The number of lines in the group |
+| `clearance_m` | The smallest clearance over the terrain (NMT): how far the terrain stays below the safety limit used by the search, where it comes closest |
+| `clearance_nmpt_m` | The same over trees and buildings (NMPT); empty where the surface model was not used |
+| `lift_needed_m`, `lift_no_zone_m` | Runs with `--end-zone` or `--anchor-lift`: the smallest A-frame height at both ends that makes the line valid, with the no-fall zone and without it; 0 for a line valid without A-frames |
+| `over_trees_buildings` | Whether the line passes too close to trees or buildings: `clearance_nmpt_m` 0 or less, with `--nmpt mark` |
+| `water_m` | The length of the line over water |
+| `filled_m` | The length of the line over data filled from another source |
+| `height_max_m`, `height_mean_m`, `high_pct` | See [Height above the terrain](#height-above-the-terrain) |
+| `anchor1_lat`, `anchor1_lon` | Anchor 1 in WGS84 |
+| `anchor1_elev_m` | The terrain's height (NMT) at anchor 1, in the height system of the data source |
+| `anchor1_northing`, `anchor1_easting` | Anchor 1 in the coordinate system of the search's grid |
+| `anchor1_wall_angle` | See [Angle to the wall](#angle-to-the-wall) |
+| `anchor1_prominence_m`, `anchor1_drop_m` | See [Prominence and drop](#prominence-and-drop) |
+| `anchor2_lat` to `anchor2_drop_m` | The same eight columns for anchor 2 |
+| `access1`, `access2` | Runs with `--access`: see [Access to the anchors](#access-to-the-anchors) |
+| `stands_for` | Runs with `--same-line-square`, the last column: see [One line per pair of anchor squares](#one-line-per-pair-of-anchor-squares) |
+
+### Spots: how lines are grouped
+
+A steep rock face produces many near-identical lines, with anchors shifted by a metre or two. Such lines are grouped into one spot: two lines belong to the same group when both of their anchors are within `--group-distance` metres of each other. Lines over trees or buildings are grouped apart from clear lines.
+
+### One line per pair of anchor squares
+
+Most lines of a steep face are the same line with an anchor moved by a pixel or two. A large area may find tens of millions of them, more than fit into memory or a browser.
+
+With `--same-line-square` one line of all those between the same two anchor squares is kept, and the others are counted, not kept. The run says how many lines it found (`summary.found` in `run.json`), and every line how many found lines it stands for (`stands_for`, the last column of the export; *Stands for* in the line's details).
+
+The whole coast of Gozo with a no-fall zone of 5 m and A-frames of 2 m keeps 503 651 of 24 480 100 lines this way.
+
+What it costs: a few small spots lose their only line to a neighbouring spot (each still has a kept line within 8 m), and the best-clearance line of a spot may be the one dropped.
+
+Squares of 3 m lose less and keep about three times as many lines; from 10 m some dropped lines have no kept line near them. The spots are formed of the kept lines.
+
+### Height above the terrain
+
+Every line has the largest and the mean height of its webbing above the terrain, and the share of its length that is at least `--high-above` (20 m) above it: `height_max_m`, `height_mean_m` and `high_pct`.
+
+The webbing is the one of the clearance model: with `--model sag` the chord between the anchors minus the sag under the athlete, so the heights follow the rigging values of the search; with the formula the minimum elevation formula without its leash fall (lower anchor − 0.15 × distance to the nearer anchor).
+
+A line that stays high from anchor to anchor has a high mean and `high_pct`; a line that is high only over one gully has a large maximum only.
+
+In steep mountains, where a search finds millions of lines, `--min-height`, `--min-mean-height` and `--min-high-share` keep only the high ones already in the search. The others are dropped right after the clearance check, before they are grouped and saved, which saves memory and time. These are the same lines as the map's filters would leave, but the groups are formed of the kept lines only.
+
+### Angle to the wall
+
+At each anchor, the angle between the line and the direction in which the terrain falls there, the gradient of the 3 by 3 pixels around the anchor: `anchor1_wall_angle` and `anchor2_wall_angle`. 0° means the line leaves the edge straight out over the drop. 90° means it runs along the wall, which usually means it starts on a ledge or skims the face.
+
+`--max-wall-angle` limits the larger of the two angles in the search, before the pixels of a pair are checked.
+
+### Prominence and drop
+
+They tell how far the anchors stand out. The prominence is the height of the anchor above the level at which the rock it stands on joins terrain wider than `--prominence-span` (300 m). Imagine water rising from the valley, and the level at which the anchor's island becomes smaller than 300 m across.
+
+A free-standing tower gets its height above the saddle that joins it to the rest. The edge of a plateau, or of a wall that goes on uphill, gets about 0; a ridge narrower than the span gets the height of the ridge.
+
+A tower joined to a hillside by a high saddle is only a few metres prominent (Żabi Koń: mostly 0–6 m, at most 17 m). Its exposure shows in the drop instead: the anchor's height above the lowest terrain within `--drop-radius` (50 m; 25–50 m at Żabi Koń).
+
+Both are in the export: `anchor1_prominence_m`, `anchor1_drop_m` and the same for anchor 2.
+
+`--min-prominence`, `--min-prominence-both` and `--min-drop` leave out the anchors that cannot reach them before the pairs are searched, which is where these limits save the most. The grid of every search reaches `max(--prominence-span, --drop-radius)` beyond the area, so the values do not depend on where the area ends; the data of that margin is downloaded too.
+
+### Access to the anchors
+
+`--access` is off by default on the command line. It gives every anchor one of three marks, read from the terrain alone: `access1` and `access2` of the CSV and GeoJSON exports. Runs made without the option have no such columns.
+
+| Mark | Value | When |
+| --- | --- | --- |
+| *easy access* | 2 | You can walk to the anchor on foot, over ground of at most 40° without knife-edge crests, at most 500 m from open ground (under 30°, not water, a connected area of at least 1 ha), to within 3 m of the anchor (2 m below to 3 m above it). |
+| *hard access* | 0 | No such walk, not even over ground of up to 50° (scrambling): an anchor that hangs in the face. |
+| *cannot tell* | 1 | Only the steeper walk reaches it; or the heights are whole metres and lightly smoothed heights give the other answer; or no walk reaches it but its ground comes within 500 m of the end of the data (open ground may lie beyond), which near the edge of the search's grid happens more often; or open ground is under 5 % of the land within 250 m (on alpine walls the measure is not sure enough to say *hard access*). |
+
+An anchor on data filled from a coarser model, or on a sea cliff's face taken from the surface model where the terrain model has none, gets the answer of the ground around it: those pixels are no ground to walk on.
+
+The map cannot see paths, fences, private land or trees, nor tell rock from grass: *easy access* means the ground allows a walk. No line is filtered out.
+
+A search whose memory cannot hold the measure runs without the mark, and says so: the anchors' access is not marked because the area is too wide (`access_skipped` in `run.json` and the map's data).
+
+On the command line and in the local app that memory is the memory free when the search starts, so the same search may be marked on one day and not on another. On the public site it is a compute slot's.
+
+## Aerial photos for offline use
+
+Orthophoto tiles for the map are saved in the source's folder, for example `cache/poland/ortho/live/wm256`, so the aerial photos also work without internet. They cover the whole search area up to zoom 16, and a 30 m strip around each group's line up to the maximum zoom (21).
+
+Detailed tiles are kept for the best `--ortho-detail` groups only; its value for swisstopo and Iceland, 20, holds for circles too. Beyond the cached tiles the map loads the orthophoto online.
+
+They are downloaded after the run and its map are saved. In the app that is after the search is done, so the result is shown meanwhile and the map loads online whatever is not cached yet. `--ortho` decides whether they are downloaded.
+
+The first run in an area can download a couple of thousand tiles, for example about 1700 tiles, 26 MB and 8 minutes for 66 spots within 1 km; later runs reuse them. Maps find the tiles through a relative path, so keep the `runs` and `cache` folders where they are; a map moved elsewhere loads everything online.
+
+## Run time and data size
+
+With the defaults (1 km radius at 1 m, NMPT on) the first run in Poland downloads about 100 MB and takes a minute or two, mostly downloading NMPT, which is much slower than NMT. In Switzerland it is about 300 MB, which downloads in seconds.
+
+The line search itself takes seconds. Larger areas grow quickly in data: a 20 km radius at 2 m is about 1.5 GB for NMT alone.
+
+If it is too slow, compromise by doing at least one of these:
+- Use a smaller `--radius`.
+- Use a coarser `--resolution`: 2 metres finds the longer lines with a quarter of the pixels; 5 or 10 metres is good for a first look at a large area.
+- Raise `--slope-threshold`.
+- Change your minimum or maximum line lengths.
+
+## A whole country
+
+A whole country can be counted offline and shown as the *Highline layer* of the app. How to count one is in [The highline layer](highline-layer.md).
