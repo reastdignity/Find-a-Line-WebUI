@@ -579,9 +579,10 @@ cache folder is `<source>/<record>-dem/2025-<newest Last-Modified date>`, so a t
 replaced moves the record to a new folder; `rf_credit` (the local bodies' form) and `rf_agency_credit`. Sources,
 each one prefecture's region with `europe` where no data are near: `mie` (Kitaise, zone VI), `yamagata` (Shonai,
 X), `nagano` (Inadani, VIII; neighbours `yamanashi`, `shizuoka`; later the middle layer of Nagano's stack),
-`hiroshima` and `okayama` (the record h30 by zone, III and V), `ishikawa` (r6's zone VII; its zone VIII files lie
-in Niigata and are used by no source). Not built: Aichi and Oita (files unreachable), Tokushima (files off the
-pixels);
+`hiroshima` and `okayama` (the record h30 by zone, III and V), `ishikawa` (r6's zone VII), `niigata` (r6's zone
+VIII), `toyama` (r6's zone VII again: `TY_DTM` reads ishikawa's files in a folder of its own, its offline boxes
+before ishikawa's). Not built: Aichi and Oita (files unreachable), Tokushima (files off the pixels: stage 3b),
+Tottori (h30's pixels stop at Okayama's border), Hyogo (the user);
 `jp_sheet`, `jp_quad_sheet`, `jp_cell`, `jp_quad_cell` and
 `sheet_name` name the plane rectangular grid's sheets. `hong_kong` (new): `hong_kong` (`CellSheetTiles` of 750 ×
 600 m sheets of the Hong Kong 1980 Grid, EPSG:2326, DTM and DSM over `hong_kong_sheets.npz`; `hk_sheet`, `hk_cell`,

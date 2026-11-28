@@ -396,10 +396,13 @@ INA_BORDER_BOXES = (
 # (the notes name none). 65 files, 26.32 GB: 24 in zone III (EPSG:6671) over Hiroshima, 41 in zone V (EPSG:6673) over
 # Okayama (by the files' tags; the record's list suggests 21 and 44), of them four strip files (03QE1, 03QE3, 03QG2
 # one-row Deflate in zone III; 05MB4 uncompressed in zone V), read whole for their masks (22.9 MB, 2026-11-28).
-# Zone V's files reach into Tottori (about 230 km² of data cells) and Hyogo (about 57): `okayama` holds all 41, so a
-# search centred in Okayama reads the data across those borders; online (Nominatim) a centre in Tottori or Hyogo is
-# not okayama's (no source there yet: the user's question) and runs on europe, offline (the boxes) a centre in the
-# 110 km² of their and Hiroshima's land inside okayama's boxes runs on okayama. Kojima's water (05PD1, the lake west
+# Zone V's mask cells (256 m) reach into Tottori (32 km²), Hyogo (15) and Hiroshima (15) by OpenStreetMap's outlines
+# (Nominatim's; Natural Earth's admin-1, off by kilometres along these borders, gave 224, 57 and 13), but the pixels
+# stop at Okayama's border: of 1.4 million valid pixels sampled in the blocks of three searches along the Tottori
+# border (2026-11-28) 23 lay inside Tottori, none deeper than its outline's edge, so no source was built for Tottori
+# (the user's decision "2. a" assumed 230 km²; stage 3a's report) and Hyogo has none (the user). Online (Nominatim) a
+# centre in Tottori or Hyogo is not okayama's and runs on europe, offline (the boxes) a centre in their and
+# Hiroshima's land inside okayama's boxes runs on okayama. Kojima's water (05PD1, the lake west
 # of the bay's dike) is in the data, flat at -0.2 to 0.0 m: a search centred on it (radius 400 m, 2026-11-28) found no
 # anchor on the water and no line, 61.5 % of its area from the source (the files' tiles without data at sea filled
 # from the fallback model).
@@ -455,7 +458,7 @@ OK_BOXES = tuple(("jp-33", box) for box in (
 # notes are the Agency's own variant (出典：林野庁（当該ページの URL）、PDL1.0（規約原文ページの URL）). The notes' sentence
 # 「公共測量に用いる場合は、別途、国土地理院が保有する成果の使用承認を得てください。」 concerns use in a public survey, not a credit.
 # The survey year is the title's, 2024. 32 files: 21 in zone VII (EPSG:6675) over Noto and Kaga's north, of which about
-# 424 km² of data cells lie in Toyama (07GD2, 07GD3, 07GD4, 07HD1, 07HD2, 07HD3: `ishikawa` reads them too, a search
+# 424 km² of data cells lie in Toyama (07GD1-07GD4, 07HD1-07HD3: `ishikawa` reads them too, a search
 # centred in Ishikawa sees them; a centre in Toyama is the source `toyama`'s, below, over the same files), and 11 in
 # zone VIII (EPSG:6676) over Niigata's Chuetsu, the source `niigata` (below). The table's run: 32 files, 2 003
 # requests and 11.4 MB; 3 582 empty-sized tiles beside data read, none data; every file on the blocks' pixels
@@ -513,7 +516,7 @@ NG_BOXES = tuple(("jp-15", box) for box in (
 # VII as ishikawa (EPSG:6675) in a layer of its own name and folder: a block along the border may be cached in both
 # folders (accepted); ISH_DTM, its folder and rows stay as they were. 424 km² of zone VII's data cells lie in Toyama
 # (9.9 % of its land; by OpenStreetMap's outlines, Nominatim's, 2026-11-28: Natural Earth's admin-1, off by kilometres
-# along these borders, gave 478), files 07GD2-07GD4, 07HD1-07HD3, the hills of Himi, Oyabe and Takaoka's west along
+# along these borders, gave 478), files 07GD1-07GD4, 07HD1-07HD3, the hills of Himi, Oyabe and Takaoka's west along
 # Ishikawa's border. The files are ishikawa's, checked there for ground (no new
 # read); the year is r6's title's, 2024; the credit r6's object. No neighbour pair: ishikawa reads the same files
 # (a pair would fill from identical data), niigata's data lie 114 km away
