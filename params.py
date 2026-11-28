@@ -78,7 +78,7 @@ class SearchParams(BaseModel):
 
     # Elevation data
     source: str = field("auto", "data source; 'auto' picks the national or regional source for the country "
-                                "of the centre, or the Europe-wide model elsewhere (README, Data sources)", "data",
+                                "of the centre, or the Europe-wide model elsewhere (docs/data.md, Data sources)", "data",
                         choices=SOURCE_CHOICES)
     elevation_file: Optional[str] = field(None, "your own terrain model (GeoTIFF/ASC, e.g. NASADEM from "
                                                 "OpenTopography); implies --source files", "data", cli_only=True)
@@ -95,7 +95,7 @@ class SearchParams(BaseModel):
     shore_buffer: float = field(20, "metres around the sea (from --coastline) where pixels without data are "
                                     "still taken as water, or as the cliff's face where the surface model has data", "data")
     fill_gaps: Literal["on", "off"] = field("on", "fill gaps in the data on land from other sources, in turn "
-                                                  "(each source's are in README, Data sources)", "data")
+                                                  "(each source's are in docs/data.md, Data sources)", "data")
     opentopo_key: Optional[str] = field(settings.opentopography_key,
                                         "OpenTopography API key for --source nasadem", "data", cli_only=True,
                                         default_text="the OPENTOPOGRAPHY_API_KEY environment variable or "
@@ -105,7 +105,7 @@ class SearchParams(BaseModel):
     radius: float = field(1000, "search radius around the centre in metres", "search")
     resolution: Optional[float] = field(None, "working resolution in metres (data is resampled to it), at "
                                               "least 1", "search",
-                                        default_text="the resolution of the data, at least 1; see README, Data "
+                                        default_text="the resolution of the data, at least 1; see docs/data.md, Data "
                                                      "sources")
     min_length: float = field(30, "minimum line length in metres", "search")
     max_length: float = field(1000, "maximum line length in metres", "search")
@@ -162,7 +162,7 @@ class SearchParams(BaseModel):
                                        "line is kept", "search")
 
     # Clearance model
-    model: Literal["formula", "sag"] = field("formula", "'formula': maximum elevation formula (see README); "
+    model: Literal["formula", "sag"] = field("formula", "'formula': maximum elevation formula (docs/how-it-works.md); "
                                                         "'sag': sag estimator below the webbing plus --fall-zone",
                                              "rigging")
     pretension: float = field(2.5, "pretension in kN", "rigging")

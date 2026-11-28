@@ -7,7 +7,8 @@ Moved out of CLAUDE.md on 2026-11-12; CLAUDE.md is loaded into every session, th
 ## The documents
 
 Finds possible highlines in elevation data: anchors on steep pixels, every pair checked for clearance under the
-webbing, results shown on an interactive Leaflet map. User-facing docs: [README.md](README.md) (reference),
+webbing, results shown on an interactive Leaflet map. User-facing docs: [README.md](README.md) (the landing page; the reference: using-the-app.md, command-line.md, data.md,
+public-site.md, how-it-works.md, examples.md),
 [getting-started.md](getting-started.md) (step-by-step guide) and
 [docs/deployment.md](docs/deployment.md) (the public site on a VPS with Ubuntu 26.04, nginx, certbot and fail2ban on
 the host: SSH, firewall, OAuth, backups, checks; keep it in step with `deploy/` (`deploy/vps.sh` runs its commands),

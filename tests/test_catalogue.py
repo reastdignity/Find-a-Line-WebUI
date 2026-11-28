@@ -3782,7 +3782,7 @@ def test_country_code_offline(monkeypatch, tmp_path):
 
 
 def test_listing_offline_and_sample():
-    """Every source has its row of README's table; its offline boxes name its own countries (or
+    """Every source has its row of docs/data.md's table; its offline boxes name its own countries (or
     regions, for a source with regions), and its
     sample point (the probe's and tools/check_source.py's) lies where the source is used."""
     assert sorted(src.OFFLINE_BOXES) == sorted(BOXES)
@@ -3872,15 +3872,20 @@ def test_exports_are_the_objects_of_their_modules():
 
 
 def test_docs_list_every_source():
-    """README's "Data sources" table and the ids of --source are generated from the catalogue:
-    run `uv run tools/source_docs.py` after changing a source."""
+    """The "Data sources" table of docs/data.md and the ids of --source in docs/command-line.md are generated from
+    the catalogue: run `uv run tools/source_docs.py` after changing a source."""
     sys.path.insert(0, os.path.join(REPO, "tools"))
     import source_docs
-    with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
-        text = f.read()
-    assert source_docs.render(text) == text, "README.md is out of date: run `uv run tools/source_docs.py`"
+    texts = {}
+    for name in source_docs.FILES:
+        with open(os.path.join(REPO, *name.split("/")), encoding="utf-8") as f:
+            texts[name] = f.read()
+        assert source_docs.render(name, texts[name]) == texts[name], \
+            f"{name} is out of date: run `uv run tools/source_docs.py`"
+    assert source_docs.FILES == ("docs/data.md", "docs/command-line.md")
     for sid in src.SOURCES:
-        assert f"| `{sid}` |" in text and f"`{sid}`" in source_docs.ids()
+        assert f"| `{sid}` |" in texts["docs/data.md"] and f"`{sid}`" in source_docs.ids()
+        assert f"`{sid}`" in texts["docs/command-line.md"]
 
 
 # Queensland's 'Copyright Text', verbatim (its service's description, 2026-11-02)

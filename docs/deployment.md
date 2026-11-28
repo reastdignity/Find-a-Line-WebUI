@@ -469,7 +469,7 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))" > secrets/findalin
   believed), `FINDALINE_CONTACT`, `FINDALINE_GITHUB_CLIENT_ID`,
   `FINDALINE_GOOGLE_CLIENT_ID` and/or `FINDALINE_MICROSOFT_CLIENT_ID`, `FINDALINE_ADMINS` (below), `FINDALINE_SIGNUP` (`approval` by
   default: new accounts wait for an administrator; `open`: approved at once, the accounts still
-  waiting approved when `web` starts, and the sign-in page's note leaves out the wait), the limits (README, *Limits of the web app*).
+  waiting approved when `web` starts, and the sign-in page's note leaves out the wait), the limits ([public-site.md](public-site.md), *Limits of the web app*).
   The public site has time limits by default: an hour for a search's download, two hours for
   its computing and for an OpenStreetMap extract, two minutes for an estimate or a profile
   (`FINDALINE_LIMIT_DOWNLOAD_SECONDS=3600`, `..._COMPUTE_SECONDS=7200`, `..._OSM_SECONDS=7200`,
@@ -480,8 +480,8 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))" > secrets/findalin
   (`..._DOWNLOAD_MB_DAY_MAX=10000`) and the request rates (`..._JOB_RATE=10/minute;60/hour`), also those of
   a share link's visitors, all of a link together (`..._LINK_PROFILE_RATE=30/minute;500/hour`,
   `..._LINK_PATCH_RATE=10/minute;120/hour`, `..._LINK_REACH_RATE=12/minute;200/hour`: a user's values, settings
-  of their own); README's table lists all of them. `FINDALINE_3D_RING` stays unset (off): the 3D view's coarse
-  ring of terrain from Mapterhorn's tiles is switched on only once its maintainer agrees (README,
+  of their own); public-site.md's table lists all of them. `FINDALINE_3D_RING` stays unset (off): the 3D view's coarse
+  ring of terrain from Mapterhorn's tiles is switched on only once its maintainer agrees (using-the-app.md,
   *The 3D view of a line*); `web` reads it at its start.
 - `.env` (compose itself): `WORKER_CPUS` (the number of cores minus one, a whole number: it is
   also the worker's `NUMBA_NUM_THREADS`; `nproc` tells them),
@@ -907,7 +907,7 @@ runs it after the services started; a failure is listed at the end and leaves th
 
 **The USA's 1 m index, every week what is older than 28 days.** USGS publishes new lidar projects all
 the time, and the site caches the answers of its index per 0.25° tile, which a search never asks again
-(README, "Keeping the cache up to date"). So `deploy/vps.sh` (`setup` and `update`) installs a timer:
+(data.md, "Keeping the cache up to date"). So `deploy/vps.sh` (`setup` and `update`) installs a timer:
 `findaline-usa-renewal.timer` starts `findaline-usa-renewal.service` every Wednesday at 04:15 of the
 server's clock (after the backup), plus a delay of up to 4 hours that systemd fixes per server
 (`RandomizedDelaySec`, `FixedRandomDelay`: installations do not ask USGS at the same minute). The
@@ -1236,7 +1236,7 @@ project's data server"). A first publish of a dataset leaves "directory not foun
 rclone's log (`--log`): the tool checks folders before it makes them; they are no fault. The VPS
 watches it (section 15: C7 when it gives no good answer for 45
 minutes, C8 for its certificate); its request log holds the addresses of the installations that
-download, for at most 14 days (README's privacy note). Set the data server up and see it answer
+download, for at most 14 days (data.md's privacy note). Set the data server up and see it answer
 before the VPS gets the update whose Telegraf checks it: otherwise "Mirror down" pages after its
 45 minutes (the rollout's order, docs/mirror-hosting/spec.md section 11).
 

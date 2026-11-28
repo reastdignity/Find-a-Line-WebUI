@@ -172,8 +172,8 @@ GDAL's HTTP in pyogrio takes our User-Agent as `/vsicurl/` does (`_gdal_http`).
    share of whole-metre values). This is the slowest part of each source today.
 2. **A source probe** (`findaline.py sources check [id]`): ask each source's index or capabilities and read one
    small window; run by hand before a release and weekly on the server; report moved or broken services.
-3. **Generated lists**: README's "Data sources" table and `--source` choices, the help of `--source` (without
-   country names), `OFFLINE_BOXES`, from the catalogue; a test keeps README in step (like `viewer/dist`).
+3. **Generated lists**: the docs' "Data sources" table and `--source` choices, the help of `--source` (without
+   country names), `OFFLINE_BOXES`, from the catalogue; a test keeps them in step (like `viewer/dist`).
 4. **Regions** (done 2026-11-01: `Source.regions`, the region looked up at Nominatim zoom 8 only for countries with regional sources, answers recorded in `tests/data/recorded/nominatim/`): `Source.regions` with ISO 3166-2 codes (Nominatim's reverse answer has `ISO3166-2-lvl4` at a finer
    zoom than the 3 used now) and an optional outline instead of `bbox`; a region's source is preferred to its
    country's.

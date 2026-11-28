@@ -136,10 +136,10 @@ For a new version, close Find-a-Line first. Then:
 
 ## Want more?
 
-All of it is in the [README](README.md):
+The reference lives in `docs/`:
 
-- [Every button of the app](README.md#in-the-browser), and the other four goals of a search
-- [Which countries have detailed data](README.md#data-sources), how to refresh downloaded data and how to use your own elevation file
-- [A worked example](README.md#examples) at Żabi Koń, with pictures
-- [The command line](README.md#getting-started) and [all its options](README.md#options), for searching without the browser
-- [OpenStreetMap extracts](README.md#openstreetmap-extracts), if searches near a coast often warn about the coastline
+- [Every button of the app](docs/using-the-app.md), and the other four goals of a search
+- [Which countries have detailed data](docs/data.md), how to refresh downloaded data and how to use your own elevation file
+- [A worked example](docs/examples.md) at Żabi Koń, with pictures
+- [The command line](docs/command-line.md) and [all its options](docs/command-line.md#options), for searching without the browser
+- [OpenStreetMap extracts](docs/data.md#openstreetmap-extracts), if searches near a coast often warn about the coastline

@@ -261,3 +261,28 @@ The rules in `.claude/rules/sources.md` point here for their measurements and ex
   CR, so the file it names seems missing: a "missing listed file" was once concluded from it and a mistaken sweep of
   2 857 HEAD requests followed. Ask again with a clean URL before concluding anything. A sweep of HEAD requests is still a bulk
   request under a provider's terms: pace it like downloads, and only when a sample cannot answer the question.
+
+## 6. Adding a country: the catalogue entry
+Most European countries publish LiDAR terrain models as open data, many through an INSPIRE WCS service. To add one, add a module to [sources/catalogue/](../sources/catalogue) with its `Source` objects in a list `SOURCES`, modelled on [malta.py](../sources/catalogue/malta.py), and the module to `FAMILIES` in `sources/catalogue/__init__.py` (the order `--source auto` tries them in):
+
+```python
+Source(
+    id="austria", name="Austria (BEV)", description="BEV ALS DTM and DSM 1 m",
+    nmt=WcsTiles("DTM Austria", "https://.../wcs", "coverage_id", "EPSG:31287", "austria/dtm",
+                 native_res=1.0, fetch_res=1.0, axes=("E", "N")),
+    nmpt=WcsTiles("DSM Austria", "https://.../wcs", "coverage_id", "EPSG:31287", "austria/dsm",
+                  native_res=1.0, fetch_res=1.0, axes=("E", "N")),
+    countries=("at",), crs="EPSG:31287",
+    credits=(Credit("ALS DTM / DSM (BEV)", "© BEV", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),),
+    ortho=OrthoService("Orthophoto Austria", "https://.../wms", "layer", "austria/ortho", "BEV"))
+```
+
+- `crs` is the service's coordinate system (metric), `axes` the axis labels the service expects in `SUBSET` (see its DescribeCoverage), and `fetch_res` the resolution of the cached tiles (usually the native resolution; leaving it out lets the server downsample to the working resolution, which some services do badly: check the coverage at coarse resolutions).
+- `credits` names the licence and the notice the data must be shown with (`Credit`: dataset, notice, licence, its URL, and any further text the licence asks for); every run records it, shows it in its map and writes it to `ATTRIBUTION.txt`. A source whose layers have different licences gives each layer its own `credit` (as `europe`).
+- `countries` holds the ISO codes for which `--source auto` picks it; `regions` (ISO 3166-2, lower case: `gb-wls`, `de-ni`, `it-bz`) narrows a source to regions of its country, and it then wins there over the country's other sources. The default working resolution follows the terrain layer's `native_res` (at least 1 m); `default_resolution` overrides it.
+- `OrthoService` is a WMS requested in WGS84. When it covers only part of the country and answers with white elsewhere, `base_url` (a `{z}/{x}/{y}` Web Mercator tile URL, up to `base_max_zoom`) fills those parts, as for geoportal.gov.pl.
+- `OrthoService` without a WMS (`url=None`) uses the `base_url` tiles alone, as for SWISSIMAGE; `detail` limits the groups with detailed tiles where the service's terms ask for restraint.
+- Services that publish files instead of WCS can use `DegreeTiles` with a function returning the URL of a tile, as for FABDEM and Copernicus, `SheetTiles` when a sheet index lists the files (geoportal.gov.pl), or `StacTiles` for a STAC collection with one item per tile and survey (swisstopo). Big cloud-optimized files are read in blocks by HTTP range requests: `TnmBlocks` for files found through an index, composed newest survey first (USGS 3DEP), `DegreeBlocks` for 1° files at a fixed URL (the 1/3 arc-second DEM). A country that publishes only huge archives gets our own tiles: `GridTiles` on a fixed grid, made by a converter like [tools/sk_tiles.py](../tools/sk_tiles.py) (Slovakia).
+- Each of these layers is made of two parts ([sources/composed.py](../sources/composed.py)): an index that finds the tiles of an area (a fixed tiling in [sources/indexes/tilings.py](../sources/indexes/tilings.py), or a `CachedIndex` of a service's listing with a policy for its versions: the newest survey per sheet, or blocks composed newest first; the listings in [sources/indexes/listings.py](../sources/indexes/listings.py) read a STAC API with pystac-client, a WFS sheet index's GML with pyogrio and The National Map's own API with requests) and a reader that fetches one tile ([sources/readers/](../sources/readers): a whole file, a WCS GetCoverage, windows of remote files, zipped sheets). A service whose index and files work like an existing one needs only its catalogue entry; one that differs in one respect (another index API, another file format) needs one new part, tested against recorded answers of the service on the local server of the tests (`tests/test_parts.py`).
+- A source's row in the "Data sources" table and its `--source` id come from the `Source` itself: `listing` (the cells: where, terrain, surface, orthophoto), `offline` (the boxes of its countries, for `--source auto` without a network) and `sample` (a point with data, for the checks below). After adding or changing a source run `uv run tools/source_docs.py` (the test `test_docs_list_every_source` fails until README is rewritten), then `findaline.py sources check <id>` (its index and services answer) and `uv run tools/check_source.py <id> --lat <lat> --lon <lon>` (the data checks of [docs/regression-tests.md](regression-tests.md)).
+- How to research a country's data and choose between files, WCS and a hosted copy: [docs/data-sources.md](data-sources.md).

@@ -218,7 +218,7 @@ file's nodata tag nor `--nodata`. Bands of rows within `--max-memory-gb` (`rows_
 
 ## `tools/source_docs.py`
 
-Writes README's "Data sources" table and the ids of the `--source` row from `Source.listing` and the catalogue
+Writes docs/data.md's "Data sources" table and the ids of docs/command-line.md's `--source` row from `Source.listing` and the catalogue
 (`--check`); `tests/test_catalogue.py::test_docs_list_every_source`
 
 ## `tools/coverage_data.py`, `coverage_shapes.py`, `coverage_contrast.py`, `coverage_media.py`
@@ -268,9 +268,9 @@ A page whose feature the run lacks (`NEEDS`: `c-result-rigging` a no-fall zone o
 an uncertain shore, `c-result-why` the square rule; `run_features` reads run.json before any browser) is left out
 without a load, and a page whose step `need:<expression>` is false once the result is drawn as well. Selection:
 `--only`, `--exclude` (substrings), `--themes light|dark|both` (`--dark` = both), `--list` (the pages and which the run
-leaves out, no browser). `--readme --run <folder> [--line ...]`: the README's pictures of its Żabi Koń example
+leaves out, no browser). `--readme --run <folder> [--line ...]`: the pictures of docs/examples.md's Żabi Koń example
 (`README_SHOTS`: the result view, the line with its profile, over the orthophoto, the 3D view; desktop, light) written
-into docs/images/ under the README's names by `readme_images` (none when a page failed or timed out; the orthophoto
+into docs/images/ under the names it shows by `readme_images` (none when a page failed or timed out; the orthophoto
 and 3D pages wait longer: `SLOW_MARKS`). No fixed sleeps: after a load and after each step `settled` waits for a quiet time with no
 request in flight (Playwright's events, the event stream ignored), no tile loading (a failed one is not waited
 for), map move, CSS animation, busy spinner, animation frame or short timer (`WATCH`, an init script) and the mark of

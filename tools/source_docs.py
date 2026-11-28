@@ -1,14 +1,14 @@
 """
-README's lists of the data sources, generated from the catalogue (sources/catalogue/).
+The docs' lists of the data sources, generated from the catalogue (sources/catalogue/).
 
-Rewrites the "Data sources" table of README.md (between `<!-- sources-table:start -->` and
+Rewrites the "Data sources" table of docs/data.md (between `<!-- sources-table:start -->` and
 `<!-- sources-table:end -->`, from each source's `listing`) and the ids in the `--source` row
-of the options table (between `<!-- source-ids:start -->` and `<!-- source-ids:end -->`,
-inside the cell: markers on lines of their own would break the table).
-tests/test_catalogue.py::test_docs_list_every_source fails while README is out of date.
+of the options table of docs/command-line.md (between `<!-- source-ids:start -->` and
+`<!-- source-ids:end -->`, inside the cell: markers on lines of their own would break the table).
+tests/test_catalogue.py::test_docs_list_every_source fails while either file is out of date.
 
-    uv run tools/source_docs.py           # rewrite README.md
-    uv run tools/source_docs.py --check   # exit 1 if README.md is out of date
+    uv run tools/source_docs.py           # rewrite the two files
+    uv run tools/source_docs.py --check   # exit 1 if one is out of date
 """
 
 import argparse
@@ -22,7 +22,6 @@ sys.path.insert(0, HERE)
 
 import sources as src  # noqa: E402
 
-README = os.path.join(HERE, "README.md")
 TABLE = ("<!-- sources-table:start -->", "<!-- sources-table:end -->")
 IDS = ("<!-- source-ids:start -->", "<!-- source-ids:end -->")
 
@@ -56,38 +55,49 @@ def ids() -> str:
     return ", ".join(f"`{sid}`" for sid in ["auto", *src.SOURCES, "files"])
 
 
-def _between(text: str, markers, content: str, block: bool) -> str:
+# The generated parts: the file (from the repository's root), its markers, the content, a block of lines or not
+PARTS = (("docs/data.md", TABLE, table, True),
+         ("docs/command-line.md", IDS, ids, False))
+FILES = tuple(dict.fromkeys(name for name, *_ in PARTS))
+
+
+def _between(name: str, text: str, markers, content: str, block: bool) -> str:
     start, end = markers
     pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.S)
     if len(pattern.findall(text)) != 1:
-        raise SystemExit(f"README.md must hold {start} ... {end} once")
+        raise SystemExit(f"{name} must hold {start} ... {end} once")
     inner = f"\n{content}\n" if block else content
     return pattern.sub(lambda _: start + inner + end, text)
 
 
-def render(text: str) -> str:
-    """README's text with the generated parts rewritten."""
-    text = _between(text, TABLE, table(), block=True)
-    return _between(text, IDS, ids(), block=False)
+def render(name: str, text: str) -> str:
+    """The text of the file `name` (one of FILES) with its generated parts rewritten."""
+    for part, markers, content, block in PARTS:
+        if part == name:
+            text = _between(name, text, markers, content(), block)
+    return text
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.strip().split("\n\n")[0])
-    parser.add_argument("--check", action="store_true", help="only check; exit 1 if README.md is out of date")
+    parser.add_argument("--check", action="store_true", help="only check; exit 1 if a file is out of date")
     args = parser.parse_args(argv)
-    with open(README, encoding="utf-8") as f:
-        text = f.read()
-    new = render(text)
-    if args.check:
-        if new != text:
-            print("README.md is out of date: run `uv run tools/source_docs.py`")
-            return 1
-        return 0
-    if new != text:
-        with open(README, "w", encoding="utf-8") as f:
-            f.write(new)
-        print("README.md rewritten")
-    return 0
+    stale = 0
+    for name in FILES:
+        path = os.path.join(HERE, *name.split("/"))
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        new = render(name, text)
+        if new == text:
+            continue
+        if args.check:
+            print(f"{name} is out of date: run `uv run tools/source_docs.py`")
+            stale = 1
+        else:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(new)
+            print(f"{name} rewritten")
+    return stale
 
 
 if __name__ == "__main__":
