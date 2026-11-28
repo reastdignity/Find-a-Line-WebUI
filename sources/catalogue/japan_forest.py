@@ -407,9 +407,9 @@ INA_BORDER_BOXES = (
 # (Natural Earth's admin-1, kilometres off along these borders, gave 220, 56 and 13); no cell lies wholly inside
 # Tottori or Hyogo. The pixels, read 2026-11-28: in the blocks of three searches on Tottori's border (133.58, 133.70
 # and 134.01 E) 23 of 1.4 million valid pixels lay inside Tottori by OpenStreetMap's outline; then one 500 m block at
-# each of 16 points where the cells cross the border (a code review's stations, about 240-290 m inside the cells'
+# each of 16 stations of a code review on the border (at 15 the cells cross it, by Nominatim; 32-230 m inside the cells'
 # edge): 9 blocks on Tottori's border (133.37-134.30 E), 5 on Hyogo's (34.89-35.15 N), 2 without any data; in each of
-# the 14 with data 4-52 pixels lie inside the neighbour's outline, none deeper than 0.1 m. So where read, the data
+# the 14 with data 4-52 pixels lie inside the neighbour's outline, none deeper than about 0.6 m. Where read, the data
 # stop at Okayama's border as OpenStreetMap draws it; between the 19 places read nothing was read (Tottori's border
 # from 133.26 to 134.41 E, Hyogo's from 34.78 to 35.15 N). No source was built for Tottori (the user's decision "2.
 # a" assumed 230 km²) and Hyogo has none (the user). Online (Nominatim) a

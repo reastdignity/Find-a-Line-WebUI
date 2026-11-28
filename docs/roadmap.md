@@ -1685,7 +1685,7 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     prefecture outlines cut by Natural Earth's coast (`japan_forest.py`, LAND_NUMBERS). Not built: Tottori, the
     user decides: h30's zone V cells over Tottori's land are 31.8 km² (Natural Earth's border, kilometres off
     there, had suggested 220), none wholly inside, and where pixels were read (three searches and 9 blocks on
-    Tottori's border, 5 blocks on Hyogo's, 2026-11-28) the data stop at Okayama's border (no pixel deeper than 0.1 m
+    Tottori's border, 5 blocks on Hyogo's, 2026-11-28) the data stop at Okayama's border (no pixel deeper than about 0.6 m
     inside); between those places nothing was read. Held by the user until the provider's files answer again (HTTP
     500 since 2026-11): Aichi (Owari-nishimikawa's files can be read, Higashimikawa's not) and Oita. Open: Tokushima
     (its own ten files have a pixel of 0.49999987 m and lie 1-2 cm off the grid: read on their own pixels, the
