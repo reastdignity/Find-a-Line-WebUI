@@ -1084,7 +1084,7 @@ def test_mie_catalogue_entry():
     ("okayama", (34.7827, 133.4858), (34.3963, 132.4596), (35.3453, 133.5954)),    # Tottori's part of 05MC1
     ("ishikawa", (37.1185, 137.0093), (36.5613, 136.6562), (36.8050, 136.8633)),   # Toyama's part of 07HD1
     ("niigata", (37.7133, 138.8008), (37.9162, 139.0364), None),                   # zone VIII's data all Niigata's
-    ("toyama", (36.8036, 136.8369), (36.6959, 137.2137), (36.8000, 136.8100))])    # Ishikawa's part of 07HD1
+    ("toyama", (36.7869, 136.8753), (36.6959, 137.2137), (36.8036, 136.8369))])    # Ishikawa's part of 07HD1
 def test_stage_two_sources(sid, inside, outside, neighbour, monkeypatch, tmp_path):
     """yamagata (Shonai, zone X), nagano (Inadani, zone VIII), hiroshima and okayama (h30's zones III and V),
     ishikawa (r6's zone VII), and of stage 3 niigata (r6's zone VIII) and toyama (r6's zone VII again): their entries,
@@ -1234,8 +1234,9 @@ def test_toyama_rows_and_offline():
     order = list(src.SOURCES)
     assert order.index("toyama") < order.index("ishikawa")
     assert src.SOURCES["toyama"].offline == jf.TY_BOXES and all(r == "jp-16" for r, _ in jf.TY_BOXES)
+    # the points' prefectures by Nominatim (the app's region lookup, 2026-11-28), not by Natural Earth's outline
     assert _offline(36.7289, 136.8922) == "jp-16"   # Toyama's data (the sample, Oyabe's hills)
-    assert _offline(36.8036, 136.8369) == "jp-16"   # Toyama by Natural Earth's outline (by Nominatim's, Ishikawa)
-    assert _offline(36.8000, 136.8100) == "jp-17"   # Ishikawa's land 2 km west, inside zone VII's data too
+    assert _offline(36.7869, 136.8753) == "jp-16"   # Toyama's data nearer the border
+    assert _offline(36.8000, 136.8100) == "jp-17"   # Ishikawa's land beside the border, inside zone VII's data too
     assert any(r == "jp-17" and s <= 36.805 <= n and w <= 137.075 <= e for r, (s, n, w, e) in jf.ISH_BOXES)
     assert _offline(36.805, 137.075) == "jp-16"     # in both sources' boxes: toyama's first

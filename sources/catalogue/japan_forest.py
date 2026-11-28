@@ -455,7 +455,7 @@ OK_BOXES = tuple(("jp-33", box) for box in (
 # notes are the Agency's own variant (出典：林野庁（当該ページの URL）、PDL1.0（規約原文ページの URL）). The notes' sentence
 # 「公共測量に用いる場合は、別途、国土地理院が保有する成果の使用承認を得てください。」 concerns use in a public survey, not a credit.
 # The survey year is the title's, 2024. 32 files: 21 in zone VII (EPSG:6675) over Noto and Kaga's north, of which about
-# 478 km² of data cells lie in Toyama (07GD2, 07GD3, 07GD4, 07HD1, 07HD2, 07HD3: `ishikawa` reads them too, a search
+# 424 km² of data cells lie in Toyama (07GD2, 07GD3, 07GD4, 07HD1, 07HD2, 07HD3: `ishikawa` reads them too, a search
 # centred in Ishikawa sees them; a centre in Toyama is the source `toyama`'s, below, over the same files), and 11 in
 # zone VIII (EPSG:6676) over Niigata's Chuetsu, the source `niigata` (below). The table's run: 32 files, 2 003
 # requests and 11.4 MB; 3 582 empty-sized tiles beside data read, none data; every file on the blocks' pixels
@@ -468,8 +468,8 @@ ISH_ZONE, ISH_CRS = 7, "EPSG:6675"
 ISH_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Noto earthquake 2024, Ishikawa (terrain)",
                    f"ishikawa/r6-dem/{RF_EDITION}-{rf_stamp('r6')}", ("r6",), ISH_ZONE, R6_YEARS,
                    bytes_per_tile=1.35e6, credit=R6_CREDIT)
-# Offline boxes, as Yamagata's: 2 188 of Ishikawa's 4 113 km², 7 km² of Toyama's land (3.4 of it still ishikawa's
-# offline with toyama's boxes first, TY_BOXES)
+# Offline boxes, as Yamagata's: 2 188 of Ishikawa's 4 113 km², 7 km² of Toyama's land (by Natural Earth's outline; by
+# OpenStreetMap's 22.5, of which 9.8 stay ishikawa's offline with toyama's boxes first, TY_BOXES)
 ISH_BOXES = tuple(("jp-17", box) for box in (
     (36.60, 36.65, 136.60, 136.68), (36.60, 36.65, 136.69, 136.77), (36.65, 36.70, 136.62, 136.78),
     (36.70, 36.75, 136.66, 136.78), (36.75, 36.80, 136.69, 136.82), (36.80, 36.85, 136.72, 136.83),
@@ -511,9 +511,10 @@ NG_BOXES = tuple(("jp-15", box) for box in (
 # --- Toyama: r6's zone VII files again, a layer of its own ------------------------------------------------------------
 # The user's decision "2. a" of 2026-11-28: a small source of what r6 holds in Toyama, over the same 21 files of zone
 # VII as ishikawa (EPSG:6675) in a layer of its own name and folder: a block along the border may be cached in both
-# folders (accepted); ISH_DTM, its folder and rows stay as they were. 478 km² of zone VII's data cells lie in Toyama
-# (11.0 % of its land, Natural Earth's admin-1; files 07GD2, 07GD3, 07GD4, 07HD1, 07HD2, 07HD3), the hills of Himi,
-# Oyabe and Takaoka's west along Ishikawa's border. The files are ishikawa's, checked there for ground (no new
+# folders (accepted); ISH_DTM, its folder and rows stay as they were. 424 km² of zone VII's data cells lie in Toyama
+# (9.9 % of its land; by OpenStreetMap's outlines, Nominatim's, 2026-11-28: Natural Earth's admin-1, off by kilometres
+# along these borders, gave 478), files 07GD2-07GD4, 07HD1-07HD3, the hills of Himi, Oyabe and Takaoka's west along
+# Ishikawa's border. The files are ishikawa's, checked there for ground (no new
 # read); the year is r6's title's, 2024; the credit r6's object. No neighbour pair: ishikawa reads the same files
 # (a pair would fill from identical data), niigata's data lie 114 km away
 # No regression entry (the user's rule of 2026-11-15): three places of radius 400 m gave no line (2026-11-28; the
@@ -524,22 +525,24 @@ NG_BOXES = tuple(("jp-15", box) for box in (
 TY_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Noto earthquake 2024, Toyama (terrain)",
                   f"toyama/r6-dem/{RF_EDITION}-{rf_stamp('r6')}", ("r6",), ISH_ZONE, R6_YEARS,
                   bytes_per_tile=1.63e6, credit=R6_CREDIT)
-# Offline boxes: as Yamagata's, but in bands of 0.01 degree (not 0.05) and before ishikawa's in SOURCES (the first
-# box holding a point wins), so that Toyama's land beside Ishikawa's, where both sources read the same files, goes to
-# toyama: of Toyama's 479 km² of land with data 472 go to toyama, 3.3 still to ishikawa (7.4 before), 3.5 to no box;
-# they hold 497 of Toyama's 4 368 km² and 6.4 km² of Ishikawa's land (1.9 of it in ishikawa's boxes, now toyama's
-# offline: the same files either way)
+# Offline boxes: as Yamagata's, but in bands of 0.01 degree (not 0.05), cut by OpenStreetMap's outlines (not Natural
+# Earth's) and before ishikawa's in SOURCES (the first box holding a point wins), so that Toyama's land beside
+# Ishikawa's, where both sources read the same files, goes to toyama: of Toyama's 423 km² of land with data 416 go to
+# toyama, 2.8 still to ishikawa, 4.5 to no box (of Toyama's land, 22.5 km² lay in ishikawa's boxes, 9.8 still do);
+# they hold 457 km² of Toyama and 6.4 of Ishikawa (1.2 of it ishikawa's offline before, now toyama's: the same files
+# either way). A cell kept wherever Toyama's own land holds data would give toyama all 423 km² and 41.6 of Ishikawa's
 TY_BOXES = tuple(("jp-16", box) for box in (
-    (36.62, 36.63, 136.77, 136.84), (36.63, 36.64, 136.77, 136.86), (36.64, 36.65, 136.78, 136.87),
-    (36.65, 36.66, 136.78, 136.88), (36.66, 36.68, 136.79, 136.89), (36.68, 36.69, 136.79, 136.91),
-    (36.69, 36.71, 136.78, 136.92), (36.71, 36.72, 136.78, 136.93), (36.72, 36.73, 136.78, 136.94),
-    (36.73, 36.74, 136.79, 136.96), (36.74, 36.75, 136.81, 136.97), (36.75, 36.76, 136.81, 136.99),
-    (36.76, 36.77, 136.82, 137.06), (36.77, 36.78, 136.82, 137.07), (36.78, 36.79, 136.82, 137.08),
-    (36.79, 36.81, 136.83, 137.08), (36.81, 36.82, 136.83, 137.06), (36.82, 36.83, 136.83, 137.04),
-    (36.83, 36.84, 136.84, 137.02), (36.84, 36.85, 136.84, 137.01), (36.85, 36.86, 136.84, 137.00),
-    (36.86, 36.88, 136.85, 137.00), (36.88, 36.89, 136.86, 137.01), (36.89, 36.90, 136.87, 137.02),
-    (36.90, 36.91, 136.87, 137.03), (36.91, 36.92, 136.88, 137.04), (36.92, 36.93, 136.89, 137.04),
-    (36.93, 36.94, 136.91, 137.05), (36.94, 36.95, 136.96, 137.05), (36.95, 36.96, 137.03, 137.04)))
+    (36.62, 36.63, 136.78, 136.84), (36.63, 36.64, 136.80, 136.86), (36.64, 36.65, 136.80, 136.87),
+    (36.65, 36.66, 136.81, 136.88), (36.66, 36.68, 136.82, 136.89), (36.68, 36.69, 136.82, 136.91),
+    (36.69, 36.71, 136.81, 136.92), (36.71, 36.72, 136.79, 136.93), (36.72, 36.73, 136.79, 136.94),
+    (36.73, 36.74, 136.82, 136.96), (36.74, 36.75, 136.84, 136.97), (36.75, 36.76, 136.85, 136.99),
+    (36.76, 36.77, 136.85, 137.06), (36.77, 36.78, 136.85, 137.07), (36.78, 36.81, 136.85, 137.08),
+    (36.81, 36.82, 136.85, 137.06), (36.82, 36.83, 136.86, 137.04), (36.83, 36.84, 136.86, 137.02),
+    (36.84, 36.85, 136.86, 137.01), (36.85, 36.86, 136.86, 137.00), (36.86, 36.87, 136.87, 137.00),
+    (36.87, 36.88, 136.88, 137.00), (36.88, 36.89, 136.88, 137.01), (36.89, 36.90, 136.88, 137.02),
+    (36.90, 36.91, 136.88, 137.03), (36.91, 36.92, 136.89, 137.04), (36.92, 36.93, 136.90, 137.04),
+    (36.93, 36.94, 136.92, 137.05), (36.94, 36.95, 136.93, 137.05), (36.95, 36.96, 136.98, 137.06),
+    (36.96, 36.97, 136.99, 137.00), (36.96, 36.97, 137.03, 137.04)))
 
 SOURCES: List[Source] = [
     Source(
