@@ -583,7 +583,7 @@ X), `nagano` (Inadani, VIII; neighbours `yamanashi`, `shizuoka`; later the middl
 VIII: Nagaoka and around it), `toyama` (r6's zone VII again: `TY_DTM` reads ishikawa's files in a folder of its own, its offline boxes
 before ishikawa's). Not built: Aichi and Oita (files unreachable), Tokushima (files off the pixels: stage 3b),
 Tottori (h30's cells over its land, 31.8 km², straddle Okayama's border; at the 17 places read that hold data, on
-Tottori's and Hyogo's borders, the pixels stop at it), Hyogo (the user); the land numbers of the module's stage-3a comments: its LAND_NUMBERS comment;
+Tottori's and Hyogo's borders, the pixels stop at it: dropped by the user), Hyogo (the user); the land numbers of the module's stage-3a comments: its LAND_NUMBERS comment;
 `jp_sheet`, `jp_quad_sheet`, `jp_cell`, `jp_quad_cell` and
 `sheet_name` name the plane rectangular grid's sheets. `hong_kong` (new): `hong_kong` (`CellSheetTiles` of 750 ×
 600 m sheets of the Hong Kong 1980 Grid, EPSG:2326, DTM and DSM over `hong_kong_sheets.npz`; `hk_sheet`, `hk_cell`,

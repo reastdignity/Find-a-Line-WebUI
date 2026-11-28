@@ -1682,8 +1682,8 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     of Toyama's land), no entry (three places, no line: rounded forested hills); offline the new boxes, cut by
     OpenStreetMap's outlines, stand before ishikawa's; an area download leaves out about 7 km² of Toyama's land with
     data (4.5 in no box, 2.8 in ishikawa's), as Yamanashi's about 3 % along its borders. The land numbers: OpenStreetMap's
-    prefecture outlines cut by Natural Earth's coast (`japan_forest.py`, LAND_NUMBERS). Not built: Tottori, the
-    user decides: h30's zone V cells over Tottori's land are 31.8 km² (Natural Earth's border, kilometres off
+    prefecture outlines cut by Natural Earth's coast (`japan_forest.py`, LAND_NUMBERS). Not built: Tottori, dropped
+    by the user on 2026-11-28 once this was measured: h30's zone V cells over Tottori's land are 31.8 km² (Natural Earth's border, kilometres off
     there, had suggested 220), none wholly inside, and where pixels were read (three searches and 9 blocks on
     Tottori's border, 5 blocks on Hyogo's, 2026-11-28) the data stop at Okayama's border (no pixel deeper than about 0.6 m
     inside); between those places nothing was read. Held by the user until the provider's files answer again (HTTP
