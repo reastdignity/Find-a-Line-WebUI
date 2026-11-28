@@ -133,7 +133,7 @@ Trees and buildings are taken into account through NMPT (on by default, `--nmpt 
 
 | Country | Good to know |
 | --- | --- |
-| Poland | Each map sheet's newest survey is used. Where part of the search area has no NMPT, the script warns: trees and buildings are not marked there. The data is averaged locally to the working resolution, so at coarse resolutions small objects such as single trees appear lower than they are. |
+| Poland | Each map sheet's newest survey is used. Where part of the search area has no NMPT, the search warns: trees and buildings are not marked there. The data is averaged locally to the working resolution, so at coarse resolutions small objects such as single trees appear lower than they are. |
 | Malta | The 2018 survey (`malta`) covers the coast down to the sea, but its heights are published in whole metres. The 2012 survey (`malta2012`) has centimetre precision, but leaves out buildings and much of the coast (filled from 2018). Both are downloaded at 1 m and averaged locally. |
 | Malta 2012 | Its service places the data about 56 m east and 196 m north of the true position. `--source malta2012` corrects this: the corrected data matches the 2018 survey to 0.2 m. |
 | Spain | IGN Spain's MDT05 and MDS05 are 5 m: lines shorter than about 30 m are not reliable. The finer MDT02 (2 m) is only available as files from the [CNIG download centre](https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura), which has no download API, so it is not built in. You can download sheets yourself and use them with `--elevation-file`. |
@@ -159,7 +159,7 @@ The source's orthophoto (the *Orthophoto* column) is the aerial background of ev
 | Iceland | The Natural Science Institute's "Grunnkort - Loftmynd": 25 cm or better. Its service takes about a second per tile. |
 | Poland | geoportal's high-resolution orthophoto (10 cm or finer) where it exists, and its standard one (25 cm, all of Poland) elsewhere. The high-resolution service covers mostly towns and answers with white outside them, so those parts of a tile come from the standard one. |
 
-So in Switzerland and Iceland detailed tiles are cached for the 20 best groups only (`--ortho-detail`).
+So in Switzerland and Iceland detailed tiles are cached for the 20 best spots only (`--ortho-detail`).
 
 The maps also offer *Esri World Imagery* (in the 3D view *Satellite (Esri)*), only with a key of ArcGIS Location Platform. On the public site that is the operator's key, in the local app your own: see [Satellite imagery in the local app](using-the-app.md#satellite-imagery-in-the-local-app).
 
@@ -198,7 +198,7 @@ When the data server does not answer as a search starts, its sources count as un
 
 If the server stops answering in the middle of a search, the search fails ("the data server at ... does not answer"). Running it again resumes from the cache, and a finished run's profiles and 3D views work from the cache.
 
-A dataset the data server does not list (one not yet published) is unavailable in the same way. The text then reads "<layer>: <product's folder> is not published on the data server at mirror.findaline.lukawski.org, and no local copy is set up". `findaline.py sources check` shows it with that note, not as a failure. It starts working by itself once it is published.
+A dataset the data server does not list (one not yet published) is unavailable in the same way. The text then reads `<layer>: <product's folder> is not published on the data server at mirror.findaline.lukawski.org, and no local copy is set up`. `findaline.py sources check` shows it with that note, not as a failure. It starts working by itself once it is published.
 
 Publishing a dataset is the operator's task: [deploy/mirror/README.md](../deploy/mirror/README.md#publishing).
 
@@ -256,12 +256,12 @@ World water polygons put into `cache/osm/water-polygons/` by hand are named by `
 | --- | --- |
 | Sheet indexes: new surveys of the cached geoportal.gov.pl sheets, swisstopo tiles, USGS IfSAR blocks and the like | 180 days |
 | The USA's 1 m DEM index, with the list of the 1 m files USGS's index does not list | 28 days |
-| Tiles of services that serve their current state (`live` in the path), such as IGN Spain, the USGS 1/3 arc-second DEM and the orthophotos | 2 years |
+| Tiles of services that serve their current state (`live` in the path), such as IGN Spain, the USGS 1/3 arc-second DEM and most orthophotos | 2 years |
 | OpenStreetMap coastline and cliff tiles from Overpass | 1 year |
 | The world water polygons | 1 year |
 | OpenStreetMap extracts | 30 days |
 | Tiles where a service had no data | 90 days |
-| Versioned releases (Copernicus 2021, FABDEM V1-2, NASADEM, Malta 2012 and 2018, Slovakia DMR 5.0 / DMP 1.0) | Never: they never change |
+| Versioned releases (Copernicus 2021, FABDEM V1-2, NASADEM, Malta 2012 and 2018, Slovakia DMR 5.0 and DMP 1.0) | Never: they never change |
 
 ### How tiles are stored
 
@@ -308,7 +308,7 @@ Cliffs can be vertical, so the land right next to the water may be high. LiDAR g
 
 The surface model's sea surface then marks the exact shoreline. Such pixels count as filled data (`filled_m`), not water. A ship, a mole or a boulder standing up from the water is never taken as terrain.
 
-The run records the *uncertain shore* where that happened. It does the same where the terrain model ends on a cliff more than 5 m above the water with nothing to fill the face (the sea stands in for its foot). A search with more than 100 m of it gets a warning. Lines ending or passing there are less certain.
+The run records the uncertain shore where that happened. It does the same where the terrain model ends on a cliff more than 5 m above the water with nothing to fill the face (the sea stands in for its foot). A search with more than 100 m of it gets a warning. Lines ending or passing there are less certain.
 
 ### Lakes
 
@@ -421,16 +421,16 @@ Generated from the catalogue; every run also records the credits of the data it 
 
 Every run lists the data it used with its licence and the notice it must be shown with: in the run panel and the attribution line of its map, in `run.json` (`attribution`) and in `ATTRIBUTION.txt` in its folder.
 
-### FABDEM's terms
+### Terms of the 30 m models
 
-FABDEM V1-2 is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (the data.bris.ac.uk record and its `license.txt`): non-commercial use only, and results computed from it (`europe`, and gaps filled from it) are adapted material, to be shared under the same terms. In the USA the gaps are filled from USGS data too, so a US run carries no FABDEM terms.
+FABDEM V1-2 is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (the data.bris.ac.uk record and its `license.txt`): non-commercial use only, and results computed from it (`europe`, and gaps filled from it) are adapted material, to be shared under the same terms. In the USA the gaps are filled from USGS data too, so a US run carries no FABDEM terms. Copernicus DEM (and its water body mask) is free for any use with its notice, as its rows above give it.
 
 ### Where the data comes from, and what the project changed
 
 | Data | Good to know |
 | --- | --- |
-| FABDEM V1-2 (University of Bristol / Fathom) | Tiles from a public mirror on Hugging Face |
-| Copernicus DEM GLO-30 (ESA / Copernicus) | From AWS open data |
+| FABDEM V1-2 (University of Bristol and Fathom) | Tiles from a public mirror on Hugging Face |
+| Copernicus DEM GLO-30 (ESA, Copernicus) | From AWS open data |
 | FABDEM and Copernicus DEM | Reprojected to the UTM zone of the search centre |
 | Slovakia: DMR 5.0 and DMP 1.0 ([ALS on ZBGIS](https://www.skgeodesy.sk/geoportal-en/zbgis/als/)) | ÚGKK publishes each model only as one ZIP of 155–200 GB, so [tools/sk_tiles.py](../tools/sk_tiles.py) cuts them into 2 km cloud-optimized GeoTIFFs on the same 1 m grid (LERC, at most 5 mm error) with an `index.json` of sha256 sums |
 | Wallonia: Relief de la Wallonie MNT and MNS | Cut by the project into its own 2 km tiles at 0.5 m and served from its [data server](#the-projects-data-server) |
