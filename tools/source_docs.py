@@ -1,11 +1,13 @@
 """
-The docs' lists of the data sources, generated from the catalogue (sources/catalogue/).
+The docs' lists of the data sources and their credits, generated from the catalogue (sources/catalogue/).
 
 Rewrites the "Data sources" table of docs/data.md (between `<!-- sources-table:start -->` and
-`<!-- sources-table:end -->`, from each source's `listing`) and the ids in the `--source` row
-of the options table of docs/command-line.md (between `<!-- source-ids:start -->` and
-`<!-- source-ids:end -->`, inside the cell: markers on lines of their own would break the table).
-tests/test_catalogue.py::test_docs_list_every_source fails while either file is out of date.
+`<!-- sources-table:end -->`, from each source's `listing`), the credits table of its "Data" section
+(between `<!-- credits-table:start -->` and `<!-- credits-table:end -->`: every credit of the
+sources and their layers word for word once, and the water body mask's) and the ids in the
+`--source` row of the options table of docs/command-line.md (between `<!-- source-ids:start -->`
+and `<!-- source-ids:end -->`, inside the cell: markers on lines of their own would break the table).
+tests/test_catalogue.py::test_docs_list_every_source fails while a file is out of date.
 
     uv run tools/source_docs.py           # rewrite the two files
     uv run tools/source_docs.py --check   # exit 1 if one is out of date
@@ -23,6 +25,7 @@ sys.path.insert(0, HERE)
 import sources as src  # noqa: E402
 
 TABLE = ("<!-- sources-table:start -->", "<!-- sources-table:end -->")
+CREDITS = ("<!-- credits-table:start -->", "<!-- credits-table:end -->")
 IDS = ("<!-- source-ids:start -->", "<!-- source-ids:end -->")
 
 
@@ -55,8 +58,57 @@ def ids() -> str:
     return ", ".join(f"`{sid}`" for sid in ["auto", *src.SOURCES, "files"])
 
 
+def cell(text: str) -> str:
+    """Plain text as one Markdown table cell that shows it as it is: `|` and Markdown's marks escaped, an
+    underscore only at a word's edge (inside a word or a URL it marks nothing, and a backslash would break
+    the URL's link), an entity-like `&` written as `&amp;`, line breaks as <br>."""
+    text = re.sub(r"([\\`*\[\]<>|])", r"\\\1", text)
+    text = re.sub(r"(?<!\w)_|_(?!\w)", r"\\_", text)
+    text = re.sub(r"&(?=#?\w+;)", "&amp;", text)
+    return re.sub(r"\r\n|\r|\n", "<br>", text)
+
+
+def credits():
+    """Every credit of the catalogue, word for word once, in the catalogue's order, with the ids of the sources
+    that carry it: each source's credits and its layers' own (as the about page of web.py reads them; that
+    reading is inline there, and importing web would bring the web app), then the water body mask's, which the
+    water filling records and no source carries (none of them)."""
+    users = {}
+    for sid, source in src.SOURCES.items():
+        layers = tuple(layer.credit for layer in (source.nmt, source.nmpt)
+                       if layer is not None and layer.credit is not None)
+        for credit in source.credits + layers:
+            users.setdefault(credit, [])
+            if sid not in users[credit]:
+                users[credit].append(sid)
+    users.setdefault(src.WATER_MASK_CREDIT, [])
+    return list(users.items())
+
+
+def credits_table() -> str:
+    """The credits table: a row per credit of credits(), with the notice its licence asks to be shown and what
+    more it asks (Credit.notice) after a line break, the year of a run (sources.YEAR) as sources.YEAR_TEXT, as
+    the about page shows it where no run exists."""
+    rows = ["| `--source` | Where | Dataset | Notice | Licence |", "| --- | --- | --- | --- | --- |"]
+    for credit, sids in credits():
+        wheres = []
+        for sid in sids:
+            source = src.SOURCES[sid]
+            where = source.listing.where if source.listing else ", ".join(c.upper() for c in source.countries)
+            if where and where not in wheres:
+                wheres.append(where)
+        notice = "\n".join(src.dated(text, src.YEAR_TEXT) for text in (credit.attribution, credit.notice) if text)
+        licence = f"[{cell(credit.licence)}]({credit.url})" if credit.url.startswith("https://") \
+            else cell(credit.licence)
+        rows.append(f"| {', '.join(f'`{sid}`' for sid in sids) or '–'} "
+                    f"| {'; '.join(wheres) or 'anywhere (the water filling)'} | {cell(credit.data)} | {cell(notice)} "
+                    f"| {licence} |")
+    return "\n".join(rows)
+
+
 # The generated parts: the file (from the repository's root), its markers, the content, a block of lines or not
 PARTS = (("docs/data.md", TABLE, table, True),
+         ("docs/data.md", CREDITS, credits_table, True),
          ("docs/command-line.md", IDS, ids, False))
 FILES = tuple(dict.fromkeys(name for name, *_ in PARTS))
 
