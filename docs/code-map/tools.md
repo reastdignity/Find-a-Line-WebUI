@@ -239,6 +239,26 @@ imageio-ffmpeg's ffmpeg, nothing stored between: the MP4 stories (H.264 yuv420p 
 GIFs (one palette) and images in docs/images/ (`readme`), the carousel, Stories and the A3 poster (PNG of 300 dpi, a
 PDF of img2pdf holding the PNG's IDAT data); every output read back with `ffmpeg -i`; `tests/test_coverage_media.py`)
 
+A source's coverage changed or added: run `coverage_data.py` and `coverage_shapes.py`, then `node build.mjs` in
+`viewer/`.
+
+`coverage_media.py` needs the group `ui`, Chromium for Playwright, and Node with `npm ci` in `viewer/` (to build the
+page). The stories are four (the 30 m against 1 m contrast, the map filling up, how the map grew, a mix), each 10, 18
+or 26 seconds, 4:5 or 9:16, light or dark, English or Polish, written with `+faststart`. `--music` is cut to the video's length
+and faded out over its last second (AAC), without it there is no audio. The output goes to `--out`, by default
+`<data folder>/work/coverage-media/`.
+
+```
+uv sync --group ui
+uv run playwright install chromium
+uv run tools/coverage_media.py video --story contrast|fill|timeline|mix --length short|medium|long \
+    --format 4x5|9x16 --theme light|dark --lang en|pl [--place <id>] [--music <file>] [--out <folder>]
+uv run tools/coverage_media.py gif [--theme light|dark] [--lang en|pl]
+uv run tools/coverage_media.py images [--group readme|carousel|stories|poster] [--theme ...] [--lang ...]
+uv run tools/coverage_media.py all [--music <file>] [--force]    # 96 videos, the GIFs, every image
+uv run tools/coverage_media.py readme                            # docs/images/coverage-*
+```
+
 ## `tools/sk_tiles.py`
 
 Run by hand: ÚGKK SR's national ZIPs → 2 km COG tiles + `index.json` + dataset card (the local mirror, later Hugging
