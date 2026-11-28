@@ -86,7 +86,7 @@ The formula, the sag estimator and each step in detail: [docs/how-it-works.md](d
 
 ## Data and credits
 
-The elevation models, aerial photos and map data belong to their providers and come under their licences. Every search records the credits of the data it used: on its map, and in `ATTRIBUTION.txt` in its folder. The full list is in [docs/data.md](docs/data.md#data).
+The elevation models, aerial photos and map data belong to their providers and come under their licences. Every search records the credits of the data it used: on its map, and in `ATTRIBUTION.txt` in its folder. The full list is in [docs/data.md](docs/data.md#credits-and-licences).
 
 The global 30 m model FABDEM is free for non-commercial use only (CC BY-NC-SA 4.0).
 

@@ -219,7 +219,7 @@ file's nodata tag nor `--nodata`. Bands of rows within `--max-memory-gb` (`rows_
 ## `tools/source_docs.py`
 
 Writes docs/data.md's "Data sources" table and the ids of docs/command-line.md's `--source` row from `Source.listing` and the catalogue,
-and docs/data.md's credits table ("Data", `credits-table` markers): every `Credit` of the sources and their `nmt`/`nmpt` layers word
+and docs/data.md's credits table ("Credits and licences", `credits-table` markers): every `Credit` of the sources and their `nmt`/`nmpt` layers word
 for word once, in the catalogue's order, with the ids of the sources that carry it, then `WATER_MASK_CREDIT` (`credits()`, the about
 page's reading of web.py; not `OSM_CREDIT`), `sources.YEAR` as `YEAR_TEXT`, the cells escaped by `cell()` (`--check`);
 `tests/test_catalogue.py::test_docs_list_every_source` reads the table back against the catalogue.

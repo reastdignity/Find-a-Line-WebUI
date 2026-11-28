@@ -2,7 +2,7 @@
 The docs' lists of the data sources and their credits, generated from the catalogue (sources/catalogue/).
 
 Rewrites the "Data sources" table of docs/data.md (between `<!-- sources-table:start -->` and
-`<!-- sources-table:end -->`, from each source's `listing`), the credits table of its "Data" section
+`<!-- sources-table:end -->`, from each source's `listing`), the credits table of its "Credits and licences" section
 (between `<!-- credits-table:start -->` and `<!-- credits-table:end -->`: every credit of the
 sources and their layers word for word once, and the water body mask's) and the ids in the
 `--source` row of the options table of docs/command-line.md (between `<!-- source-ids:start -->`
