@@ -1,42 +1,17 @@
 # Data: sources, coverage, credits
 
-## Overview and limitations
-Where a country publishes airborne LiDAR data, the tool uses it: a terrain model (ground only) and a surface model including trees and buildings. Built in, and picked automatically from the location of the search:
-
-| Country | Data | Grid |
-| --- | --- | --- |
-| Poland | GUGiK NMT / NMPT ([geoportal.gov.pl](https://www.geoportal.gov.pl)) | 1 m (NMPT 0.5–1 m) |
-| Malta | Planning Authority LiDAR 2018 (2012 on request) | 1 m |
-| Spain, incl. the Balearic and Canary Islands | IGN MDT05 / MDS05 (PNOA-LiDAR) | 5 m |
-| Switzerland, Liechtenstein | swisstopo swissALTI3D / swissSURFACE3D Raster | 0.5 m (terrain also 2 m) |
-| Slovakia | ÚGKK SR DMR 5.0 / DMP 1.0 (our own tiles, served by the project's data server: see *Data sources*) | 1 m |
-| USA with Hawaii, Puerto Rico, US Virgin Islands | USGS 3DEP 1 m DEM (lidar; terrain only, no surface model yet) | 1 m |
-| Alaska | USGS 3DEP IfSAR DTM (radar; terrain only) | 5 m |
-| Austria | BEV ALS DTM / DSM (national edition) | 1 m |
-| United Kingdom: England | Environment Agency LIDAR Composite DTM / first-return DSM 2022 | 1 m |
-| United Kingdom: Wales | Welsh Government LiDAR 2020–22 DTM / DSM | 1 m |
-| Germany: Lower Saxony | LGLN DGM1 / DOM1 | 1 m |
-| Germany: Saxony-Anhalt | LVermGeo DGM1 / DOM1 | 1 m |
-| Italy: South Tyrol | Province of Bolzano DTM / DSM (LiDAR 2004–2006 in the mountains) | 2.5 m |
-| Germany: Hesse | HVBG DGM1 / DOM1 | 1 m |
-| Germany: Mecklenburg-Vorpommern | LAiV DGM1 / DOM1 | 1 m |
-| Luxembourg | ACT BD-L-Lidar2024 MNT / MNS (winter 2024) | 0.5 m, averaged to 1 m |
-| Denmark | Klimadatastyrelsen DHM terrain / surface (needs a Datafordeler API key) | 0.4 m, averaged to 1 m |
-| Finland, Åland | NLS elevation model 2 m (terrain only, no surface model) | 2 m |
-
-Other countries can be added (see *Data sources*). Everywhere else in Europe (and the world) the tool uses 30 m global models (FABDEM and Copernicus DEM), which is enough for long lines only. NASADEM and your own raster files are supported too. The sea and lakes are filled in where the data has none, so lines between sea cliffs are found as well.
-
-**Limitations and future scope**
-- High-resolution data is built in for Poland, Malta, Spain, Switzerland, Slovakia, Austria, England, Wales, Lower Saxony, Saxony-Anhalt, Hesse, Mecklenburg-Vorpommern, South Tyrol, Luxembourg, Denmark (with an API key), Finland and the USA only; elsewhere the 30 m models find long lines only, at 5 m (Spain, Alaska) lines shorter than about 30 m are not reliable, and at 2.5 m (South Tyrol) lines shorter than about 15 m. On steep rock South Tyrol's 2.5 m surface model stands metres above its terrain model, so most lines there are marked as over trees or buildings.
-- England and Wales have no open orthophoto: their maps show the map's own base layers. England's LIDAR Composite merges surveys of 2000–2022 and is not updated; newer surveys exist only as 5 km archives.
-- In the USA there is no surface model yet: lines over trees and buildings are not recognised there.
-- Trees and buildings are taken into account through NMPT (on by default, `--nmpt off` to skip it). Other factors that make rigging difficult are not.
-- It would be nice to overlay with property maps.
-- The math behind line dynamics is very nuanced and somewhat complex. By default we use a simple formula; the sag estimator (`--model sag`) models the webbing physically, but still with anchors at ground level.
-- Because our formula always takes into account the elevation of the lowest anchor, the lines may be off-level, or required to be rigged shorter than shown on the map.
-- Please be aware that our formula **does not** take into account the additional height required for a safe mainline failure.
+For anyone who wants to know where the heights come from, how detailed they are in a country, how to keep downloaded data fresh, and which licences apply.
 
 ## Data sources
+
+Where a country publishes airborne LiDAR data, the tool uses it: a terrain model (ground only) and a surface model including trees and buildings. Everywhere else it uses 30 m global models (FABDEM and Copernicus DEM), which is enough for long lines only.
+
+NASADEM and your own raster files are supported too ([below](#nasadem-and-your-own-files)). The sea and lakes are filled in where the data has none: see [Sea, lakes and gaps in the data](#sea-lakes-and-gaps-in-the-data).
+
+With the default `--source auto`, the country of the search centre is looked up in OpenStreetMap (offline: rough boxes of the countries). The first source whose *`auto`* column lists it is used. A source of a region, such as a German Land, wins in its region. `spain_canarias` and `alaska` apply only within their own boxes; anywhere else `europe`.
+
+Giving `--elevation-file` selects `files`. The table is generated from the catalogue ([sources/catalogue/](../sources/catalogue)), in the order `--source auto` tries the sources. The [coverage map](#coverage-map) shows the same on a map. Other countries can be added: [docs/data-sources.md](data-sources.md).
+
 <!-- sources-table:start -->
 | `--source` | Where | `auto` | Terrain (DTM) | Surface (DSM, trees/buildings) | Orthophoto (cached) | Resolution | Gaps from |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -146,30 +121,90 @@ Other countries can be added (see *Data sources*). Everywhere else in Europe (an
 | `files` | your files | – | `--elevation-file` | `--surface-file` (optional) | – | the file's | `europe` |
 <!-- sources-table:end -->
 
-- The table is generated from the sources' declarations in [sources/catalogue/](../sources/catalogue) (`uv run tools/source_docs.py`), in the order `--source auto` tries them. With the default `--source auto`, the country of the search centre is looked up in OpenStreetMap (offline: rough boxes of the countries) and the first source whose *`auto`* column lists it is used (a source of a region, such as a German Land, wins in its region: then the region is looked up too), `spain_canarias` and `alaska` only within their own boxes; anywhere else `europe`. `slovakia`, `madeira`, `aosta_valley`, `porto_santo`, `desertas`, `selvagens` and `wallonia` read the project's own tiles: from a local copy when it holds the dataset, else from the project's data server, whose list of published datasets the search's start reads. The data server publishes the datasets with a row in the publish tool's `PUBLISHABLE` (all seven have one) and serves each once it is published (`wallonia` after its cut). A dataset its list does not name (one not yet published) is unavailable, as without a data server: "<layer>: <product's folder> is not published on the data server at mirror.findaline.lukawski.org, and no local copy is set up"; `--source auto` takes the next source of the place, `--source` naming the source is refused with that text, and `findaline.py sources check` shows it with that note, not as a failure; it starts working by itself once it is published. An islet not available while Madeira's dataset is (listed, or in a local copy) falls to Madeira's source: the catalogue's order puts it after the islets in their region, so a search there names Madeira's source and the gap filling (`europe`) fills the area; with Madeira's not available either, `europe` (*The project's data server* below); `alaska` only where the 1 m DEM has data near the centre, `alaska_ifsar` elsewhere (today everywhere: USGS publishes no 1 m DEM in Alaska yet), and `usa` likewise, `usgs10m` where its 1 m DEM has no data within 2 km of the centre (parts of western Oregon's coast, tribal lands). Giving `--elevation-file` selects `files`.
-- Downloaded data is kept in `cache/`, with one folder per country or Europe-wide dataset (`poland`, `malta`, `spain`, `switzerland`, `slovakia`, `usa`, `copernicus30`, `fabdem`, `nasadem`, `osm`): switching between sources (or back) never downloads again what is already there, and deleting such a folder frees its space (it is downloaded again when needed). Inside, the path names the dataset, its edition and the tiling, e.g. `malta/dtm/2018/epsg32633-1m-2000px-tif/` or `copernicus30/2021/dem/`; `live` marks services that always serve their current state. Each folder has an `index.sqlite` listing its files with when and where they were fetched; every run records in `run.json` which data it used. Polish data is cached per map sheet (1:5000, about 2.3 × 2.3 km, one GeoTIFF of about 9 MB each), Swiss data per 1 km tile and survey as published (0.5 m: about 17–20 MB, 2 m: about 1.3 MB), Slovak data in our own 2 km tiles, US data in blocks read from the USGS files (1 km of the 1 m DEM, about 2 MB; 5 km of Alaska's IfSAR; 0.1° of the 1/3 arc-second DEM), Malta and Spain in WCS tiles of 2000 × 2000 pixels at native resolution (2 km and 10 km), the 30 m models in 1°×1° tiles; the same files serve every working resolution.
-- **Keeping the cache up to date**: the local app updates nothing on its own. `python findaline.py cache status` lists the folders with their size, when their data was fetched and last used, what is due for a check, and the saved runs computed on data that has changed since, one line per run (for a run made since run.json records its data: exactly, by each file's checksum against the cache's, the coastline file's date, the OpenStreetMap tiles and place names a search area was built from, and the size and time of your own files; files written again in the newer encoding are counted apart; for an older run: by fetch times, marked approximate). It only reads: it changes no cached file, no index and no row and makes no folder, so it may run at any time, also while searches run (SQLite itself may write or leave its small side files, `-shm` and `-wal`, beside an index; the check that keeps a read right beside a search does not hold for a cache on a network share: [docs/known-bugs.md](known-bugs.md)). An index a search writes into during the read is read again, and one that cannot be read at the moment is named instead of its row. World water polygons put into `cache/osm/water-polygons/` by hand are named; they get their index rows only from `cache update`, and until then a search's `--update stale` does not check them after a year. `python findaline.py cache update [FOLDER] [--all] [--bbox S,W,N,E | --point LAT,LON]` checks what is due: new surveys of the cached geoportal.gov.pl sheets, swisstopo tiles and USGS 1 m and IfSAR blocks (the index is asked again after 180 days, the USA's 1 m DEM's after 28 days together with the list of the 1 m files USGS's index does not list; an area download's row asks it again at every start and a country run before its first tile; a newer survey replaces the older file), tiles of services that serve their current state (IGN Spain, the USGS 1/3 arc-second DEM, the orthophotos of geoportal.gov.pl, IGN, swisstopo and USGS; after 2 years), OpenStreetMap coastline and cliff tiles from Overpass (after a year), the world water polygons (after a year) and the OpenStreetMap extracts (after 30 days); tiles where a service had no data are checked again after 90 days. `--all` checks all of it however recent. Versioned releases (Copernicus 2021, FABDEM V1-2, NASADEM, Malta 2012/2018, Slovakia DMR 5.0 / DMP 1.0) never change and are never checked. A search can do the same for its own area first with `--update stale` or `--update all`. The public site runs `cache update usa` once a week by a timer of `deploy/vps.sh`, so each item of its USA's 1 m index is renewed 35 days after the timer last renewed it, or at the first weekly run after 28 days when a search or a run by hand renewed it ([docs/deployment.md](deployment.md), section 13).
-- **The encoding of the cache's tiles**: the elevation tiles are cached as LERC_ZSTD with an error bound of 5 mm (about 40 % smaller than deflate; the providers' float files are written so too, so a cached file is not the provider's byte for byte; integer files and the Slovak tiles stay as they are). A tile cached in the older encoding is written again before a search reads it, so a result never depends on how much of the cache was converted; `python findaline.py cache migrate [FOLDER] [--dry-run]` converts all of them at once to free the disk space (it prints the tiles and GB per folder, can be repeated, and leaves a tile that another process has open, which gives exit code 1), and `cache status` says how many are left.
-- The default `--resolution` (the *Resolution* column) is the resolution of the terrain data, but not finer than 1 m, and the file's own resolution for `files`. Finer than 1 m cannot be chosen: it brings nothing for highlines (clearances are a matter of metres, and 0.5 m LiDAR grids are partly interpolated) and costs four times the pixels. A 1 m grid has four times the pixels of a 2 m one and finds many more lines (often ten times more in steep terrain), so `--resolution 2` is a good start for large areas. The grouping distance follows the resolution (twice the resolution, at least 20 m).
-- The source's orthophoto (where the catalogue has one) is the aerial background of every map. Esri World Imagery, removed on 2026-11-01 because its terms do not cover keyless use, is back as the *Satellite* layer only with a key of ArcGIS Location Platform: the operator's on the public site, your own in the local app (see *Satellite imagery in the local app*).
-- **NASADEM**: `--source nasadem` needs a free API key from [opentopography.org](https://portal.opentopography.org/myopentopo), given with `--opentopo-key` or in the `OPENTOPOGRAPHY_API_KEY` environment variable (register there, open *MyOpenTopo* and press *Request API Key*; to keep the key, on Windows `setx OPENTOPOGRAPHY_API_KEY "YOUR_KEY"`, on macOS and Linux `export OPENTOPOGRAPHY_API_KEY="YOUR_KEY"` in your shell's profile, then open a new terminal; the key allows a limited number of downloads a day, so keep it to yourself). Alternatively download a NASADEM GeoTIFF (or a slope raster) from the [OpenTopography portal](https://portal.opentopography.org/raster?opentopoID=OTSDEM.032021.4326.2), as in the original version of this tool, and use `--elevation-file` (and `--slope-file`).
-- **Spain**: IGN publishes MDT05/MDS05 (5 m) through WCS; the finer MDT02 (2 m) is only available as files from the [CNIG download centre](https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura), which has no download API, so it is not built in (you can download sheets yourself and use them with `--elevation-file`). At 5 m, lines shorter than about 30 m are not reliable. The data is requested as ASCII grids, which keep centimetres (the WCS GeoTIFF output is rounded to whole metres). Both services answer 0.000 m where they hold nothing: the sea, the land of Morocco beyond the rectangular blocks of data around Ceuta and Melilla, and foreign land along the borders (at Elvas and Banyuls, for example). Outside the Canary Islands such heights of exactly 0 m are taken as no data: the sea is filled as sea from the coastline, the land from France's data at its border or from the 30 m models. Where the surface model holds only zeros over land the terrain covers (Ceuta, Melilla) it stays empty: a line wholly over it reads "not measured" (trees and buildings unknown), the run warns with the share of the area without a surface model, and a line that also crosses sea the terrain model has no data for is measured on those sea pixels only. Land really at 0.000 m becomes a gap too (38 pixels in Melilla). The Canary Islands (`spain_canarias`) keep their zeros: their sea is 0 m in the data.
-- **Licences**: every run lists the data it used with its licence and the notice it must be shown with: in the run panel and the attribution line of its map, in `run.json` (`attribution`) and in `ATTRIBUTION.txt` in its folder. FABDEM V1-2 is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (the data.bris.ac.uk record and its `license.txt`): non-commercial use only, and results computed from it (`europe`, and gaps filled from it) are adapted material, to be shared under the same terms. Copernicus DEM (and its water body mask) is free for any use with the notice "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved". GUGiK (source stated), swisstopo ("© swisstopo"), IGN (CC BY 4.0), ÚGKK SR (CC BY 4.0), NASADEM (NASA open data) and OpenStreetMap (ODbL, "© OpenStreetMap contributors") are free to use with attribution; Malta 2018 has no conditions in its INSPIRE metadata, while the licence of Malta 2012 is unresolved (CC BY-NC-ND 4.0 in the MSDI records, no conditions in the INSPIRE ones). USGS 3DEP data and the USGS orthophoto are in the public domain (credited as "USGS 3D Elevation Program (3DEP)"); in the USA the gaps are filled from USGS data too, so a US run carries no FABDEM terms.
-- **Malta**: the 2018 survey covers the coast down to the sea, but its heights are published in whole metres. The 2012 survey has centimetre precision, but leaves out buildings and much of the coast (filled from 2018), and its WCS service places the data about 56 m east and 196 m north of the true position; `--source malta2012` corrects this (measured against Copernicus DEM and the 2018 survey at three places, the corrected data matches 2018 to 0.2 m).
+### Resolution
 
-### The project's data server
-The elevation models of Slovakia, Madeira (with Porto Santo, the Desertas and the Selvagens), Valle d'Aosta and Wallonia are published by their owners only as large files a search cannot read on demand, so the project cuts them into 2 km tiles ([tools/sk_tiles.py](../tools/sk_tiles.py), [tools/mirror_tiles.py](../tools/mirror_tiles.py)) and serves them from a data server of its own, `https://mirror.findaline.lukawski.org` (on the operator's home server: [deploy/mirror/README.md](../deploy/mirror/README.md)). A search downloads the tiles it needs from there into `cache/`, each checked against the sha256 of its dataset's `index.json` before it is written; nothing has to be set up.
-- **`FINDALINE_MIRROR_URL`** (an environment variable): unset, the address above; another `http://` or `https://` address (a copy on your own network, the test stack of `deploy/mirror/compose.test.yaml`); `off` for none (an empty value too, where the system keeps one: Windows deletes an empty variable, and the address above is then used): those regions then use the next source (`europe`, 30 m, for Slovakia, Wallonia, and Madeira and its islets; `tinitaly`, 10 m, for Valle d'Aosta). Any other value (a word, an address without `http://` or `https://`, or with a user or a password) stops every search at its start with a text saying what the setting must be.
-- **`FINDALINE_MIRROR`**: a local copy of the tiles (the folder above `slovakia/`, in the server's layout) is read first; a dataset it holds needs no data server.
-- **When the data server does not answer** as a search starts (its list of datasets asked twice, 10 s to connect and 20 s for each read, kept 300 s for the process; any 5xx, a 404 of the list and a list that cannot be read count as not answering), the source counts as unavailable with that reason and `--source auto` takes the next one, also when the cache already holds every tile; a source named with `--source` stops with the reason. A busy server (429) counts as answering. If it stops answering in the middle of a search, the search fails ("the data server at ... does not answer") and running it again resumes from the cache; a finished run's profiles and 3D views work from the cache.
-- Each installation opens at most 2 connections to it and makes at most 600 requests a minute: half of what the server allows one address, so two installations behind one address fit.
+The default `--resolution` (the *Resolution* column) is the resolution of the terrain data, but not finer than 1 m, and the file's own resolution for `files`. Finer than 1 m cannot be chosen. It brings nothing for highlines (clearances are a matter of metres, and 0.5 m LiDAR grids are partly interpolated) and costs four times the pixels.
+
+A 1 m grid has four times the pixels of a 2 m one and finds many more lines, often ten times more in steep terrain. So `--resolution 2` is a good start for large areas.
+
+### Notes per country
+
+Trees and buildings are taken into account through NMPT (on by default, `--nmpt off` to skip it). Other factors that make rigging difficult are not. What a result does not include, and the limits of the formula, are in [README.md](../README.md#what-a-result-is-and-is-not) and [How Find-a-Line finds lines](how-it-works.md).
+
+| Country | Good to know |
+| --- | --- |
+| Poland | Each map sheet's newest survey is used. Where part of the search area has no NMPT, the search warns: trees and buildings are not marked there. The data is averaged locally to the working resolution, so at coarse resolutions small objects such as single trees appear lower than they are. |
+| Malta | The 2018 survey (`malta`) covers the coast down to the sea, but its heights are published in whole metres. The 2012 survey (`malta2012`) has centimetre precision, but leaves out buildings and much of the coast (filled from 2018). Both are downloaded at 1 m and averaged locally. |
+| Malta 2012 | Its service places the data about 56 m east and 196 m north of the true position. `--source malta2012` corrects this: the corrected data matches the 2018 survey to 0.2 m. |
+| Spain | IGN Spain's MDT05 and MDS05 are 5 m: lines shorter than about 30 m are not reliable. The finer MDT02 (2 m) is only available as files from the [CNIG download centre](https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt02-segunda-cobertura), which has no download API, so it is not built in. You can download sheets yourself and use them with `--elevation-file`. |
+| Spain: heights of 0 m | Both services answer 0.000 m where they hold nothing. That is the sea, the land of Morocco beyond the rectangular blocks of data around Ceuta and Melilla, and foreign land along the borders (at Elvas and Banyuls, for example). |
+| Spain outside the Canary Islands | Heights of exactly 0 m are taken as no data. The sea is then filled as sea from the coastline, the land from France's data at its border or from the 30 m models. |
+| Ceuta and Melilla | Where the surface model holds only zeros over land the terrain covers, it stays empty. A line wholly over it reads "not measured" (trees and buildings unknown), and the run warns with the share of the area without a surface model. A line that also crosses sea the terrain model has no data for is measured on those sea pixels only. |
+| Canary Islands (`spain_canarias`) | The islands keep their zeros: their sea is 0 m in the data. |
+| USA | The 1 m DEM covers about 94% of the contiguous USA, Hawaii, Puerto Rico and the US Virgin Islands. It is missing on some tribal lands and where the survey is still in progress. Where it has no data within 2 km of the centre (parts of western Oregon's coast, tribal lands), `--source auto` takes `usgs10m`. Coverage and plans: [usgs.gov/3d-elevation-program](https://www.usgs.gov/3d-elevation-program). |
+| USA: trees and buildings | In the USA there is no surface model yet: lines over trees and buildings are not recognised there. |
+| Alaska | `alaska` is used only where the 1 m DEM has data near the centre, `alaska_ifsar` elsewhere: today everywhere, as USGS publishes no 1 m DEM in Alaska yet. At 5 m, lines shorter than about 30 m are not reliable. |
+| England | The LIDAR Composite merges surveys of 2000–2022 and is not updated; newer surveys exist only as 5 km archives. |
+| England and Wales | No open orthophoto: their maps show the map's own base layers. |
+| South Tyrol | At 2.5 m, lines shorter than about 15 m are not reliable. On steep rock its 2.5 m surface model stands metres above its terrain model, so most lines there are marked as over trees or buildings. |
+| Slovakia, Madeira and its islets, Valle d'Aosta, Wallonia | Read from the project's own tiles: see [The project's data server](#the-projects-data-server) |
+
+### Orthophotos and satellite imagery
+
+The source's orthophoto (the *Orthophoto* column) is the aerial background of every map. Three of them need a word:
+
+| Country | Good to know |
+| --- | --- |
+| Switzerland | SWISSIMAGE: 10 cm, tiles up to zoom 20, enlarged at 21. swisstopo's terms ask for no bulk downloads. |
+| Iceland | The Natural Science Institute's "Grunnkort - Loftmynd": 25 cm or better. Its service takes about a second per tile. |
+| Poland | geoportal's high-resolution orthophoto (10 cm or finer) where it exists, and its standard one (25 cm, all of Poland) elsewhere. The high-resolution service covers mostly towns and answers with white outside them, so those parts of a tile come from the standard one. |
+
+So in Switzerland and Iceland detailed tiles are cached for the 20 best spots only (`--ortho-detail`).
+
+The maps also offer *Esri World Imagery* (in the 3D view *Satellite (Esri)*), only with a key of ArcGIS Location Platform. On the public site that is the operator's key, in the local app your own: see [Satellite imagery in the local app](using-the-app.md#satellite-imagery-in-the-local-app).
+
+### NASADEM and your own files
+
+`--source nasadem` needs a free API key from OpenTopography. The key allows a limited number of downloads a day, so keep it to yourself.
+
+1. Register at [opentopography.org](https://portal.opentopography.org/myopentopo).
+2. Open *MyOpenTopo* and press *Request API Key*.
+3. Give the key with `--opentopo-key`, or keep it in the environment variable `OPENTOPOGRAPHY_API_KEY`:
+   - Windows: `setx OPENTOPOGRAPHY_API_KEY "YOUR_KEY"`
+   - macOS and Linux: `export OPENTOPOGRAPHY_API_KEY="YOUR_KEY"` in your shell's profile
+4. Open a new terminal.
+
+Alternatively download a NASADEM GeoTIFF (or a slope raster) from the [OpenTopography portal](https://portal.opentopography.org/raster?opentopoID=OTSDEM.032021.4326.2) and use `--elevation-file` (and `--slope-file`).
+
+## The project's data server
+
+The elevation models of Slovakia, Madeira (with Porto Santo, the Desertas and the Selvagens), Valle d'Aosta and Wallonia are published by their owners only as large files. A search cannot read them on demand, so the project cuts them into 2 km tiles ([tools/sk_tiles.py](../tools/sk_tiles.py), [tools/mirror_tiles.py](../tools/mirror_tiles.py)). It serves them from a data server of its own, `https://mirror.findaline.lukawski.org` (on the operator's home server: [deploy/mirror/README.md](../deploy/mirror/README.md)).
+
+These are the sources `slovakia`, `madeira`, `aosta_valley`, `porto_santo`, `desertas`, `selvagens` and `wallonia`. A search downloads the tiles it needs from the data server into `cache/`, each checked against the sha256 of its dataset's `index.json` before it is written. Nothing has to be set up.
+
+| `FINDALINE_MIRROR_URL` (an environment variable) | What happens |
+| --- | --- |
+| Unset | The address above |
+| Another `http://` or `https://` address | That server: a copy on your own network, or the test stack of `deploy/mirror/compose.test.yaml` |
+| `off` | No data server: those regions then use the next source (`europe`, 30 m, for Slovakia, Wallonia, and Madeira and its islets; `tinitaly`, 10 m, for Valle d'Aosta) |
+| An empty value | As `off`, where the system keeps one. Windows deletes an empty variable, and the address above is then used. |
+| Any other value (a word, an address without `http://` or `https://`, or with a user or a password) | Every search stops at its start with a text saying what the setting must be |
 
 **Privacy.** An installation that downloads from the project's data server shows it its address and which tiles it asks for. The server writes down the time, the address, the dataset (not the tile), the size, whether the request was served or refused, how long it took, and the Find-a-Line version of each request. It keeps this for at most 14 days, to hold the service within its limits, and uses it for nothing else. To never contact the data server, set `FINDALINE_MIRROR_URL` to `off`; the regions it serves then use coarser data.
 
-**Publishing (the operator).** `python tools/mirror_publish.py` puts a dataset of the master (`FINDALINE_MIRROR`) onto the data server, over SFTP with [rclone](https://rclone.org) 1.76 or newer (on `PATH`, or named by `FINDALINE_RCLONE`), each command with `--config <file>`, the rclone config file that holds the remote `findaline-mirror` (its top `findaline-mirror:/mirror` is `<root>` on the server): `verify <folder>` (the master's) or `verify --config <file> findaline-mirror:/mirror/public/v1/tiles/<dataset>`, `publish <dataset> --config <file> --to findaline-mirror:/mirror` (the master from `FINDALINE_MIRROR`, or `--mirror <folder>`), `unpublish <dataset> --config <file> --to findaline-mirror:/mirror` (a takedown), `clean --config <file> --to findaline-mirror:/mirror` (the trash of replaced datasets, 7 days) and `stats --config <file> --from findaline-mirror:/mirror/logs` (requests, bytes, refusals and client versions per day; never an address); `--help` says the rest. The remote is an SFTP remote in that config file of its own (rclone writes into the file it is given, so keep it private) with `shell_type = unix`, `hashes = sha256`, `sha256sum_command = sha256sum` and a `known_hosts_file` holding the server's host key (the whole section, with the publishing door it reaches: [deploy/mirror/README.md](../deploy/mirror/README.md), "The publishing account"). `<root>` is one mount on the server (its `staging/`, `public/` and `trash/` on one file system: the tool moves a dataset by renames, and the door refuses a rename it cannot do instead of copying). A publish hashes the whole master first, also when it resumes, and refuses a dataset without its approved row in `PUBLISHABLE`, one already published (unless `--same-values`: a re-encoding with the same values), and a server with less free space than it needs plus 10 GB (rclone reads the free blocks, which on Linux include those reserved for root: a copy can still stop on a nearly full disk, leaving the public folder untouched). A recut with other values is a new edition under a new folder name; to replace a dataset otherwise, `unpublish` it, then `publish` it. A first publish of a dataset leaves "directory not found" lines in rclone's log (`--log`): the tool checks folders before it makes them; they are no fault. `publish` and `verify` of a master folder print a note when a dataset's own `README.md` is missing or differs from the card the tool serves (the server always gets the tool's card); `python tools/mirror_tiles.py cut <dataset> --work <folder> --out <mirror>` rewrites it for a finished dataset and cuts nothing (Slovakia's card only by `tools/sk_tiles.py`'s cut, average and recompress, beside their own work). `stats` and `clean` are a monthly item ([docs/deployment.md](deployment.md), section 17).
+`FINDALINE_MIRROR` names a local copy of the tiles: the folder above `slovakia/`, in the server's layout (e.g. `C:\Users\me\findaline-mirror`). It is read first, and a dataset it holds needs no data server.
 
-### Coverage map
-`/coverage` of the web app (on the public site [findaline.lukawski.org/coverage](https://findaline.lukawski.org/coverage), open without signing in, linked from the sign-in, about and search pages) shows on a map where the data is detailed, in words for people who never met an elevation model: *very detailed* (1 m or finer: single boulders and ledges), *detailed* (2–10 m: walls and towers, small details smoothed) and *rough* (the global 30 m: only big cliffs), hatched where only parts of a country or region have it; a card per country or region tells whether trees and buildings are known, the survey's years, the provider and what is good to know (heights in whole metres, lines shorter than about 30 m unreliable, gaps filled from coarser data). It has three views (a flat map, a map with the app's base layers, a globe), English and Polish, and the quality also as everyday sizes or stars. The place map of a new search shows the same areas with *Data coverage*.
+When the data server does not answer as a search starts, its sources count as unavailable with that reason. `--source auto` then takes the next source, also when the cache already holds every tile; a source named with `--source` stops with the reason.
+
+If the server stops answering in the middle of a search, the search fails ("the data server at ... does not answer"). Running it again resumes from the cache, and a finished run's profiles and 3D views work from the cache.
+
+A dataset the data server does not list (one not yet published) is unavailable in the same way. The text then reads `<layer>: <product's folder> is not published on the data server at mirror.findaline.lukawski.org, and no local copy is set up`. `findaline.py sources check` shows it with that note, not as a failure. It starts working by itself once it is published.
+
+Publishing a dataset is the operator's task: [deploy/mirror/README.md](../deploy/mirror/README.md#publishing).
+
+## Coverage map
+
+`/coverage` of the web app shows on a map where the data is detailed. On the public site it is [findaline.lukawski.org/coverage](https://findaline.lukawski.org/coverage), open without signing in and linked from the sign-in, about and search pages. The place map of a new search shows the same areas with *Data coverage*.
 
 <p>
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/coverage-europe-dark.png"><img src="images/coverage-europe-light.png" alt="Detailed elevation data in Europe" width="100%"></picture>
@@ -181,39 +216,115 @@ The elevation models of Slovakia, Madeira (with Porto Santo, the Desertas and th
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/coverage-africa-dark.png"><img src="images/coverage-africa-light.png" alt="Detailed elevation data in Africa (Réunion and Mayotte)" width="49%"></picture>
 </p>
 
-- The map is generated from the catalogue: each source that colours it declares a `coverage` (`Coverage` in [sources/source.py](../sources/source.py): its provider, the areas, partial or not, the survey, notes), `uv run tools/coverage_data.py` writes [viewer/src/coverage/coverage.json](../viewer/src/coverage/coverage.json) from it (`--check` in the tests), and `uv run tools/coverage_shapes.py` the outlines of the countries and regions from [Natural Earth](https://www.naturalearthdata.com) (public domain; a part of a country its source does not cover, such as France's overseas regions or Svalbard, stays at 30 m). Change a source's coverage or add one, then run both and `node build.mjs` in `viewer/`.
-- *Is 30 m enough?* At nine famous places (Żabi Koń, the Matterhorn, Preikestolen, the Bastei, the Verdon's Imbut, Half Dome, Delicate Arch, the Stawamus Chief, Aoraki) the same national lidar was searched at 1 m and averaged to 30 m (anchors from 40.5°, the first version's rule for 30 m; lines of 30–150 m in a circle of 400 m): the 1 m data shows 2010 highline spots, 30 m finds 794 of them (4 in 10), and 26 of the 107 spots found at 30 m are not there in the 1 m data (a 30 m spot counts as real when a 1 m line has both anchors within 45 m). `uv run tools/coverage_contrast.py search --data-dir <folder>` and `write` make [docs/coverage/contrast/](coverage/contrast) (hillshades, spots and the check), which the animations show.
-- Animations and images for social media and this README: `tools/coverage_media.py` renders them from the same drawing code in headless Chromium and encodes them with the ffmpeg of imageio-ffmpeg (group `ui`; Node and `npm ci` in `viewer/` build the page): MP4 videos of four stories (the 30 m against 1 m contrast, the map filling up, how the map grew, a mix) at 10, 18 and 26 seconds, 4:5 and 9:16, light and dark, English and Polish, optionally with music; the README's GIFs and images; a carousel, Stories and an A3 poster.
+### Is 30 m enough?
 
-  ```
-  uv sync --group ui
-  uv run playwright install chromium
-  uv run tools/coverage_media.py video --story contrast|fill|timeline|mix --length short|medium|long \
-      --format 4x5|9x16 --theme light|dark --lang en|pl [--place <id>] [--music <file>] [--out <folder>]
-  uv run tools/coverage_media.py gif [--theme light|dark] [--lang en|pl]
-  uv run tools/coverage_media.py images [--group readme|carousel|stories|poster] [--theme ...] [--lang ...]
-  uv run tools/coverage_media.py all [--music <file>] [--force]    # 96 videos, the GIFs, every image
-  uv run tools/coverage_media.py readme                            # docs/images/coverage-*
-  ```
+At nine famous places the same national lidar was searched at 1 m and averaged to 30 m: Żabi Koń, the Matterhorn, Preikestolen, the Bastei, the Verdon's Imbut, Half Dome, Delicate Arch, the Stawamus Chief and Aoraki.
 
-  Videos are H.264, yuv420p, 30 fps, CRF 18, `+faststart`; `--music` is cut to the video's length and faded out over its last second (AAC), without it there is no audio. The poster is a PNG of 300 dpi and a PDF of one A3 page. The output goes to `--out`, by default `<data folder>/work/coverage-media/`, and every file is checked after writing.
+The searches took anchors from 40.5° and lines of 30–150 m in a circle of 400 m. A 30 m spot counts as real when a 1 m line has both anchors within 45 m.
 
-### OpenStreetMap extracts
-The coastline (`--coastline overpass`) and the cliffs and crags of `--area cliffs` come from the Overpass API, which is often overloaded. `python findaline.py osm download poland` downloads the whole OpenStreetMap data of a country or region from [Geofabrik](https://download.geofabrik.de) (Poland about 1.9 GB, Malta 9 MB; any Geofabrik id or name, e.g. `malta`, `spain`, `malopolskie`) into `cache/<country>/osm-extract/`. From then on the coastline and cliff tiles it covers are built from the extract, without Overpass; the part of a tile outside the extract may be open sea, but a tile reaching into another country is built from extracts only when that country's extract is there too. In the app, the *OSM* tab (on the public site: the administrators' *Admin* tab) lists the regions at the map centre with a *download* button and the downloaded extracts with *update*. Without an extract, Overpass is asked (one server; at most 75 queries a day per data folder, after which the coastline falls back to the Copernicus water mask). `python findaline.py osm update` brings the extracts up to date with Geofabrik's daily diffs (a few MB), and rebuilds the tiles; `cache update` does it too once an extract is 30 days old.
+| Spots | Count |
+| --- | --- |
+| Highline spots in the 1 m data | 2010 |
+| Of them found at 30 m | 794 (4 in 10) |
+| Spots found at 30 m | 107 |
+| Of them not there in the 1 m data | 26 |
 
-### Sea, lakes and gaps in the data
-LiDAR models usually have no data over water. Without it, lines across the sea between cliffs are never found, and neither are the cliff edges themselves (their slope needs the pixels next to them). By default (`--water fill`):
-- **The sea** gets 0 m where the elevation data has none. Where the sea is comes from `--coastline`:
-  - `overpass` (default): the OpenStreetMap coastline of the search area from the Overpass API (cached in `cache/osm/themes/coastline` in tiles of 0.25°), or from a downloaded OpenStreetMap extract (below). If Overpass does not answer, the Copernicus mask is used instead and a warning is printed. Once the world file below has been downloaded, it is used instead of Overpass (same OpenStreetMap data, no waiting for the server).
-  - `world`: the OpenStreetMap water polygons of the whole world, downloaded once (about 900 MB) into `cache/osm/water-polygons/<date>/`; no Overpass needed afterwards.
-  - `copernicus`: the Copernicus DEM water body mask (30 m).
+The hillshades, the spots and the check are in [docs/coverage/contrast/](coverage/contrast). How the map, the check and the animations are made: [docs/code-map/tools.md](code-map/tools.md#toolscoverage_datapy-coverage_shapespy-coverage_contrastpy-coverage_mediapy).
 
-  Measured along 2 km of the Maltese coast, 90% of the OpenStreetMap coastline is within 13 m of the shoreline in the LiDAR data (median 6 m), against 70 m for the Copernicus mask (median 12 m). Pixels without data within `--shore-buffer` metres (default 20) of the sea are taken as water too, as the mapped coastline is not exact; the exact shoreline comes from the elevation data itself. Cliffs can be vertical, so the land right next to the water may be high. Where the terrain model has no data on a cliff's face but the surface model has (LiDAR gets no ground returns on a steep face; Malta's DTM lacks the lower 5-15 m of its sea cliffs), the face takes the surface model's heights, reached from the terrain's data edge downwards, and the surface model's sea surface marks the exact shoreline; such pixels count as filled data (`filled_m`), not water. A ship, a mole or a boulder standing up from the water is never taken as terrain. Where that happened, and where the terrain model ends on a cliff more than 5 m above the water with nothing to fill the face (the sea stands in for its foot), the run records the *uncertain shore*: the map shows it as a layer (orange dashed: the face from the surface model, red: the sea standing in) with a note of the metres of it in view, the 3D view hatches it, and a search with more than 100 m of it gets a warning. Lines ending or passing there are less certain.
-- **Lakes** of the Copernicus mask get the level of their shore.
-- **Gaps on land** (for example under buildings in the Maltese 2012 data) are filled from other sources (`--fill-gaps on`), those of the *Gaps from* column of *Data sources*, each filling what the ones before it left. Near a border the national data of the neighbouring country or region comes first (`Source.neighbours`: e.g. the Slovak side of a Tatra search from ÚGKK SR, the Swiss bank of the Inn from swisstopo), wherever its rough box holds a gap reaching the edge of the search area; then the fallback (`europe`: FABDEM, non-commercial) and any further ones (`Source.more_fallbacks`). Each gap is shifted to match the heights around it. No anchors are taken where two surveys meet. A neighbour is fetched in the compute step, only around those gaps, and is credited only when it filled pixels; its pixels do not count as filled gaps, as its data is as good. A neighbour that cannot be used (Slovakia without a copy of its tiles) is skipped and the fallback fills its side.
-- The details of a line tell how much of it is over water and over filled gaps, the profile shows water in blue, and the CSV export has `water_m` and `filled_m` columns.
+## Keeping the cache up to date
 
-## Data
+Downloaded data is kept in `cache/`, with one folder per country or dataset. Switching between sources (or back) never downloads again what is already there. Deleting such a folder frees its space; it is downloaded again when needed. Every run records in `run.json` which data it used.
+
+The local app updates nothing on its own:
+
+| Command | What it does |
+| --- | --- |
+| `findaline.py cache status` | Lists the folders with their size, when their data was fetched and last used, and what is due for a check. It also lists the saved runs computed on data that has changed since, one line per run (for an older run by fetch times, marked approximate). |
+| `findaline.py cache update [FOLDER]` | Checks what is due (below), in every folder or in one; a newer survey replaces the older file |
+| `cache update --all` | Checks all of it however recent |
+| `cache update --bbox S,W,N,E` or `--point LAT,LON` | Only the data over that box or at that point |
+| `--update stale` or `--update all`, on a search | The same for the search's own area first |
+| `findaline.py cache migrate [FOLDER] [--dry-run]` | Converts the tiles of an older encoding at once ([below](#how-tiles-are-stored)) |
+
+`cache status` only reads: it changes no cached file, no index and no row and makes no folder, so it may run at any time, also while searches run. The check that keeps a read right beside a search does not hold for a cache on a network share: [docs/known-bugs.md](known-bugs.md).
+
+World water polygons put into `cache/osm/water-polygons/` by hand are named by `cache status`. They get their index rows only from `cache update`, and until then a search's `--update stale` does not check them after a year.
+
+### How often each kind is checked
+
+| Data | Checked again after |
+| --- | --- |
+| Sheet indexes: new surveys of the cached geoportal.gov.pl sheets, swisstopo tiles, USGS IfSAR blocks and the like | 180 days |
+| The USA's 1 m DEM index, with the list of the 1 m files USGS's index does not list | 28 days |
+| Tiles of services that serve their current state (`live` in the path), such as IGN Spain, the USGS 1/3 arc-second DEM and most orthophotos | 2 years |
+| OpenStreetMap coastline and cliff tiles from Overpass | 1 year |
+| The world water polygons | 1 year |
+| OpenStreetMap extracts | 30 days |
+| Tiles where a service had no data | 90 days |
+| Versioned releases (Copernicus 2021, FABDEM V1-2, NASADEM, Malta 2012 and 2018, Slovakia DMR 5.0 and DMP 1.0) | Never: they never change |
+
+### How tiles are stored
+
+The elevation tiles are cached as LERC_ZSTD with an error bound of 5 mm (about 40 % smaller than deflate). The providers' float files are written so too, so a cached file is not the provider's byte for byte; integer files and the Slovak tiles stay as they are.
+
+A tile in the older encoding is written again before a search reads it, so a result never depends on how much of the cache was converted. `cache migrate` converts all of them at once to free the disk space, and `cache status` says how many are left.
+
+## OpenStreetMap extracts
+
+The coastline (`--coastline overpass`) and the cliffs and crags of `--area cliffs` come from the Overpass API, which is often overloaded. Without an extract, Overpass is asked (one server; at most 75 queries a day per data folder, after which the coastline falls back to the Copernicus water mask).
+
+An extract is the whole OpenStreetMap data of a country or region from [Geofabrik](https://download.geofabrik.de). From then on the coastline and cliff tiles it covers are built from the extract, without Overpass. The part of a tile outside the extract may be open sea. A tile reaching into another country, though, is built from extracts only when that country's extract is there too.
+
+| Command | What it does |
+| --- | --- |
+| `findaline.py osm download poland` | Downloads the extract of a country or region into `cache/<country>/osm-extract/`: any Geofabrik id or name, e.g. `malta`, `spain`, `malopolskie` (Poland about 1.9 GB, Malta 9 MB) |
+| `findaline.py osm update` | Brings the extracts up to date with Geofabrik's daily diffs (a few MB) and rebuilds the tiles. `cache update` does it too once an extract is 30 days old. |
+
+In the app the same is *OpenStreetMap extracts* in the account menu of the local app, and on the public site the administrators' *Admin* page.
+
+A named area (`--area osm:"<name>"`) is looked up with Nominatim. Its answers are cached in `cache/osm/nominatim.sqlite` (a name that found nothing is asked again after 30 days). All searches on the same data folder share the limits of the public servers. These are at most one Nominatim request per second and one Overpass query at a time, so a search may wait for another one's requests.
+
+## Sea, lakes and gaps in the data
+
+LiDAR models usually have no data over water. Without it, lines across the sea between cliffs are never found, and neither are the cliff edges themselves (their slope needs the pixels next to them). By default (`--water fill`) the sea, lakes and gaps on land are filled.
+
+### The sea
+
+The sea gets 0 m where the elevation data has none. Where the sea is comes from `--coastline`:
+
+| `--coastline` | Where the sea is |
+| --- | --- |
+| `overpass` (default) | The OpenStreetMap coastline of the search area from the Overpass API (cached in `cache/osm/themes/coastline` in tiles of 0.25°), or from a downloaded [extract](#openstreetmap-extracts). Once the world file below has been downloaded, it is used instead of Overpass (same OpenStreetMap data, no waiting for the server). |
+| `world` | The OpenStreetMap water polygons of the whole world, downloaded once (about 900 MB) into `cache/osm/water-polygons/<date>/`; no Overpass needed afterwards |
+| `copernicus` | The Copernicus DEM water body mask (30 m) |
+
+Measured along 2 km of the Maltese coast, 90% of the OpenStreetMap coastline is within 13 m of the shoreline in the LiDAR data (median 6 m). For the Copernicus mask it is 70 m (median 12 m).
+
+Pixels without data within `--shore-buffer` metres (default 20) of the sea are taken as water too, as the mapped coastline is not exact. The exact shoreline comes from the elevation data itself.
+
+### Cliff faces and the uncertain shore
+
+Cliffs can be vertical, so the land right next to the water may be high. LiDAR gets no ground returns on a steep face: Malta's DTM lacks the lower 5-15 m of its sea cliffs. Where the terrain model has no data on a cliff's face but the surface model has, the face takes the surface model's heights, reached from the terrain's data edge downwards.
+
+The surface model's sea surface then marks the exact shoreline. Such pixels count as filled data (`filled_m`), not water. A ship, a mole or a boulder standing up from the water is never taken as terrain.
+
+The run records the uncertain shore where that happened. It does the same where the terrain model ends on a cliff more than 5 m above the water with nothing to fill the face (the sea stands in for its foot). A search with more than 100 m of it gets a warning. Lines ending or passing there are less certain.
+
+### Lakes
+
+Lakes of the Copernicus mask get the level of their shore.
+
+### Gaps on land and at borders
+
+Gaps on land, for example under buildings in the Maltese 2012 data, are filled from other sources (`--fill-gaps on`). These are the sources of the *Gaps from* column of [Data sources](#data-sources), each filling what the ones before it left.
+
+Near a border the national data of the neighbouring country or region comes first, wherever its rough box holds a gap reaching the edge of the search area. So the Slovak side of a Tatra search comes from ÚGKK SR, the Swiss bank of the Inn from swisstopo. Then the fallback (`europe`: FABDEM, non-commercial) and any further ones fill the rest.
+
+Each gap is shifted to match the heights around it. No anchors are taken where two surveys meet. A neighbour is credited only when it filled pixels; its pixels do not count as filled gaps, as its data is as good. A neighbour that cannot be used (Slovakia without a copy of its tiles) is skipped and the fallback fills its side.
+
+The CSV export tells how much of a line is over water and over filled gaps: the columns `water_m` and `filled_m`.
+
+## Credits and licences
 Generated from the catalogue; every run also records the credits of the data it used in its `ATTRIBUTION.txt`.
 
 <!-- credits-table:start -->
@@ -308,13 +419,38 @@ Generated from the catalogue; every run also records the credits of the data it 
 | – | anywhere (the water filling) | Copernicus DEM GLO-30 water body mask | Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved<br>The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30. | [Copernicus DEM licence](https://docs.sentinel-hub.com/api/latest/static/files/data/dem/resources/license/License-COPDEM-30.pdf) |
 <!-- credits-table:end -->
 
-- **Poland**: terrain NMT and trees/buildings NMPT as map sheet files, found through the sheet indexes (WFS `Skorowidze`) in height system PL-EVRF2007-NH and downloaded from opendata.geoportal.gov.pl (ASCII grid or zipped XYZ, PL-1992 or, in some cities, PL-2000). For every sheet the newest survey with a grid of 0.5–1 m is used. The NMT covers all of Poland; the NMPT about 85% of it, and the script warns when part of the search area has none (trees and buildings are not marked there). Some newer NMT sheets are labelled as made from aerial photos; in the sheets compared they held the values of the earlier laser scan. The WCS services are not used: they take 30–50 s per tile, their downsampling loses data at coarse resolutions, and the PL-KRON86-NH coverages stop at 2019. The data is averaged locally to the working resolution, so at coarse resolutions small objects such as single trees appear lower than they are. Source: Główny Urząd Geodezji i Kartografii, [geoportal.gov.pl](https://www.geoportal.gov.pl).
-- **Malta**: DTM and DSM from the Planning Authority's LiDAR surveys (ERDF156), CC BY 4.0 ([Digital Terrain Model 2018](https://portal.data.gov.mt/dataset/digital-terrain-model-2018) and the other datasets of the Planning Authority on Malta's open data portal), WCS at `malta.coverage.wetransform.eu`, UTM 33N. Downloaded at 1 m and averaged locally.
-- **Switzerland and Liechtenstein**: swissALTI3D (terrain) and swissSURFACE3D Raster (trees, buildings), © swisstopo (open government data, free use with attribution), found through swisstopo's STAC API (`data.geo.admin.ch/api/stac/v1`, its recommended download service) and downloaded as 1 km cloud-optimized GeoTIFFs, LV95 (EPSG:2056) with LN02 heights, each checked against its published sha256. Every tile exists per survey year; the newest is used, and older ones are deleted when a newer one is downloaded. Orthophoto SWISSIMAGE from the WMTS `wmts.geo.admin.ch` (Web Mercator).
-- **Slovakia**: DMR 5.0 (terrain) and DMP 1.0 (trees, buildings) from the national airborne laser scanning 2017–2023, © ÚGKK SR (Úrad geodézie, kartografie a katastra Slovenskej republiky), CC BY 4.0 ([ALS on ZBGIS](https://www.skgeodesy.sk/geoportal-en/zbgis/als/)), S-JTSK [JTSK03] (EPSG:8353) with Baltic heights (Bpv). ÚGKK publishes each model only as one ZIP of 155–200 GB, so [tools/sk_tiles.py](../tools/sk_tiles.py) cuts them into 2 km cloud-optimized GeoTIFFs on the same 1 m grid (LERC, at most 5 mm error) with an `index.json` of sha256 sums. The tiles come from the project's data server (*The project's data server* above), or from a local copy when `FINDALINE_MIRROR` names the folder above `slovakia/` (e.g. `C:\Users\me\findaline-mirror`); a search copies the tiles it needs into `cache/slovakia/`. Without either, Slovakia uses `europe`. Orthophoto ZBGIS from `zbgisws.skgeodesy.sk` (WMS, © GKÚ Bratislava, NLC, CC BY 4.0).
-- **USA**: USGS 3D Elevation Program (3DEP), public domain, found through the TNM Access API (`tnmaccess.nationalmap.gov`) and, for the 1 m files that API does not list, the bucket's own listing (a list of them ships with the code), and read from the files on `prd-tnm.s3.amazonaws.com` by HTTP range requests, so only the blocks over the search area are fetched, never a whole file (10–450 MB). The 1 m DEM (lidar, NAD83 / UTM with NAVD88 heights, 10 km tiles; about 94% of the contiguous USA, Hawaii, Puerto Rico and the US Virgin Islands; missing on some tribal lands and where the survey is still in progress) is published per project, and a newer project often covers only part of a tile: each 1 km block takes the newest project and fills its holes from the older ones, and the working grid is the NAD83 / UTM zone of the centre, so the blocks are used as they are. Alaska has the IfSAR DTM (radar, 5 m, Alaska Albers, statewide 2012–2019). Gaps are filled from the seamless 1/3 arc-second DEM (about 10 m). There is no surface model (trees, buildings) yet. Orthophoto: USGS Imagery (USDA NAIP) tiles from `basemap.nationalmap.gov`, cached up to zoom 16 (the service has none deeper). Coverage and plans of the program: [usgs.gov/3d-elevation-program](https://www.usgs.gov/3d-elevation-program).
-- **Sea**: OpenStreetMap coastline (© OpenStreetMap contributors, ODbL) via Overpass, [Geofabrik](https://download.geofabrik.de) extracts or [osmdata.openstreetmap.de](https://osmdata.openstreetmap.de/data/water-polygons.html); Copernicus DEM water body mask.
-- **Europe-wide**: FABDEM V1-2 (University of Bristol / Fathom, CC BY-NC-SA 4.0; tiles from a public mirror on Hugging Face) and Copernicus DEM GLO-30 (ESA / Copernicus, AWS open data), reprojected to the UTM zone of the search centre.
-- **Spain**: MDT05 and MDS05 from the PNOA-LiDAR project, © Instituto Geográfico Nacional (CC BY 4.0), WCS at `servicios.idee.es/wcs-inspire/mdt` and `wcs-mds.idee.es/mds`; orthophoto PNOA from `www.ign.es/wms-inspire/pnoa-ma`.
-- **NASADEM**: NASA, via the OpenTopography global DEM API.
-- **Wallonia (Belgium)**: Relief de la Wallonie MNT (terrain) and MNS (trees, buildings) 2021-2022, lidar 0.5 m, © Service public de Wallonie (SPW), CC BY 4.0 ("Source : Service public de Wallonie (SPW) - Relief de la Wallonie - Modèle Numérique de Terrain (MNT) 2021-2022 (2024-01-23) https://geodata.wallonie.be/id/a004e570-99d6-4fe5-b83d-49b774409278", and the same for the MNS, https://geodata.wallonie.be/id/5a4c28fe-d30c-493e-861e-a80ebc703b64), cut by the project into its own 2 km tiles at 0.5 m and served from its data server (*The project's data server* above); orthophoto SPW ORTHO_LAST (CC BY 4.0).
+Every run lists the data it used with its licence and the notice it must be shown with: in the run panel and the attribution line of its map, in `run.json` (`attribution`) and in `ATTRIBUTION.txt` in its folder.
+
+### Terms of the 30 m models
+
+FABDEM V1-2 is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (the data.bris.ac.uk record and its `license.txt`): non-commercial use only, and results computed from it (`europe`, and gaps filled from it) are adapted material, to be shared under the same terms. In the USA the gaps are filled from USGS data too, so a US run carries no FABDEM terms. Copernicus DEM (and its water body mask) is free for any use with its notice, as its rows above give it.
+
+### Where the data comes from, and what the project changed
+
+| Data | Good to know |
+| --- | --- |
+| FABDEM V1-2 (University of Bristol and Fathom) | Tiles from a public mirror on Hugging Face |
+| Copernicus DEM GLO-30 (ESA, Copernicus) | From AWS open data |
+| FABDEM and Copernicus DEM | Reprojected to the UTM zone of the search centre |
+| Slovakia: DMR 5.0 and DMP 1.0 ([ALS on ZBGIS](https://www.skgeodesy.sk/geoportal-en/zbgis/als/)) | ÚGKK publishes each model only as one ZIP of 155–200 GB, so [tools/sk_tiles.py](../tools/sk_tiles.py) cuts them into 2 km cloud-optimized GeoTIFFs on the same 1 m grid (LERC, at most 5 mm error) with an `index.json` of sha256 sums |
+| Wallonia: Relief de la Wallonie MNT and MNS | Cut by the project into its own 2 km tiles at 0.5 m and served from its [data server](#the-projects-data-server) |
+| Every elevation tile in the cache | Stored within 5 mm ([How tiles are stored](#how-tiles-are-stored)) |
+
+### OpenStreetMap and Natural Earth
+
+| Data | Used for | Credit and licence |
+| --- | --- | --- |
+| OpenStreetMap | The coastline (via Overpass, [Geofabrik](https://download.geofabrik.de) extracts or the water polygons of [osmdata.openstreetmap.de](https://osmdata.openstreetmap.de/data/water-polygons.html)), the cliffs and crags of `--area cliffs`, named areas | © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright)<br>Report errors in the map data: https://www.openstreetmap.org/fixthemap |
+| [Natural Earth](https://www.naturalearthdata.com) | The outlines of the countries and regions on the coverage map | Public domain |
+
+### Orthophotos
+
+Every map shows the attribution of its orthophoto, and a public site's *About and data licences* page lists every orthophoto's. Five of them:
+
+| Orthophoto | Attribution | Licence |
+| --- | --- | --- |
+| SWISSIMAGE (Switzerland) | © swisstopo | Open government data, free use with attribution |
+| ZBGIS (Slovakia) | © GKÚ Bratislava, NLC, CC BY 4.0 | CC BY 4.0 |
+| PNOA (IGN Spain) | PNOA CC-BY 4.0 scne.es | CC BY 4.0 |
+| USGS Imagery (USDA NAIP) | USGS The National Map: Orthoimagery (USDA NAIP) | Public domain |
+| SPW ORTHO_LAST (Wallonia) | Source : Service public de Wallonie (SPW) - Orthophotos - Vues aériennes les plus récentes (2025-09-20) https://geodata.wallonie.be/id/dfc9f3a2-adff-4b7f-ab77-8a890c4cabbb | CC BY 4.0 |
