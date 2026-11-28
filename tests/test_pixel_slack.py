@@ -125,6 +125,36 @@ def test_the_default_slack():
         assert (_coincide(file, block, SLACK) is not None) is (off < SLACK), off
 
 
+@pytest.mark.parametrize("slack", [0.009, 0.0, -0.01, 0.5, 0.6, float("nan"), float("inf"), float("-inf")])
+def test_a_slack_out_of_bounds_is_refused(slack):
+    """A layer's slack is at least PIXEL_SLACK and below 0.5 px: below 0.01 files read on their own pixels today would
+    be resampled, at 0.5 the nearest pixel is no longer one pixel (NaN refused too); FileBlocks hands it on."""
+    with pytest.raises(ValueError, match="pixel_slack"):
+        Windows("t", pixel_slack=slack)
+    with pytest.raises(ValueError, match="pixel_slack"):
+        FileBlocks("t", "test/x/1", CRS, 1.0, 20, "http://x/a.tif", pixel_slack=slack)
+
+
+def test_a_slack_within_bounds_is_taken():
+    """The default, a value just above it, Tokushima's 0.055 and one just below 0.5 are taken as given."""
+    for slack in (PIXEL_SLACK, 0.0100001, 0.055, 0.4999):
+        assert Windows("t", pixel_slack=slack).pixel_slack == slack
+        assert FileBlocks("t", "test/x/1", CRS, 1.0, 20, "http://x/a.tif", pixel_slack=slack).reader.pixel_slack == slack
+    assert Windows("t").pixel_slack == PIXEL_SLACK
+
+
+def test_coincide_is_strict_at_the_slack():
+    """A block whose origin lies exactly the slack off a file's pixel is not on the file's pixels (the test is strict,
+    as rf_rows refuses a file whose offset equals its layer's slack): 0.25 px off (exact in binary) against a slack of
+    0.25 is resampled, against 0.2500001 copied; the default's own boundary likewise (0.0078125 = 2^-7 against 2^-7)."""
+    block = Affine(1, 0, E0, 0, -1, N0)
+    file = SimpleNamespace(transform=Affine(1, 0, E0 + 0.25, 0, -1, N0 - 0.25))
+    assert _coincide(file, block, 0.25) is None
+    assert _coincide(file, block, 0.2500001) is not None
+    tiny = SimpleNamespace(transform=Affine(1, 0, E0 + 2 ** -7, 0, -1, N0))
+    assert _coincide(tiny, block, 2 ** -7) is None and _coincide(tiny, block, 2 ** -7 + 1e-9) is not None
+
+
 def test_the_opr_path_keeps_the_default(served, tmp_path):
     """windows.opr_method copies a file only within the default slack: a file 0.03 px off is not copied (OPR blocks
     never see Windows(pixel_slack=))."""

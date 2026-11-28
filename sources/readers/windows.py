@@ -405,8 +405,9 @@ def _finish(block: np.ndarray, used: list, years: list, undulation: Optional[np.
 # file's own pixels (_coincide): float noise of a file's tags (Kitaise's 19999.9999999998). The default of every layer
 # and always of the OPR path (opr_method, _opr_read: the method is in a block's key and in results). A layer may name
 # a larger slack (Windows(pixel_slack=), FileBlocks(pixel_slack=)): its files are then copied pixel for pixel although
-# their pixels lie up to that far off the block's, so positions shift by up to it and no height changes (Tokushima's
-# files, the user's decision "3. a" of 2026-11-28; docs/resampling.md). A non-OPR block's key is its files' names
+# their pixels lie up to that far off the block's, so positions shift by up to it and no height changes. One user:
+# Tokushima's files, by the user's decision "3. a" of 2026-11-28 ("On their own pixels: no height changes, positions
+# off by at most 2.7 cm."; the measured offsets in docs/resampling.md). A non-OPR block's key is its files' names
 # only: a slack changed later for a layer with cached blocks reads none of them again
 PIXEL_SLACK = 0.01
 
@@ -881,7 +882,9 @@ class Windows(Reader):
     with an HTML page. pixel_slack: how far (in the file's pixels) a block's origin may lie off a file's pixel and the
     block still be copied from the file's own pixels, in every read of a block (_read_block, read_group, the ranged
     path, the probe's window); the default PIXEL_SLACK, more only for a layer whose files lie measurably off its
-    blocks' pixels (Tokushima's: PIXEL_SLACK's comment). opr (the OPR layer's rule_of: a file's URL -> its survey's
+    blocks' pixels (Tokushima's: PIXEL_SLACK's comment); at least PIXEL_SLACK and below 0.5 px, else ValueError (NaN
+    too): below 0.01 files read on their own pixels today would be resampled, at 0.5 the nearest pixel is no longer
+    one pixel. opr (the OPR layer's rule_of: a file's URL -> its survey's
     factor, sampled methods and survey): the rule of USGS's OPR DEMs (compose_opr) in place of all of this, for
     tnm.OprBlocks only, always with the default slack."""
     rewrites = True  # the cached tile is written by _write_tile: reencode / cache migrate may convert it
@@ -889,6 +892,8 @@ class Windows(Reader):
     def __init__(self, description: str, geoid: Optional[Geoid] = None, serial: bool = False,
                  force_crs: bool = False, warp: Optional[Resampling] = None, ranged: bool = False, opr=None,
                  pixel_slack: float = PIXEL_SLACK):
+        if not PIXEL_SLACK <= pixel_slack < 0.5:  # NaN fails both comparisons
+            raise ValueError(f"pixel_slack {pixel_slack!r}: at least {PIXEL_SLACK} and below 0.5 px")
         if opr is not None and pixel_slack != PIXEL_SLACK:
             raise ValueError("the OPR path reads with the default slack (its method is in a block's key)")
         self.description, self.geoid, self.serial, self.force_crs = description, geoid, serial, force_crs
