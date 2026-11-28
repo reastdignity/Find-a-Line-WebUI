@@ -5729,6 +5729,64 @@
    "rasterio": "1.5.2"
   }
  },
+ "R107": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "54c6a20afc72f93eeac66a6327b355e5ef41531d62b9f4976ab4f5d6ba2dbb0c",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N37E138.tif": "cee6606ff2155444922608fce0edff333f6497fe1d8d21e3176437ec842c252a"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "fabdem/v1-2": {
+    "files": {
+     "fabdem/v1-2/N37E138.tif": "39fdcb4354e952fa429748b95d00e863aca3edf9589f47853fdb4e2d275faa08"
+    },
+    "layers": [
+     "FABDEM (terrain)"
+    ]
+   },
+   "niigata/r6-dem/2025-20261001": {
+    "files": {
+     "niigata/r6-dem/2025-20261001/1_7/51_378.tif": "7ee564b1153532a33b61c18b3c842d84f185aec8f4c4c7e6b47d0f35d53a5930",
+     "niigata/r6-dem/2025-20261001/1_7/51_379.tif": "510fde1962b0084cada030d20ab06f82ab2f1ed685e55d0c624056b6cca119d4",
+     "niigata/r6-dem/2025-20261001/1_7/51_380.tif": "dd34f57e6355eb742b8fe8ffd227c3e4054434a11ae53737f34050d315a1b20a",
+     "niigata/r6-dem/2025-20261001/1_7/51_381.tif": "71655ff140e05528f727ed33980d3ad681dd3ad80c8b2e6de284da2283c9157b",
+     "niigata/r6-dem/2025-20261001/1_7/52_378.tif": "e5db7a72cc2c7e6e553e251cd337d8866f373987843fcd190a530fd259847ea6",
+     "niigata/r6-dem/2025-20261001/1_7/52_379.tif": "e5c5afdaba62738adb436a270dba663dcb3b00b4910fff14ce4092cc7082f5bd",
+     "niigata/r6-dem/2025-20261001/1_7/52_380.tif": "b69317e8f808f69dcbcb49eab67089c6ebe76b9c9244435eb0c64aee330924eb",
+     "niigata/r6-dem/2025-20261001/1_7/52_381.tif": "aed1d5fde4c04017a70dca44a67261418f72e41f20ce213a112dea32e53bd09c",
+     "niigata/r6-dem/2025-20261001/1_7/53_378.tif": "00106bad0950c33fc43b0fb877fb78093b3294e0a5d81f7d26b0769b28b6d745",
+     "niigata/r6-dem/2025-20261001/1_7/53_379.tif": "08002a5f421648b94f8aa994d7d23b5f747cacd70c97e357288215edc97a4bc2",
+     "niigata/r6-dem/2025-20261001/1_7/53_380.tif": "593ce2c6948644087013b90f456d6ffe5027fab2f07f9ce0fa9e860133f005b7",
+     "niigata/r6-dem/2025-20261001/1_7/53_381.tif": "bf7b0eda493eaa39eb89a019cc13264c9d3aa49909a61c09e2e728530baae94e",
+     "niigata/r6-dem/2025-20261001/1_7/54_378.tif": "b67fab24691c3d8e4b1fc30aea8fae29105c40a916b547c952458a94733f45c7",
+     "niigata/r6-dem/2025-20261001/1_7/54_379.tif": "c25b700743c49381015bcaef33ea38411b4e2a697cf8f6a772ae55852cd500d8",
+     "niigata/r6-dem/2025-20261001/1_7/54_380.tif": "b0091605a4b08debf4db832b9e16c5d0c93a39c8293a3f76ead3ceafc26e83b4",
+     "niigata/r6-dem/2025-20261001/1_7/54_381.tif": "229fc4d978c74d896ab7433013a51150e0067a2c101c11dedfd97f0e98fffb06"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Noto earthquake 2024, Niigata (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "niigata",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
  "R110": {
   "access_skipped": null,
   "area": {

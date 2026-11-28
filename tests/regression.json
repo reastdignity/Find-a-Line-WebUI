@@ -2951,6 +2951,35 @@
     "notes": "added 2026-11-28: --source auto picks nagano (JP-20); the research's place (08KC9523, 85 degrees in the file), 97.2 % of the area from the source: its holes would be filled by the 2013-14 set once nagano becomes the stack (the user's decision 4 a), and whether the 2021-22 set reaches here is not known, so this entry may move then; a second try at the record's roughest tiles (36.0916, 138.0313) found no line; the first search asked gsic-opendata 16 times (GDAL reads)",
     "seconds": 2.5
   },
+  "R107": {
+    "place": "A gully in the hills south of Mt. Kakuda (Nishikan ward of Niigata city, Chuetsu, JP-15): the Forestry Agency's DEM 0.5 m of its lidar of 2024 (the record r6, zone VIII), read in blocks of 500 m from the quarter file 08DE4 in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS VIII",
+    "args": "--lat 37.7133 --lon 138.8008 --radius 400 --min-length 20 --max-length 100",
+    "sets": [
+      "sources",
+      "jp"
+    ],
+    "expected": {
+      "anchors": 180286,
+      "open": 199,
+      "checked": 128,
+      "lines": 10,
+      "spots": 1,
+      "csv_sha256": "f790057a3834e358492063e4c1417c254c973f3aff212bd19c94f8a334f0d32b",
+      "length_km": 0.571,
+      "clearance_min": 0.04,
+      "clearance_mean": 0.457,
+      "clearance_max": 1.03,
+      "over_trees": 0,
+      "coverage": 99.01,
+      "empty_tiles": 0,
+      "source": "Niigata (Forestry Agency lidar 0.5 m, Chuetsu)",
+      "filled_km2": 0.46,
+      "filled_from": "FABDEM + Copernicus DEM",
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-11-28: --source auto picks niigata (JP-15); the second try (the first, the steepest window of a screen of Copernicus GLO-30 slopes inside the data, above Yamakoshi at 37.3911, 138.9233, found no line), the second window of that screen; 99.0 % of the area from the source, the rest beyond the record's last row of files to the north; the lines span a narrow gully cut into a slope, anchors at a median 81 degrees, none within 2 m of no data or of a file's edge; the first search asked gsic-opendata 30 times (GDAL: 28 GETs, 2 HEADs, 18.2 MB)",
+    "seconds": 2.5
+  },
   "R110": {
     "place": "The Oregon cove (Otter Crest) as --source usa_opr: no 1 m DEM within 2 km, terrain from the lidar survey's own DEM (CA_WestCoastElNinoUTM10_2016: 0.5 m UTM 10N tiles, averaged onto 1 m blocks; its unit measured in metres); the rest from the 1/3 arc-second DEM",
     "args": "--lat 44.767488 --lon -124.070346 --source usa_opr",
