@@ -954,7 +954,8 @@ test lock page" at logon, the main checkout's `.venv` pythonw and its copy of th
 failure, started at once, by PowerShell's `Register-ScheduledTask`; the desktop shortcut `Test lock.lnk` running
 `msedge --app=http://127.0.0.1:8771/`, Edge from the registry's App Paths), `uninstall`, both with `--dry-run` (an
 agent runs neither for real: the user installs it); a full pytest in parallel processes (pytest-xdist): a command
-of kind `pytest-all` gets `-n MODE_WORKERS[mode] --dist loadfile` after the word pytest when it is queued
+of kind `pytest-all` (no test chosen: `_selects`; the tests folder itself named counts as none, `_whole_suite`)
+gets `-n MODE_WORKERS[mode] --dist loadfile` after the word pytest when it is queued
 (`parallel_command`; 6 workers shared, 8 heavy and exclusive), unless it names its own `-n`/`--numprocesses`/
 `--dist`/`--tx`/`--maxprocesses` or `-p no:xdist` (`-n 0`: a serial full run), gives one of `SERIAL_ONLY` (--pdb,
 --trace, -s, --collect-only, --looponfail, --stepwise) or its Python has no xdist (`xdist_available`: a probe import;
