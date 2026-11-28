@@ -89,6 +89,14 @@ The elevation models, aerial photos and map data belong to their providers and c
 
 The global 30 m model FABDEM is free for non-commercial use only (CC BY-NC-SA 4.0).
 
+## Licence
+
+The code is under the [Apache License 2.0](LICENSE); see also [NOTICE](NOTICE).
+
+It is based on [Find-a-Line](https://github.com/ptarmagain/Find-a-Line) by Andrew Purchase (ptarmagain), who released the original into the public domain.
+
+The data a search downloads are not part of the code and keep their own licences: see *Data and credits* above.
+
 ## Learn more
 
 - [ISA calculators](https://www.slackline.app)
