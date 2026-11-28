@@ -4002,6 +4002,9 @@ blocks; the mark's files = the work folder's access files at their highest in th
   beforehand); F saved 54 s of the mask loops (96 computed). The stage 249 s against 383 s (225 s computed).
 - The base's own wide-box pass read 100 s in gate 2's evening batch against 126 to 127 s at noon, with about the same
   free memory in the pass (10 to 12 GB): not explained; both sides of each comparison are from one batch.
+- The stage's seconds as docs/command-line.md gave them (moved here on 2026-11-28): about 0.25 to 0.35 s per million
+  pixels at once (the coast of Gozo at 1 m: 31 s at once, or 38 s in a compute slot's blocks, three of its four blocks
+  computed).
 
 #### The rule's constants (the user's choices of 2026-11-26)
 The grid at once when `ACCESS_WINDOW_BYTES` (50) per pixel of the grid fit the budget; else in blocks:
