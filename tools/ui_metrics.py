@@ -19,7 +19,7 @@ used as icons or joints (ICON_CHARS) in the code (comments and regular expressio
 a title listed apart as not shown; the demo pages DEMO_FILES left out unless --with-demos), in CSS `content:` and in
 locales/en.json, and the "dense strings" (two of them or more, or a "·" joint); the texts of locales/en.json by group
 (words per text) with those over R10's limits (r10_over: by the key's kind, and R10_BY_ROLE's texts of the catalogues
-of the app and the coverage page by their role) and the .tsx files that hold English text in code without calling t(. CSS is read by a small scanner
+of the app and the coverage page by their role only) and the .tsx files that hold English text in code without calling t(. CSS is read by a small scanner
 of this file (no CSS parser is installed and none may be added for this tool): nested CSS rules are not parsed (the
 viewer has none), a `font:` whose size is var() or calc() is counted as "unresolved", colours are normalised (#FFF =
 #ffffff, the spaces of rgb()).
@@ -402,8 +402,9 @@ def text_group(key: str) -> str:
 
 
 # R10 (docs/DESIGN.md): a text's word limit by its kind (text_group), and for the texts whose key does not say their
-# kind, by their role: (catalogue, key) -> the limit. Words split on spaces. tests/test_words.py fails a text over its
-# limit; "static" counts them (r10_over).
+# kind, by their role: (catalogue, key) -> the limit; a text listed by its role is counted by that role only, never by
+# its key's kind (the user's "Count by role" of 2026-11-27, map-start: the area name's help is a "?" under a hint.* key).
+# Words split on spaces. tests/test_words.py fails a text over its limit; "static" counts them (r10_over).
 R10_LIMITS = {"help": 40, "intro": 30, "hint": 25, "error": 30}
 R10_BY_ROLE = {
     ("locales/en.json", "ui.search.draw_hint"): 25,          # a hint under the drawing tools
@@ -419,6 +420,8 @@ R10_BY_ROLE = {
     ("locales/en.json", "ui.layer.search_border_any"): 25,
     ("locales/en.json", "ui.layer.search_partner"): 25,
     ("locales/en.json", "ui.layer.search_partner_any"): 25,
+    ("locales/en.json", "hint.area_name.help"): 40,          # the area name's "?" (map-start's T7)
+    ("locales/en.json", "hint.area_name.help_touch"): 40,    # its touch twin (T8)
     ("locales/coverage/en.json", "page.lead"): 30,            # the coverage page's lead
     ("locales/coverage/pl.json", "page.lead"): 30,
 }
@@ -426,12 +429,15 @@ R10_BY_ROLE = {
 
 def r10_over(root: str = REPO) -> list:
     """The catalogue texts over R10's limits: {catalogue, key, kind (a text_group, or "role"), words, limit}, those of
-    locales/en.json by their key's kind first, then R10_BY_ROLE's (a catalogue or key that is missing is skipped)."""
+    locales/en.json by their key's kind first (but those R10_BY_ROLE lists), then R10_BY_ROLE's by their role (a
+    catalogue or key that is missing is skipped)."""
     out = []
     path = os.path.join(root, CATALOGUE)
     texts = json.loads(_read(path)) if os.path.exists(path) else {}
     for key, value in texts.items():
         kind = text_group(key)
+        if (CATALOGUE, key) in R10_BY_ROLE:
+            continue  # counted by its role below
         if kind in R10_LIMITS and _words(value) > R10_LIMITS[kind]:
             out.append({"catalogue": CATALOGUE, "key": key, "kind": kind, "words": _words(value),
                         "limit": R10_LIMITS[kind]})

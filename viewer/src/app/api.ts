@@ -181,8 +181,12 @@ export function binsOf(h: CountryHistogram, dimension: string): number[] {
 /** /api/countries/<id>/outline: the country's outline in WGS84 (a Polygon or MultiPolygon), simplified by `tolerance`. */
 export interface CountryOutline { tolerance: number; area_km2: number; geometry: GeoJSON }
 
-/** A match of the place box (/api/place, osm.places): bbox [S, W, N, E] or null for a point. */
-export interface Place { name: string; lat: number; lon: number; bbox: [number, number, number, number] | null; type: string }
+/** A match of the place box (/api/place, osm.places): bbox [S, W, N, E] or null for a point; a match of the two area
+ *  pickers ("areas": true, osm.areas) also has Nominatim's addresstype ("" when not given), OSM type and id. */
+export interface Place {
+  name: string; lat: number; lon: number; bbox: [number, number, number, number] | null; type: string;
+  addresstype?: string; osm_type?: string; osm_id?: number;
+}
 
 export interface SearchRequest {
   params: Record<string, unknown>;
@@ -238,7 +242,8 @@ export const api = {
   timeZone: (time_zone: string) => call<{country: string | null}>("POST", "/api/me/time-zone", {time_zone}),
   /** `signal` aborts the request: the server forgets its waiting task (a newer one replaces it). */
   estimate: (request: SearchRequest, signal?: AbortSignal) => call<Estimate>("POST", "/api/estimate", request, signal),
-  places: (q: string) => call<{places: Place[]}>("POST", "/api/place", {q}),
+  /** The places of a name (the place box), or with `areas` only its areas (the two pickers: osm.areas). */
+  places: (q: string, areas = false) => call<{places: Place[]}>("POST", "/api/place", areas ? {q, areas} : {q}),
   start: (request: SearchRequest) => call<{id: string}>("POST", "/api/jobs", request),
   jobs: () => call<{jobs: Job[]; seq: number; worker: boolean}>("GET", "/api/jobs"),
   jobEvents: (id: string) => call<{events: JobEvent[]}>("GET", `/api/jobs/${encodeURIComponent(id)}/events`),

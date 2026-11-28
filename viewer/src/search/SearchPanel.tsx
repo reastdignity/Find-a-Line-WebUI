@@ -6,9 +6,10 @@
 // which the page places under the panel (NewSearch's bottom bar). UsageMeters shows the user's quotas;
 // SearchIntro, "How a search works", opens from its link. Styles in search.css (s-*), under the kit's .ui root.
 
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Field as SchemaField, Usage, UsageItem } from "../app/api";
-import { parseValue, withValue } from "../app/request";
+import { api, type Field as SchemaField, type Usage, type UsageItem } from "../app/api";
+import { boxOf, parseValue, withValue } from "../app/request";
 import { errorText, label, parts as textParts, t } from "../i18n";
 import { Button, Field, Hint, Progress, Range, RangePair, Segmented, TOUCH, useMedia, type Option } from "../ui/components";
 import { Icon } from "../ui/icons";
@@ -16,9 +17,10 @@ import { IntroLink, useIntro } from "../ui/Intro";
 import { useAccessHelp } from "../access";
 import { accessSkipped, BASIC_ACCESS, differing, receiptParts, receiptShort, rigOf, rigProblem, sameRig, sizeOf, withBasicValue } from "./basic";
 import { BasicBottom, BasicTop, GoalCards, ReturnDialog, RigWindow, type RigAsk } from "./BasicPane";
+import { areaDetail, NameBox } from "./NameBox";
 import { PlaceBox } from "./PlaceBox";
 import { SearchIntro } from "./SearchIntro";
-import { fmt, KEY_FIELDS, withinLimits, type ReturnAsk, type SearchMode, type SearchState } from "./useSearch";
+import { fmt, KEY_FIELDS, withinLimits, type PickerField, type ReturnAsk, type SearchMode, type SearchState } from "./useSearch";
 import "./search.css";
 
 const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(" ");
@@ -66,12 +68,29 @@ function BufferField({s}: {s: SearchState}) {
   </Field>;
 }
 
+/** Enter in Limit to commits a valid box at once (P6 a); any other text is looked up, as the mock-up does. */
+const isBox = (text: string) => boxOf(text) !== null;
+
+/** An area picker of Where ("Named OSM area", "Limit to"): NameBox listing only areas (/api/place's "areas"), its
+ *  text committed when the field is left (useSearch), the kind first in a row's second line (P1 c), no icon (P2 a). */
+function AreaPicker({s, field, id, phone, children}:
+                    {s: SearchState; field: PickerField; id: string; phone?: boolean; children?: ComponentChildren}) {
+  return <NameBox id={id} text={field === "osm" ? s.osmText : s.withinText} setText={(text) => s.setText(field, text)}
+                  lookup={(q) => api.places(q, true).then((r) => r.places)} onPick={(m) => s.pick(field, m)}
+                  onCommit={() => s.commit(field)} commitsOnEnter={field === "within" ? isBox : undefined}
+                  placeholder={t("ui.search.osm_placeholder")} placeholderTouch={t("ui.search.osm_placeholder_touch")}
+                  listLabel={t("ui.search.area_list")} nothingText={t("ui.search.no_area")} detail={areaDetail}
+                  phone={phone} onList={(state) => s.setList(field, state)} class={field === "within" ? "s-within" : ""}>
+    {children}</NameBox>;
+}
+
 /** Where a search goes: one block, shown in Basic and in Advanced. */
 function Where({s, phone}: {s: SearchState; phone?: boolean}) {
   const radiusField = s.byName.radius;
   const id = useId("s-where");
   const touch = useMedia(TOUCH);  // a tap, not a click, on a touch screen
-  const placed = !!(s.point || s.shapes > 0 || s.file || s.osmName || s.within || s.name);  // what clear() empties
+  // what clear() empties (a picker's text too while it is typed)
+  const placed = !!(s.point || s.shapes > 0 || s.file || s.osmText || s.withinText || s.name);
   const where = useRef<HTMLDivElement>(null);
   // The button goes with what it cleared, so the focus moves within the block, never to the page: where the pointer
   // is fine to its first control (the place box); on a touch screen to the chosen "Where" mode however the button was
@@ -81,11 +100,12 @@ function Where({s, phone}: {s: SearchState; phone?: boolean}) {
     s.clear();
     where.current?.querySelector<HTMLElement>(touch ? "[role=radio][aria-checked=true]" : "input, button")?.focus();
   };
+  const withinHelp = touch ? "field.within.help_touch" : "field.within.help";  // Limit to's "?" (T9, T10)
   const areas = s.shapes > 0 && <p class="s-hint s-areas">
     {t("ui.search.areas", {count: s.areas})}
     {s.shapes !== s.areas && ` ${t("ui.search.shapes", {count: s.shapes})}`}</p>;
   return <div class="s-where" ref={where}>
-    {s.mode !== "file" && <PlaceBox place={s.place} />}
+    {s.mode !== "file" && <PlaceBox place={s.place} phone={phone} onMoved={s.placeMoved} />}
     <Segmented label={t("basic.where")} options={modes(phone)} value={s.mode} onChange={s.setMode} />
     {s.mode === "point" && <>
       <p class="s-hint s-point">{s.point ? <><Icon name="pin" />{textParts("ui.search.centre", {lat: s.point[0].toFixed(5), lon: s.point[1].toFixed(5)})}
@@ -103,21 +123,19 @@ function Where({s, phone}: {s: SearchState; phone?: boolean}) {
         <p class="s-hint">{t("ui.search.draw_hint")}</p>
         {areas}
         <BufferField s={s} />
-      </> : <Field label={t("hint.area_name.label")} htmlFor={id} hint={t("hint.area_name.help")}>
-        <input id={id} class="u-input" type="text" value={s.osmName} placeholder={t("ui.search.osm_placeholder")}
-               onInput={(e) => s.setOsmName(e.currentTarget.value)} />
+      </> : <Field label={t("hint.area_name.label")} htmlFor={id}
+                   hint={t(touch ? "hint.area_name.help_touch" : "hint.area_name.help")}>
+        <AreaPicker s={s} field="osm" id={id} phone={phone} />
       </Field>}
     </>}
     {s.mode === "cliffs" && <>
       <Segmented label={t("ui.search.along")} value={s.coastKind} onChange={s.setCoastKind}
                  options={[{value: "cliffs", label: t("ui.search.cliffs")}, {value: "coast", label: t("intro.search.coast")}]} />
       <Field label={label("within")} htmlFor={id}
-             hint={s.byName.within ? hintOf(s.byName.within) : t("field.within.help")}>
-        <div class="s-within">
-          <input id={id} class="u-input" type="text" value={s.within} placeholder={t("ui.search.within_placeholder")}
-                 onInput={(e) => s.setWithin(e.currentTarget.value)} />
-          <Button onClick={() => s.setWithin(s.place.viewBox())}>{t("ui.search.map_view")}</Button>
-        </div>
+             hint={s.byName.within ? hintOf(s.byName.within, withinHelp) : t(withinHelp)}>
+        <AreaPicker s={s} field="within" id={id} phone={phone}>
+          <Button onClick={s.takeMapView}>{t("ui.search.map_view")}</Button>
+        </AreaPicker>
       </Field>
       <BufferField s={s} />
     </>}
@@ -400,12 +418,30 @@ function SizeWord({s, phone}: {s: SearchState; phone?: boolean}) {
   </div>;
 }
 
+/** The line of the bar while an area picker holds a text not yet left (the user's T5, T12, T14 and their touch twins,
+ *  map-start): what to do with the list open, after "No area by that name", or else; or what is missing once the field
+ *  was emptied (the request's own messages). "" otherwise. */
+function heldLine(s: SearchState, touch: boolean): string {
+  const twin = (key: string) => t(touch ? `${key}_touch` : key);
+  if (s.held === "typed") {
+    return s.list === "open" ? twin("ui.search.name_listed") : s.list === "none" ? twin("ui.search.name_none")
+      : twin("ui.search.name_typed");
+  }
+  if (s.held === "emptied") return t(s.mode === "area" ? "error.need_osm_name" : "error.within_missing");
+  return "";
+}
+
 /** The bottom bar (both tabs): the size word, km², the data source and grid of the estimate, the receipt (each part
  *  opens its field in Advanced; a Where problem or a refusal replaces it), the estimate's state when it is not
  *  simply ready, "Start search". On a phone (`phone`) the compact bar: one line "<goal or Custom> · <lengths> ·
- *  <rig>" that unfolds the receipt, the source and the grid. */
+ *  <rig>" that unfolds the receipt, the source and the grid. While an area picker holds a text not yet left the
+ *  request counts as incomplete (heldLine in place of the receipt, no estimate shown: P4 a, P5 a). */
 export function EstimateBar({search: s, usage, phone}: {search: SearchState; usage?: Usage | null; phone?: boolean}) {
-  const {status, estimate, message} = s.estimate;
+  const touch = useMedia(TOUCH);
+  const held = heldLine(s, touch);
+  const status = held ? "incomplete" : s.estimate.status;
+  const estimate = held ? null : s.estimate.estimate;
+  const message = held || s.estimate.message;
   const [open, setOpen] = useState(false);
   const limit = withinLimits(usage ?? null, estimate, s.km2);
   const state = status === "ready" ? (limit && !limit.ok ? "warn" : "ok")

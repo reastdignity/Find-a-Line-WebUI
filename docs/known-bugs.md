@@ -67,6 +67,14 @@ not caused by its changes; the tests are unchanged):
   choice: the number is the test's setting; the slow source's 3 s still never fit). The quick lane's 0.5 s above
   stays: it says how promptly the app answers.
 
+## `test_the_keyboard_keeps_its_place_when_a_box_goes_off` fails on this PC more often than not
+
+`tests/test_compare_causes_page.py::test_the_keyboard_keeps_its_place_when_a_box_goes_off` fails at its assertion
+`at_off == RUN_TOO` (the focus is on the third run's box, not on the box that went off). Measured 2026-11-27, alone
+and one run after another under the test lock: `main` 6af7af8e 2 passed and 4 failed of 6, map-start's integration tree
+the same 2 and 4 (so not that task's); it also failed in both of map-start's full runs. The cause is not found. Run it
+a few times on `main` before calling a failure of it a regression.
+
 ## `test_search_panel_on_a_phone` fails under a full pytest
 
 `tests/test_web.py::test_search_panel_on_a_phone` sometimes fails in a parallel full pytest with `KeyError: 'phone'`
@@ -308,6 +316,31 @@ with its grids (tens to hundreds of MB a search) until someone removes it. `tool
 folders its children leave; the command line and the web worker do not (the worker's housekeeping removes old work
 folders later). A fix would release the grids (drop the references, close the views) before the removal, or remove
 the folder after the exception has been handled.
+
+## Near the antimeridian a point or area east of 180° is drawn off screen
+
+Seen 2026-11-27 by map-start's code review of the place map (`app/PlaceMap.ts`). A longitude a place map hands on is
+wrapped into ±180 (`startView.wrapLon`), so a request is valid, and `worldCopyJump` brings the view back to the main
+copy after a pan across 180°. Two cases stay:
+- at the zoom-6 start for Pacific/Fiji (its centre west of 180°), a click east of 180° without a drag draws the marker
+  on the main copy, about 15 600 px off screen;
+- after a far `setView` at the same zoom (e.g. "Go to a place"), a drag across 180° does not jump: Leaflet recomputes
+  the jump's world offset only on `zoomend` and when the map is ready.
+The request and the estimate are right; only the marker, its circle and the estimate's outline are drawn on the other
+copy. A fix draws them on the copy nearest the view's centre.
+- A polygon drawn across 180° with a pan between its corners (the view jumps back to the main copy between them)
+  mixes the two copies: an edge of about 360°, which `area.check_geometry` accepts (before `worldCopyJump` such
+  corners lay beyond 180° and were refused). The public site refuses the area by its size; the local app would
+  estimate a band round the globe (the delta code review's D3).
+
+## Four CLDR spellings of time zones give the account's country of a neighbour
+
+Seen 2026-11-27 by map-start's code review: `accounts._zones` maps a browser's time zone to a country through
+tzdata's links, and four spellings Chromium and Edge report link to a zone merged into another country's:
+America/Coral_Harbour (Canada) → Panama, Africa/Asmera (Eritrea) → Kenya, Pacific/Truk and Pacific/Ponape
+(Micronesia) → Papua New Guinea and the Solomon Islands. The account's country (`users.country`, the statistics of
+where users come from) is then the neighbour's. The place map's zone table has the same links mended by its own
+table (`tools/zone_places.py` `OWN_ZONE`); `accounts.py` could take that table.
 
 ## The end zone's 25 % cap is one step too long on some diagonal lines
 
