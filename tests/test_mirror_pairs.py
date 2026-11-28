@@ -187,7 +187,8 @@ def test_one_host_everywhere():
             assert target.lower() in (HOST, "127.0.0.1", "localhost"), (parts, target)
     for parts in [("deploy", "mirror", "swag", "findaline-mirror.subdomain.conf"), ("deploy", "mirror", "README.md"),
                   ("sources", "net.py"), ("sources", "readers", "tilebases.py"), ("deploy", "monitoring", "telegraf.conf"),
-                  ("docs", "data.md"), ("findaline.env.example",), ("docs", "deployment.md"), ("docs", "monitoring.md")]:
+                  ("docs", "data.md"), ("docs", "public-site.md"), ("findaline.env.example",), ("docs", "deployment.md"),
+                  ("docs", "monitoring.md")]:
         names = _hosts(_read(*parts))
         assert HOST in names and names <= {HOST, SITE}, (parts, names)
     assert HOST not in _hosts(_read("deploy", "mirror", "landing", "index.html"))

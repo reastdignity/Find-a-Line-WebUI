@@ -18,7 +18,7 @@ uv run findaline.py web
 
 The app opens in your browser at `http://127.0.0.1:8765/`, served from your computer only. Press *New search*, click the map, press *Start search*. The first start takes a few minutes while uv downloads what it needs.
 
-No terminal? Double-click `start.bat` (Windows) or `start.command` (macOS), or run `./start.sh` (Linux). They do the same.
+Prefer a double-click? `start.bat` (Windows) and `start.command` (macOS) do the same; on Linux run `./start.sh`.
 
 **From the command line**, without the browser:
 
@@ -43,7 +43,7 @@ It works anywhere on land, but how well depends on the data of the place:
 
 | Data of the place | What it finds |
 | --- | --- |
-| National airborne laser scans, 0.5 to 2 m | Lines of any length; trees and buildings are seen where the country also publishes a surface model |
+| Detailed national data, 0.5 to 2 m | Short lines too; trees and buildings are seen where the place also has a surface model |
 | National data of 2.5 to 10 m | Longer lines: at 2.5 m lines under about 15 m are not reliable, at 5 m lines under about 30 m |
 | Everywhere else: global 30 m models | Long lines only, about 100 m and more |
 
@@ -56,17 +56,20 @@ A result is a list of candidates. The search reads terrain data and nothing else
 - It does not see loose rock, small trees or new buildings.
 - Please be aware that our formula **does not** take into account the additional height required for a safe mainline failure.
 - Because our formula always takes into account the elevation of the lowest anchor, the lines may be off-level, or required to be rigged shorter than shown on the map.
+- The math behind line dynamics is very nuanced and somewhat complex. By default we use a simple formula; the sag estimator (`--model sag`) models the webbing physically.
 - Land ownership and local rules are not part of it.
 
 Check every line on the spot before you rig it.
 
 ## How it finds lines
 
-1. **Anchors.** Every pixel steeper than a limit (45° by default) can hold an anchor.
-2. **Pairs.** Every two anchors within the wanted length are a possible line.
-3. **Clearance.** A line stays when the ground under it is low enough: by the simple *maximum elevation formula*, or by the *sag estimator*, which works out how far your webbing hangs with an athlete on it at your tension.
-4. **Trees and buildings.** Where a surface model exists, a line that clears the ground but not the trees is marked, or left out.
-5. **Spots.** Lines with almost the same anchors are put together into a spot, so the map stays readable.
+| Step | What happens |
+| --- | --- |
+| 1. Anchors | Every pixel steeper than a limit (45° by default) can hold an anchor. |
+| 2. Pairs | Every two anchors within the wanted length are a possible line. |
+| 3. Clearance | A line stays when the ground under it is low enough: by the simple *maximum elevation formula*, or by the *sag estimator*, which works out how far your webbing hangs with an athlete on it at your tension. |
+| 4. Trees and buildings | Where a surface model exists, a line that clears the ground but not the trees is marked, or left out. |
+| 5. Spots | Lines with almost the same anchors are put together into a spot, so the map stays readable. |
 
 The formula, the sag estimator and each step in detail: [docs/how-it-works.md](docs/how-it-works.md).
 

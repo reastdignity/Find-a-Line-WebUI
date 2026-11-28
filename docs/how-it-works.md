@@ -41,7 +41,7 @@ The interactive map always shows the estimator in the line profile, whichever mo
 
 ## No-fall zone and A-frames
 
-Two options let the terrain come closer to the webbing, with either model: `--end-zone` near the anchors, `--anchor-lift` along the whole line. Both are off by default (0); either finds many more lines and takes longer.
+Two options let the terrain come closer to the webbing, with either model: `--end-zone` near the anchors, `--anchor-lift` along the whole line. Both are off by default on the command line (0), while the app's starting rig has a no-fall zone of 5 m; either finds many more lines and takes longer.
 
 | Option | What it does |
 | --- | --- |
@@ -56,7 +56,7 @@ The search first downloads the elevation data of the search area in tiles from t
 2. Pairs. Two anchors are a possible line when they are at the right distance (`--min-length`, `--max-length`). They may differ in elevation by at most 5 % of the line's length, and never more than 50 m (`--max-anchor-diff`, `--max-anchor-diff-m`).
 3. Clearance. Every pixel under the line is compared with the formula or the sag estimator ([below](#the-clearance-of-a-line)).
 4. Trees and buildings. The same check is repeated against the surface model ([below](#trees-and-buildings)).
-5. Spots. Lines with almost the same anchors are grouped into one spot (`--group-distance`): see [The command line](command-line.md#results).
+5. Spots. Lines with almost the same anchors are grouped into one spot (`--group-distance`): see [The command line](command-line.md#spots-how-lines-are-grouped).
 
 The list of valid lines is then converted into GPS coordinates, printed, and displayed on a map.
 

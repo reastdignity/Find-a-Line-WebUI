@@ -1,6 +1,6 @@
 """
 The coverage map's animations and images: the videos for Instagram and Facebook (MP4, 4:5 and 9:16), the
-README's GIFs and maps, the carousel, the Stories and the A3 poster.
+README's GIF and docs/data.md's maps, the carousel, the Stories and the A3 poster.
 
 Every picture is drawn by the media page (viewer/src/coverage/media/main.ts, built by
 `node build.mjs --media` into a temporary folder) in headless Chromium: `window.FAL_MEDIA.setup(...)` picks a
@@ -24,7 +24,7 @@ frame rate, size, number of frames, audio), a failure is an error.
 
 `--out` defaults to <data folder>/work/coverage-media/ (`--data-dir`, FINDALINE_DATA, else the repository).
 `all` writes the 96 videos (4 stories x 3 lengths x 2 formats x 2 themes x 2 languages), the GIFs and every
-image, skipping the files that exist unless `--force`. `readme` writes the README's English GIFs and maps into
+image, skipping the files that exist unless `--force`. `readme` writes the English GIFs (the README's) and maps (docs/data.md's) into
 docs/images/. The poster is a PNG of 300 dpi and a PDF of one A3 page made by img2pdf, which holds the PNG's
 compressed data as they are, so nothing is lost.
 """

@@ -90,7 +90,7 @@ Every finished tile is saved in the run's folder, so the same command run again 
 | `--end-zone` / `--anchor-lift` | 0 / 0 | No-fall zone at both ends: within this many metres of each anchor (at most a quarter of the line's length) the terrain need only stay below the loaded webbing, not the fall zone or leash fall below it, 0 to 20 m / height of an A-frame at both anchors, the webbing that much above each anchor, 0 to 3 m; 0: off. Either finds many more lines and takes longer |
 | `--same-line-square` | 0 | The square rule: of all valid lines between the same two anchor squares only one is kept (the one that needs the least rigging: no no-fall zone and no A-frames, then no A-frames; then the highest mean height above the terrain), and it knows how many found lines it stands for. The squares' side in metres, on data coarser than 1 m in pixels (5: 5 m squares at 1 m, 10 m at 2 m); 2 to 20, 0: off, every line is kept. See [One line per pair of anchor squares](#one-line-per-pair-of-anchor-squares) |
 | `--data-dir` | `FINDALINE_DATA`, else the folder of the script | Folder holding `cache/` (downloaded data), `runs/` (saved runs) and `work/` (working grids of a search, deleted when it ends) |
-| `--update` | | `stale` or `all`: check the cached data of the search area before the search (see *Keeping the cache up to date* in [Data sources](data.md#data-sources)) |
+| `--update` | | `stale` or `all`: check the cached data of the search area before the search (see [Keeping the cache up to date](data.md#keeping-the-cache-up-to-date)) |
 | `--group-distance` | 20 (2 × resolution if more) | Group similar lines: both anchors within this many metres |
 | `--group-by` | `clearance` | Line shown for each group: `clearance` (largest), `longest` or `height` (highest above the terrain) |
 | `--all-lines` | | List every line instead of one line per group |
@@ -153,7 +153,7 @@ The store holds every line, and so do the CSV and GeoJSON exports. In an area, a
 
 When the app already runs on its port (8765, `--port`) and holds the run, `view` opens it there in the browser. When nothing runs there, `view` starts the app as `findaline.py web` does; it keeps running until you close its window or press Ctrl+C. An app of another data folder on the port is left alone, with a message.
 
-An old run is one saved by an older version of Find-a-Line, without a store of the current format: it does not open. `remove-old` leaves a run whole and names it when another program holds one of its files open; run the command again later. A run whose store cannot be read at that moment is never taken for an old one.
+An old run is one saved by an older version of Find-a-Line: its folder has no store of today's format, or a store without the columns the result page reads. `remove-old` leaves a run whole and names it when another program holds one of its files open; run the command again later. A run whose store cannot be read at that moment is never taken for an old one.
 
 To keep the favourite lines of an old run, save them first with *Export for the trip* on the *Favourites* page. A run's lines can be saved with `findaline.py export` before.
 

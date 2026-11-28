@@ -20,10 +20,10 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
 
 ## Must stay in sync
 
-- `params.py` help texts and docs/command-line.md's options table describe the same options. The web form is generated from
+- `params.py` help texts and command-line.md's options table describe the same options. The web form is generated from
   `SearchParams` too (`web.schema`): a new field that takes a file path or a secret must be `cli_only`, or the web
   would accept it. `web_only` fields (`geometry`, a drawn area checked by `area.check_geometry`) are set by the
-  server, left out of the form, argparse and the docs.
+  server, left out of the form, argparse and docs.
 - Tiled areas (`search.search_lines`): a line belongs to the tile whose core holds its first anchor (smaller x, then
   y); the overlap is `--max-length` + `search._margin` (max of `--prominence-span` and `--drop-radius`, what
   `terrain.py` looks at around an anchor) + 2 pixels so slopes at the edge and the anchor values match one grid; every
@@ -65,7 +65,7 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   tile's copies are read through mappings of their own, `_tile_data`, so steps 2-4 of a tile stay at the tile's own
   grids); a change of what the strips hold (`filling.STRIP_PX`) or of the full-grid arrays of step 1 is measured again
   with `tools/perf_profile.py`; it sizes the tiles (`tile_core_size` with `TILE_MEMORY_SHARE` and `TILE_PX_MAX`), the
-  quick lane's reserve of `slot_memory` and the refusals of lines, and the docs' `GRID_MPX_MAX` row and
+  quick lane's reserve of `slot_memory` and the refusals of lines, and public-site.md's `GRID_MPX_MAX` row and
   `settings.Limits.grid_mpx_max`'s description name its value.
 - The memory of the lines (`search.LINE_BYTES`) is the largest per-line peak of a search's process tree with a margin,
   counted as the processes' unique sets summed (`tools/perf_slot_memory.py`'s `peak_tree_uss_mb`; until store wave 4

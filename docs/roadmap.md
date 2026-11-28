@@ -2348,6 +2348,9 @@ A user who knows the band of a valley's walls, or wants the upper part of a mass
 - The Bełchatów and Szczerców pits (200–250 m deep, walls of benches, about 20° overall) gave lines of 1.1 km at most, all near the bottom: the rims have no pixels of 45° or more, and with 5.5 kN and 70 g/m the sag is about 45 m at 1 km, 114 m at 2 km, 207 m at 3 km and 475 m at 5 km, deeper than the pits for lines from rim to rim. With 10 kN and 45° lines of up to 1.9 km appear across the Bełchatów pit.
 - Considered, not chosen for now: anchors on edges (the terrain drops by X m within Y m) instead of the slope of one pixel, so that the rim of a terraced wall is an anchor. *Measure* in the map (two points, the profile from the run's data, anchors above the ground) was built instead, to see why a line expected there is missing.
 
+## Property maps as an overlay (idea, from the original README)
+The original README's wish, kept here when the README became a landing page (2026-11-28): "It would be nice to overlay with property maps." Not looked at.
+
 ## Shaded terrain with edges in the 2D map (idea, 2026-11-02)
 The 3D view of a line gets a map mode "Edges" (shaded terrain on light paper with its silhouettes, creases and the
 mesh's feature edges, docs/3d-view-contract.md); the user decided that the 2D map stays as it is for now and wants

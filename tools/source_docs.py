@@ -62,17 +62,33 @@ def cell(text: str) -> str:
     """Plain text as one Markdown table cell that shows it as it is: `|` and Markdown's marks escaped, an
     underscore only at a word's edge (inside a word or a URL it marks nothing, and a backslash would break
     the URL's link), an entity-like `&` written as `&amp;`, line breaks as <br>."""
-    text = re.sub(r"([\\`*\[\]<>|])", r"\\\1", text)
-    text = re.sub(r"(?<!\w)_|_(?!\w)", r"\\_", text)
-    text = re.sub(r"&(?=#?\w+;)", "&amp;", text)
-    return re.sub(r"\r\n|\r|\n", "<br>", text)
+    def marks(part: str) -> str:
+        part = re.sub(r"([\\`*\[\]<>|])", r"\\\1", part)
+        part = re.sub(r"(?<!\w)_|_(?!\w)", r"\\_", part)
+        return re.sub(r"&(?=#?\w+;)", "&amp;", part)
+
+    # An address is written as an autolink, <https://...>: a bare one is linked up to the next space, so through a
+    # full-width bracket and the words after it (the Japanese credits: "（https://...）、CC BY 4.0"). Punctuation
+    # after it stays outside; an address holding a character an autolink or a cell cannot hold stays plain text
+    parts, at = [], 0
+    for found in re.finditer(r"https?://[!-~]+", text):
+        url = found.group().rstrip(".,;:!?'\"")
+        while url.endswith((")", "]", "}")) and url.count(url[-1]) > url.count({")": "(", "]": "[", "}": "{"}[url[-1]]):
+            url = url[:-1].rstrip(".,;:!?'\"")
+        if re.search(r"[\\`<>|]", url):
+            continue
+        parts += [marks(text[at:found.start()]), f"<{url}>"]
+        at = found.start() + len(url)
+    parts.append(marks(text[at:]))
+    return re.sub(r"\r\n|\r|\n", "<br>", "".join(parts))
 
 
 def credits():
     """Every credit of the catalogue, word for word once, in the catalogue's order, with the ids of the sources
-    that carry it: each source's credits and its layers' own (as the about page of web.py reads them; that
-    reading is inline there, and importing web would bring the web app), then the water body mask's, which the
-    water filling records and no source carries (none of them)."""
+    that carry it: each source's credits and its layers' own, then the water body mask's, which the water
+    filling records and no source carries (none of them). The about page of web.py reads the same credits (inline
+    there; importing web would bring the web app) but lists one per dataset name (Credit.data), this table one per
+    whole credit: the same list while no two credits share a name, which the test holds."""
     users = {}
     for sid, source in src.SOURCES.items():
         layers = tuple(layer.credit for layer in (source.nmt, source.nmpt)
@@ -116,7 +132,8 @@ FILES = tuple(dict.fromkeys(name for name, *_ in PARTS))
 def _between(name: str, text: str, markers, content: str, block: bool) -> str:
     start, end = markers
     pattern = re.compile(re.escape(start) + r".*?" + re.escape(end), re.S)
-    if len(pattern.findall(text)) != 1:
+    # each marker once: a start marker pasted twice would have everything from the first one replaced
+    if text.count(start) != 1 or text.count(end) != 1 or len(pattern.findall(text)) != 1:
         raise SystemExit(f"{name} must hold {start} ... {end} once")
     inner = f"\n{content}\n" if block else content
     return pattern.sub(lambda _: start + inner + end, text)
@@ -137,8 +154,12 @@ def main(argv=None) -> int:
     stale = 0
     for name in FILES:
         path = os.path.join(HERE, *name.split("/"))
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
+        # the file's own line endings are kept (CRLF in a Windows checkout, LF in the repository): read and
+        # written as they are, never by the system's default
+        with open(path, encoding="utf-8", newline="") as f:
+            raw = f.read()
+        eol = "\r\n" if "\r\n" in raw else "\n"
+        text = raw.replace("\r\n", "\n")
         new = render(name, text)
         if new == text:
             continue
@@ -146,8 +167,8 @@ def main(argv=None) -> int:
             print(f"{name} is out of date: run `uv run tools/source_docs.py`")
             stale = 1
         else:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(new)
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(new.replace("\n", eol))
             print(f"{name} rewritten")
     return stale
 

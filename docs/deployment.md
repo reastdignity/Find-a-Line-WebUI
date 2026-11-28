@@ -1185,7 +1185,7 @@ and indexes in all, final and verified, 2026-11-16). The worker takes a dataset 
 holds it: the folder of `FINDALINE_MIRROR` (compose.yaml sets `/mirror`, the folder that
 `FINDALINE_MIRROR_DIR` in `.env` mounts read-only, section 10), then the project's data server
 (section 17), which serves a dataset once it is published there (`tools/mirror_publish.py`, only a
-dataset with its approved row in `PUBLISHABLE`: all six have one). A local
+dataset with its approved row in `PUBLISHABLE`: all seven have one). A local
 copy keeps the mirror's layout; copy the folders you want next to `slovakia/` and make them
 readable as in section 10.
 

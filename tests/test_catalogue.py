@@ -3894,13 +3894,21 @@ def test_docs_list_every_source():
     start, end = source_docs.CREDITS
     block = texts["docs/data.md"].split(start, 1)[1].split(end, 1)[0]
     assert src.YEAR not in block
-    # no HTML tag but the line breaks: "<year of the run>" unescaped would vanish from the page
-    assert not re.search(r"(?<!\\)<(?!br>)|(?<!\\)(?<!<br)>", block)
+    # no HTML tag but the line breaks and the addresses' autolinks: "<year of the run>" unescaped would vanish
+    # from the page
+    autolink = r"(?<!\\)<(https?://[^<>\s]+)>"
+    assert not re.search(r"(?<!\\)<(?!br>)|(?<!\\)(?<!<br)>", re.sub(autolink, "", block))
     rows = [re.split(r"(?<!\\)\|", line.strip())[1:-1] for line in block.strip().splitlines()[2:]]
 
     def plain(text):
-        text = re.sub(r"\\(.)", r"\1", text.strip().replace("<br>", "\n"))
-        return text.replace("&amp;", "&")
+        # an autolink shows its address; the address itself holds nothing escaped
+        pieces = re.split(autolink, text.strip().replace("<br>", "\n"))
+        pieces[::2] = [re.sub(r"\\(.)", r"\1", piece).replace("&amp;", "&") for piece in pieces[::2]]
+        return "".join(pieces)
+    # every address of a credit is an autolink that ends where the address ends (a bare one runs on through a
+    # full-width bracket on GitHub), and none is left bare
+    assert not re.search(r"(?<![<(])https?://", block)
+    assert all(re.fullmatch(r"[!-~]+", url) for url in re.findall(autolink, block))
     expected = {}
     for sid, source in src.SOURCES.items():
         layers = tuple(layer.credit for layer in (source.nmt, source.nmpt) if layer is not None and layer.credit)
@@ -3910,6 +3918,9 @@ def test_docs_list_every_source():
                 expected[credit].append(sid)
     expected.setdefault(src.WATER_MASK_CREDIT, [])
     assert len(rows) == len(expected)
+    # the about page (web.about_page) lists one credit per dataset name, this table one per whole credit: the
+    # same list while no two credits share a name
+    assert len({credit.data for credit in expected}) == len(expected)
     named = set()
     for cells, (credit, sids) in zip(rows, expected.items()):
         ids, _, data, notice, licence = cells

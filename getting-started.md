@@ -6,8 +6,10 @@ You know the feeling: a valley, two rock faces, and the question whether a line 
 
 There are two ways to use it:
 
-- **On the website.** Nothing to install. The site may limit how large a search can be and how many you run in a day.
-- **On your own computer.** About 15 minutes to set up, once. No limits after that.
+| Where | What it takes |
+| --- | --- |
+| On the website | Nothing to install. The site may limit how large a search can be and how many you run in a day. |
+| On your own computer | About 15 minutes to set up, once. No limits after that. |
 
 We start with the website. If you like what you see, set it up on your own computer later: it looks and works the same there.
 
@@ -42,14 +44,14 @@ One thing to check before you start: the bar at the bottom names the data the se
 
 That is the picture at the top of this page.
 
-The tags B1, B2 and so on are *spots*. Many found lines are almost the same, with anchors a few metres apart, so they are put together into one spot. The list on the left holds the same spots. Pink lines are clear of the ground; orange lines are clear of the ground, but not of trees or buildings.
+The tags B1, B2 and so on are *spots*. Many found lines are almost the same, with anchors a few metres apart, so they are put together into one spot. The list on the left holds the same spots. Pink lines are clear of the ground, and of trees and buildings where the place has data on them; orange lines are clear of the ground, but not of trees or buildings.
 
-Click a line, or its row in the list. On the right you get its length, mean height, clearance and both anchors. At the bottom is its profile, the line seen from the side: the ground, the webbing, and how far it sags with an athlete on it.
+Click a line, or its row in the list. On the right you get its length, mean height, clearance (the air left under the webbing where it comes closest to the ground) and both anchors. At the bottom is its profile, the line seen from the side: the ground, the webbing, and how far it sags with an athlete on it.
 
 A few things worth trying:
 
 - *3D view* shows the line in the terrain.
-- The layers button in the map's top-right corner switches to *Orthophoto*: aerial photos you can zoom into, to check the rock and the trees.
+- The layers button in the map's top-right corner switches the background to aerial photos, where the place has them. Zoom in to check the rock and the trees.
 - Too many lines? The chips *Length*, *Clearance* and *Height* hide the ones you do not want. They never start a new search.
 - The star keeps a line in your *Favourites*.
 - On a phone the list is a sheet at the bottom of the map: slide it up.
@@ -87,7 +89,7 @@ Pick one of the two.
 **A ZIP file**, if you just want to try it:
 
 1. Open [the project's page on GitHub](https://github.com/reastdignity/Find-a-Line-WebUI), press the green **Code** button, then **Download ZIP**.
-2. Unpack it somewhere you will find it again. On Windows: right-click the file and choose *Extract All*. Looking into the ZIP is not enough, it has to be unpacked.
+2. Unpack it somewhere you will find it again. On Windows: right-click the file and choose *Extract All*. Looking into the ZIP is not enough, it has to be unpacked. The files may sit one folder deeper than you expect: open folders until you see `start.bat`.
 
 **Git**, if you want to get new versions with one command later:
 
@@ -104,9 +106,11 @@ Pick one of the two.
 
 Open the folder and:
 
-- **Windows:** double-click `start.bat`. If Windows asks whether to run it, say yes.
-- **macOS:** double-click `start.command`. The first time, right-click it and choose *Open* instead.
-- **Linux:** open a terminal in the folder and run `./start.sh`.
+| System | How to start |
+| --- | --- |
+| Windows | Double-click `start.bat`. If Windows warns about a file from the internet, let it run: *Run*, or *More info* and then *Run anyway*. |
+| macOS | Double-click `start.command`. The first time, right-click it and choose *Open* instead. |
+| Linux | Open a terminal in the folder and run `./start.sh`. |
 
 The first start takes a few minutes, with a lot of text scrolling by: uv is downloading Python and the libraries. Then your browser opens Find-a-Line on *Home*, with no sign-in. From here on it is step 2 above.
 
@@ -120,8 +124,10 @@ Next time just start it the same way.
 
 For a new version, close Find-a-Line first. Then:
 
-- **With Git:** open a terminal, then `cd Find-a-Line-WebUI` and `git pull`.
-- **With a ZIP:** download and unpack the new ZIP. Move the folders `cache`, `runs` and `work` and every file whose name starts with `jobs.sqlite` from the old folder into the new one. They hold your data, your searches and your favourites.
+| You got it with | Do this |
+| --- | --- |
+| Git | Open a terminal, then `cd Find-a-Line-WebUI` and `git pull`. |
+| A ZIP | Download and unpack the new ZIP. Move the folders `cache`, `runs` and `work` (and `countries`, if there is one) and every file whose name starts with `jobs.sqlite` from the old folder into the new one. They hold your data, your searches and your favourites. |
 
 ## If something goes wrong
 
@@ -129,6 +135,7 @@ For a new version, close Find-a-Line first. Then:
 | --- | --- |
 | "uv is not recognised" or "command not found" | Close every terminal window and start again. Still the same? Run the install line once more. |
 | macOS will not open `start.command` | Open the Terminal, type `cd ` (with the space), drag the Find-a-Line folder into the window and press Enter. Then run `sh start.command`. |
+| Linux says "Permission denied" for `./start.sh` | Run `sh start.sh` instead. |
 | The search takes forever | Cancel it from the ⋯ menu on its card and start a smaller one. A shorter radius does the most. |
 | No lines found | Try a larger radius. If the bar said 30 m grid, choose *Long and exposed*: short lines cannot be found there. |
 | A download failed | The data servers are busy now and then. Choose *Edit & run again* in the card's ⋯ menu; what was already downloaded is kept. |

@@ -1,6 +1,6 @@
 # Using the app
 
-Find-a-Line is one app in two places: on your own computer, and on a public site such as [findaline.lukawski.org](https://findaline.lukawski.org). It looks and works the same in both.
+Find-a-Line is one app in two places: on your own computer, and on a public site such as [findaline.lukawski.org](https://findaline.lukawski.org). It is the same app in both; this page says where they differ.
 
 The app explains itself as you go: every setting has a "?", and *How a search works* and the map's "i" explain the rest. This page holds what the app does not say. For a first search, step by step, see [Getting started](../getting-started.md).
 
@@ -25,13 +25,21 @@ You sign in with one of the accounts the site offers (GitHub, Google or Microsof
 
 Without an account, and while an account waits, you get a read-only page with the example runs and the sign-in buttons. An example's map is open to everyone.
 
+Three pages are linked from the sign-in page and from the app:
+
+| Page | What it holds |
+| --- | --- |
+| *Privacy* | What the site stores, why and for how long |
+| *About and data licences* | The credits and licences of every data source and of OpenStreetMap |
+| *Data coverage* | Where the data is detailed. It is open to everyone, in the local app too. |
+
 After every sign-in the site shows a notice once: it is an early beta, a break of the main (a fall onto the backup) is not part of the clearance, and how to report problems.
 
 A site may limit how large a search can be and how many you run in a day. *How a search works* shows your limits; what an operator can set is in [Running a public site](public-site.md#limits-of-the-web-app).
 
 ## Home
 
-Home lists your searches as cards, and your favourite lines beside them. One search computes at a time; the next one already downloads its data meanwhile.
+Home lists your searches as cards, and your favourite lines beside them. One search computes at a time, and the next one already downloads its data meanwhile; a public site may compute several at once (`COMPUTE_SLOTS` in [Running a public site](public-site.md#limits-of-the-web-app)).
 
 Three items of a card's ⋯ menu do more than their name says:
 
@@ -48,11 +56,11 @@ A new search opens on *Basic*: a goal, a place and a rig. *Advanced* has every o
 | Part | Good to know |
 | --- | --- |
 | The goal *Sea cliffs* | Switches *Where* to the coast, with a band of 100 m, until another goal brings your place back |
-| *Where* | A point, a drawn or named area, the cliffs or coast of an area, or a GeoJSON, KML or GPX file |
-| Rigs | You can keep up to 10. On the public site a rig's no-fall zone and A-frames stay within the site's limits. |
+| *Where* | A point (the centre of a circle whose radius starts at 500 m), a drawn or named area, the cliffs or coast of an area, or a GeoJSON, KML or GPX file |
+| Rigs | You can keep up to 10 and choose the one in use, which the browser remembers. On the public site a rig's no-fall zone and A-frames stay within the site's limits. |
 | The size word in the bar | Apart from the rigging, it goes up for lines that span 900 m or more, or else for an area above 3.2 km² |
 
-A Basic search is an ordinary search with every value written out, so it keeps its meaning if a default changes later. The values are the goal's, the sag model, the rig's seven values, the access mark and the square rule of 5 m (`--same-line-square 5`).
+A Basic search is an ordinary search with every value written out, so it keeps its meaning if a default changes later. The values are the goal's, the sag model, the rig's seven values, the access mark and the square rule of 5 (`--same-line-square 5`).
 
 ## The result
 
@@ -71,10 +79,13 @@ On a phone the result is the map with a sheet that slides up in three steps. A p
 | What you see | Good to know |
 | --- | --- |
 | A spot's line | The spot's best line by mean height above the terrain, among those that pass the filters. That need not be the line the CSV export and the terminal give for the spot. |
+| The level *Area* | Coloured squares; a press on a square zooms to it |
+| The level *Spots* | Each spot's shown line, the best ones bold and numbered B1, B2 … |
+| The level *Lines* | The best spots' other lines too |
 | The numbers B1, B2 … | A number too close to a better one is left out on the map; its row in the list keeps it |
 | A right click on the map (on a phone: press and hold) | Opens *Lines from here*, the lines that end at that point |
-| *notices*, in the credits at the bottom | Opens the run's `ATTRIBUTION.txt` |
-| A clearance marked in the list | Less than 1 m, with the run's A-frames up, rounded down to 0.1 m. Nothing is hidden by the mark. |
+| *Notices*, in the credits at the bottom | Opens the run's `ATTRIBUTION.txt` |
+| The marks in the list | A line with less than 1 m of clearance (with the run's A-frames up) is marked, rounded down to 0.1 m, and a line over trees or buildings says so in words; nothing is hidden by these marks. |
 | "Sector 1, south-east" | A part of the search area, named by its direction |
 | The list's sort | The browser remembers it, and its direction |
 | *Stands for*, in a line's details | In a run made with the square rule: how many found lines this one stands for. See [The command line](command-line.md#one-line-per-pair-of-anchor-squares). |
@@ -83,7 +94,7 @@ On a phone the result is the map with a sheet that slides up in three steps. A p
 
 A spot's other lines can be shown in place of its shown line: step through them with ‹ › in the details, or click one of the thin lines of the selected spot on the map. The spots themselves stay the same.
 
-*Copy link* gives the address of the line, `map.html#line=<lat1>,<lon1>,<lat2>,<lon2>`, with the anchors as in the CSV export; the page's address follows the selection too. A line that is not in the run is measured as with *Measure*.
+*Copy link* gives the address of the line, `map.html#line=<lat1>,<lon1>,<lat2>,<lon2>`, with the anchors as in the CSV export; the page's address follows the selection too. If only *Top level only* hides the line, the chip is turned off. A line that is not in the run is measured as with *Measure*.
 
 The profile shows the terrain (NMT), the trees and buildings (NMPT) and the safety limit used by the search, with the point of smallest clearance marked. Change the rigging values in its panel to see the effect at once.
 
@@ -91,7 +102,7 @@ In the result of an area search, and of a very large circle, only each spot's sh
 
 ### Filters
 
-Filters hide lines; they never start a new search. The browser remembers them for every map, except *Top level only*, which is on at every start. The spots are made when the run is saved, so the result has no grouping to set.
+Filters hide lines; they never start a new search. The browser remembers them for every map, except *Top level only*, which is on at every start; *Clear all* clears all but *Top level only*. The spots are made when the run is saved, so the result has no grouping to set.
 
 | Filter | Good to know |
 | --- | --- |
@@ -105,7 +116,7 @@ What the values mean is in [The command line](command-line.md#results), which de
 
 Every Basic search marks whether you can walk to each anchor. In *Advanced* it is the ticked field *Mark anchors you can walk to*, under *More settings*, *Anchors*.
 
-The mark is read from the terrain alone. The map cannot see paths, fences, private land or trees, nor tell rock from grass: *easy access* means the ground allows a walk. No line is filtered out by it. The exact rules are in [The command line](command-line.md#access-to-the-anchors).
+The mark is read from the terrain alone. The map cannot see paths, fences, private land or trees, nor tell rock from grass: *easy access* means the ground allows a walk. No line is filtered out. The exact rules are in [The command line](command-line.md#access-to-the-anchors).
 
 ### Measure and Compare
 
@@ -142,7 +153,7 @@ The app keeps your favourite lines, not the browser. A spot with a favourite sho
 
 The site computes these within the link's own limits, shared by all visitors of the link: the rows `LINK_PROFILE_RATE`, `LINK_PATCH_RATE` and `LINK_REACH_RATE` in [Running a public site](public-site.md#limits-of-the-web-app).
 
-A new link replaces the old one, which stops working, and *Stop sharing* revokes it. The site stores only a hash of the link, so a link is shown once.
+A new link replaces it (the old one stops working) and *Stop sharing* revokes it. The site stores only a hash of the link, so a link is shown once.
 
 ### Reporting a problem
 
@@ -160,12 +171,12 @@ It is a visual preview: the imagery may be off by metres; check every line on th
 | --- | --- |
 | The terrain | A patch of at least 1.5 km around the line (the line's length plus 500 m), from the same elevation data and resolution the search used |
 | The webbing | Sags under an athlete as the sag estimator computes it |
-| Data per view | About 1 to 1.5 MB at 1 m data on a desktop, a quarter of that on a phone; computed for the view and not stored |
+| Data per view | About 1 to 1.5 MB at 1 m data on a desktop, a quarter of that on a phone; computed for the view and not stored. The trees and buildings (up to about 0.2 MB) come the same way, only when the view asks for them. |
 | *Orthophoto* | The run's orthophoto: from the cache, and the tiles not cached from the service |
 | *Satellite (Esri)* | Esri World Imagery, where a key is set ([below](#satellite-imagery-in-the-local-app)) |
 | *Edges* | The shaded terrain on light paper, with its ridges, cliff edges and outlines as lines: a drawing of the relief |
 | The terrain around the patch | A coarse ring of a few kilometres, where the site's operator has switched it on |
-| Dragging an anchor | On a desktop, in the *Orbit* view only. Nothing is saved. A phone gets a simplified view without it. |
+| Dragging an anchor | On a desktop, in the *Orbit* view only. Nothing is saved. A phone gets a simplified view without it, with half the samples in each direction. |
 | *Athlete's eyes* | 60° wide: about what the eye takes in when judging distances on the spot. Zooms like binoculars, from about 110° wide to 8 times. |
 | *Behind the athlete* | A few metres behind and above the person; zooms from 1.5 to 30 m behind |
 | *Phone motion* | Turns the view as you turn the phone. iOS asks for permission; the readings stay in the browser. |
@@ -173,7 +184,7 @@ It is a visual preview: the imagery may be off by metres; check every line on th
 
 ## Satellite imagery in the local app
 
-The maps and the 3D view offer Esri World Imagery only with an API key of [ArcGIS Location Platform](https://location.arcgis.com). The public site has its operator's key. The local app has none of its own, so it shows the layer only with yours. Without a key nothing else changes.
+The maps and the 3D view offer Esri World Imagery only with an API key of [ArcGIS Location Platform](https://location.arcgis.com): its terms do not cover keyless use. The public site has its operator's key. The local app has none of its own, so it shows the layer only with yours. Without the key nothing changes: the orthophoto of the source and the other background maps.
 
 1. Make an account at ArcGIS Location Platform. Leave pay-as-you-go off: the free tiles of a month are then a hard limit, so the layer stops until the next month and nothing is billed.
 2. Make an API key credential with the *Basemaps* privilege only.

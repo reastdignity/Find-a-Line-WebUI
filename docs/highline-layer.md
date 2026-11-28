@@ -25,7 +25,7 @@ Lines are counted in fixed tiles and length bands, each band on its own grid. Al
 
 ## The countries
 
-Only Slovakia (`slovakia`) is defined, from the source `slovakia`. Its count uses the surface model, which marks the lines over trees or buildings. It counts with a no-fall zone of 5 m and A-frames of 2 m, so the layer holds the lines a search with smaller ones would find, too.
+Only Slovakia (`slovakia`) is defined, from the source `slovakia`. Countries in one data folder share the map without overlapping, and `run` warns of any overlap left. A cell on a border is drawn, and its density counted, over its part inside the country. Its count uses the surface model, which marks the lines over trees or buildings. It counts with a no-fall zone of 5 m and A-frames of 2 m, so the layer holds the lines a search with smaller ones would find, too.
 
 ## Count a country
 

@@ -18,10 +18,10 @@ HTTPS with a certificate made for the run: WebKit, unlike Chromium, sends no Sec
                              [--data-dir <scratch>] [--timings <file>.json] [--strict]
     uv run tools/ui_shots.py --list [--only ...] [--data-dir <scratch>]
 
-`--readme --run <folder>` takes the README's pictures of its worked example (README_SHOTS: the Żabi Koń run of
+`--readme --run <folder>` takes the pictures of the docs' worked example (README_SHOTS: the Żabi Koń run of
 docs/examples.md, its line by `--line`, default the run's first: the result view, the line selected with its
 profile, the orthophoto, the 3D view) on the desktop in the light theme and writes them into docs/images/ under the
-names docs/examples.md shows (`--out`, if given, keeps the screenshots as taken). The run is made as the README says, in a
+names docs/examples.md shows (`--out`, if given, keeps the screenshots as taken). The run is made as that page says, in a
 data folder whose cache holds the place (the 3D view and the orthophoto ask geoportal.gov.pl from the browser).
 
 `--run <folder>` shows a saved run instead of the clip's (copied into the data folder's runs/ unless it is there;
