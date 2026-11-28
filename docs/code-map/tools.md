@@ -9,7 +9,8 @@ pitfalls are in `.claude/rules/` (the rule of the area a tool belongs to).
 Run by hand: the data checks of a new source (docs/regression-tests.md) as one command: shift search against FABDEM /
 Copernicus / a file, valid share at 1 and 5 m, cached tiles against their source files, alignment with `grid_origin`,
 whole-metre heights, tiles without data (a ZIP member read again by Range through `net` and opened by GDAL, never
-`/vsizip//vsicurl/`); on a grid of `search.plan_search(with_margin=False)`; PASS/WARN/FAIL, `--json`;
+`/vsizip//vsicurl/`); on a grid of `search.plan_search(with_margin=False)`; PASS/WARN/FAIL, `--json`; an OPR layer's
+files (`Windows(opr=)`) read by the method each file's header takes and times its survey's factor;
 `tests/test_check_source.py`
 
 Batch 5 (wave 2): it also reads an INEGI sheet's whole ZIP (`_read_grid`: zipfile, the GRID cut as the layer cuts
@@ -96,7 +97,17 @@ CRS, `origin`, inputs, masks and overlap rule) and two dicts of before that `dat
 DROTe's MDT 2 m, one ZIP of one BigTIFF; `aosta`, Valle d'Aosta's DTM 2005/2008 2 m, one Deflate64 ZIP of an ASCII
 grid with decimal commas: their index keys and published cards `MADEIRA_CARD`/`AOSTA_CARD` stay; a fixed card covers
 one product). Madeira's 5 m ZIP gives three datasets: `porto-santo` (EPSG:3061, the sea 0), `desertas` (EPSG:5016
-over the file's EPSG:3061 label) and `selvagens`, both with a floor of -1 m. Inputs: `Url` (one GET at a time under a
+over the file's EPSG:3061 label) and `selvagens`, both with a floor of -1 m. `wallonia` (`_wallonia`): SPW's five
+province ZIPs per model (fetch-list groups MNT, MNS) cut at their own 0.5 m (the user's decision of 2026-11-26),
+overlap "agree" (the provinces' rasters are full-width strips, read through a tiled copy in `--work`; -9999 outside
+the province; edges on whole half-metres, origin (0, 0); their shared pixels identical, measured with
+`tools/raster_overlap.py` before the cut; no floor: every value below 0 m lies in a quarry, 2026-11-27); the card's
+heading the approved row's title, `Dataset.heading`. `Product.average` (no product
+today: Wallonia's until 2026-11-26) cuts at a whole multiple of the inputs' pixel (`input_res`: footprints, masks and
+the overlap rule on the inputs' pixels, then `_block_means`); the factor in the index, the journal rule and the card
+only when it is not 1; verify also compares up to `EDGE_BLOCKS` blocks of each of `EDGE_KINDS` per sampled tile
+(partly valid, on a seam, joined from two rasters that touch), found from the inputs by `_edge_blocks`, those
+compared counted in verify.json (found but none compared: a fault). Inputs: `Url` (one GET at a time under a
 lock in `--work`, through the app's headers, rate and counting; a resume by `Range: bytes=N-` only below
 `resume_below`; a 200 to a Range rewrites from the start; never past the known size, `SizeChanged`), `Placed` (one file
 matching a glob in `--inputs`, either case), `Fetched` (a folder tools/cdd_fetch.py fills: manifest.jsonl's rows of a
@@ -154,9 +165,24 @@ space; the listed files copied into `staging/`, the card, the staged copy verifi
 `trash/`, `datasets.json` through a hidden name), `unpublish` (a takedown), `clean` (trash older than `KEEP_DAYS`),
 `stats` (the server's log: requests and bytes per day and dataset, refusals per limit, client versions by
 `client_version`; never an address). `PUBLISHABLE`: one approved row per dataset (Slovakia,
-Madeira, Valle d'Aosta, Porto Santo, the Desertas, the Selvagens; the attribution from the catalogue), `cards()` the cutting tools' texts, `required_folders` from `GridTiles(averaged=)`.
+Madeira, Valle d'Aosta, Porto Santo, the Desertas, the Selvagens, Wallonia; the attribution from the catalogue), `cards()` the cutting tools' texts, `required_folders` from `GridTiles(averaged=)`.
 Prints its own lines only, never rclone's or the remote's name. `tests/test_mirror_publish.py` (rclone's local backend
 as the server; skipped without rclone), `tests/test_mirror_pairs.py`.
+
+## `tools/mirror_watch.py`
+
+Run by hand or by the monthly workflow `.github/workflows/mirror-watch.yml` (docs/mirror-hosting/watch.md; standard
+library only, no import of the project): whether the providers of the mirror's datasets replaced a file or published
+a successor. `WATCH`: per dataset its signals, `File` (a HEAD: size, Last-Modified, ETag), `Feed` (an ATOM feed's
+matching entries: `updated`, enclosure lengths) and `Listing` (the set of strings patterns extract from a page, feed
+or record); `Http` asks each address once a run, 1.5 s after the host's previous answer, without redirects, cookies
+or a proxy, nothing after `RUN_SECONDS` (each socket wait bounded by the time left), a body cut short of its
+Content-Length not checkable (a Listing's also by its `form`: XML parses, HTML ends with `</html>`); `read` makes
+any reader's failure that signal's "not checkable", never the run's; `compare` takes nothing that only follows from
+an unreadable piece for a change. `check` (one line per dataset, exit 0/1/3/2; `--json`, `--json-out`, `--previous`: a first "not
+checkable" does not make exit 3), `adopt` (rewrites the datasets' records in the committed `tools/mirror_watch.json`,
+refusing a signal not checkable), `list`. `tests/test_mirror_watch.py` (against `tests/http_server.py`, the real rows
+on cuts of the providers' answers, the workflow's YAML), `tests/test_mirror_pairs.py`.
 
 ## `tools/mirror_sizes.py`
 
@@ -171,6 +197,24 @@ saying they were left out); whole-dataset totals. A "partial" folder is listed a
 without index.json, with an unreadable one or one without "tiles", with a note, and the exit code is then 1. Table on
 stdout, `--json` (the mirror named `<mirror>`; refused inside the mirror by any spelling: `inside`, realpath and
 normcase); `tests/test_mirror_sizes.py` (a brute-force walk over the lattice, `weighted_rank` by hand)
+
+## `tools/offline_boxes.py`
+
+Run by hand, read-only: a region's offline boxes (`Source.offline`) from the coverage map's outline (shapes.json):
+bands of `--band` degrees, in each the runs of `--cell` cells inside the outline shrunk by `--margin` and `--off`
+degrees off every other country's outline; `--check` an unsimplified Natural Earth admin-1 ZIP, the boxes holding
+another unit's land with their km². Wallonia's `WALLONIA_OFFLINE` is its output with the defaults
+(`tests/test_offline_boxes.py`).
+
+## `tools/raster_overlap.py`
+
+Run by hand, read-only (a dataset's gates before its cut: Wallonia's G1 and G2): rasters of one pixel grid
+(`check_one_grid`: pixel, CRS, edges whole pixels apart; files, `/vsizip/` paths, a ZIP of one `.tif`). For every pair
+whose boxes overlap, over the shared box (`compare`): valid in both, in one only, the largest absolute difference and
+a histogram (`BINS`: 0, at most 5 mm, 5 cm, 0.5 m, 5 m, above); per raster (`low_values`): valid pixels, the lowest
+value and its pixel's centre, and per `--below` threshold the pixels below with their box. Valid: finite, not the
+file's nodata tag nor `--nodata`. Bands of rows within `--max-memory-gb` (`rows_per_band`, `BYTES_PER_PX`); a table,
+`--json FILE`; exit 2 off one grid. `tests/test_raster_overlap.py`.
 
 ## `tools/source_docs.py`
 
@@ -224,7 +268,10 @@ A page whose feature the run lacks (`NEEDS`: `c-result-rigging` a no-fall zone o
 an uncertain shore, `c-result-why` the square rule; `run_features` reads run.json before any browser) is left out
 without a load, and a page whose step `need:<expression>` is false once the result is drawn as well. Selection:
 `--only`, `--exclude` (substrings), `--themes light|dark|both` (`--dark` = both), `--list` (the pages and which the run
-leaves out, no browser). No fixed sleeps: after a load and after each step `settled` waits for a quiet time with no
+leaves out, no browser). `--readme --run <folder> [--line ...]`: the README's pictures of its Żabi Koń example
+(`README_SHOTS`: the result view, the line with its profile, over the orthophoto, the 3D view; desktop, light) written
+into docs/images/ under the README's names by `readme_images` (none when a page failed or timed out; the orthophoto
+and 3D pages wait longer: `SLOW_MARKS`). No fixed sleeps: after a load and after each step `settled` waits for a quiet time with no
 request in flight (Playwright's events, the event stream ignored), no tile loading (a failed one is not waited
 for), map move, CSS animation, busy spinner, animation frame or short timer (`WATCH`, an init script) and the mark of
 the page's family (`page_family`, `PAGE_STATE`), at most 30 s after a load and 10 s after a step, then shot and noted "not settled"; a `wait:` waits at
@@ -259,7 +306,32 @@ phone's sheet at full height for the list's states: `VIEW_HALF` twice); their st
 favourites' halos, a measured line, Compare's other run, a selected line with its card or dock, the star's folders,
 the closed profile, the list's stars and help, the spot stepper, the sort's direction, the empty state, the coast
 states `c-view-boxes`, `-chips-held`, `-box-coarser`, `-box-shore`, `-link-centre` with `--run` of a coastal run:
-`tools/ui_coast_run.py`); `tests/test_ui_shots_view_states.py`.
+`tools/ui_coast_run.py`); `tests/test_ui_shots_view_states.py`. Line volume's round 7 (A3) added `c-view-editor`
+(Length's editor open under the chips), `c-view-more` (More filters open) and `c-view-more-end` (More filters scrolled
+to its end: the list's body on a desktop, the sheet's body on a phone; a wait proves the section's last control wholly
+in view), on every device with a phone's sheet at full, right before `c-view-note`: they change no filter, and the
+states after them set filters the pass keeps (`findaline.filters`).
+
+Line volume's round 7 (renaming a run, the failed and loading pages, Compare's causes): Home's `c-card-menu`,
+`c-card-menu-search` (an owner's card with its search: "Edit & run again" in the menu), `c-card-menu-low` (a low
+card's menu on a phone, the page scrolled), `c-card-rename`, `c-card-rename-refused` (named `c-card-*`, so a part
+`c-home` picks Home alone); the view's `c-view-rename`, `c-view-rename-refused`, `c-view-rename-focus` (the button's
+ring after a real Shift+Tab and Tab: a step `key:<key>` presses a key through Playwright's keyboard, then the settled
+wait; only this state has key steps) and `c-view-compare-causes` (three runs Compare cannot show, the owner's header:
+a job stub); the page family "run-wait" (`RUN_WAITS`, drawn once the box shows a failure's sentence or a bar of a
+known amount): `map-failed`, `map-failed-shared`, `map-too-large`, `c-run-failed` (the app's view of a run whose
+store the server answers with 404), `c-run-loading`, `c-run-loading-gb` (a store that keeps loading, of a total in MB or GB). They set,
+share, delete or store nothing; only the two `-refused` states send a name, one the server refuses
+(`tests/test_ui_shots_round7.py`).
+
+## `tools/home_screen_icons.py`
+
+Run by hand (line volume's round 7, B8): the site's home-screen icons in `viewer/home-screen/` (`apple-touch-icon.png`
+180 px, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`): the logo's mark (`viewer/src/ui/logo/mark.svg`) on
+white in the light theme's colours, drawn by Playwright's Chromium (group `ui`), saved opaque by Pillow; beside
+`viewer/src`, not in it (tests read every file there as text); `viewer/build.mjs` copies them into dist. Run again
+after a change of the mark, its `.u-l*` rules in `ui.css` or `--ink`/`--clear` (`tests/test_home_screen.py` compares
+the files with a fresh drawing).
 
 ## `tools/ui_coast_run.py`
 
@@ -398,6 +470,20 @@ peaks and where they fell, and the unique sets' peak (`peak_tree_uss_mb`, the me
 `--cores`, `--memory`, `--worker` for a compute slot's shape (the search's own plan only); a refusal as its code, a
 missing record or run as a warning; `tests/test_perf_slot_memory.py`, which also pins `perf_country.py`'s copy of
 `LINE_BYTES`);
+`perf_access.py` (the access grid's memory and seconds, docs/performance.md "The access grid's memory"; another
+tree's code through `PERF_ACCESS_REPO`: `plan` the rule's answer without data (what it counts: `ACCESS_AREA_BYTES` x
+pixels + `ACCESS_FIXED_BYTES` + 50 B x the largest window; `--area-bytes`, `--area-fixed` replace them for one run),
+`stages` step 1 then the grid at once ("once"), in blocks as the search makes them ("blocks": the search area passed
+as `search._access_grid` passes it, `--every-block` without it) or every block unsplit ("full"), in a chosen order,
+sampled every 20 ms by a sidecar process (numba's kernels hold the GIL): the working set, the private bytes, the file
+pages exactly (Windows: less the private working set), the work folder's files on disk, the cgroup's memory and cache
+in a container; the grid-wide pass split per pass into mask, regions and after by wrapping access.py's private
+functions (those found listed under "hooks"), every block apart; the grid at once against the blocks by rule (a)
+(where computed, the area's pixels never left out) and rule (b) (every pixel); `--empty-start`, `--keep-grid`;
+`pieces` the masks' pieces strip by strip, the shares of heights, area and blocks, `--capture` the masks as bool
+grids; `masks` one mask memory-mapped, bit-packed and in a plain file, each in a child process; `compare` the pixels
+that differ, `--files A B --rule a|b` for two kept grids; `tests/test_perf_access.py`, which relies only on
+`access_grid`, `block_grid` and `_answers`);
 `perf_profile.py --tracemalloc` the heap per stage; `perf_window_reads.py` (the bytes, requests, seconds and memory of
 a window layer's blocks over a circle on an empty scratch cache, each mode in a child process: `blocks`, `group=<m>`,
 `serial=0|1`, `order=squares|tasks`, `cache=<MB>`, `multirange=`, `gdalthreads=`; GDAL's network statistics through
@@ -436,7 +522,8 @@ steep share × relief, and the samples' 1 km cells with their edge fraction; `vi
 at another grid) and `estimate` (country totals: strata of the steep share, the relief below 0.5 %, lines per km² from
 the cells, a bootstrap over the places; times from `time_model` per band and grid; `inputs.json` names the strata,
 machines, data and services); a run's lines (`read_lines`) from its lines.npz (`profile --lean` until store wave 4;
-`--lean` is accepted and does nothing since), its store (`linestore.read`'s columns in memory, grouped and in
+`--lean` is accepted and does nothing since), its store (`linestore.read`'s columns in memory, since line volume's
+round 7 only `STORE_COLUMNS`, the ones it uses, decoded (`read(columns=)`), grouped and in
 lines.csv's order: length, clearance, height and the first anchor's coordinates unrounded, so a line at a band's or
 cell's edge may take another key than its lines.csv's rounding) or the lines.csv of a run saved before the store,
 `lines_from` in compare's, cube's and relief's results; a lines.csv over 200 MB packed once into

@@ -77,6 +77,25 @@ index vector tile over Mikurajima (fields MESH_NO, URL). Tokyo Metropolitan Gove
 untouched, each re-zipped alone. VIRTUAL SHIZUOKA point cloud data (Shizuoka Prefecture),
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (modified: cut).
 
+`yamanashi/`: three of Yamanashi Prefecture's 0.5 m ground-model sheets (folder `03`) as the bucket
+`japan-pointcloud` served them on 2026-11-26, unchanged, for `tests/test_japan.py`: `08KD1638.zip` a border sheet
+(158 x 222 px of its 800 x 600, 22 877 valid), `08LD4359.zip` a sliver (1 x 3 px), `08LE9188.zip` mid Lake Motosu
+(800 x 600 px, none valid). Yamanashi Prefecture, 山梨県点群データ（航空LP・MMS）,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+`kanagawa/`: two of Kanagawa Prefecture's 0.5 m MESH grid sheets as the bucket `kanagawa-pointcloud` served them on
+2026-11-27, unchanged, for `tests/test_japan.py`: `09MC9132.zip` (folder 2024/01) mid Lake Ashi (-9999 but 330
+cells at 725.0-725.3 m) and `09MD5023.zip` (2021/01) a sheet without a valid cell (-1111 but 12 cells of -9999); each
+a `.lem` member and its cp932 `.csv` header. Kanagawa Prefecture, 神奈川県 3次元点群データ, データ提供：（神奈川県環境農政局緑政部
+森林再生課）, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+`miyagi/`: Miyagi Prefecture's 1 m grid as served on 2026-11-27, for `tests/test_japan.py`: two of its sheets from
+the bucket `gic-miyagi`, unchanged, `10QE3444.zip` (183 rows of a sheet's 750 000, all flag 1) and `10QE1532.zip`
+(578 rows on the coast, 7 of them flagged -9999 with heights of -0.4 to 0.2 m); `grid_list_rows.csv`, the header
+and six rows of the portal's grid list (resource 1523, `040002_point_cloud_url_1mcsv.csv`, UTF-8 with a BOM),
+10PE0822's two rows among them, the rows untouched. Miyagi Prefecture, 【宮城県】3次元点群データ_データ一覧_グリッドデータ_CSV_2023
+(https://miyagi.dataeye.jp/resources/1523), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 `hong_kong/`: CEDD's 2020 lidar sheets as the CSDI Portal served them on 2026-11-16, for `tests/test_hong_kong.py`:
 `sheets.json`, rows of the index (the FeatureServer's layers DTM_2020 and DSM_2020 as `tools/hong_kong_sheets.py`
 keeps them: code, file name, URL, footprint in EPSG:2326), 23 terrain and 4 surface sheets spread over the 17 maps;
@@ -90,3 +109,14 @@ Administrative Region, from the Common Spatial Data Infrastructure (CSDI) Portal
 `nominatim/reverse-hong-kong.json`: Nominatim's reverse answers (zoom 3 and 8) of Lion Rock, Chek Lap Kok and Tung Lung
 Chau, recorded on 2026-11-16 (`osm.reverse`): "cn" at zoom 3, ISO3166-2-lvl3 CN-HK at zoom 8. Data © OpenStreetMap
 contributors, [ODbL 1.0](https://osm.org/copyright).
+
+`forest/`: the Forestry Agency's DEM of Kitaise (Mie) as served on 2026-11-27, for `tests/test_japan_forest.py`:
+`dem_06ne4_2025_pieces.zip`, pieces of `dem_06ne4_2025.tif` (380 489 100 bytes) byte for byte, each a member named
+by its first byte: the first 65 536 bytes (the header: every tile's offset and byte count, no heights) and the nine
+tiles under the 500 m block x 33 500-34 000, y -118 000..-117 500 of zone VI (seven empty, two of 13 569 and 4 588
+bytes with 4 832 and 1 032 valid pixels, outside that block), and `size`; `dem_06ne4_2025_empty_tiles.zip`, two
+more tiles of that file the tool decodes for its classes, both empty (nodata only): the full tile 0, 0 (1 626 bytes
+at 56 509) and the last row's first (1 390 bytes at 372 989 429); `kitaise_081_rows.json`, five of the record's
+resources in its package_show answer (title, ids, sizes, addresses). 出典：国土交通省土地・建設産業局地籍整備課、東海農政局木曽川
+水系土地改良調査管理事務所、三重県森林・林業経営課、津市農林水産部林業振興室、菰野町産業観光課・三重県（北伊勢森林計画区）DEM（林野庁加工）
+（https://www.geospatial.jp/ckan/dataset/kitaise_081）、PDL1.0（https://www.digital.go.jp/resources/open_data/public_data_license_v1.0）.

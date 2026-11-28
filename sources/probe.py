@@ -312,10 +312,11 @@ def _window(cache_dir: str, layer: FileBlocks, tile, centre: bool = False) -> st
         raise RuntimeError("no file for the first block")
     name, url, _ = request.files[0]
     force_crs, warp = getattr(layer.reader, "force_crs", False), getattr(layer.reader, "warp", None)
+    slack = getattr(layer.reader, "pixel_slack", None)  # the layer's test of the files' own pixels (Windows)
     if getattr(layer.reader, "ranged", False) and url.startswith(("http://", "https://")):
         with host_slot(cache_dir, url):  # our own range requests (Windows(ranged=True)), each taking its turn
             values = _read_ranged(url, request.crs, transform, (WINDOW_PX, WINDOW_PX), name, "window", force_crs,
-                                  warp)
+                                  warp, slack)
         if values is None:
             raise RuntimeError(f"{name} not found")
         share = float(np.isfinite(values).mean())
@@ -330,7 +331,7 @@ def _window(cache_dir: str, layer: FileBlocks, tile, centre: bool = False) -> st
             with net.open_gdal(_remote(url)) as remote:
                 if _wrong_crs(remote, request.crs, force_crs, warp):
                     raise RuntimeError(f"{name} is in {remote.crs.to_string()}, not {request.crs}")
-                values = _values_on(remote, request.crs, transform, (WINDOW_PX, WINDOW_PX), warp)
+                values = _values_on(remote, request.crs, transform, (WINDOW_PX, WINDOW_PX), warp, slack)
         if errors:
             raise RuntimeError(f"{name} not read completely: " + "; ".join(dict.fromkeys(errors)))
     except (RuntimeError, rio.errors.RasterioError):

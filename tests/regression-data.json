@@ -440,19 +440,19 @@
      "Copernicus water body mask"
     ]
    },
-   "spain/mds05/live": {
+   "spain/mds05-zeros-nodata/live": {
     "files": {
-     "spain/mds05/live/epsg25830-5m-2000px-asc/89_461.tif": "6602d5d0d117a2496f1f8bc8b2f8d8957e41a9fcbc02833bf3ed3f4bb3a16f82",
-     "spain/mds05/live/epsg25830-5m-2000px-asc/90_461.tif": "cba795e967956063154433c0975e65bb3a215c3e1d2b805d25282358b1bfdbf4"
+     "spain/mds05-zeros-nodata/live/epsg25830-5m-2000px-asc/89_461.tif": "6602d5d0d117a2496f1f8bc8b2f8d8957e41a9fcbc02833bf3ed3f4bb3a16f82",
+     "spain/mds05-zeros-nodata/live/epsg25830-5m-2000px-asc/90_461.tif": "cba795e967956063154433c0975e65bb3a215c3e1d2b805d25282358b1bfdbf4"
     },
     "layers": [
      "MDS05 (trees, buildings) Spain"
     ]
    },
-   "spain/mdt05/live": {
+   "spain/mdt05-zeros-nodata/live": {
     "files": {
-     "spain/mdt05/live/epsg25830-5m-2000px-asc/89_461.tif": "29105d20ec8b762bf40c1dd82b0998f50ea9132a2831a50899cf269620d7bc4c",
-     "spain/mdt05/live/epsg25830-5m-2000px-asc/90_461.tif": "c4565ce95abbc60b6ba6ec5f72413e84d708bc3aac53e79659929f1ff550fb49"
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/89_461.tif": "29105d20ec8b762bf40c1dd82b0998f50ea9132a2831a50899cf269620d7bc4c",
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/90_461.tif": "c4565ce95abbc60b6ba6ec5f72413e84d708bc3aac53e79659929f1ff550fb49"
     },
     "layers": [
      "MDT05 (terrain) Spain"
@@ -5100,6 +5100,873 @@
   "left_out": [],
   "mixed": false,
   "source": "usa",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R95": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "bb502045cc22adcb197629ebe7cd955a2f8a29141ab3779aad91e030c7f15496",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N35E138.tif": "d5d4e2a0728799e05299fb62031927fdb99ad4411e5539b207e640c0de60864c"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "yamanashi/dem/2024": {
+    "files": {
+     "yamanashi/dem/2024/s/KE/31/2024_08KE3168_b75be9be.tif": "83f5423e8d4e53bc1d0402504e5ada7bf0842be749a3fe4397abae3dff5d8307",
+     "yamanashi/dem/2024/s/KE/31/2024_08KE3169_41156b7f.tif": "0666f5b50946536969b6db7da10a3eb3fc598fa27fe7ab7e896ff75f3f7d9ca1",
+     "yamanashi/dem/2024/s/KE/31/2024_08KE3178_26138e6f.tif": "c8c41dce35d6cc9afa37c5be0e7b38e7927412f20d93937e4d2b003916c686b8",
+     "yamanashi/dem/2024/s/KE/31/2024_08KE3179_f4a7c632.tif": "7ae694c7d2ed738f6067cf9913cf599e7340e39b8d6bffea08e1bf049fd34072",
+     "yamanashi/dem/2024/s/KE/31/2024_08KE3188_cc4a6e70.tif": "730ad99d79f22d6b44b0fe5a463153278c937d4406d5fd7aa58467ba62ca5870",
+     "yamanashi/dem/2024/s/KE/31/2024_08KE3189_8a32076d.tif": "1d59236db3f3c34270efef68488ca507272d180a2fa742ff9a3fcdffddced32e",
+     "yamanashi/dem/2024/s/KE/31/2024_08KE3198_7bb8011c.tif": "2298459a975c5c14a3e6f920a52d16dc34416cd4f7f7f7df2fa504594407d0ef",
+     "yamanashi/dem/2024/s/KE/31/2024_08KE3199_92f2e983.tif": "36a061c904203daebaeb26f38a9e2f9fc7b6b505629879037a532b5f882ed8d4",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3260_10c0f35a.tif": "6520430ff61ad8a402fd8b1548a635eaa7142396d5008230ba4df7f6f601f36f",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3261_a0329ae7.tif": "0b3f9e26a835faefd65a34d2cb70c0b79cfc3a263b692a7ff4fa29ddb84618fc",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3262_6ed7acac.tif": "a028bc8f3fb51dbc90d99e14b8b2122863f8aadcf0e9376d06edeb9a331af643",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3270_2a70c69b.tif": "6cca4b737be621fce5d605d3bf5312b2a7c08795ee54ee1b2d72f6d14b308ca8",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3271_1d3b0496.tif": "6b51723bb30797ebf5e8b2d3c3eef18c121c9232b06602076b9576fbbc3a1a3d",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3272_3d73d58c.tif": "a4cd1893b993d83e44df3ae936625a9bb9b98202f0b624444e6418c588748766",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3280_1f8dfebb.tif": "de58eccea9288decfa17d7aace4868203d5896f03cda09481e2fb145ea885d33",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3281_7f2a4a55.tif": "989b0a800e7b6a9302dd296fb95efff9057da339b3d4fc8c9231235b84211631",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3282_1ee4594a.tif": "8e38125d6035c36a037c40e1166bb99686812205e0a9a8bb2a16dcb598d90417",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3290_8b323033.tif": "59cb5a97f7228ae2db167cc1a7a75a9dbd11ecbff40d84c464adf92338521626",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3291_b270824f.tif": "1f6f45429617f2c3cbf304908017df4f04189e7f689fdc19c7e767eb551c1dff",
+     "yamanashi/dem/2024/s/KE/32/2024_08KE3292_1f948513.tif": "7065ca57bce61e61924d5a8358a9676ff5fb3003330fc6f4155d6cd9e74fe447",
+     "yamanashi/dem/2024/s/KE/41/2024_08KE4108_f77a5795.tif": "441454abf7da520df21bcbd973875444f4e343747dd1a5c01ed9f567ba2b9216",
+     "yamanashi/dem/2024/s/KE/41/2024_08KE4109_20b4d00d.tif": "b28cdbe559f79ae987cc50b61f2f60a0d422ca07c94c546812e6c649bed8eb56",
+     "yamanashi/dem/2024/s/KE/41/2024_08KE4118_6128754c.tif": "c04c58cf65a2a36e911ad0852727f4722f65ec7746c87ce4157d3634828757b5",
+     "yamanashi/dem/2024/s/KE/41/2024_08KE4119_1ca75f9c.tif": "3184d524e674fd019f75d93501238e19751293d83533180d518a7b5a4198efd1",
+     "yamanashi/dem/2024/s/KE/42/2024_08KE4200_0f799dfa.tif": "03a7cb1862917aa8e75e741f2b3f5e7794a9a833d7ab983c25d5fb80b1c80e3d",
+     "yamanashi/dem/2024/s/KE/42/2024_08KE4201_1e785084.tif": "044c5527e1beb949ba2d9a5a1a99c5c99bb61440dd34f7700853c994fee2a53f",
+     "yamanashi/dem/2024/s/KE/42/2024_08KE4202_87aee7ea.tif": "8720aaa658310bfaf595877323a3479bc573c475c42a51708a3011fd970bb8b8",
+     "yamanashi/dem/2024/s/KE/42/2024_08KE4210_676587ac.tif": "a748ab31765334b3046974e57103162685ac7e80da20c1c8770cc95432fc5f58",
+     "yamanashi/dem/2024/s/KE/42/2024_08KE4211_e4a1ba7d.tif": "a62072dc98393cc4b3fcb61d60e5b1cce830d3b7a8df77e2c507763872666b79",
+     "yamanashi/dem/2024/s/KE/42/2024_08KE4212_976afca5.tif": "9ff6ebe38c0296eb61e62d94a3a283b2b88e57e0da7582d1d312fb0730f2281f"
+    },
+    "layers": [
+     "Yamanashi point cloud grid 0.5 m (terrain)"
+    ]
+   },
+   "yamanashi/dsm2/2024": {
+    "files": {
+     "yamanashi/dsm2/2024/s/KE/31/2024_08KE3168_69595366.tif": "dedba1c4c21089a6822c5e5fb0c48dc76346f65470fb2756115577abe4443e88",
+     "yamanashi/dsm2/2024/s/KE/31/2024_08KE3169_fdde7785.tif": "1d7801035d7eea88a832c89954e79b4f2e754cb7be8e98060d0f030b6207dd53",
+     "yamanashi/dsm2/2024/s/KE/31/2024_08KE3178_c19f3a45.tif": "1f48df382aeea527352be79e548b4055d7d1ac1b2cb56b6b9fb826efc1eba48a",
+     "yamanashi/dsm2/2024/s/KE/31/2024_08KE3179_293b160c.tif": "7718f035c30abdd6181b5219e33f63cecdbae08b874f0309c317bdd7c9e7da5a",
+     "yamanashi/dsm2/2024/s/KE/31/2024_08KE3188_0fd0ecf5.tif": "6a2945feecb5422a52995c11a0692f0c8468a86bd507583735058f993fbf534e",
+     "yamanashi/dsm2/2024/s/KE/31/2024_08KE3189_b465281c.tif": "753360710993752b7035460a338f82e5d69105a0cb527d0fe574e2e845eb9b88",
+     "yamanashi/dsm2/2024/s/KE/31/2024_08KE3198_e8c8e626.tif": "2da8893e033d592f6da0c5374db985b707f99455c030ea56a4c3c5a69491fd9a",
+     "yamanashi/dsm2/2024/s/KE/31/2024_08KE3199_f69a566a.tif": "2c27fb2f4d1558a5c0d9eae718efb2885c98663a0e6552844d05944ee013690e",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3260_2ccd2f5b.tif": "85a9686aa5ee197cd938868963ec6df5534b426c619134949cda35a76af123e0",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3261_c36bd3fe.tif": "337bf3f3fe68eed20b4d67ee26c267c9e16fc6dea850a7e7c0c7f01abbc4654b",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3262_78e8d994.tif": "000d0454dce577fb2e3ac96555dd3602871b764a7b0b01631da60d1f17623de6",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3270_a94e4320.tif": "0c3622bd3da96395ca0b3494619bbb96a708cdd1d6d74ec17cc2c1e6e17dc303",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3271_75fe8efd.tif": "f528440dffc585f9226c2949afd7a30d85f96827cc512751f630b5a976327284",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3272_4fa60ed4.tif": "90592f1619e700afa0e7a05d1016440af9749ab92073624fca5c835d7b2765b5",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3280_fd853907.tif": "ab5af5f4766a22c07b3db9ec7d55086435f066b5a21795ece55de47b90d45e0e",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3281_9b56345c.tif": "b0c3eebf2f5f63f83a4bc293b7955ef786b5d44b540caf3cbf2b3325e0af44a4",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3282_4dad2ddb.tif": "d26b0d3cba50c344f47b5a8e41210b99e061f043d8ce3b41f87686f111628c10",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3290_ba2964d7.tif": "d4d8e68bc787c6e50497092fe667aed009e4b82ff6590a9b63b505a3f6765a35",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3291_babb8c94.tif": "6a5273f98ab353beab803a0878cd19ade4e5b26e4ac7130b7385affaf771e966",
+     "yamanashi/dsm2/2024/s/KE/32/2024_08KE3292_cfe890a0.tif": "0104e66ce0462942c2a0a0eac11601e9ec8d39bcfbca5179e3806d17567cfd24",
+     "yamanashi/dsm2/2024/s/KE/41/2024_08KE4108_3ba0f0ec.tif": "a4510f00f1a30b520d2a89e745080fa06314eca81f0746149f7177c97f32c346",
+     "yamanashi/dsm2/2024/s/KE/41/2024_08KE4109_ff926ed9.tif": "74fa36888460f0dd84d5e24759ad4e1b49cec5908bb7a13173790736f877d8ae",
+     "yamanashi/dsm2/2024/s/KE/41/2024_08KE4118_3b2e05e4.tif": "88c80b2f24f85f5794c2000612e9f6e84beb12a568036561aa136dfa6c295ca4",
+     "yamanashi/dsm2/2024/s/KE/41/2024_08KE4119_9e2e3bbd.tif": "032e11165042aaa504c32c3b7d6dcb62ed0f7497048d8bb0dd707d912f8829fd",
+     "yamanashi/dsm2/2024/s/KE/42/2024_08KE4200_b28f20b8.tif": "e4fe83e12a45cbb5fd810064d783cc2e6609eba401ce199d0d657e2b2c482b62",
+     "yamanashi/dsm2/2024/s/KE/42/2024_08KE4201_be83dcf5.tif": "a0bf03b78300fa4018f768a5158d523c0b01c1552190f6718b576c75430f5779",
+     "yamanashi/dsm2/2024/s/KE/42/2024_08KE4202_5d6cd947.tif": "aea2dea9b57ecc12207ed55326f5999aca2bf29312ad7dd29c64bfd2db053791",
+     "yamanashi/dsm2/2024/s/KE/42/2024_08KE4210_9eed9ed6.tif": "a501cc9bd125649550b801e8d16e0f0f7598697bd7574866a676985b856c94d5",
+     "yamanashi/dsm2/2024/s/KE/42/2024_08KE4211_3f3f3a4b.tif": "bde5d1b8aa1fb3ae28a81c2f1052e407609e18823b4f7a6876df8e9c6fee10b4",
+     "yamanashi/dsm2/2024/s/KE/42/2024_08KE4212_33f2513f.tif": "48947e0862bc3f43c60ea74cec3b7a3dd7a5c2345479e33880b368601bb49b80"
+    },
+    "layers": [
+     "Yamanashi point cloud grid 0.5 m (surface, DSM2)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "yamanashi",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R96": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "c3b345bbf2a880279a288a4926e40c357913c9267efbe76d9918ffd426326ad0",
+   "type": "circle"
+  },
+  "coastline": {
+   "edition": "2026-10-23"
+  },
+  "folders": {
+   "copernicus30/2021/dem": {
+    "files": {
+     "copernicus30/2021/dem/N35W006.tif": "144d37ac7825c9ba1b22c52ae2aa8ee01cbaef235c9d020eb42b1d285e106673"
+    },
+    "layers": [
+     "Copernicus DEM GLO-30 (surface)"
+    ]
+   },
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N35W006.tif": "d628fb2b82afcf2274143c2eb0c25954d7a8d8af68e3964c79720cc9aeaf9c6a"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "fabdem/v1-2": {
+    "files": {
+     "fabdem/v1-2/N35W006.tif": "3313babc4ac3c1e5a48c39906848b391655fdad5990bd0cc3128dcf1842d3fee"
+    },
+    "layers": [
+     "FABDEM (terrain)"
+    ]
+   },
+   "spain/mds05-zeros-nodata/live": {
+    "files": {
+     "spain/mds05-zeros-nodata/live/epsg25830-5m-2000px-asc/28_396.tif": "03d15157c6afc686554522723e25aee507e52ed515743e5fe7168f049d26507a",
+     "spain/mds05-zeros-nodata/live/epsg25830-5m-2000px-asc/28_397.tif": "911b31dcc06b6bd5ddb1017c2c8b40dbdaf239a4401a2825011b6febb2e310c0",
+     "spain/mds05-zeros-nodata/live/epsg25830-5m-2000px-asc/29_396.tif": "f2d7cacc5306ef0bf50fd47d9ebcc6455022bb17f27a0668e9d528da9dce93e6",
+     "spain/mds05-zeros-nodata/live/epsg25830-5m-2000px-asc/29_397.tif": "157da059a9d50ecef531876185e85bcd005a4deb7b1f782566183490aae69c4e"
+    },
+    "layers": [
+     "MDS05 (trees, buildings) Spain"
+    ]
+   },
+   "spain/mdt05-zeros-nodata/live": {
+    "files": {
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/28_396.tif": "03d15157c6afc686554522723e25aee507e52ed515743e5fe7168f049d26507a",
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/28_397.tif": "94045f1ed631ca4c77942768635388ff46eb65cce280015d4bcb0ba2573c2590",
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/29_396.tif": "f2d7cacc5306ef0bf50fd47d9ebcc6455022bb17f27a0668e9d528da9dce93e6",
+     "spain/mdt05-zeros-nodata/live/epsg25830-5m-2000px-asc/29_397.tif": "e7774a330386b1d089e9ba2c1f6090019b8e120072a44f3dd921d6ea37c03e3c"
+    },
+    "layers": [
+     "MDT05 (terrain) Spain"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "spain",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R97": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "b84d7c281be99322432351ceb09bd0ecad570ca75d3c2208f8ec69d73fb20f04",
+   "type": "circle"
+  },
+  "coastline": {
+   "edition": "2026-10-23"
+  },
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N35E139.tif": "d1f6ede4229a5503d416b3addec16ab38761cb74732b61b5f5c1661ff037933c"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "fabdem/v1-2": {
+    "files": {
+     "fabdem/v1-2/N35E139.tif": "6fd1a4951c35535ab6535848463936a2a5d9929f40fa001d5f6e369d0b681ea9"
+    },
+    "layers": [
+     "FABDEM (terrain)"
+    ]
+   },
+   "kanagawa/grid-mesh": {
+    "files": {
+     "kanagawa/grid-mesh/q/ND/15/2021_09ND1533_aaa4b3eb.tif": "6f76e3e2abfc6c2c4e28938b1c42eb1ea1565a70d8b1936b2e0f0f21e610a5c6",
+     "kanagawa/grid-mesh/q/ND/15/2021_09ND1534_a9b27195.tif": "2b7f087ad2cf63f6af2ef4d45e7d90411dda4e6e1c180d4c7e41468af2aeab49",
+     "kanagawa/grid-mesh/q/ND/25/2021_09ND2511_42e639ed.tif": "6cb4c934d3011cdecb600e4e3a4c4c21ef924a06df271518da5037aab09f426b",
+     "kanagawa/grid-mesh/q/ND/25/2021_09ND2512_b4791578.tif": "a98a27bea866936572b844bc4f4045aa933c5f3aeeafe912edc30e247bb14a8a"
+    },
+    "layers": [
+     "Kanagawa point cloud grid 0.5 m (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "kanagawa",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R98": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "d39d873634e151286ed37012ab0dc23d6742bc3b42f90e0071e19d2228ee5924",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N38E140.tif": "77520284ebd18cdf6aec4fe0b5b8e98ee866b2ad9b3de932af6b485c3495a851"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "miyagi/1mcsv/2023": {
+    "files": {
+     "miyagi/1mcsv/2023/QD/23/10QD2333.tif": "a97de6ccfb909062755830364c64d416cb7a705714d3dfe31dc7f60b795f7f65",
+     "miyagi/1mcsv/2023/QD/23/10QD2334.tif": "3ea346abeb8805a89a5085dc739ec58fba0f669c8ab65b5fd7f4189e7036bfb9",
+     "miyagi/1mcsv/2023/QD/33/10QD3311.tif": "c8aed32238ca37aeb1a6765af73d64dbe9162af598752c02c03cab658b5b9389",
+     "miyagi/1mcsv/2023/QD/33/10QD3312.tif": "2a2ff9d6783282a291221d72417456b4fa07f751a7d650dd826eba3f756c7af9",
+     "miyagi/1mcsv/2023/QD/33/10QD3313.tif": "76929b9c1558d057fd811c5d2b7a63ac6dd35e272fbc47400792b706da6366b5",
+     "miyagi/1mcsv/2023/QD/33/10QD3314.tif": "0d0f792efde9ba152c4a6249229d22630abbcd58a0a00a1fc91f02c931f13143"
+    },
+    "layers": [
+     "Miyagi point cloud grid 1 m (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "miyagi",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R99": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "33bfeb81896ce53aa85a0348bea00867a426d96708a26b51de65f51d97e0408d",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "belgium/wallonia-mns/2022/epsg3812-0.5m-2km": {
+    "files": {
+     "belgium/wallonia-mns/2022/epsg3812-0.5m-2km/34_29/343_299.tif": "b4b4bee2f4a8a52731188041e2415bf9c21c632627152e2b40ec2a75533c66a0",
+     "belgium/wallonia-mns/2022/epsg3812-0.5m-2km/34_29/344_299.tif": "514df0458baad2c4c795497c6018df2cdde8a08d38ca3d3dc2d53b5b88a5806b",
+     "belgium/wallonia-mns/2022/epsg3812-0.5m-2km/34_30/343_300.tif": "e0e0f6e2f3f8ad1751ab4a4d519e9dd340751ce44a31407dc17588dd0a264454",
+     "belgium/wallonia-mns/2022/epsg3812-0.5m-2km/34_30/343_301.tif": "9c4920cde6d10ebaa80db76a7bbd4fc5028c4f73d82a83f868c9c81717820365",
+     "belgium/wallonia-mns/2022/epsg3812-0.5m-2km/34_30/344_300.tif": "593279dc15ecf65444839d204b880e71422ebc1546a40211928d00ef2faa1ce8",
+     "belgium/wallonia-mns/2022/epsg3812-0.5m-2km/34_30/344_301.tif": "6e0f32857c3218e91df6174db337487eb3a8bed618d77329a0f8bb589eb581b5"
+    },
+    "layers": [
+     "Wallonia MNS 0.5 m (trees, buildings)"
+    ]
+   },
+   "belgium/wallonia-mnt/2022/epsg3812-0.5m-2km": {
+    "files": {
+     "belgium/wallonia-mnt/2022/epsg3812-0.5m-2km/34_29/343_299.tif": "10ccf3cc5c5057bb85d4416b9c0ce8d8e782cd7aa48b741fe14e6c0284157866",
+     "belgium/wallonia-mnt/2022/epsg3812-0.5m-2km/34_29/344_299.tif": "a1330f0bb8b381ca51c592c6cfa1b8860486c43b40226ded5f56012834b532d4",
+     "belgium/wallonia-mnt/2022/epsg3812-0.5m-2km/34_30/343_300.tif": "5de37cdc46347dacea3ac95175827d49c9a7546ef000457024c7c9251e7d5c85",
+     "belgium/wallonia-mnt/2022/epsg3812-0.5m-2km/34_30/343_301.tif": "851f1a8e11fed188a0aa349eeaca1540b1a15af35fc020923844db177a4e0e03",
+     "belgium/wallonia-mnt/2022/epsg3812-0.5m-2km/34_30/344_300.tif": "0e4015608ebb23f7d2b01feadb47d2f0e27dfe0f3bda8e86d446ed288055e59f",
+     "belgium/wallonia-mnt/2022/epsg3812-0.5m-2km/34_30/344_301.tif": "0c3607fec39c7f4300babc7ae133119d94cadaa97dc8b1fee18538a3926ac65e"
+    },
+    "layers": [
+     "Wallonia MNT 0.5 m (terrain)"
+    ]
+   },
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N50E004.tif": "f5220b5e4fb7401beaae4d8a4a035c66849d8fed42e058d0c04854942c7ac1c7"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "wallonia",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R100": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "4a0d3ab5e583a54d28207d1b988453eab104e363e6d9bbccf7d74d0bba39dc65",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N35E136.tif": "30396a247d9f53cf93651d62cedb2121df4ba3c78c6a706d64558969148aedb4"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "fabdem/v1-2": {
+    "files": {
+     "fabdem/v1-2/N35E136.tif": "d3b4229d9e50dc918b746d15915d3671175ef0776a01164e2bd077ccea7774c1"
+    },
+    "layers": [
+     "FABDEM (terrain)"
+    ]
+   },
+   "mie/kitaise-dem/2025-20261002": {
+    "files": {
+     "mie/kitaise-dem/2025-20261002/1_-5/76_-216.tif": "08bdc163d85e5fddf2ed85917665ab579f8e3b9a5b4656431a6d1ad544a66fd7",
+     "mie/kitaise-dem/2025-20261002/1_-5/76_-217.tif": "5c089eb9c5fe91dea0d83ca8feb9113cf5eb9ea9e3d6189d91793fd8a7665e21",
+     "mie/kitaise-dem/2025-20261002/1_-5/76_-218.tif": "d22b16aa9d3f39dd41e93f1c4aba681724bfa070261fae520a2395af54f7828f",
+     "mie/kitaise-dem/2025-20261002/1_-5/76_-219.tif": "14aa0e750290543bd84da1e6297b015c573909c77936c22030792ab8f33950d9",
+     "mie/kitaise-dem/2025-20261002/1_-5/77_-216.tif": "8263e3f38a4c6f289587c120231421c04556127784e055a7c86f3373f40f1269",
+     "mie/kitaise-dem/2025-20261002/1_-5/77_-217.tif": "ef8d8c80b5baf64c09c619ad264d9fe1fa06a30e022c03b7d8963c959bede67b",
+     "mie/kitaise-dem/2025-20261002/1_-5/77_-218.tif": "982ffb218dad347c533b983b48b823f3bf842baa0893c86f52c8ce46e0da8cfd",
+     "mie/kitaise-dem/2025-20261002/1_-5/77_-219.tif": "8e46d24f1970e225e6ae4e53f44fa07f9cc710490162bd1f45162f8dfda23561",
+     "mie/kitaise-dem/2025-20261002/1_-5/78_-216.tif": "0118432d196d9cd5ca3a04a000886041ce994937d91f286cd1622e04e1a6b9b0",
+     "mie/kitaise-dem/2025-20261002/1_-5/78_-217.tif": "9a7442eb1151e5081d8391270a1b9baa56388adacbe6496fd6b7b7aa84464d6d",
+     "mie/kitaise-dem/2025-20261002/1_-5/78_-218.tif": "b4d3a3491c35d7681d0f4baa2180f0924866c69ab530279e0355da98c28b2fe1",
+     "mie/kitaise-dem/2025-20261002/1_-5/78_-219.tif": "84eb52dd5feee1093bb7d753a04d110e8f33ee8aec4af6eea95ba7bf5c969b24",
+     "mie/kitaise-dem/2025-20261002/1_-5/79_-216.tif": "7548398956b5480032f0ed9a577881cdcaf8c28f91240d236b6dc2cc42e5dbde",
+     "mie/kitaise-dem/2025-20261002/1_-5/79_-217.tif": "d0ded749c0fee75d6aa2a45b839420ae4d68b5f513283d8ea5e47b0c23708e16",
+     "mie/kitaise-dem/2025-20261002/1_-5/79_-218.tif": "8b2eeedfe0409af82c8b95480efe90d53f42468a996e3914d5a908ab95cfc5a2",
+     "mie/kitaise-dem/2025-20261002/1_-5/79_-219.tif": "da916fad30195a53d7964e9215806c2a42134951b4d85fdba5cb19351113ac61"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Kitaise (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "mie",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R101": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "a2c275687391ae3ce33fe72d6efaeef5fe7e1e5ad32d6991b6add0b24c3f05ef",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N38E139.tif": "e227991ae7d25cb1aa5616f0fe481eb24f499e0044ec8f48ce8757eacb53a801"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "fabdem/v1-2": {
+    "files": {
+     "fabdem/v1-2/N38E139.tif": "c88a40c506c060694839dfbe11b8211814dbd6d5c0620c6c48a2802f315baed1"
+    },
+    "layers": [
+     "FABDEM (terrain)"
+    ]
+   },
+   "yamagata/syounai-dem/2025-20261002": {
+    "files": {
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-183_-309.tif": "f8ed3958d052c8adf750392216835ff7180543ff7dddd18aff6aa2029a68d371",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-183_-310.tif": "019b6aa5d2651c52a53027540d7cd9391b49b8cef0b9c5b443073331935487c7",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-183_-311.tif": "4b7db09d93836c171aa34c6bc66b1e03537e81773292c1129c805894d3f4b883",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-184_-309.tif": "02f2af9266a2c2d4984ae41132f87c88014cddc883b4ed28610f15f8c6ae0550",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-184_-310.tif": "0fe9eeac2004942167b7f3299682211376133f44d04fbd0e2e604039f9e48616",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-184_-311.tif": "6ed91d1fe7a5fd288951948c1bca4c920577027cfc7e83ce308b9e8fd9599efe",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-185_-309.tif": "43436c9b703de107aa80769f92553fcbdb171e4776773475507e356f6c2549bf",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-185_-310.tif": "89dc13db2d7d47a1cd24940ae0c6aaa55218fdac853216cd7f5481dc7c54a061",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-185_-311.tif": "7275f582aee5fa7eba152fd51bf82ec5d06245a955708e3ce801af3c0f73670f",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-186_-310.tif": "9f9cb8cad2415b150eec0efff88ed5c244c177dda3e948728339f95aad7f47c5",
+     "yamagata/syounai-dem/2025-20261002/-4_-7/-186_-311.tif": "f5c24f23220c51809ff9ae3ffff034cda8f68471102f92d84a8983260995acf7"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Shonai (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "yamagata",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R102": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "b695608252555c874a4fe16703d4e2755c6a706f0f1184d064d3331e41d34ddf",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N34E132.tif": "39446e490178bcac3dc21d32fa0fd3ac8c9fffdc83a860f90076a7f3230ef975"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "hiroshima/h30-dem/2025-20261002": {
+    "files": {
+     "hiroshima/h30-dem/2025-20261002/0_-7/41_-323.tif": "ec2b6616e270e3918aec53e619efdc7acb713213971081ef2741b47eda49f71c",
+     "hiroshima/h30-dem/2025-20261002/0_-7/41_-324.tif": "5584c666013aa632e7b48c224e3a85f165d0a9d2690d9409ff0edc1ebd28d721",
+     "hiroshima/h30-dem/2025-20261002/0_-7/41_-325.tif": "b7f792aab2032927874a2194cd202c110a720b44e3a35184d243a9720ba1785a",
+     "hiroshima/h30-dem/2025-20261002/0_-7/41_-326.tif": "96e452fd61d85b3f3128ae38165b39b67e50fb5e465fafcac86f8aa06c35eba1",
+     "hiroshima/h30-dem/2025-20261002/0_-7/42_-323.tif": "e6174f895a615b3f5901e1b3469577f5c19958b5ab92b52017b7292ac8225843",
+     "hiroshima/h30-dem/2025-20261002/0_-7/42_-324.tif": "0706c806715257706c07386814835071aafd45a18c9c591b2db88824cb143166",
+     "hiroshima/h30-dem/2025-20261002/0_-7/42_-325.tif": "52b63c893dd501b43f3ad87bc1c60e9e3b49b25a6e2fae1da1e951791c1a284b",
+     "hiroshima/h30-dem/2025-20261002/0_-7/42_-326.tif": "47961f8b5e46e5dabe9c8dc0f7e7d1b0ed5e3119e5492381ba087167919fe355",
+     "hiroshima/h30-dem/2025-20261002/0_-7/43_-323.tif": "7e934f2c31a94bcb210c7661e1cbd83704b948c9ac438a4d0cc0faad94c5f690",
+     "hiroshima/h30-dem/2025-20261002/0_-7/43_-324.tif": "5a808997e0d36d051141a66f722bfba48e9d64a26114ed46b091aed4fd95c0c3",
+     "hiroshima/h30-dem/2025-20261002/0_-7/43_-325.tif": "eee6b50153adf1945bcdae1ab60a8c11c8a2fa1746ac0afa7e56b48d64458c1e",
+     "hiroshima/h30-dem/2025-20261002/0_-7/43_-326.tif": "4372eecc6c58e7a805c1e717eeb7966608af3120aa8af67b738271f967df1704",
+     "hiroshima/h30-dem/2025-20261002/0_-7/44_-323.tif": "a78cdc35cdf9c2a822079bc30c9ca65b6c3a9fc7832f74a9176872a4c2ebde2d",
+     "hiroshima/h30-dem/2025-20261002/0_-7/44_-324.tif": "e09808973eb2837be89115a6832f1833b0e9f861d1a4529ac59120168d14e3b2",
+     "hiroshima/h30-dem/2025-20261002/0_-7/44_-325.tif": "67a01849fb7f2e4ebc3ac88fbb4de259d56e504a49deaf74ac0c6b2744ff0df1",
+     "hiroshima/h30-dem/2025-20261002/0_-7/44_-326.tif": "cbdf87c272a89bbca53e2c5f3b3218634d6b8f57c0e9bdb919cdaf5054690ec3"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, July 2018 rains, Hiroshima (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "hiroshima",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R103": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "a910c407630b44793f8a0784cd20367378509d1d09dd38bc18a85b929be1fbe2",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N34E133.tif": "a97eddfe3cce202b8852465e723c0abb4f368fa6e599ea175f6f8d368f3045d1"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "okayama/h30-dem/2025-20261002": {
+    "files": {
+     "okayama/h30-dem/2025-20261002/-4_-6/-170_-261.tif": "3d78dfc8ffa314e63393bf3ac22e2d12c9e98cf58bd734954b54aa2f0a50228e",
+     "okayama/h30-dem/2025-20261002/-4_-6/-170_-262.tif": "aaa1c47b223176c4878ba032aed78e98d2205a3053ce646baacbfde2fdc21742",
+     "okayama/h30-dem/2025-20261002/-4_-6/-170_-263.tif": "353f268598930e37d926db925ad6154ca9c2082e6490823a3424eb0b3fe1208d",
+     "okayama/h30-dem/2025-20261002/-4_-6/-171_-261.tif": "eb51f39af0c930b169178ccb02ffe3208f12014826d7084d2a9ec41716b1aa1e",
+     "okayama/h30-dem/2025-20261002/-4_-6/-171_-262.tif": "6a6175a0f800a004a7a1c476a6d19d8e25da5e281530a83c5a4a42dbecf3fc90",
+     "okayama/h30-dem/2025-20261002/-4_-6/-171_-263.tif": "ba18018d8b81d0565a3296ab378352b5dd9879abba8dd3346ffe5a17cf23d72e",
+     "okayama/h30-dem/2025-20261002/-4_-6/-172_-261.tif": "a12ab7103544b7c970152afa8b907110e71990bd5f9fd7163eb7bb3e35e4c41b",
+     "okayama/h30-dem/2025-20261002/-4_-6/-172_-262.tif": "47744c046d7f9e4fe8c47fa1739d6b40eb77d01980f689d60f6faf103adf2efe",
+     "okayama/h30-dem/2025-20261002/-4_-6/-172_-263.tif": "e99988f331c44ca721aff365f542e94823f8fc0121afaa89f7968d73e5a43305",
+     "okayama/h30-dem/2025-20261002/-4_-6/-173_-261.tif": "722a892700104a0e99884b9585e18557a8940ef20cf68f782992a4bab5e70f57",
+     "okayama/h30-dem/2025-20261002/-4_-6/-173_-262.tif": "287dcbf232b713102f231d2f2b8bc19a36d1d823496f177dd564786d847c491a",
+     "okayama/h30-dem/2025-20261002/-4_-6/-173_-263.tif": "60dca202dc3230672819d4feff7d91124f8b7418f5b30da24e067ee45889b037"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, July 2018 rains, Okayama (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "okayama",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R104": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "75c529c64e4b56f7ee74f291ccddc97cba13ba5b029256a49fbecf7faef42800",
+   "type": "circle"
+  },
+  "coastline": {
+   "edition": "2026-10-23"
+  },
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N37E136.tif": "ee87c801bfcce41408103a07e3a4f7fb1b478fb09d66d55a609c356e1f963b99"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "ishikawa/r6-dem/2025-20261001": {
+    "files": {
+     "ishikawa/r6-dem/2025-20261001/-2_6/-67_301.tif": "6beb01ba4ab5c135fb8f71b905e941e208dc97dc5ae45d399e73cb46e1fec7b1",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-67_302.tif": "cc25d54b0d4fc477ec15743559e9c11309297e06b990f85ecd610c2228122118",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-67_303.tif": "528599bf45245749f6093493c842c098e65bac4499613b2f57ba162c45a616ce",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-67_304.tif": "6d768fe8ef4f0bae8e56742ef30333324e08eed739282bc3b7613ab82b8e0fc3",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-68_301.tif": "f4bc29cf3145b43d3b67fbca68f66f5068f46b25bbb4d8be9779a92c3a0246b5",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-68_302.tif": "e784cf24b254abf1ff7fd73308d464d5ab713ed1dfe150d8cb3a1de7d013c4f8",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-68_303.tif": "fffff1d42c173f531f40d54981ecd9647d60db92ca44548511928d7c296ca5ca",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-68_304.tif": "8b1ab04ffd21ee0d345d4a5df194ad1ee0d78245e2ec883abee9d17238b42c1c",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-69_301.tif": "ed6f1cbda9983aaafd122eed28c02aafd664343916719c39b3fb75aba2a79295",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-69_302.tif": "60689c731a7786eb6d4ae611b822eb36e7a065f61c7eafdcbffeb64b6b20059b",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-69_303.tif": "9b23a1cfd9ade80ae6c518a9cc43e3f61e097741cd03ff1bf1af0417e9fb8162",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-69_304.tif": "39e1cb70879a27b89e8307863744cbb9a013c42f4c4989a3ee02d39882d3b05c",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-70_301.tif": "41ae3a5173ed84f381e17b2167493ae2a7c77127c6f0106dd48e6d545530cfdd",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-70_302.tif": "ce72b8e5d4cc34edfd927b493f92d792766f713c3149518e6fea8f9fc1e1c962",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-70_303.tif": "4cfeb04f6afb46766b78a74f805b9f6d33b5ab3320f8f2b85ee6cf3a9267aaa9",
+     "ishikawa/r6-dem/2025-20261001/-2_6/-70_304.tif": "937e0656f78f25d1dff01344e54f50e411d8d666f6ce142730f8de0c1d8571d5"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Noto earthquake 2024, Ishikawa (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "ishikawa",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R105": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "5160ba56424933a6e43322927da7b3ab7fac174005c89e9a649a9af8055222cb",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N35E137.tif": "74dd6cdbb75c1a179f69ed27ec58eac67c9a6d180e3394397e20d014b4941c0a"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "fabdem/v1-2": {
+    "files": {
+     "fabdem/v1-2/N35E137.tif": "39c0f83810586548e0d17a5c69d25061f7bea0d6b5c9d4d6b6537810a1439543"
+    },
+    "layers": [
+     "FABDEM (terrain)"
+    ]
+   },
+   "nagano/inatani-dem/2025-20261002": {
+    "files": {
+     "nagano/inatani-dem/2025-20261002/-3_-2/-114_-55.tif": "539dd0ce1548c8a98f0c6037603433b15f7cc85f02f7b85cffdfe1ef62538d11",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-114_-56.tif": "3f049f8fc779032bb9c35d3e92f45f18ee03f2abbbf22ebb41bf270c789540e8",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-114_-57.tif": "ab7a4318f6e899435090e8cea9106e6654b6d5cbf20185eead5491fc01dea09a",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-114_-58.tif": "7683df7839e3310598cb0353cad53565fbacee586c033d314806a666ceac75bf",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-115_-55.tif": "ea6d1933d6a3f3e50fbdb5756defb4f4143c7931266f469790ada921cd03d060",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-115_-56.tif": "f359d935fc99574600e18631ca9d960ef0fe2e62528ecc27cd38e3496c6ce851",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-115_-57.tif": "20b07c1076d2751c12f12b52a6785160dccf2bc2ea0b5bc1dc2418760f8f71bc",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-116_-55.tif": "bbbb7c1fd10567485b1ab09271797317cb22104ea619e5a8982bacbe18f21011",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-116_-56.tif": "55fc1e95206963cc01692b06e963bc9bfb4c20d7384ed1ccf81e99d3b78fbc3a",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-116_-57.tif": "0930d236d6c2aedd3933401fc8bc25083ed848b337321cc028ed1292d1dd0a86",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-117_-55.tif": "c1390e6da336778ee0cd92a2cd0147be3ceaa04b7bdb465bbf7ccc7eced1de92",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-117_-56.tif": "823d4daca551b910ce8f23b3275b65c567f2d2bb542cf09ae8e76d9cf3e0101c",
+     "nagano/inatani-dem/2025-20261002/-3_-2/-117_-57.tif": "72633d2c8e9e7535ba4136b87015adb0cb491904f449ac4044892d9314709077"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Inadani (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "nagano",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R106": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "4d40035000a48cc41d20f1a98b85de78afb79c52b10d8a76a81ed4c79dd3f35f",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N33E133.tif": "8778e05e9b943cb33f42a5d0dd11939ab1e5128af6c5577fba7a189adea53f0d"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "tokushima/tokushima-yoshinokawa-dem/2025-20261002": {
+    "files": {
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/63_193.tif": "399d93498e0a9a937f0868f0b4f664eae22cf407de2aee661e2f8274dddbb972",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/63_194.tif": "f9b819126e4dbee6844f7af99e15f3151174a98d7968f6c86df084431546f06d",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/63_195.tif": "db3d99498b556222608b829f033bdecb0e27c6f18f1f12e2157dce8069aa27c4",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/63_196.tif": "2da649de7dacdbe0c189e7911d95f8eb98f3ab6ca637994cb03d09a4f1eb8b5b",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/64_193.tif": "b394db3b95a4ff55e545a25553d3c4586db8e51e9b93c8a93b354f9a82bbcf14",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/64_194.tif": "b9d9d60f52762a7245575e51275a8185c35036a3ca47ea6f0c3275446df92e74",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/64_195.tif": "9fca7697509ece7447c72a1893d50711a3d47d5f6d38066fc5550379f8a36bfa",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/64_196.tif": "52ec312fd57bca5455d518917956b72c073dd66f582692a1a0f0b89f22a947b4",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/65_193.tif": "732f9b56529bc82b3921757b27b8edf346e41c15118db9169cd81c1ce2cbedf9",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/65_194.tif": "460781a6cc0b5f83f4336cca4d73acf5ec61ee9deb40279541a8967655bbea69",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/65_195.tif": "4c874694e7f18aa489b315805aa76472cd45291e2e311884bb98aec0f33538f3",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/65_196.tif": "217c5ebcaa3d60edf8fc1427f258edb42912789b606f3ff2065fc7e55ddc4467",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/66_193.tif": "48d77f83b26da2ca6904db870a73f81f9c57612ba7e9942868e6d791957f57ce",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/66_194.tif": "787c4a3142a2bbd4b4c4de07cb853d4eb685fe9f2e4b6b286b25727d1598e541",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/66_195.tif": "6fcdd6c59eee86da0cede47dff9a65fddac1fb823ff0cb004b6668c04c8788ea",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/1_3/66_196.tif": "f16221b76d39cd4983926ddb8c624ce921f17a684d94698f37239403ae35166b"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Tokushima (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "tokushima",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R107": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "54c6a20afc72f93eeac66a6327b355e5ef41531d62b9f4976ab4f5d6ba2dbb0c",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N37E138.tif": "cee6606ff2155444922608fce0edff333f6497fe1d8d21e3176437ec842c252a"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "fabdem/v1-2": {
+    "files": {
+     "fabdem/v1-2/N37E138.tif": "39fdcb4354e952fa429748b95d00e863aca3edf9589f47853fdb4e2d275faa08"
+    },
+    "layers": [
+     "FABDEM (terrain)"
+    ]
+   },
+   "niigata/r6-dem/2025-20261001": {
+    "files": {
+     "niigata/r6-dem/2025-20261001/1_7/51_378.tif": "7ee564b1153532a33b61c18b3c842d84f185aec8f4c4c7e6b47d0f35d53a5930",
+     "niigata/r6-dem/2025-20261001/1_7/51_379.tif": "510fde1962b0084cada030d20ab06f82ab2f1ed685e55d0c624056b6cca119d4",
+     "niigata/r6-dem/2025-20261001/1_7/51_380.tif": "dd34f57e6355eb742b8fe8ffd227c3e4054434a11ae53737f34050d315a1b20a",
+     "niigata/r6-dem/2025-20261001/1_7/51_381.tif": "71655ff140e05528f727ed33980d3ad681dd3ad80c8b2e6de284da2283c9157b",
+     "niigata/r6-dem/2025-20261001/1_7/52_378.tif": "e5db7a72cc2c7e6e553e251cd337d8866f373987843fcd190a530fd259847ea6",
+     "niigata/r6-dem/2025-20261001/1_7/52_379.tif": "e5c5afdaba62738adb436a270dba663dcb3b00b4910fff14ce4092cc7082f5bd",
+     "niigata/r6-dem/2025-20261001/1_7/52_380.tif": "b69317e8f808f69dcbcb49eab67089c6ebe76b9c9244435eb0c64aee330924eb",
+     "niigata/r6-dem/2025-20261001/1_7/52_381.tif": "aed1d5fde4c04017a70dca44a67261418f72e41f20ce213a112dea32e53bd09c",
+     "niigata/r6-dem/2025-20261001/1_7/53_378.tif": "00106bad0950c33fc43b0fb877fb78093b3294e0a5d81f7d26b0769b28b6d745",
+     "niigata/r6-dem/2025-20261001/1_7/53_379.tif": "08002a5f421648b94f8aa994d7d23b5f747cacd70c97e357288215edc97a4bc2",
+     "niigata/r6-dem/2025-20261001/1_7/53_380.tif": "593ce2c6948644087013b90f456d6ffe5027fab2f07f9ce0fa9e860133f005b7",
+     "niigata/r6-dem/2025-20261001/1_7/53_381.tif": "bf7b0eda493eaa39eb89a019cc13264c9d3aa49909a61c09e2e728530baae94e",
+     "niigata/r6-dem/2025-20261001/1_7/54_378.tif": "b67fab24691c3d8e4b1fc30aea8fae29105c40a916b547c952458a94733f45c7",
+     "niigata/r6-dem/2025-20261001/1_7/54_379.tif": "c25b700743c49381015bcaef33ea38411b4e2a697cf8f6a772ae55852cd500d8",
+     "niigata/r6-dem/2025-20261001/1_7/54_380.tif": "b0091605a4b08debf4db832b9e16c5d0c93a39c8293a3f76ead3ceafc26e83b4",
+     "niigata/r6-dem/2025-20261001/1_7/54_381.tif": "229fc4d978c74d896ab7433013a51150e0067a2c101c11dedfd97f0e98fffb06"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Noto earthquake 2024, Niigata (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "niigata",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R108": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "d7f3742c81bf35b8980bf092fb3cc3667103ebfd381968e7ccd924eab4406d07",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N33E134.tif": "e18fef05f8467a3d7ab6c252732f85a433cabcf712fde05fd96a461802e9733e"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "tokushima/tokushima-yoshinokawa-dem/2025-20261002": {
+    "files": {
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/116_179.tif": "622aa6f35c683bff7f2d4e82cdaa0097c8db55103e9d64d1fb182d7de3da8caa",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/116_180.tif": "abea7e1ec8f950d3180e3860b11cc26fc27c241351eb1c3dc02c2d3889879840",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/116_181.tif": "93fa7f3110ef666431626ce13b4d113abef22c48bacb4990883b588d0567cfda",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/117_179.tif": "3af36621bcb0c6601b5a91ce51387f1aa99d204e1dbd69b88c978b1da3f511b2",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/117_180.tif": "7faa46f54de1b4b828cda92959547fc295ccb0d050db5fa18d945d6243ff1da7",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/117_181.tif": "497758d67d5926d09b5624d03542f5c29ef1cf520b61c50b05d3419397213ab5",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/118_179.tif": "04c1e75f857edbffc6129a6bde56be8e06384c1ba5bc4eeea1c4c462cecb75ce",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/118_180.tif": "0e38d7db1ee3daad1c81dc27c145514de9935cb28c58fcb08397e817dc9002d6",
+     "tokushima/tokushima-yoshinokawa-dem/2025-20261002/2_3/118_181.tif": "a83170c68dadf0776bd62c06c74562381a416ceb98f166ec49700c13c9c32d46"
+    },
+    "layers": [
+     "Forestry Agency DEM 0.5 m, Tokushima (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "tokushima",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R110": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "08bb4c976ac1015d408775d3e214e848845203447a770511706c576207b66189",
+   "type": "circle"
+  },
+  "coastline": {
+   "edition": "2026-10-23"
+  },
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N44W125.tif": "1114805b6cb9aeba607cf3d789ae2c053b8e35465d8d2cfbec3a188f2e635f2f"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "usa/3dep-13/live": {
+    "files": {
+     "usa/3dep-13/live/n45w125/-1241_447.tif": "098be28f19d4fdbf8c9d8c1045a9c1a969ddb25662811ad2ebdf86f687ecccbf"
+    },
+    "layers": [
+     "3DEP 1/3 arc-second DEM (terrain)"
+    ]
+   },
+   "usa/3dep-opr": {
+    "files": {
+     "usa/3dep-opr/epsg26910/41_495/2016_414_4957_fc757c5c.tif": "1aee7379eda64538847764aafa7ecf82f4838dd897da399b50fd8b1c0436c5d0",
+     "usa/3dep-opr/epsg26910/41_495/2016_414_4958_c319557e.tif": "b4ddb1c66c1285bff34a71ba4cbc90eb54653949b534338fa2a8b48ae66ecac5",
+     "usa/3dep-opr/epsg26910/41_495/2016_415_4956_b14421b6.tif": "0eda2f19f7d37a3522a72d4486aed2b105f45df4a72b41b79b609bc7bb1ab3a8",
+     "usa/3dep-opr/epsg26910/41_495/2016_415_4957_dcd4bece.tif": "91b9bce60f4da2924df7d107730e5767f5e992f31305a38ec70d0bdd1c54f0bc",
+     "usa/3dep-opr/epsg26910/41_495/2016_415_4958_c7ecc775.tif": "822e48d10389114cb44cef542aa25aa4862a1277aeda06e3ab7c57a820fcfebf",
+     "usa/3dep-opr/epsg26910/41_495/2016_416_4956_490ce77b.tif": "afdbc49dec0308f6d1d435a37b8b708bf14f490c34eec377f7a56c3fc4c454e1"
+    },
+    "layers": [
+     "3DEP source DEMs, OPR (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "usa_opr",
+  "versions": {
+   "gdal": "3.12.2",
+   "proj": "9.7.1",
+   "rasterio": "1.5.2"
+  }
+ },
+ "R111": {
+  "access_skipped": null,
+  "area": {
+   "inputs": null,
+   "shape": "16313df3c158f15f6cb8ecad33bc044698a4fe45e326e403da773aed6d39f5d9",
+   "type": "circle"
+  },
+  "coastline": null,
+  "folders": {
+   "copernicus30/2021/wbm": {
+    "files": {
+     "copernicus30/2021/wbm/N47W109.tif": "3d4335a7bd116f7de4f6c1c5f0a2dedf0c6da08467e18d6a9b99ed041c71b354"
+    },
+    "layers": [
+     "Copernicus water body mask"
+    ]
+   },
+   "usa/3dep-opr": {
+    "files": {
+     "usa/3dep-opr/epsg26912/68_530/2018_680_5305_f7c33445.tif": "0be45f4ebe6e407ad5787e8fbe4fd06afa1077db75e22e3fe9a2fcfddb61f842",
+     "usa/3dep-opr/epsg26912/68_530/2018_680_5306_e7b800df.tif": "6c21aae858c21fcb4dc399d56eb6e084d12d1dd7488fcf9c40bbb838cce9f380",
+     "usa/3dep-opr/epsg26912/68_530/2018_680_5307_3b2bab86.tif": "401f048481b92dc1e3a990ccefda938ba0c17a3db7b20b2d00a096558f014006",
+     "usa/3dep-opr/epsg26912/68_530/2018_681_5305_0a437d86.tif": "c24d62ee831b28bddfbb248d9a3acbf23ed7cc85aa36c4dc516f1fc4d01e7026",
+     "usa/3dep-opr/epsg26912/68_530/2018_681_5306_c124f2ab.tif": "222752c7b83e97ce2f5650300494f560cd00746a2423f0607d84d5010b73e1f9",
+     "usa/3dep-opr/epsg26912/68_530/2018_681_5307_b51dc1f6.tif": "f447d15f99c0217e830cb1e554d8cc522fa5ccc96eb7f58c4b266afbdb933c8a",
+     "usa/3dep-opr/epsg26912/68_530/2018_682_5305_435cee39.tif": "6edf888838ada942f04a12e914457b86f2db187bb06d2ea27b5a6e5532d98624",
+     "usa/3dep-opr/epsg26912/68_530/2018_682_5306_745fe8a4.tif": "5f78d1bc31c54c023263da3a1dcebf56562f6beccd0fd40b32f10d69d3c3b8ea",
+     "usa/3dep-opr/epsg26912/68_530/2018_682_5307_37b1fd51.tif": "1ea5418717d4aa9a523106db64f9c02c333fe2e13a410276b1949c68e0134aad"
+    },
+    "layers": [
+     "3DEP source DEMs, OPR (terrain)"
+    ]
+   }
+  },
+  "left_out": [],
+  "mixed": false,
+  "source": "usa_opr",
   "versions": {
    "gdal": "3.12.2",
    "proj": "9.7.1",

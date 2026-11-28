@@ -162,6 +162,28 @@ before, another real CRS still raises `WrongCrs`): the Caribbean Netherlands' AH
 in degrees), pixels checked to 1/1000 px and resampled by nearest only when the service answers on others, a 404 or
 an answer without a valid pixel missing (Geoscience Australia).
 
+Forestry Agency stage 3b: `windows.py` `PIXEL_SLACK` (0.01 px: how far a block's origin may lie off a file's pixel
+and the block still be copied from the file's own pixels, `_coincide(src, transform, slack=)`) and
+`Windows(pixel_slack=)` / `FileBlocks(pixel_slack=)`: one slack for every "own pixels" decision of a block, passed down
+`_read_block` (`_read_file`, `_read_ranged`) and `read_group` to `_values_on`, `_ranged_values`, `_group_values`,
+`_read_window` and `_coincide`, and taken by the probe's window (`probe._window`: the reader's `pixel_slack`); a slack
+other than the default is passed as a keyword only (`_slack`), so every other layer's calls are those of before. The OPR
+path (`opr_method`, `_opr_read`) always takes the default (`Windows(opr=)` refuses another); `Windows` refuses a slack
+below `PIXEL_SLACK` or at 0.5 px and above (NaN too). A non-OPR block's key is
+its files' names only: a slack changed later for a layer with cached blocks reads none of them again. One user:
+`tokushima` (`japan_forest.py`, the user's decision "3. a" of 2026-11-28; docs/resampling.md).
+
+USA wave B-1: `windows.py` `Windows(opr=)` (the OPR layer's `rule_of`: a file's factor, method and survey) composes
+a block by `compose_opr` in place of `_read_block`/`read_group`: each file's method by its own header (`opr_method`:
+a copy on the block's pixels, average below `OPR_FINER`, cubic to `OPR_MAX_PIXEL_M`, else skipped and named once;
+a file outside its survey's sampled methods read by its own all the same, named once; an error at the open
+raises `Incomplete` before the header decides anything), its window plus `OPR_MARGIN[method]` source pixels, `_clean` in its own unit,
+times the factor (`_opr_read`, retried as `_read_block` retries: `_opr_file_retried`), the files of one survey on one
+lattice joined before the one warp (`_same_lattice`, `_join`, `_opr_values`: within the block's own CRS as
+`_read_window` resamples; cubic with the kernel's scale given, `opr_scale`: `XSCALE`/`YSCALE` the file's pixel in
+metres over the block's), newest first; `OPR_METHODS` holds each method's version (in the block key:
+`versions.block_key`, whose OPR files enter as `name#token`).
+
 Batch 5 (wave 2): `windows.py` `Windows(warp=)` (a `Resampling`): a file in another real CRS is warped onto its
 block's pixels (`_warped`, `_warp_window`: the file's window under the block read as `_read_masked` reads it, cleaned
 of its nodata and values below `VALID_MIN`, then reprojected from that array, one thread; not a `WarpedVRT`, whose
@@ -262,7 +284,10 @@ their names, a list file tied on its year with its date beside its name, so its 
 an index answer's version of a file name wins over the list's among a grid's tiles; `prune` also deletes a block's
 file of another newest year with the same key, only for a block whose own file is there; `update_tile` asks the
 answer through `fresh_answer`/`store` (a refused drop fails the tile) and reads again a block whose key or newest
-year changed); `metalink.py`
+year changed; with `reach` (OPR) one rule for a block's files in `query` and `update_tile` (`_reach_files`: the items
+of the block's own index tiles, `_reach_tiles`, whose extent meets its grown square; `_answer` asks each tile once
+per call), `_update_reach` checks every cached block whose tiles hold the renewed one and reads the fresh answer
+(`CachedIndex.read_items`) before storing it); `metalink.py`
 `MetalinkFiles` (Metalink 4 / RFC 5854 documents of a whole region, read once per TTL and kept in
 `<top>/metalink/<key>.json.gz`, each 0.25° tile picked from them; `parse_metalink`), `MetalinkIndex`, `ShaPerTile` (a
 file known by its SHA-256: `<E//10>_<N//10>/<E>_<N>[_<year>]_<sha8>.tif`, the newest year per place, a changed file
@@ -344,7 +369,26 @@ heights above that geoid, h - N in `_read_block`, the folder named `-<tag>`, the
 lock: ArcticDEM), `tnm.py` `TnmBlocks` (`TnmProducts`, `ComposedBlocks`, `Windows`: its 1 m DEM and Alaska's IfSAR;
 `index_class`: the 1 m DEM's `UnlistedIndex`, whose `answers` add the files of `tnmbucket.py`'s list reaching the
 tile whose URL the cached answer lacks, the answer itself never rewritten; `usgs_1m_item`, `tile_item`, `tile_extent`:
-a 1 m file as cached), `tnmbucket.py` (the 1 m files of USGS's bucket the TNM index does not list: `make_unlisted`
+a 1 m file as cached; `OprBlocks`: USGS's OPR DEMs (`usa_opr`), items in the NAD83 UTM zone under their TNM box's
+centre (box projected, rounded outward; IfSAR, Guam and Samoa left out), `ComposedBlocks.reach` = `OPR_REACH_M`,
+`Windows(opr=index.rule_of)`; its `OprIndex.answers` makes each item readable on read: WESM ensured, the survey's
+record made when missing (`opr_items`), only readable surveys kept, with WESM's year, collect_end as `published`,
+`survey` and the key's token `opr` (`x<factor>:<methods with versions>:<collect_end>:u<units>`), the file's
+(factor, methods, survey, units) kept in `rules`; `_methods`: `methods_for` once per survey, zone and record; a
+survey left out named once; one whose record cannot be made now raises `SurveyNotRead`, an `IndexUnavailable`),
+`oprsurveys.py` (USGS's table of surveys and the survey records:
+`fetch_wesm` (the app's path, an ETag's 304, `parse_wesm`, the row guard `WESM_MAX_DROP` with `wesm_refused.json`),
+`renew_wesm` (28 days, a lock, `wesm_failed.json` for a day), `ensure_wesm` (a search: only without a table),
+`table`/`Wesm.survey_of` (a file's row by `sourcedem_link`, found through the project's folder), `survey_record`
+(cached while the row's `fingerprint` and `RULE` are the same; `make_record`: lidar only, the headers of up to
+`UNIT_WINDOWS` files spread by name, windows of `WINDOW_M` at each file's highest ground by its smallest overview
+(`_highest`), the first that decides by `DECIDE_M` and `DECIDE_RATIO` against the 1/3 arc-second DEM
+(`_verdict`, `_reference_on`), the pixel of the sampled files, `MAX_PIXEL_M`; sampled files in two horizontal
+units: not read, `_distinct_units`; every record carries `headers`), `methods_for` (the sorted methods the
+sampled headers take onto a zone's blocks, CRSs compared by `_same_crs`), a measurement that failed
+remembered a day (`<work unit>.failed.json`, its `count` in a row; `MeasurementNotReached` not counted), after
+`RECORD_FAILED_TIMES` (3) a "not read" record with `retry_after` (`_skipped_record`, `RECORD_SKIP_DAYS` = the OPR
+answers' 28 days; `_retry_due`), `name_once`; imported only when an answer is read), `tnmbucket.py` (the 1 m files of USGS's bucket the TNM index does not list: `make_unlisted`
 lists the bucket's projects (`bucket_files`, `s3listing` with a host slot and a `PageBudget`), the index over the
 USA and its territories (`tnm_listed`, `REGIONS` split in four above `SPLIT_ABOVE`, a short page asked again, an
 empty page before `total` a dropped page, a 429 or 503 backing off longer, another 4xx at once an error), each part
@@ -523,7 +567,44 @@ staircases of boxes, areas `de-hb` and `de-hb-bhv`). `portugal` gains `porto_san
 (`TokyoSheets`, a `CellSheetTiles` of 400 × 300 m sheets in zone IX, EPSG:6677, over the static table
 `tokyo_sheets.npz`, `tk_files` newest folder first; region jp-13; `TK_ISLAND_FLOOR` -1 m on the Izu islands' sheets
 only, `floor_of`; `TK_BOXES` the mainland's and the islands' boxes) and `shizuoka` (`S3SheetSets` of the 1/500 and quadrant sheets in zone VIII,
-EPSG:6676, `sz_prefixes`, `sz_key`; region jp-22); `jp_sheet`, `jp_quad_sheet`, `jp_cell`, `jp_quad_cell` and
+EPSG:6676, `sz_prefixes`, `sz_key`; region jp-22) and `yamanashi` (two `S3SheetSets` made by `ym_layer(sequence)`
+over `Yamanashi/2024/<seq>/LP/Grid/TIFF/08/`, `ym_prefixes`, `ym_key`, `block_prefixes` shared with `sz_prefixes`;
+`ym_source(surface)` with `YM_SURFACE` picking DSM2 or DSM1; region jp-19, before `tokyo` and `shizuoka`;
+`YM_BOXES`, `YM_BORDER_BOXES`, Tokyo's `TK_BORDER_BOXES`), `kanagawa` (`KG_DTM`, an `S3SheetSets` of the MESH
+`.lem` grids in zone IX, `kg_prefixes`, `kg_key`, `KG_LEVELS`, folder `kanagawa/grid-mesh`; the fixed-width reader
+`sheetfile._lem_grid` / `_fixed_ints`; region jp-14, first in the family; `KG_BOXES`, `KG_BORDER_BOXES`; terrain
+only) and `miyagi` (`MG_DTM`, a `CellSheetTiles` of 1 m text sheets in zone X, EPSG:6678, over the shipped table
+`miyagi_sheets.npz` of `tools/miyagi_sheets.py`, `mg_files`; region jp-04, `MG_BOXES`; `europe` where
+`CellSheetTiling.has_data_near` finds no sheet within 2 km of the centre: `instead_without_data`);
+`japan_forest.py` (a family of its own, before `japan` in `FAMILIES`: its offline boxes are cut to its data): the
+Forestry Agency's 0.5 m DEMs (PDL 1.0), one BigTIFF per quarter of a 1/50000 sheet (20 x 15 km, `rf_quarter`,
+`rf_box`) on the bucket `gsic-opendata`, read in blocks of 500 m on the files' own pixels: `RfBlocks`
+(`FileBlocks`, serial) over `RfBlockTiling` (only blocks meeting a data cell are tiles; `has_data_near`: data
+within 2 km, from the masks, no request), `rf_files` (a block's own quarter first, then a neighbour's extra row
+or column), `rf_rows` (a record's files of one zone; a file whose offset from the blocks' pixels is not below the
+layer's slack is refused), the shipped
+table `japan_forest_files.npz` (`RfFile`, `load_table`; per file its record, quarter, address, size, ETag, date,
+CRS from its tags, geotransform, a data mask of 512 px cells, `on_pixels` by the reader's default test and
+`offset_px`, its worst offset from the blocks' pixels in pixels, `rf_offset`: the corner's and the far edge's, the
+larger axis; a table without the column loads, a file on the pixels then measured from its transform, one off them
+refused; `RfFile.window` takes a file's pixels within that offset of a box's edge as on it) made only by
+`tools/forest_files.py` (the lists
+from CKAN's `package_show`, the facts from each file's header; an empty-sized tile beside data is read and
+compared, a strip file up to 32 MB read whole; a listed file without a plain address in the bucket reported missing,
+not in the table; `--record`, `--strips`, `--max-requests`); `rf_stamp`: a record's (or several records')
+cache folder is `<source>/<record>-dem/2025-<newest Last-Modified date>`, so a table made again after a file was
+replaced moves the record to a new folder; `rf_credit` (the local bodies' form) and `rf_agency_credit`. Sources,
+each one prefecture's region with `europe` where no data are near: `mie` (Kitaise, zone VI), `yamagata` (Shonai,
+X), `nagano` (Inadani, VIII; neighbours `yamanashi`, `shizuoka`; later the middle layer of Nagano's stack),
+`hiroshima` and `okayama` (the record h30 by zone, III and V), `ishikawa` (r6's zone VII), `niigata` (r6's zone
+VIII: Nagaoka and around it), `toyama` (r6's zone VII again: `TY_DTM` reads ishikawa's files in a folder of its own, its offline boxes
+before ishikawa's), `tokushima` (`TS_DTM`, one layer over two records, Yoshinokawa's first, zone IV, folder
+`tokushima/tokushima-yoshinokawa-dem/2025-<stamp of both>`, the one layer with a slack: `TS_SLACK` 0.055 px, above its
+ten own files' largest offset 0.054001 px, `RfBlocks(pixel_slack=)` to the reader, `rf_files` and the tiling;
+`rf_records_credit`: one 出典 naming both records). Not built: Aichi and Oita (files unreachable),
+Tottori (h30's cells over its land, 31.8 km², straddle Okayama's border; at the 17 places read that hold data, on
+Tottori's and Hyogo's borders, the pixels stop at it: dropped by the user), Hyogo (the user); the land numbers of the module's stage-3a comments: its LAND_NUMBERS comment;
+`jp_sheet`, `jp_quad_sheet`, `jp_cell`, `jp_quad_cell` and
 `sheet_name` name the plane rectangular grid's sheets. `hong_kong` (new): `hong_kong` (`CellSheetTiles` of 750 ×
 600 m sheets of the Hong Kong 1980 Grid, EPSG:2326, DTM and DSM over `hong_kong_sheets.npz`; `hk_sheet`, `hk_cell`,
 `hk_name`, `hk_files`; region cn-hk, `HK_BOXES` along the boundary; both models lowered by `HK_DATUM_OFFSET`,
@@ -532,7 +613,12 @@ DTM / DSM, `PackageTiles` per model in the zones of `ON_ZONES`, `ON_PROJECT_DATE
 working CRS, `ON_BOXES` region boxes inside Canada's; fallback and `instead_without_data` `canada`, then
 `canada_2m`, `mrdem30`; neighbour of `usa`, which declares it last). FAMILIES ends `..., brazil, japan, hong_kong,
 world`; `AREA_NAMES` gains the batch's areas (`de-hb-bhv` and `pt-30-ps`/`-de`/`-se` are codes of ours, `hk` the
-map's own).
+map's own). `belgium` (new, 2026-11-23): `wallonia` (SPW's MNT and MNS 2021-2022 as mirror `GridTiles` at their own 0.5 m
+since 2026-11-26, `wallonia/dtm/0.5m` and `wallonia/dsm/0.5m`, the 1 m working grid averaging 2 x 2, EPSG:3812, origin (0, 0), each layer its own record's credit; region
+be-wal, `bbox` the region's rectangle (`WALLONIA_BOX`), offline `WALLONIA_OFFLINE`, a staircase inside the
+region's outline that keeps off its neighbours' land; `belgium` after Luxembourg in FAMILIES, before `world`;
+neighbours `luxembourg`, `north_rhine_westphalia` (whose `border_boxes` hold the Eifel west of 6.20 E) and
+`netherlands`, each declaring it last; orthophoto SPW's ORTHO_LAST WMS); `AREA_NAMES["be-wal"]` "Wallonie".
 
 ## `sources/choose.py`, `mosaic.py`, `filling.py`
 
@@ -581,7 +667,9 @@ what a person sees in the 3D view as a wall straight down to the water) and `sho
 `SHORE_BAND` pixels into bands, outlined strip by strip with rasterio's `shapes`, joined and `normalize`d, simplified
 by `SHORE_SIMPLIFY` pixels in WGS84, each band's length the longer side of a rectangle of its area and outline less
 the growth, under `SHORE_MIN_M` left out of the list: `{rim_min, segments: [{kind, px, m, ring}], totals}`),
-`fill_gaps_chain`: `Source.more_fallbacks` in turn (`steps`: each fallback's mask path, the first the union);
+`fill_gaps_chain`: `Source.more_fallbacks` in turn (`steps`: each fallback's mask path, the first the union;
+`surface_with_terrain`, the primary source's `Source.fallback_surface_with_terrain`, on for `spain`: a fallback
+writes a surface pixel only where the terrain was a gap when that fallback started);
 `terrain_origins` where a search area's land got its terrain after the gap filling (the land as the statistics'
 `water_with_data` leaves it: the source's own pixels, the neighbours', each fallback's; the fallbacks' regions
 outlined as the shore's, holes kept, under `FALLBACK_MIN_M2` and beyond `FALLBACK_REGIONS_MAX` left out of the list:
@@ -696,7 +784,14 @@ X-Amz-* and Signature=, also URL-encoded; OpenDataNI's redirects to Cloudflare R
 written again: `migrate`, `old_tiles`, `rewriting_layer`; exit code 1 when a tile stayed open elsewhere) and
 `osm download/update`: which cached data can change, checks, runs on changed data (`changed_runs`, `RunChange`: a
 run's data record against the index read-only, `_read_only`, one connection per index; runs before the record by
-fetch times, approximate); an `IndexedTiles`'
+fetch times, approximate); `status` changes no cached file, index or row and makes no folder (every index through
+`_query`: `cache.rows`, `cache.info` and `tnmbucket.list_status` with `read=_query`; no LAYOUT for a missing cache,
+`cache.check_layout(mark=False)`; SQLite's reader writes a `-shm` it finds and makes side files in two cases,
+`_read_only`), reads again an immutable read a writer may have torn (`_query`: `_stamp` before and after, a file
+written within `STAMP_MARGIN_NS` waited out by `_settled`, up to `IMMUTABLE_TURNS` immutable reads, then `mode=ro`),
+names a folder whose index cannot be read now instead of failing (`NOT_NOW`, `_index_rows`' `unread`), and
+names world water polygons without index rows (`_world_without_rows`), which `checks` adopts (`_adopt_world`)
+before every `cache update`; an `IndexedTiles`'
 `update_ttl_days` in place of its index's TTL (the USA's 1 m DEM: `cache.TTL_DAYS["usgs-1m-index"]`, 28 days, the
 public site's monthly timer; a search's `--update stale` keeps the index's 180); the list of the USA's unlisted 1 m
 files a check of its own (`_list_check`, `Check.first`: before the answers; due after 28 days, or when none was made

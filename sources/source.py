@@ -60,7 +60,7 @@ class Coverage:
     areas: Tuple[str, ...] = ()
     partial: bool = False   # its level is reached in parts of its areas only (drawn hatched)
     rest: Tuple[float, ...] = ()  # the coarser resolutions (metres) of the rest of its areas: a mix
-    level: Optional[int] = None   # 1 (≤ 1 m), 2 (2-5 m); None: from the default resolution
+    level: Optional[int] = None   # 1 (≤ 1 m), 2 (2-10 m); None: from the default resolution
     survey: str = ""        # years ("2018", "2017–2023" with an en dash), a code of "survey.<code>", "" unknown
     trees: Optional[str] = None   # "yes", "no", "part", "surface" (only a surface model); None: "yes" with a
                                   # surface layer, else "no"
@@ -141,6 +141,12 @@ class Source:
     # surface model of a survey's points; not FABDEM + Copernicus, whose difference is by
     # construction the trees and buildings FABDEM removed (on the same pixels)
     obstacles: bool = True
+    # The fallbacks fill the surface model's gaps only where they fill the terrain's too
+    # (filling.fill_gaps' surface_with_terrain, read from the search's own source): a surface gap
+    # over the source's own terrain stays empty (the lines there "not measured", the search warns)
+    # instead of taking the fallback's 30 m surface. spain: MDS05 holds no data over land MDT05
+    # covers (Ceuta, Melilla); False: every surface gap filled once the terrain has any gap
+    fallback_surface_with_terrain: bool = False
 
     def __post_init__(self):
         if self.default_resolution is None:

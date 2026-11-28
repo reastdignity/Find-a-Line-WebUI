@@ -214,7 +214,7 @@ class SheetSets(Versions):
         return None
 
     def _cached_paths(self, cache_dir: str) -> List[str]:
-        return glob.glob(os.path.join(cache_dir, self.folder, "**", "*.tif"), recursive=True)
+        return glob.glob(os.path.join(glob.escape(cache_dir), self.folder, "**", "*.tif"), recursive=True)
 
     def _named(self, cache_dir: str, sheets: List[SheetSet]) -> Dict[Tuple[str, int, int], set]:
         """The keys the owners' cached answers name for each of these sheets (no request; a sheet whose owner's
@@ -288,6 +288,8 @@ class SheetSets(Versions):
                 continue
             keys = {s.key for s in sheets}
             folder = os.path.dirname(self.path(cache_dir, sheets[0]))
+            if not os.path.isdir(folder):  # every current set without data, never a file there (a lake's sheet)
+                continue
             for name in os.listdir(folder):
                 other = self._sheet_of(os.path.join(folder, name))
                 if other is not None and (other.level, other.i, other.j) == place and other.key not in keys:

@@ -216,6 +216,29 @@ HOST_SLOTS_OF: Dict[str, int] = {
     # https://github.com/aigidjp/opendata_virtualshizuoka, the AWS registry's virtual_shizuoka.yaml and the
     # prefecture's page https://www.pref.shizuoka.jp/machizukuri/1049255/1052183.html, read 2026-11-15): two at once
     "virtual-shizuoka.s3.ap-northeast-1.amazonaws.com": 2,
+    # AIGID's japan-pointcloud bucket (AWS Open Data, tag aws-pds; Yamanashi's 0.5 m grid sheets): no published limits
+    # (AIGID's README https://github.com/aigidjp/opendata_japan_pointcloud, the AWS registry's japan_pointcloud.yaml,
+    # the CKAN record https://www.geospatial.jp/ckan/dataset/yamanashi-pointcloud-2024 and its terms PDF, read
+    # 2026-11-26): two at once, as for its sister bucket
+    "japan-pointcloud.s3.ap-northeast-1.amazonaws.com": 2,
+    # AIGID's kanagawa-pointcloud bucket (AWS Open Data, tag aws-pds; Kanagawa's 0.5 m MESH grid sheets): no published
+    # limits (the AWS registry's kanagawa_pointcloud.yaml, AIGID's README
+    # https://github.com/aigidjp/opendata_kanagawa_pointcloud and the CKAN records kanagawa-2019-pointcloud to
+    # kanagawa-2024-pointcloud, read 2026-11-27): two at once, as for its sister buckets
+    "kanagawa-pointcloud.s3.ap-northeast-1.amazonaws.com": 2,
+    # Miyagi Prefecture's bucket (its 1 m grid sheets) and its open data portal (the grid list, asked by
+    # tools/miyagi_sheets.py only, redirected to the portal's bucket miyagi-data): no published limits (the portal's
+    # terms https://miyagi.dataeye.jp/pages/terms, the dataset's page /datasets/915 and the list's /resources/1523,
+    # read 2026-11-27); the prefecture pays the egress (not an AWS Open Data bucket): two at once
+    "gic-miyagi.s3.ap-northeast-1.amazonaws.com": 2,
+    "miyagi.dataeye.jp": 2,
+    # G-Spatial's bucket gsic-opendata (the Forestry Agency's DEM files, read by windows: Mie's) and its CKAN (one
+    # package_show per record, asked by tools/forest_files.py only): no published limits (the records' notes, the
+    # Agency's important-notes PDF, PDL1.0 and G-Spatial's terms https://front.geospatial.jp/about/, whose Art. 6
+    # forbids obstructing the servers without a number, read 2026-11-27); who pays the bucket's egress is not stated:
+    # two at once, each block read range by range (serial: one connection per slot)
+    "gsic-opendata.s3.ap-northeast-1.amazonaws.com": 2,
+    "www.geospatial.jp": 2,
     # The CSDI Portal's bulk-data host (CEDD's 2020 lidar sheets of Hong Kong) and the portal (the FeatureServer of
     # their index, asked by tools/hong_kong_sheets.py only): no published limits (the CSDI Portal's Terms and
     # Conditions of Use, https://portal.csdi.gov.hk/csdi-webpage/doc/TNC, its FAQ,
