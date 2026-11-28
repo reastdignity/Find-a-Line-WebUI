@@ -1,50 +1,96 @@
-# Find a Line
-This is an application that finds topographically valid highlines. It downloads elevation data for the area you choose and evaluates the potential of each raster pixel by applying a custom "maximum elevation formula" (or a physical sag estimate of the webbing).
+# Find-a-Line
+
+Finds possible highlines in elevation data: it puts anchors on steep ground, checks every pair for clearance under the webbing, and shows what is left on a map.
+
+![A result: the spots on the map, the values of one line and its terrain profile](docs/images/start-result.jpg)
+
+## Run it
+
+**Without installing anything:** [findaline.lukawski.org](https://findaline.lukawski.org), with a GitHub or Google sign-in.
+
+**On your own computer** you need [uv](https://docs.astral.sh/uv/). It fetches Python (3.12 or newer) and the libraries by itself.
+
+```
+git clone https://github.com/reastdignity/Find-a-Line-WebUI.git
+cd Find-a-Line-WebUI
+uv run findaline.py web
+```
+
+The app opens in your browser at `http://127.0.0.1:8765/`, served from your computer only. Press *New search*, click the map, press *Start search*. The first start takes a few minutes while uv downloads what it needs.
+
+No terminal? Double-click `start.bat` (Windows) or `start.command` (macOS), or run `./start.sh` (Linux). They do the same.
+
+**From the command line**, without the browser:
+
+```
+uv run findaline.py --lat 50.15595 --lon 19.75627 --no-plot    # 1 km around this point
+uv run findaline.py view                                       # open the result in the app
+uv run findaline.py --help                                     # every option
+```
+
+No data files are needed. Elevation data and aerial photos are downloaded as a search needs them and kept in the `cache` folder; every search is kept in `runs`.
+
+New to all of this? [Getting started](getting-started.md) goes through a first search step by step, with pictures.
+
+## Where it works
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/coverage-dark.gif">
   <img src="docs/images/coverage-light.gif" alt="Where Find-a-Line sees in detail: the countries and regions with 1 m and 2–10 m data on a world map, everywhere else 30 m">
 </picture>
 
-Where the data is detailed and what that means for the lines it finds: the [coverage map](https://findaline.lukawski.org/coverage) (no sign-in needed; *Coverage map* below).
+It works anywhere on land, but how well depends on the data of the place:
 
-Where a country publishes airborne LiDAR data, the tool uses it: a terrain model (ground only) and a surface model including trees and buildings. Built in, and picked automatically from the location of the search:
+| Data of the place | What it finds |
+| --- | --- |
+| National airborne laser scans, 0.5 to 2 m | Lines of any length; trees and buildings are seen where the country also publishes a surface model |
+| National data of 2.5 to 10 m | Longer lines: at 2.5 m lines under about 15 m are not reliable, at 5 m lines under about 30 m |
+| Everywhere else: global 30 m models | Long lines only, about 100 m and more |
 
-| Country | Data | Grid |
-| --- | --- | --- |
-| Poland | GUGiK NMT / NMPT ([geoportal.gov.pl](https://www.geoportal.gov.pl)) | 1 m (NMPT 0.5–1 m) |
-| Malta | Planning Authority LiDAR 2018 (2012 on request) | 1 m |
-| Spain, incl. the Balearic and Canary Islands | IGN MDT05 / MDS05 (PNOA-LiDAR) | 5 m |
-| Switzerland, Liechtenstein | swisstopo swissALTI3D / swissSURFACE3D Raster | 0.5 m (terrain also 2 m) |
-| Slovakia | ÚGKK SR DMR 5.0 / DMP 1.0 (our own tiles, served by the project's data server: see *Data sources*) | 1 m |
-| USA with Hawaii, Puerto Rico, US Virgin Islands | USGS 3DEP 1 m DEM (lidar; terrain only, no surface model yet) | 1 m |
-| Alaska | USGS 3DEP IfSAR DTM (radar; terrain only) | 5 m |
-| Austria | BEV ALS DTM / DSM (national edition) | 1 m |
-| United Kingdom: England | Environment Agency LIDAR Composite DTM / first-return DSM 2022 | 1 m |
-| United Kingdom: Wales | Welsh Government LiDAR 2020–22 DTM / DSM | 1 m |
-| Germany: Lower Saxony | LGLN DGM1 / DOM1 | 1 m |
-| Germany: Saxony-Anhalt | LVermGeo DGM1 / DOM1 | 1 m |
-| Italy: South Tyrol | Province of Bolzano DTM / DSM (LiDAR 2004–2006 in the mountains) | 2.5 m |
-| Germany: Hesse | HVBG DGM1 / DOM1 | 1 m |
-| Germany: Mecklenburg-Vorpommern | LAiV DGM1 / DOM1 | 1 m |
-| Luxembourg | ACT BD-L-Lidar2024 MNT / MNS (winter 2024) | 0.5 m, averaged to 1 m |
-| Denmark | Klimadatastyrelsen DHM terrain / surface (needs a Datafordeler API key) | 0.4 m, averaged to 1 m |
-| Finland, Åland | NLS elevation model 2 m (terrain only, no surface model) | 2 m |
+The source is picked from the place of the search. Which country has what: the [coverage map](https://findaline.lukawski.org/coverage) (no sign-in needed) and the table in [docs/data.md](docs/data.md).
 
-Other countries can be added (see *Data sources*). Everywhere else in Europe (and the world) the tool uses 30 m global models (FABDEM and Copernicus DEM), which is enough for long lines only. NASADEM and your own raster files are supported too. The sea and lakes are filled in where the data has none, so lines between sea cliffs are found as well.
+## What a result is, and is not
 
-**Limitations and future scope**
-- High-resolution data is built in for Poland, Malta, Spain, Switzerland, Slovakia, Austria, England, Wales, Lower Saxony, Saxony-Anhalt, Hesse, Mecklenburg-Vorpommern, South Tyrol, Luxembourg, Denmark (with an API key), Finland and the USA only; elsewhere the 30 m models find long lines only, at 5 m (Spain, Alaska) lines shorter than about 30 m are not reliable, and at 2.5 m (South Tyrol) lines shorter than about 15 m. On steep rock South Tyrol's 2.5 m surface model stands metres above its terrain model, so most lines there are marked as over trees or buildings.
-- England and Wales have no open orthophoto: their maps show the map's own base layers. England's LIDAR Composite merges surveys of 2000–2022 and is not updated; newer surveys exist only as 5 km archives.
-- In the USA there is no surface model yet: lines over trees and buildings are not recognised there.
-- Trees and buildings are taken into account through NMPT (on by default, `--nmpt off` to skip it). Other factors that make rigging difficult are not.
-- It would be nice to overlay with property maps.
-- The math behind line dynamics is very nuanced and somewhat complex. By default we use a simple formula; the sag estimator (`--model sag`) models the webbing physically, but still with anchors at ground level.
-- Because our formula always takes into account the elevation of the lowest anchor, the lines may be off-level, or required to be rigged shorter than shown on the map.
+A result is a list of candidates. The search reads terrain data and nothing else:
+
+- It does not see loose rock, small trees or new buildings.
 - Please be aware that our formula **does not** take into account the additional height required for a safe mainline failure.
+- Because our formula always takes into account the elevation of the lowest anchor, the lines may be off-level, or required to be rigged shorter than shown on the map.
+- Land ownership and local rules are not part of it.
 
-## Learn More
-- [Getting started: a first search, step by step](getting-started.md)
+Check every line on the spot before you rig it.
+
+## How it finds lines
+
+1. **Anchors.** Every pixel steeper than a limit (45° by default) can hold an anchor.
+2. **Pairs.** Every two anchors within the wanted length are a possible line.
+3. **Clearance.** A line stays when the ground under it is low enough: by the simple *maximum elevation formula*, or by the *sag estimator*, which works out how far your webbing hangs with an athlete on it at your tension.
+4. **Trees and buildings.** Where a surface model exists, a line that clears the ground but not the trees is marked, or left out.
+5. **Spots.** Lines with almost the same anchors are put together into a spot, so the map stays readable.
+
+The formula, the sag estimator and each step in detail: [docs/how-it-works.md](docs/how-it-works.md).
+
+## Documentation
+
+| You want to | Read |
+| --- | --- |
+| Do a first search, step by step | [getting-started.md](getting-started.md) |
+| Know every part of the app: the search form, the result, the 3D view | [docs/using-the-app.md](docs/using-the-app.md) |
+| Search from a terminal: areas, all options, a run's files, exports | [docs/command-line.md](docs/command-line.md) |
+| See a worked example with pictures | [docs/examples.md](docs/examples.md) |
+| Know where the heights come from, how fresh they are, and their licences | [docs/data.md](docs/data.md) |
+| Run a public site for others: accounts, limits, the server | [docs/public-site.md](docs/public-site.md), [docs/deployment.md](docs/deployment.md) |
+| Add a country's data | [docs/data-sources.md](docs/data-sources.md) |
+| Work on the code | [docs/workflow.md](docs/workflow.md), [docs/code-map/](docs/code-map/), [docs/regression-tests.md](docs/regression-tests.md) |
+
+## Data and credits
+
+The elevation models, aerial photos and map data belong to their providers and come under their licences. Every search records the credits of the data it used: on its map, and in `ATTRIBUTION.txt` in its folder. The full list is in [docs/data.md](docs/data.md#data).
+
+The global 30 m model FABDEM is free for non-commercial use only (CC BY-NC-SA 4.0).
+
+## Learn more
+
 - [ISA calculators](https://www.slackline.app)
 - [BC Tension calculator](https://www.balancecommunity.com/pages/tension-calculator)
 - [Geoportal elevation data (NMT/NMPT)](https://www.geoportal.gov.pl/pl/dane/numeryczny-model-terenu-nmt/)
