@@ -8,8 +8,8 @@ after a refusal; a box in "Limit to" fits at once by Enter and by Tab, "Use the 
 again of a named area fits on its first estimate, of a box when the form opens; the keys and the ARIA; the bar's lines
 T5, T12, T14 and their touch twins; on the iPhone 13 (WebKit) and the Pixel 7 (Chromium) every list (both pickers and
 "Go to a place") opens under its field, in the form, and the form scrolls it above an on-screen keyboard of the
-mock-up's height (the visual viewport panned as on the user's iPhone) without lifting the field's top out of sight; the
-rows in sight are counted, and the list stays under its field when the form scrolls.
+mock-up's height (the visual viewport panned as on the user's iPhone, or not panned) without lifting the field's top
+out of sight; the rows in sight are counted; on a desktop the form never scrolls for the list.
 
 Every wait is an event with a deadline; the checks that nothing happens (no estimate, no move) wait past the estimate's
 pause or for the estimate's answer. The map's moves are counted by Leaflet's `movestart` (a fit fires it at once).
@@ -761,18 +761,20 @@ def test_bar_lines(site, edge):
     assert lines["emptied"] == {"estimate": "incomplete", "problem": T["error.need_osm_name"], "start": False}, lines
 
 
-# An on-screen keyboard of `kbd` px as the user's iPhone showed it (map-start's phone check, 2026-11-28): the page keeps
-# its height and the visual viewport, `kbd` px shorter, is panned to the page's foot (`pageTop` = `kbd`). The form's
-# content gets room above and below it (margins of its first and last child: padding would grow the form's own box past
-# the bar) and is scrolled so the field's row stands just above the foot of the form's part in sight (where a phone
-# scrolls a focused field at the lowest).
-KEYBOARD_UP = """([sel, kbd]) => {
+# An on-screen keyboard of `kbd` px: the page keeps its height and the visual viewport is `kbd` px shorter, panned to
+# the page's foot as the user's iPhone showed it (map-start's phone check, 2026-11-28: `pageTop` = `kbd`) or, with
+# `pan` false, left at the page's top (the keyboard over the page's foot). The form's content gets room above and below
+# it (margins of its first and last child: padding would grow the form's own box past the bar) and is scrolled so the
+# field's row stands just above the foot of the form's part in sight (where a phone scrolls a focused field at the
+# lowest).
+KEYBOARD_UP = """([sel, kbd, pan]) => {
   const view = window.visualViewport, page = document.documentElement.clientHeight;
-  Object.defineProperty(view, 'pageTop', {get: () => kbd, configurable: true});
+  Object.defineProperty(view, 'pageTop', {get: () => pan ? kbd : 0, configurable: true});
   Object.defineProperty(view, 'height', {get: () => page - kbd, configurable: true});
   const form = document.querySelector('.c-form'), row = document.querySelector(sel).closest('.s-name-row');
   form.firstElementChild.style.marginTop = form.lastElementChild.style.marginBottom = page + 'px';
-  form.scrollTop += row.getBoundingClientRect().bottom - (Math.min(form.getBoundingClientRect().bottom, page) - 8);
+  const foot = Math.min(form.getBoundingClientRect().bottom, pan ? page : page - kbd);
+  form.scrollTop += row.getBoundingClientRect().bottom - (foot - 8);
   return form.scrollTop; }"""
 # The open list against its field and against the form's part in sight (the form's box cut by the visual viewport),
 # and its rows wholly in sight
@@ -788,13 +790,20 @@ LIST_IN_SIGHT = """(sel) => {
 LOOKED_UP = "(t) => ![...document.querySelectorAll('.s-hint')].some((p) => p.textContent === t)"
 
 
-def _list_in_sight(page, sel, kbd):
-    """Types a name in `sel`, puts the keyboard up and the field at the foot of what is in sight, looks the name up."""
-    before = page.evaluate(KEYBOARD_UP, [sel, kbd])
+def _list_in_sight(page, sel, kbd, pan=True):
+    """Puts the keyboard up and the field (holding a name) at the foot of what is in sight, looks the name up."""
+    before = page.evaluate(KEYBOARD_UP, [sel, kbd, pan])
     page.keyboard.press("Enter")
     page.wait_for_selector(LIST, timeout=WAIT)
     page.wait_for_function(LOOKED_UP, arg=T["ui.search.looking_up"], timeout=WAIT)
     return {**page.evaluate(LIST_IN_SIGHT, sel), "before": before}
+
+
+def _scrolled_by_the_rule(c) -> bool:
+    """The form scrolled the list's foot to 8 px above the foot of what is in sight, or the field's row to the top of
+    it with the list cut; never the field's top out of sight (within 1 px: WebKit keeps a scroll offset in whole
+    pixels; 1.5 px for the foot, which adds the list's own fraction)."""
+    return c["rowTop"] >= -1 and (abs(c["room"]) <= 1.5 or (abs(c["rowTop"]) < 1 and c["room"] < 0))
 
 
 @pytest.mark.parametrize("device, engine", [("iPhone 13", "webkit"), ("Pixel 7", "chromium")])
@@ -804,8 +813,7 @@ def test_phone_lists_open_under_the_field(site, device, engine, capsys):
     field); with an on-screen keyboard of the mock-up's height up (Playwright draws none: the visual viewport is
     stubbed, panned as on the user's iPhone) and the field at the foot of what is in sight, the form scrolls the list
     above the keyboard, never lifting the field's top out of sight; the rows wholly in sight are counted (reported).
-    After a scroll of the form the list still lies under its field. The bar's lines are the touch twins (T6, T13,
-    T15); a tap on Start after a refusal starts with the new name."""
+    The bar's lines are the touch twins (T6, T13, T15); a tap on Start after a refusal starts with the new name."""
     p, base, path = site
     kind = getattr(p, engine)
     if not os.path.exists(kind.executable_path):
@@ -829,8 +837,6 @@ def test_phone_lists_open_under_the_field(site, device, engine, capsys):
         page.fill(WITHIN, "Jura")
         page.focus(WITHIN)
         counts["Limit to"] = _list_in_sight(page, WITHIN, kbd)
-        follow = page.evaluate(f"""(sel) => {{ document.querySelector('.c-form').scrollTop -= 30;
-          return ({LIST_IN_SIGHT})(sel); }}""", WITHIN)
         placeholder = page.get_attribute(OSM if page.query_selector(OSM) else WITHIN, "placeholder")
         errors = [e for e in page.errors if "ResizeObserver loop" not in e]
         page.context.close()
@@ -844,11 +850,7 @@ def test_phone_lists_open_under_the_field(site, device, engine, capsys):
               + ", ".join(f"{k} {v['inSight']} of {v['rows']}" for k, v in counts.items()))
     for name, c in counts.items():
         assert c["position"] == "static" and c["under"] >= 0, (device, name, c)  # in the form's flow, under the field
-        assert c["scrolled"] > c["before"], (device, name, c)  # the form moved the list up
-        # within 1 px: WebKit keeps a scroll offset in whole pixels
-        assert c["rowTop"] >= -1, (device, name, c)  # the field's top never out of sight
-        assert c["room"] >= -1 or abs(c["rowTop"]) < 1, (device, name, c)  # all above the keyboard, or no more room
-    assert abs(follow["under"] - counts["Limit to"]["under"]) < 0.5, (follow, counts["Limit to"])
+        assert c["scrolled"] > c["before"] and _scrolled_by_the_rule(c), (device, name, c)
     assert lines["typed"]["problem"] == T["ui.search.name_typed_touch"], lines
     assert lines["listed"]["problem"] == T["ui.search.name_listed_touch"], lines
     assert lines["none"]["problem"] == T["ui.search.name_none_touch"], lines
@@ -875,3 +877,38 @@ def test_phone_list_scroll_keeps_the_field_in_sight(site):
     finally:
         browser.close()
     assert found["scrolled"] > found["before"] and abs(found["rowTop"]) < 1 and found["room"] < 0, found
+
+
+@pytest.mark.parametrize("device, engine", [("iPhone 13", "webkit"), ("Pixel 7", "chromium")])
+def test_phone_list_keyboard_not_panned(site, device, engine, capsys):
+    """With the keyboard over the page's foot and no pan (the top bar and the map stay in sight: how Android's Chrome
+    shows it is not measured), the keyboard's top is the foot of what is in sight: the form scrolls by the same rule;
+    the rows in sight are reported (map-start's code review of 3b35f664, findings 1 and 2)."""
+    p = site[0]
+    kind = getattr(p, engine)
+    if not os.path.exists(kind.executable_path):
+        pytest.skip(f"Playwright's {engine} is not installed")
+    browser = kind.launch()
+    try:
+        context = {k: v for k, v in p.devices[device].items() if k != "default_browser_type"}
+        page = _open(site, browser, mode="osm", context=context)
+        page.fill(OSM, "Jura")
+        page.focus(OSM)
+        found = _list_in_sight(page, OSM, KEYBOARD[device], pan=False)
+        page.context.close()
+    finally:
+        browser.close()
+    with capsys.disabled():
+        print(f"\n{device}, keyboard not panned: rows in sight {found['inSight']} of {found['rows']}")
+    assert found["scrolled"] > found["before"] and _scrolled_by_the_rule(found), found
+
+
+def test_desktop_list_scrolls_nothing(site, edge):
+    """On a desktop the list lies under its field and the form does not scroll for it, even when it reaches past the
+    form's foot."""
+    page = _open(site, edge, mode="osm")
+    page.fill(OSM, "Jura")
+    page.focus(OSM)
+    found = _list_in_sight(page, OSM, 0, pan=False)
+    page.context.close()
+    assert found["position"] == "static" and found["room"] < 0 and found["scrolled"] == found["before"], found

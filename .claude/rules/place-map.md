@@ -57,7 +57,7 @@ decisions: docs/roadmap.md ("The place map's start and the area pickers") and do
   P9 c). Never `position: fixed`: on the user's iPhone a fixed list stood apart from its field once the form scrolled.
 - On a phone the form scrolls a lookup's list into sight once (`NameBox` `inSight`). The part in sight is the form's
   rect cut by the visual viewport, whose top is the root's rect plus `visualViewport.pageTop`, never `offsetTop`
-  (that iPhone's keyboard panned the page 291 px).
+  (that iPhone's keyboard panned the page 291 px). `<html>` keeps no margin, border or transform.
 
 ### The commit rule and the fits
 
