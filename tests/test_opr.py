@@ -1170,7 +1170,7 @@ def test_a_success_clears_the_failed_count(place, tmp_path, monkeypatch):
         assert json.load(f)["count"] == 1
 
 
-def test_a_measurement_without_a_connection_is_not_counted(tmp_path, monkeypatch):
+def test_a_measurement_without_a_connection_is_not_counted(tmp_path, monkeypatch, closed_port):
     """A measurement whose every failed request found no connection (MeasurementNotReached: this machine's network)
     is remembered for the day but not counted towards the three."""
     from datetime import timedelta
@@ -1182,7 +1182,7 @@ def test_a_measurement_without_a_connection_is_not_counted(tmp_path, monkeypatch
         calls.append(1)
         raise ops.MeasurementNotReached("5 requests failed, no connection (simulated)")
     monkeypatch.setattr(ops, "make_record", unreachable)
-    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{_closed_port()}/wesm.csv")  # WESM's host unreachable too
+    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{closed_port}/wesm.csv")  # WESM's host unreachable too
     cache_dir = str(tmp_path / "cache")
     for _ in range(4):
         with pytest.raises(ops.MeasurementNotReached):
@@ -1193,17 +1193,24 @@ def test_a_measurement_without_a_connection_is_not_counted(tmp_path, monkeypatch
     assert len(calls) == 4 and ops.read_record(ops.record_path(cache_dir, "W_NET")) is None
 
 
-def _closed_port():
-    """A port of the loopback nothing listens on (bound, then closed): a connection there is refused."""
+@pytest.fixture
+def closed_port():
+    """A port of the loopback nothing listens on, kept taken for the whole test: a socket bound to it without
+    listen(), closed at teardown. A connection there is refused (on Windows after its own retries, about 2 s, as for a
+    port closed). A port bound, closed and returned could be taken by another xdist worker's test server before the
+    probe ("nothing reachable" then found something reachable: a parallel full run on a busy PC, 2026-11-28)."""
     import socket
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    try:
+        yield s.getsockname()[1]
+    finally:
+        s.close()
 
 
 @pytest.mark.parametrize("case", ["one file refused", "every file refused, WESM's host up", "a dropped connection",
                                   "a TLS failure", "nothing reachable", "one file refused, WESM's host down"])
-def test_which_failures_count(place, tmp_path, monkeypatch, case):
+def test_which_failures_count(place, tmp_path, monkeypatch, case, closed_port):
     """The fourth code review's finding 1: a failed measurement is not counted only when nothing of it answered and
     one probe of WESM's host finds no connection either; a survey's own unreachable file, every file unreachable
     while WESM's host answers, a dropped connection and a TLS failure after connecting all count. On the test server
@@ -1211,7 +1218,7 @@ def test_which_failures_count(place, tmp_path, monkeypatch, case):
     from datetime import timedelta
     cache_dir = str(tmp_path / "cache")
     clock = _clock(monkeypatch)
-    closed = f"http://127.0.0.1:{_closed_port()}"
+    closed = f"http://127.0.0.1:{closed_port}"
     rel = f"{PROJECT}/P_2019/W_C/TIFF"
     flat = place.add_file("W_C", "flat", ZONE, COAST + 500, Y0 + 600, 1.0, 600)  # answers, decides nothing
     hilly = place.add_file("W_C", "hilly", ZONE, X0, Y0 + 600, 1.0, 600)
@@ -1235,7 +1242,7 @@ def test_which_failures_count(place, tmp_path, monkeypatch, case):
         assert json.load(f)["count"] == (0 if case == "nothing reachable" else 2)
 
 
-def test_a_retry_without_a_network_keeps_the_skip_a_day(tmp_path, monkeypatch):
+def test_a_retry_without_a_network_keeps_the_skip_a_day(tmp_path, monkeypatch, closed_port):
     """The fourth code review's finding 2: a retry after the skip that is not counted (nothing reachable, WESM's host
     neither) keeps the "not read" record and tries again a day later, not 28 days; one that counts skips 28 more."""
     from datetime import timedelta
@@ -1243,7 +1250,7 @@ def test_a_retry_without_a_network_keeps_the_skip_a_day(tmp_path, monkeypatch):
     cache_dir = str(tmp_path / "cache")
     row = wesm_row("W_R")
     ops._write_json(ops.record_path(cache_dir, "W_R"), ops._skipped_record(row, "HTTP 503", 3))
-    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{_closed_port()}/wesm.csv")
+    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{closed_port}/wesm.csv")
     monkeypatch.setattr(ops, "make_record", lambda *a, **k: (_ for _ in ()).throw(
         ops.MeasurementNotReached("2 requests failed, no connection (simulated)")))
     clock[0] += timedelta(days=28, hours=1)
@@ -1277,14 +1284,14 @@ def test_failures_months_apart_do_not_add_up(tmp_path, monkeypatch):
     assert ops.read_record(ops.record_path(cache_dir, "W_M")) is None
 
 
-def test_a_changed_row_offline_waits_a_day(tmp_path, monkeypatch):
+def test_a_changed_row_offline_waits_a_day(tmp_path, monkeypatch, closed_port):
     """Review 4b's finding 1: a skipped survey whose WESM row changed is measured again at once; offline (not
     counted) it keeps the skip a day under the new row's fingerprint, so the next read the same day measures nothing."""
     from datetime import timedelta
     clock = _clock(monkeypatch)
     cache_dir = str(tmp_path / "cache")
     ops._write_json(ops.record_path(cache_dir, "W_W"), ops._skipped_record(wesm_row("W_W"), "HTTP 503", 3))
-    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{_closed_port()}/wesm.csv")
+    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{closed_port}/wesm.csv")
     calls = []
 
     def offline(*args, **kwargs):
@@ -1300,14 +1307,14 @@ def test_a_changed_row_offline_waits_a_day(tmp_path, monkeypatch):
     assert calls == [1]
 
 
-def test_an_offline_try_does_not_move_the_gap(tmp_path, monkeypatch):
+def test_an_offline_try_does_not_move_the_gap(tmp_path, monkeypatch, closed_port):
     """Review 4b's finding 2: the count's gap is measured from the last counted failure: two counted failures, offline
     tries every 20 days (not counted) until day 200, a counted failure on day 201.5: count 1, not a skip."""
     from datetime import timedelta
     clock = _clock(monkeypatch)
     cache_dir = str(tmp_path / "cache")
     row = wesm_row("W_G")
-    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{_closed_port()}/wesm.csv")
+    monkeypatch.setattr(ops, "WESM_URL", f"http://127.0.0.1:{closed_port}/wesm.csv")
     start = clock[0]
     offline = [(day, ops.MeasurementNotReached("no connection")) for day in range(20, 201, 20)]
     for day, error in [(0, RuntimeError("HTTP 503")), (1.01, RuntimeError("HTTP 503"))] + offline + \

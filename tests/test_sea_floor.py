@@ -136,7 +136,9 @@ def test_the_default_of_a_layer():
     """No floor unless a layer says so: of every layer of the catalogue, only the overseas RGE ALTI ones have one for
     every file (nodata_below), and only Tokyo's one that depends on the file (Layer.floor_of: its Izu islands' sheets
     floored, its mainland's not, tests/test_japan.py); every other layer's floor_of is Layer's own, nodata_below."""
-    layers = [(s.id, layer) for s in src.SOURCES.values() for layer in (s.nmt, s.nmpt) if layer is not None]
+    # a stack (usa's terrain, sources/layers/stack.py) by its members: its own floor_of takes each file's member's
+    layers = [(s.id, member) for s in src.SOURCES.values() for layer in (s.nmt, s.nmpt) if layer is not None
+              for member in src.members_of(layer)]
     floored = {sid: layer.nodata_below for sid, layer in layers if layer.nodata_below is not None}
     assert floored == {"france_guadeloupe": -1.0, "france_martinique": -1.0, "france_guiana": -1.0,
                        "france_spm": -1.0, "france_reunion_rgealti": -1.0, "france_mayotte": -1.0}

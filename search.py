@@ -931,7 +931,8 @@ def work_bytes(plan: Plan) -> int:
         floats += len(source.fallbacks) * (1 + surface)
         masks += len(source.fallbacks) + (len(source.neighbours) + 1 if source.neighbours else 0)
         # bool: a stack's lower members' pixels in the terrain (nmt.member1.npy ...: sources/mosaic.member_masks)
-        masks += len(getattr(source.nmt, "members", ())) - 1 if isinstance(source.nmt, src.Stack) else 0
+        nmt = getattr(source, "nmt", None)
+        masks += len(nmt.members) - 1 if isinstance(nmt, src.Stack) else 0
     return 4 * floats + masks
 
 
