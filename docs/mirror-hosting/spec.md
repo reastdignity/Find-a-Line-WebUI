@@ -741,7 +741,7 @@ U4, U13, U15, U16; P3, P26.
 6. **The docs**: `docs/deployment.md` (a new section for the mirror machine; that file's section 10, the VPS's
    copy, becomes optional and its section 16 is brought in line), `README.md` (the option
    `FINDALINE_MIRROR_URL`, publishing with rclone, the privacy note; not its generated table, which C made),
-   `setup-for-regular-folk.md` (these sources work with no setup), `docs/data-sources.md`,
+   `getting-started.md` (these sources work with no setup), `docs/data-sources.md`,
    `docs/monitoring.md` (the new rows), `docs/roadmap.md` (2.3 and the parked items of section 13 here),
    `docs/code-map/*`, the rules `deploy.md`, `providers.md`, `sources.md`, `metrics.md`, `web-app.md` (the new
    pairs named in A, B, C and below), and `CLAUDE.md`'s line on personal data in logs (A.7, U26).

@@ -211,7 +211,7 @@ wave that adds it (waves: 1.9; "view B1" is the first wave of the result view, `
   gzip, part P5), `viewer/dist` with `THIRD-PARTY-LICENSES.txt`.
 - **Tests, tools, docs:** `tests/regression.py`, `test_units.py`, `test_offline.py`, `test_viewer.py`, `test_web.py`,
   `test_public.py`, `test_shell_c.py`; `tools/ui_shots.py`, `perf_run_load.py`, `device_page.py`, `perf_reach.py`,
-  `perf_country.py` read through `linestore.read`; README, `setup-for-regular-folk.md`, `docs/regression-tests.md`,
+  `perf_country.py` read through `linestore.read`; README, `getting-started.md`, `docs/regression-tests.md`,
   `docs/code-map/`, `CLAUDE.md` and `docs/roadmap.md` (their `file://` promises and decisions).
 - **Pairs, by the rules' words:** `run-files.md` "Values used for grouping are passed to the viewer unrounded":
   holds (float64, same row order). "The run data written by mapping.save_map (data.js, lines.js …) … and their types

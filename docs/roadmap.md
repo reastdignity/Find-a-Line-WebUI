@@ -206,7 +206,7 @@ Rules for every step:
    - No questions: remove `ask`/`confirmer`, so `--yes` becomes the only behaviour (the flag kept, doing nothing,
      for the tools and scripts that pass it).
    - The search from the command line becomes a tool for the maintainer and the tests: README and
-     setup-for-regular-folk.md document the web app only, which saves more in docs than in code.
+     getting-started.md document the web app only, which saves more in docs than in code.
    - Check: the full regression set keeps every checksum (no flag that changes results is touched).
 6. **Step 1's label array of the whole grid** (added by the user, 2026-11-24; a task of its own, the next one
    after the access grid's). A tiled search's step 1 holds 4 to 5 B per pixel of its whole grid in memory, which no
@@ -2020,13 +2020,13 @@ When a server gives no dates, the tile is downloaded again and only its check ti
 
 **geoportal.gov.pl sheet index** (checked 2026-10-24): WFS services `PZGIK/NumerycznyModelTerenu{KRON86,EVRF2007}/WFS/Skorowidze`, `PZGIK/NumerycznyModelPokryciaTerenu{KRON86,EVRF2007}/WFS/Skorowidze` and `PZGIK/ORTO/WFS/Skorowidze` have one layer per year (`gugik:SkorowidzNMT2024`, `SkorowidzNMPT2026`, `SkorowidzOrtofomapy2025`...). A sheet has `godlo`, `akt_rok` (year only), `nr_zglosz`, `char_przestrz` (1 m, 5 m...), `uklad_h`, `zrodlo_danych` and `url_do_pobrania`. The NMT/NMPT cache holds sheet files, which never change: a new survey is a new file. An update asks the index for the sheets over the cached area and downloads the ones that are newer than the cached sheet of the same godło; the older file can then be pruned. The orthophoto (WMS tiles) stays `ttl`, or the orthophoto index can mark tiles over a newer sheet as stale. The KRON86 indexes end in 2019; newer surveys are only in the EVRF2007 ones (see "To check").
 
-**Moving to it**: the existing folders are moved by hand once (no migration code), `cache/osm/coastline` is deleted, saved maps get the new orthophoto paths. README, regression-tests.md (`--update` instead of `--refresh`) and setup-for-regular-folk.md are updated.
+**Moving to it**: the existing folders are moved by hand once (no migration code), `cache/osm/coastline` is deleted, saved maps get the new orthophoto paths. README, regression-tests.md (`--update` instead of `--refresh`) and getting-started.md are updated.
 
 ## Installation and platforms
 The goal is Windows, Linux and macOS (Intel and Apple Silicon), installable by people with little technical knowledge.
 
 - **One lock file, two ways to run it.** `pyproject.toml` + `uv.lock` (uv) replace `requirements.txt`; both ways below install exactly the same versions.
-  - **Users, R&D, Windows:** install uv with one command, then double-click `start.bat` / `start.command` (macOS) / `start.sh` (Linux). uv downloads the right Python by itself, so there is no system Python, PATH, venv or PEP 668 trouble (Debian 12 ships Python 3.11, the project needs 3.12+). setup-for-regular-folk.md shrinks to two steps.
+  - **Users, R&D, Windows:** install uv with one command, then double-click `start.bat` / `start.command` (macOS) / `start.sh` (Linux). uv downloads the right Python by itself, so there is no system Python, PATH, venv or PEP 668 trouble (Debian 12 ships Python 3.11, the project needs 3.12+). getting-started.md shrinks to two steps.
   - **Docker (maintainer, server):** multi-stage `Dockerfile`. The build stage uses the official uv image and `uv sync --frozen`; the runtime stage is slim, has no uv and runs as non-root. `docker compose up` runs the public version: `web` and `worker` from the same image, SQLite in one data volume (stage 4; no Postgres/Redis on one machine). Keep the data folder (`cache/`, `runs/`, `work/`) in a Docker volume, not a bind-mounted Windows folder (memmap is much slower there), and give Docker Desktop enough RAM and cores.
 - **Platform rules for the code:**
   - The worker is a separate process and uses the `spawn` start method on every OS, so Linux behaves like Windows/macOS. (Python 3.14 changes the Linux default to `forkserver`.)

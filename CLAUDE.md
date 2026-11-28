@@ -7,7 +7,7 @@ the webbing, results on an interactive Leaflet map. A command line (`findaline.p
 ## Docs
 Read the section you need, not the whole file (several are over 200 KB).
 - [README.md](README.md): the user's reference (options, data sources, limits of the web app);
-  [setup-for-regular-folk.md](setup-for-regular-folk.md): the step-by-step guide.
+  [getting-started.md](getting-started.md): the step-by-step guide.
 - [docs/roadmap.md](docs/roadmap.md): plans, decisions already made, their order, open checks. Before
   proposing a design read "Decisions" and the section of your area.
 - [docs/regression-tests.md](docs/regression-tests.md): how a change is verified.
