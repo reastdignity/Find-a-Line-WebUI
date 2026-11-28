@@ -874,9 +874,15 @@ def estimate_search(plan: Plan) -> Estimate:
     # The layers' indexes asked at the same time (as download_layers does: a WFS query of
     # geoportal.gov.pl takes seconds), each layer once; the lines in the order of the layers
     estimated = src.layer.estimate_layers(plan.layers, plan.grid, plan.paths.cache, p.update)
-    for layer, (n_tiles, n_missing, mb) in zip(plan.layers, estimated):
+    # A stack whose lower members' part is not known yet (sources/layers/stack.py, AtLeast): "at least" where the
+    # sentence says "about" (the user's answer of 2026-11-28); no other layer has it
+    at_least = any(getattr(e, "at_least", False) for e in estimated)
+    for layer, counted in zip(plan.layers, estimated):
+        n_tiles, n_missing, mb = counted
         download_mb += mb
-        emit("info", f"{layer.description}: {n_tiles} tiles, {n_missing} to download (~{mb:.0f} MB)")
+        amount = f"at least {mb:.0f}" if getattr(counted, "at_least", False) else f"~{mb:.0f}"
+        emit("info", f"{layer.description}: {n_tiles} tiles, {n_missing} to download ({amount} MB)")
+    about = "at least" if at_least else "about"
     if p.water == "fill" and p.coastline == "world" and coast.world_file(plan.paths.cache) is None:
         download_mb += coast.WORLD_MB
         emit("info", f"OpenStreetMap water polygons (world): one download of ~{coast.WORLD_MB} MB")
@@ -893,9 +899,9 @@ def estimate_search(plan: Plan) -> Estimate:
     if isinstance(plan.area, ar.Polygon):  # areas are always confirmed: they can be large
         estimate.reasons.append(
             f"area of {ar.size_km2(plan.area.geometry):.2f} km² in {len(plan.tiles) if plan.tiles else 1} "
-            f"tile(s); about {download_mb:.0f} MB to download (~{download_mb / DOWNLOAD_MB_PER_S / 60:.0f} min)")
+            f"tile(s); {about} {download_mb:.0f} MB to download (~{download_mb / DOWNLOAD_MB_PER_S / 60:.0f} min)")
     elif download_mb > CONFIRM_DOWNLOAD_MB:
-        estimate.reasons.append(f"about {download_mb:.0f} MB to download ({plan.source.name})")
+        estimate.reasons.append(f"{about} {download_mb:.0f} MB to download ({plan.source.name})")
     if work_gb > CONFIRM_DISK_GB:
         estimate.reasons.append(f"working grids take about {work_gb:.1f} GB of disk in {plan.paths.work}")
     return estimate
@@ -1065,10 +1071,13 @@ def _terrain_sources(plan: Plan, elevation_path: str, mask, joined_path: Optiona
         return None
     source = plan.source
     progress.compute.start("terrain origins", 1, unit="step")
+    # A stack's lower members that wrote pixels (sources/layers/stack.py): each its own share of the land
+    members = [(source.nmt.name_of(k, source.name), source.nmt.members[k].native_res, path)
+               for k, path in src.mosaic.member_masks(elevation_path, source.nmt)]
     origins = src.filling.terrain_origins(
         elevation_path, mask, plan.grid, (source.name, source.nmt.native_res), joined_path,
         [n.name for n, px in joined if px], steps, [(f.name, f.nmt.native_res) for f, _ in filled],
-        wbm=wbm, sea_zone=sea_zone, sea_value=source.sea_fill, rows=rows)
+        wbm=wbm, sea_zone=sea_zone, sea_value=source.sea_fill, rows=rows, members=members)
     progress.compute.update(1)
     progress.compute.finish()
     plan.emit("info", "Terrain of the search area's land: " + ", ".join(

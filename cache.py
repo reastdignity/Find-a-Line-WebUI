@@ -443,14 +443,96 @@ def checked(cache_dir: str, paths: Iterable[str]):
 
 
 def forget(cache_dir: str, paths: Iterable[str]):
-    """Delete files and their rows (e.g. a sheet replaced by a newer survey)."""
+    """Delete files and their rows (e.g. a sheet replaced by a newer survey), a count's row too (counts)."""
     for path in paths:
         if os.path.exists(path):
             os.remove(path)
         top, inner = _split(cache_dir, path)
         with _connect(cache_dir, top) as db:
             db.execute("DELETE FROM files WHERE path = ?", (inner,))
+            try:
+                db.execute("DELETE FROM counts WHERE path = ?", (inner,))
+            except sqlite3.OperationalError as e:  # an index without the table (every source without a stack)
+                if "no such table" not in str(e):
+                    raise
         db.close()
+
+
+# A block's count of valid pixels (sources/layers/stack.py: the cover of a stack's lower member), in a table of its own
+# beside `files` in the top folder's index.sqlite, made on first use and only by the code of a stack's upper member, so
+# the index of every other source keeps today's schema and `files` its 11 columns (older code inserts its rows by
+# position). A count holds the size and the time of the file it was taken from and is ignored when they differ: older
+# code replaces a block or forgets its row without knowing the table, and the count never outlives its file
+COUNTS_SCHEMA = """CREATE TABLE IF NOT EXISTS counts (
+    path TEXT PRIMARY KEY,      -- relative to the top-level folder, with /, as in files
+    valid INTEGER NOT NULL,     -- pixels with data
+    pixels INTEGER NOT NULL,    -- pixels of the file
+    size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL)  -- of the file counted"""
+
+
+def _file_stats(paths: Sequence[str]) -> Dict[str, Optional[tuple]]:
+    """(size, mtime_ns) of each file from one listing of each folder (os.scandir: on a share a question per file
+    takes a round trip), None for a file that is not there."""
+    out: Dict[str, Optional[tuple]] = {p: None for p in paths}
+    folders: Dict[str, Dict[str, str]] = {}
+    for path in paths:
+        folders.setdefault(os.path.dirname(path), {})[os.path.normcase(os.path.basename(path))] = path
+    for folder, names in folders.items():
+        try:
+            with os.scandir(folder or ".") as found:
+                for entry in found:
+                    path = names.get(os.path.normcase(entry.name))
+                    if path is not None and entry.is_file():
+                        st = entry.stat()
+                        out[path] = (st.st_size, st.st_mtime_ns)
+        except OSError:  # no such folder: none of its files
+            continue
+    return out
+
+
+def store_counts(cache_dir: str, found: Dict[str, tuple]):
+    """Store the counts of files (path -> (valid, pixels)) with the size and time of each file as it is now."""
+    stats = _file_stats(list(found))
+    by_top: Dict[str, list] = {}
+    for path, (valid, pixels) in found.items():
+        if stats[path] is not None:
+            top, inner = _split(cache_dir, path)
+            by_top.setdefault(top, []).append((inner, int(valid), int(pixels), *stats[path]))
+    for top, rows in by_top.items():
+        with _connect(cache_dir, top) as db:
+            db.execute(COUNTS_SCHEMA)
+            db.executemany("INSERT OR REPLACE INTO counts VALUES (?,?,?,?,?)", rows)
+        db.close()
+
+
+def counts(cache_dir: str, paths: Sequence[str], take: Callable[[str], Optional[tuple]]) -> List[Optional[tuple]]:
+    """(valid, pixels) of each file, in the order of paths: the stored count while the file is the one it was taken
+    from, else take(path) (the file read; its bytes never change) stored then; None for a file that is not there (or
+    that take gives None for). One connection and one listing of each folder for all of them."""
+    paths = list(paths)
+    stats = _file_stats(paths)
+    out: List[Optional[tuple]] = [None] * len(paths)
+    by_top: Dict[str, List[int]] = {}
+    for k, path in enumerate(paths):
+        if stats[path] is not None:
+            by_top.setdefault(_split(cache_dir, path)[0], []).append(k)
+    for top, ks in by_top.items():
+        fresh = []
+        with _connect(cache_dir, top) as db:
+            db.execute(COUNTS_SCHEMA)
+            for k in ks:
+                inner = _split(cache_dir, paths[k])[1]
+                row = db.execute("SELECT valid, pixels, size, mtime_ns FROM counts WHERE path = ?", (inner,)).fetchone()
+                if row is not None and (row[2], row[3]) == stats[paths[k]]:
+                    out[k] = (row[0], row[1])
+                    continue
+                taken = take(paths[k])
+                if taken is not None:
+                    out[k] = (int(taken[0]), int(taken[1]))
+                    fresh.append((inner, out[k][0], out[k][1], *stats[paths[k]]))
+            db.executemany("INSERT OR REPLACE INTO counts VALUES (?,?,?,?,?)", fresh)
+        db.close()
+    return out
 
 
 def _dicts(db: sqlite3.Connection, query: str, args: Sequence = ()) -> List[Dict]:

@@ -751,16 +751,37 @@ DECLARED = {'czechia': {'crs': 'EPSG:5514',
                     'local_crs': 'nad83_utm_crs',
                     'ortho': 'usa/ortho/live',
                     'credits': ['3DEP 1 m DEM (USGS)'],
-                    'nmt': {'class': 'Usgs1mBlocks',
+                    # the stack of wave B-2 (sources/layers/stack.py): the 1 m DEM, then OPR in its holes
+                    'nmt': {'class': 'Stack',
                             'description': '3DEP 1 m DEM (terrain)',
                             'folder': 'usa/3dep-1m',
-                            'prefix': 'dem1m',
+                            'prefix': None,
                             'native_res': 1.0,
                             'processing': 1,
                             'ttl_days': None,
                             'credit': '3DEP 1 m DEM (USGS)',
                             'shift': (0.0, 0.0),
-                            'index_url': 'https://tnmaccess.nationalmap.gov/api/v1/products'},
+                            'members': [{'class': 'Usgs1mBlocks',
+                                         'description': '3DEP 1 m DEM (terrain)',
+                                         'folder': 'usa/3dep-1m',
+                                         'prefix': 'dem1m',
+                                         'native_res': 1.0,
+                                         'processing': 1,
+                                         'ttl_days': None,
+                                         'credit': '3DEP 1 m DEM (USGS)',
+                                         'shift': (0.0, 0.0),
+                                         'index_url': 'https://tnmaccess.nationalmap.gov/api/v1/products'},
+                                        {'class': 'OprBlocks',
+                                         'description': '3DEP source DEMs, OPR (terrain)',
+                                         'folder': 'usa/3dep-opr',
+                                         'prefix': 'opr',
+                                         'native_res': 1.0,
+                                         'processing': 1,
+                                         'ttl_days': None,
+                                         'credit': 'USGS 3DEP source DEMs (OPR)',
+                                         'shift': (0.0, 0.0),
+                                         'index_url': 'https://tnmaccess.nationalmap.gov/api/v1/products'}],
+                            'names': (None, 'USGS 3DEP (lidar source DEMs, OPR)')},
                     'nmpt': None},
             'usa_opr': {'crs': None,
                         'countries': (),
@@ -3001,6 +3022,8 @@ def _layer(layer):
             "prefix": getattr(layer, "prefix", None), "native_res": layer.native_res,
             "processing": layer.processing, "ttl_days": layer.ttl_days,
             "credit": layer.credit.data if layer.credit else None, "shift": layer.shift}
+    if isinstance(layer, src.Stack):
+        info.update(members=[_layer(m) for m in layer.members], names=layer.names)
     if isinstance(layer, src.WcsTiles):
         info.update(url=layer.url, coverage=layer.coverage, crs=layer.crs, axes=layer.axes, fmt=layer.fmt,
                     fetch_res=layer.fetch_res, tile_px=layer.tile_px)
@@ -3298,7 +3321,7 @@ def test_water_mask_and_tile_urls(tmp_path):
     ("sardinia", "nmpt", 40.25, 9.5, "italy/sheet-index/sar-dsm/N40.25_E009.50.json"),
 ])
 def test_index_paths(tmp_path, sid, kind, lat, lon, path):
-    layer = getattr(src.SOURCES[sid], kind)
+    layer = src.members_of(getattr(src.SOURCES[sid], kind))[0]  # a stack (usa): its first member, the 1 m DEM
     assert os.path.relpath(layer.index_path(str(tmp_path), lat, lon), tmp_path).replace(os.sep, "/") == path
 
 
@@ -3324,8 +3347,11 @@ def test_layer_surface():
             assert isinstance(layer.index_url, str) and isinstance(layer.prefix, str)
             assert callable(layer.index_path) and callable(layer.update_index_tile)
     # The relations search.py (WcsTiles, OpenTopographyTiles) and update.py (IndexedTiles) rely on
+    # A stack (sources/layers/stack.py): usa's terrain since wave B-2, its members the 1 m DEM and OPR, both indexed
+    stacks = {sid for sid, s in src.SOURCES.items() if isinstance(s.nmt, src.Stack)}
+    assert stacks == {"usa"} and all(isinstance(m, src.IndexedTiles) for m in src.SOURCES["usa"].nmt.members)
     indexed = {sid for sid, s in src.SOURCES.items() if isinstance(s.nmt, src.IndexedTiles)}
-    assert indexed == {"geoportal", "swisstopo", "alaska", "alaska_ifsar", "usa", "usa_opr", "lower_saxony", "bavaria",
+    assert indexed == {"geoportal", "swisstopo", "alaska", "alaska_ifsar", "usa_opr", "lower_saxony", "bavaria",
                        "rhineland_palatinate", "scotland", "schleswig_holstein", "saarland", "british_columbia",
                        "sardinia", "tuscany", "hamburg", "ontario", "bremen", "bremerhaven", "shizuoka", "yamanashi", "kanagawa"}
     wcs = {sid for sid, s in src.SOURCES.items() if isinstance(s.nmt, src.WcsTiles)}

@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass
 import os
 import shutil
-from typing import Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import requests
@@ -401,7 +401,7 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
                     joined_path: Optional[str], neighbours: List[str], fallback_paths: List[str],
                     fallbacks: List[Tuple[str, float]], wbm: Optional[np.ndarray] = None,
                     sea_zone: Optional[np.ndarray] = None, sea_value: Optional[float] = None,
-                    rows: Optional[int] = None) -> Dict:
+                    rows: Optional[int] = None, members: Sequence[Tuple[str, float, str]] = ()) -> Dict:
     """Where the terrain of a search area's land came from, after the neighbours' and the fallbacks'
     filling (fill_from_neighbours, fill_gaps_chain) and before the water's (run.json and data.js
     "terrain_sources"). The land takes the terrain statistics' rule (hypsometry.py) after the filling:
@@ -414,6 +414,10 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
     FALLBACK_SIMPLIFY pixels), with their holes; regions and holes under FALLBACK_MIN_M2 are left
     out, at most FALLBACK_REGIONS_MAX regions (the largest first); the totals count every pixel.
     source, fallbacks: (name, resolution in metres). rows: in strips of that many rows.
+    members: a stack's lower members (sources/layers/stack.py) as (name, resolution, the grid of the pixels it wrote
+    into the terrain: mosaic.member_mask_path): each that gave land is an entry of role "source" after the source's
+    own, its pixels counted on the same land and taken from the source's share (the first member's), so the shares
+    still add up; one that gave none leaves the dict as it is without it.
     {"land_km2", "fallback_share", "layers": [{"role": "source"|"neighbour"|"fallback", "name",
     "resolution", "share"}], "regions": [{"layer": index in layers, "km2", "rings": [[[lon, lat],
     ...], ...]}] (the outline first, then its holes), "totals": {"fallback_km2", "listed_km2"}}."""
@@ -427,8 +431,10 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
     elevation = np.load(elevation_path, mmap_mode="r")
     joined = np.load(joined_path, mmap_mode="r") if joined_path else None
     masks = [np.load(p, mmap_mode="r") if p and os.path.exists(p) else None for p in fallback_paths]
+    member_masks = [np.load(p, mmap_mode="r") for _, _, p in members]
     height = elevation.shape[0]
     land_px = joined_px = 0
+    member_px = [0] * len(members)
     fallback_px = [0] * len(fallbacks)
     polygons: List[list] = [[] for _ in fallbacks]
     for r0, r1, _, _ in strips(height, rows or height):
@@ -439,6 +445,8 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
         land_px += int(land.sum())
         if joined is not None:
             joined_px += int((joined[r0:r1] & land).sum())
+        for k, mask in enumerate(member_masks):
+            member_px[k] += int((mask[r0:r1] & land).sum())
         later = np.zeros(land.shape, bool)  # the later fallbacks' pixels: the first's are the union less these
         own = []
         for k in range(len(fallbacks) - 1, -1, -1):
@@ -461,8 +469,10 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
                 polygons[k].append(shape(geometry))
     px_km2 = grid.res ** 2 / 1e6
     share = lambda px: round(px / land_px, 4) if land_px else 0.0
-    own_px = land_px - joined_px - sum(fallback_px)
+    own_px = land_px - joined_px - sum(fallback_px) - sum(member_px)
     layers = [{"role": "source", "name": source[0], "resolution": source[1], "share": share(own_px)}]
+    layers += [{"role": "source", "name": name, "resolution": resolution, "share": share(px)}
+               for (name, resolution, _), px in zip(members, member_px) if px]
     if joined_px:
         layers.append({"role": "neighbour", "name": ", ".join(neighbours), "resolution": None, "share": share(joined_px)})
     to_wgs = Transformer.from_crs(grid.crs, "EPSG:4326", always_xy=True).transform

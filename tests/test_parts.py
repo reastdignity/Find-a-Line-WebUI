@@ -89,6 +89,12 @@ ANSWER_CASES = [case for case in CASES if "raises" not in _recorded(case)
 ERROR_CASES = [case for case in CASES if "raises" in _recorded(case)]
 
 
+def _catalogue_layer(recorded):
+    """The catalogue's layer a recorded case names: a stack's first member (usa's terrain since wave B-2: the 1 m
+    DEM, as tools/record_answers.py records it)."""
+    return src.members_of(getattr(src.SOURCES[recorded["case"]["source"]], recorded["case"]["layer"]))[0]
+
+
 def _on_server(layer, server, years=None):
     """A layer as the catalogue's, but asking its index on the local server (a WFS sheet
     index: these year layers instead of those of its capabilities, if given)."""
@@ -137,7 +143,7 @@ def test_recorded_index_answers(case, http_server, tmp_path, monkeypatch):
     recorded = _recorded(case)
     http_server.add_cassette(folder)
     lat, lon = recorded["case"]["lat"], recorded["case"]["lon"]
-    layer = _on_server(getattr(src.SOURCES[recorded["case"]["source"]], recorded["case"]["layer"]), http_server)
+    layer = _on_server(_catalogue_layer(recorded), http_server)
     from sources.layers.tnm import OprBlocks
     if isinstance(layer, OprBlocks):
         monkeypatch.setattr(layer.index, "read_items", lambda cache_dir, items: items)
@@ -210,7 +216,7 @@ def test_recorded_error_answers(case, http_server, tmp_path, capsys):
     recorded = _recorded(case)
     http_server.add_cassette(os.path.join(RECORDED, case))
     lat, lon = recorded["case"]["lat"], recorded["case"]["lon"]
-    catalogue = getattr(src.SOURCES[recorded["case"]["source"]], recorded["case"]["layer"])
+    catalogue = _catalogue_layer(recorded)
     cache_dir = str(tmp_path / "cache")
 
     layer = _on_server(catalogue, http_server, recorded["case"]["years"])

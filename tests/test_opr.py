@@ -1401,7 +1401,7 @@ def test_recorded_blocks_as_before(case, layer_of):
     wave B-1, over several boxes of their tile (reach 0: F1's change is for OPR only)."""
     folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "recorded", "tnm", case)
     items = json.load(open(os.path.join(folder, "expected.json"), encoding="utf-8"))["sheets"]
-    layer = src.SOURCES[layer_of].nmt
+    layer = src.members_of(src.SOURCES[layer_of].nmt)[0]  # usa's stack: its first member, the 1 m DEM
     versions = layer.index.versions
     assert versions.reach == 0.0
     for crs in sorted({i["crs"] for i in items}):
@@ -1477,7 +1477,8 @@ def test_usa_opr_in_the_catalogue(monkeypatch, tmp_path):
     row), hidden on the public site (web.ADMIN_SOURCES), a listing, a sample and a credit of its own."""
     import web
     from sources import choose
-    # auto at the cove (OPR only, no 1 m DEM within 2 km): usa's instead_without_data, never usa_opr
+    # auto at the cove (OPR only, no 1 m DEM within 2 km): usa (its stack sees OPR, tests/test_stack.py), or
+    # usa's instead_without_data where neither member has data; never usa_opr
     monkeypatch.setattr(src.choose, "country_code", lambda lat, lon, cache_dir: "us")
     for answer, expected in ((False, "usgs10m"), (True, "usa")):
         monkeypatch.setattr(src.SOURCES["usa"].nmt, "has_data_near", lambda lat, lon, cache_dir, a=answer: a)

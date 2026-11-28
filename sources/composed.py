@@ -16,7 +16,7 @@ import cache
 import servicecounts
 from grid import Grid
 
-from .layer import Fetched, Layer, _extent, _write_tile
+from .layer import Fetched, Layer, _extent, _write_tile, valid_pixels
 from .net import host_slot, tile_lock
 
 
@@ -155,6 +155,8 @@ class ComposedLayer(Layer):
                 fetched = Fetched(size, self.reader.url(request))
                 cache.record(cache_dir, path, "ok" if os.path.exists(path) else "missing", fetched.url,
                              fetched.etag, fetched.last_modified, self.source_date(tile), self.processing)
+                if self.counted and values is not None:  # a stack's upper member: its count, from the array
+                    cache.store_counts(cache_dir, {path: valid_pixels(values)})
             received += size
             if servicecounts.enabled():
                 pixels, km2 = _extent(path)

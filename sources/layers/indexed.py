@@ -81,8 +81,38 @@ class IndexedTiles(ComposedLayer):
     def source_date(self, tile) -> Optional[str]:
         return str(tile.year)
 
-    def used(self, grid: Grid, cache_dir: str) -> Dict:
-        info = super().used(grid, cache_dir)
-        years = [int(os.path.basename(p).split("_", 1)[0]) for p in self.files(grid, cache_dir)]
+    def used(self, grid: Grid, cache_dir: str, files: Optional[List[str]] = None) -> Dict:
+        files = self.files(grid, cache_dir) if files is None else files
+        info = super().used(grid, cache_dir, files)
+        years = [int(os.path.basename(p).split("_", 1)[0]) for p in files]
         info["survey_years"] = [min(years), max(years)] if years else None
         return info
+
+    # As a member of a stack (sources/layers/stack.py), through the index's versions (ComposedBlocks)
+
+    def tile_box(self, tile) -> Optional[Tuple[str, float, float, float, float]]:
+        box = getattr(self.index.versions, "box", None)
+        return box(tile) if box is not None else None
+
+    def cached_tiles(self, grid: Grid, cache_dir: str) -> list:
+        """The cached tiles over a grid, as files() takes them when the index cannot be reached."""
+        return self.index.cached(grid, cache_dir)
+
+    def tiles_where(self, grid: Grid, cover, cache_dir: str, update: Optional[str]) -> Tuple[list, list, List[str]]:
+        """A lower member's blocks over a grid where the cover wants them, listed per wanted square
+        (ComposedBlocks.query_where): (blocks, cached blocks of squares not read, why)."""
+        self._use(cache_dir, update)
+        return self.index.versions.query_where(self.index, grid, cache_dir, update, cover)
+
+    def cached_where(self, grid: Grid, cover, cache_dir: str) -> list:
+        """A lower member's cached blocks over a grid where the cover wants them (no answer read)."""
+        return self.index.versions.cached_where(cache_dir, grid, cover)
+
+    def estimate_where(self, grid: Grid, cover, cache_dir: str) -> Tuple[int, int, bool]:
+        return self.index.versions.estimate_where(self.index, grid, cache_dir, cover)
+
+    def prune_tiles(self, cache_dir: str, tiles: list):
+        """downloaded() for the given tiles only (a lower member: never its tiles over a whole grid)."""
+        pruned = self.index.prune(cache_dir, tiles)
+        if pruned:
+            print(f"{self.description}: {pruned} older surveys replaced by newer ones (deleted)")

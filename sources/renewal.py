@@ -125,11 +125,14 @@ class Renewal:
 
 
 def renewing(layers: Iterable) -> List:
-    """The layers a renewal asks again (each once), in their order."""
+    """The layers a renewal asks again (each once), in their order; a stack's members each as itself (usa's 1 m DEM as
+    before; its OPR member asks only the answers already cached, OprIndex.renews_cached_only)."""
+    from .layers.stack import members_of
     found = {}
     for layer in layers:
-        if layer is not None and getattr(layer, "renews", False):
-            found.setdefault(id(layer), layer)
+        for member in (members_of(layer) if layer is not None else ()):
+            if getattr(member, "renews", False):
+                found.setdefault(id(member), member)
     return list(found.values())
 
 

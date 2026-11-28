@@ -7,6 +7,7 @@ from grid import nad83_utm_crs
 from ..credit import Credit
 from ..source import Coverage, ReadmeRow, OrthoService, Source
 from ..layers.blocks import DegreeBlocks
+from ..layers.stack import Stack
 from ..layers.tnm import IfsarBlocks, OprBlocks, Usgs1mBlocks
 
 # All 3DEP products are public domain; USGS asks for a credit, in its own sentence for its data and map
@@ -34,7 +35,11 @@ USGS_OPR = OprBlocks("3DEP source DEMs, OPR (terrain)",
                      "Original Product Resolution (OPR) Digital Elevation Model (DEM)", "opr", "usa/3dep-opr",
                      native_res=1.0, block_m=1000, bytes_per_tile=2e6)
 USGS_OPR.credit = USGS_OPR_CREDIT
-USGS_13 = DegreeBlocks("3DEP 1/3 arc-second DEM (terrain)", "usa/3dep-13/live",
+OPR_NAME = "USGS 3DEP (lidar source DEMs, OPR)"  # usa_opr's name, and what usa's terrain line calls OPR's share
+# usa's terrain: the 1 m DEM, then OPR only where the 1 m DEM leaves a block empty or partly empty (layers/stack.py:
+# the user's D1 "second member of usa's terrain"); alaska keeps the 1 m DEM alone until wave B-3
+USA_TERRAIN = Stack(USGS_1M, USGS_OPR, names=(None, OPR_NAME))
+USGS_13 =DegreeBlocks("3DEP 1/3 arc-second DEM (terrain)", "usa/3dep-13/live",
                        lambda name: f"{USGS_3DEP}/13/TIFF/current/{name}/USGS_13_{name}.tif",
                        "EPSG:4269", px_per_degree=10800, native_res=10.0, credit=USGS_13_CREDIT)
 # NAIP in the map's own tiling; the cached tiles end at zoom 16 (enlarged above it)
@@ -81,7 +86,7 @@ SOURCES: List[Source] = [
         description="USGS 3DEP (USA with Hawaii, Puerto Rico, US Virgin Islands): 1 m lidar DEM, newest survey "
                     "first, NAD83 / UTM, NAVD88; gaps from the 1/3 arc-second DEM",
         # 10 km files of 10-450 MB per project: blocks of 1 km read by HTTP range requests
-        nmt=USGS_1M, countries=("us", "pr", "vi"), local_crs=nad83_utm_crs, ortho=USGS_ORTHO,
+        nmt=USA_TERRAIN, countries=("us", "pr", "vi"), local_crs=nad83_utm_crs, ortho=USGS_ORTHO,
         fallback="usgs10m", credits=(USGS_1M_CREDIT,), note=USA_NOTE,
         # ontario after canada: a border gap of a US grid gets NRCan's mosaic first, as before ontario (the same
         # lidar there); ontario fills only what canada left
@@ -98,7 +103,7 @@ SOURCES: List[Source] = [
         sample=(38.5610, -109.5680),
         coverage=Coverage(provider="USGS", added="2026-10-30", survey="projects")),
     Source(
-        id="usa_opr", name="USGS 3DEP (lidar source DEMs, OPR)",
+        id="usa_opr", name=OPR_NAME,
         description="USGS 3DEP (USA): each lidar survey's own DEM (OPR) of 1 m or finer, newest survey first, "
                     "brought onto 1 m in NAD83 / UTM; gaps from the 1/3 arc-second DEM",
         # Single searches only: no countries (auto never picks it), no coverage (no download row, no place on the

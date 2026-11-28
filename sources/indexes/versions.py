@@ -22,7 +22,7 @@ import osm
 from grid import Grid
 
 from ..readers.windows import BlockRequest, _same_crs
-from .cached import EXTRA, CachedIndex, Versions, index_tiles
+from .cached import EXTRA, CachedIndex, Versions, index_tiles, merge_items
 
 
 # existing() lists a folder once when at least LISTING_FROM of the paths it is asked about lie in it, and asks
@@ -587,6 +587,151 @@ class ComposedBlocks(Versions):
                 todo.append(now)
         index.store(cache_dir, lat, lon, fresh)
         return todo, todo
+
+    # A stack's lower member (sources/layers/stack.py): its blocks listed per wanted square, never over the grid
+
+    def box(self, block: Block) -> Tuple[str, float, float, float, float]:
+        """A block's square: (crs, left, bottom, right, top) in its CRS."""
+        s = block.size
+        return block.crs, block.i * s, block.j * s, (block.i + 1) * s, (block.j + 1) * s
+
+    def _square(self, crs: str, i: int, j: int) -> Tuple[float, float, float, float]:
+        s = self.block_m
+        return i * s, j * s, (i + 1) * s, (j + 1) * s
+
+    @staticmethod
+    def _tile_box(tile: Tuple[float, float]) -> Tuple[str, float, float, float, float]:
+        lat, lon = tile
+        return "EPSG:4326", lon, lat, lon + osm.TILE_DEG, lat + osm.TILE_DEG
+
+    def _needed(self, grid: Grid, cover) -> List[Tuple[float, float]]:
+        """The index tiles of the grid (index_tiles: its outline too) holding a part of its area the members above do
+        not cover (cover.uncovered): none over complete data; all of them with nothing above."""
+        return [t for t in index_tiles(grid) if cover.uncovered(*self._tile_box(t))]
+
+    def query_where(self, index: CachedIndex, grid: Grid, cache_dir: str, update: Optional[str],
+                    cover) -> Tuple[List[Block], List[Block], List[str]]:
+        """The blocks over a grid that a stack's members above leave wanted (cover.wanted, stack.cover), listed per
+        wanted square: the answers of the index tiles holding an uncovered part of the grid's area (_needed) give the
+        candidate blocks (as query's, within the grid's bounds and outline), and each wanted one's files come from its
+        own 1 to 4 tiles (_reach_files, through one memo of answers), so over complete data of the members above no
+        answer is asked. Returns (blocks, the cached blocks of the squares whose answers could not be read, why):
+        a tile whose answer raises (IndexUnavailable, tnm.SurveyNotRead: a requests.RequestException) takes only the
+        squares it holds, whose cached blocks (cached_where) are used instead. With an empty cover the blocks are
+        query's that meet the grid's area, with the same files, keys and order."""
+        failed: Dict[Tuple[float, float], Exception] = {}
+        asked = self._answer(index, cache_dir, update)
+
+        def answer(tile: Tuple[float, float]) -> List[Dict]:
+            key = (round(tile[0], 6), round(tile[1], 6))
+            if key in failed:
+                raise failed[key]
+            try:
+                return asked(tile)
+            except requests.RequestException as e:
+                failed[key] = e
+                raise
+        found: Dict[str, Dict] = {}
+        names: Dict[str, str] = {}
+        for tile in self._needed(grid, cover):
+            try:
+                for item in answer(tile):
+                    keep_item(found, item, names)
+            except requests.RequestException:
+                continue
+        items = list(found.values())
+        bounds = {crs: transform_bounds(grid.crs, crs, *grid.bounds) for crs in {item["crs"] for item in items}}
+        shape = None
+        if grid.area_shape is not None:
+            from area import project
+            shape = project(grid.area_shape, grid.crs, "EPSG:4326")
+        unread = set()
+        if self.reach:
+            def files_of(crs: str, i: int, j: int) -> List[Dict]:
+                if not cover.wanted(crs, *self._square(crs, i, j)):
+                    return []
+                try:
+                    return self._reach_files(crs, i, j, answer)
+                except requests.RequestException:
+                    unread.add((crs, i, j))
+                    return []
+            blocks = self._blocks(items, bounds, shape, files_of)
+        else:  # a block's files from the items of the tiles asked (a layer without reach)
+            blocks = [b for b in self._blocks(items, bounds, shape) if cover.wanted(*self.box(b))]
+        blocks.sort(key=lambda b: (not _same_crs(b.crs, grid.crs), b.crs, b.j, b.i))
+        cached = []
+        if failed or unread:
+            boxes = [self._tile_box(t) for t in failed]
+            built = {(b.crs, b.i, b.j) for b in blocks}
+
+            def here(crs: str, i: int, j: int) -> bool:
+                if (crs, i, j) in built:
+                    return False
+                if (crs, i, j) in unread:
+                    return True
+                w, s, e, n = transform_bounds(crs, "EPSG:4326", *self._square(crs, i, j))
+                return any(w < b[3] and e > b[1] and s < b[4] and n > b[2] for b in boxes)
+            cached = self.cached_where(cache_dir, grid, cover, here)
+        reasons = list(dict.fromkeys(cache.clean_error(e) for e in failed.values()))
+        return blocks, cached, reasons
+
+    def cached_where(self, cache_dir: str, grid: Grid, cover,
+                     keep: Optional[Callable[[str, int, int], bool]] = None) -> List[Block]:
+        """The cached blocks over a grid that cover.wanted takes (and keep, if given), from a listing of the folders of
+        the grid's squares in each zone folder there is (no answer read): in query's order, a square's newer year
+        first. A stack's lower member over a grid in the mosaic, and the squares whose answers could not be read."""
+        root = os.path.join(cache_dir, self.folder)
+        try:
+            zones = [name for name in os.listdir(root) if re.fullmatch(r"epsg\d+", name)]
+        except OSError:
+            return []
+        s, found = self.block_m, []
+        for zone in sorted(zones):
+            crs = zone.upper().replace("EPSG", "EPSG:")
+            try:
+                left, bottom, right, top = transform_bounds(grid.crs, crs, *grid.bounds)
+            except Exception:  # noqa: BLE001 (a zone the grid cannot be put into: none of its blocks)
+                continue
+            if not all(map(math.isfinite, (left, bottom, right, top))):
+                continue
+            i0, i1 = math.floor(left / s), math.ceil(right / s) - 1
+            j0, j1 = math.floor(bottom / s), math.ceil(top / s) - 1
+            for fi in range(i0 // 10, i1 // 10 + 1):
+                for fj in range(j0 // 10, j1 // 10 + 1):
+                    folder = os.path.join(root, zone, f"{fi}_{fj}")
+                    if not os.path.isdir(folder):
+                        continue
+                    for name in sorted(os.listdir(folder)):
+                        block = self._block_of(os.path.join(folder, name))
+                        if block is None or not (i0 <= block.i <= i1 and j0 <= block.j <= j1):
+                            continue
+                        if cover.wanted(*self.box(block)) and (keep is None or keep(crs, block.i, block.j)):
+                            found.append(block)
+        return sorted(found, key=lambda b: (not _same_crs(b.crs, grid.crs), b.crs, b.j, b.i, -b.year, b.key))
+
+    def estimate_where(self, index: CachedIndex, grid: Grid, cache_dir: str, cover) -> Tuple[int, int, bool]:
+        """(wanted blocks, of them to download, unknown) over a grid from the cached answers as the index gave them
+        (no request, no survey read: the estimate asks USGS nothing): the candidate blocks of the needed tiles' items
+        that cover.wanted takes; one counts as cached when a block of its square is (any key). unknown: a needed tile
+        has no cached answer. It overcounts a square whose only files a reader would leave out (OPR: a survey not
+        read) and undercounts a cached block of an older key."""
+        unknown, found, names = False, {}, {}
+        for lat, lon in self._needed(grid, cover):
+            sheets = index._cached_sheets(index.index_path(cache_dir, lat, lon))
+            if sheets is None:
+                unknown = True
+                continue
+            for item in merge_items(sheets, index.extra(cache_dir, lat, lon)):
+                keep_item(found, item, names)
+        items = list(found.values())
+        bounds = {crs: transform_bounds(grid.crs, crs, *grid.bounds) for crs in {item["crs"] for item in items}}
+        shape = None
+        if grid.area_shape is not None:
+            from area import project
+            shape = project(grid.area_shape, grid.crs, "EPSG:4326")
+        wanted = {(b.crs, b.i, b.j) for b in self._blocks(items, bounds, shape) if cover.wanted(*self.box(b))}
+        cached = {(b.crs, b.i, b.j) for b in self.cached_where(cache_dir, grid, cover)}
+        return len(wanted), len(wanted - cached), unknown
 
     def _centred(self, block: Block, lat: float, lon: float) -> bool:
         """Whether a block's centre lies in the 0.25° index tile with this south-west corner."""
