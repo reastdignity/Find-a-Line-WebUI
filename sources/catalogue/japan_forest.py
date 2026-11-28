@@ -457,7 +457,7 @@ OK_BOXES = tuple(("jp-33", box) for box in (
 # The survey year is the title's, 2024. 32 files: 21 in zone VII (EPSG:6675) over Noto and Kaga's north, of which about
 # 490 km² of data cells lie in Toyama (07GD3, 07GD4, 07HD1, 07HD2, 07HD3: `ishikawa` holds them; online a centre in
 # Toyama is not ishikawa's, offline one in the 7 km² of Toyama inside ishikawa's boxes is), and 11 in zone VIII
-# (EPSG:6676) over Niigata's Chuetsu, which no source uses yet (the user's question). The table's run: 32 files, 2 003
+# (EPSG:6676) over Niigata's Chuetsu, the source `niigata` (below). The table's run: 32 files, 2 003
 # requests and 11.4 MB; 3 582 empty-sized tiles beside data read, none data; every file on the blocks' pixels
 R6_RECORD = "https://www.geospatial.jp/ckan/dataset/r6_noto-peninsula-earthquake"
 R6_YEARS = {"r6": 2024}
@@ -478,6 +478,34 @@ ISH_BOXES = tuple(("jp-17", box) for box in (
     (37.15, 37.20, 136.96, 137.06), (37.20, 37.25, 136.67, 137.09), (37.25, 37.30, 136.70, 137.24),
     (37.30, 37.35, 136.71, 137.28), (37.35, 37.40, 136.74, 137.28), (37.40, 37.45, 136.83, 136.92),
     (37.40, 37.45, 136.93, 137.37), (37.45, 37.50, 137.04, 137.37), (37.50, 37.55, 137.14, 137.37)))
+
+# --- Niigata: the record r6's zone VIII files (Chuetsu) -------------------------------------------------------------
+# r6's 11 files in zone VIII (EPSG:6676 by their tags; 08DE4, 08EE1-08EE4, 08EF1, 08EF3, 08FE1, 08FE2, 08FE4, 08FF1;
+# 5.28 GB): 1 295 km² of data cells, 1 286 of them in Niigata (10.3 % of its land, Natural Earth's admin-1), the hills
+# of Chuetsu from Kashiwazaki's east and the coast at Izumozaki and Teradomari to Ojiya, Yamakoshi and Tochio
+# (where the masks hold data); 9 km² lie off the outline, along the coast of 08DE4, 08EE1 and 08EE2: the narrow
+# breakwater of Teradomari's port at 4-5 m (a 500 m window read 2026-11-28: 1.7 % of it data, none at sea level),
+# the sea itself no data. The record names no other survey: the year is its title's, 2024; the credit is r6's (the
+# Agency's own variant), as ishikawa's. No neighbour source: the data lie 114 km from zone VII's (toyama, ishikawa)
+# and 126 km from Inadani's (nagano), beyond the fill's reach (the masks, 2026-11-28). Shonai's zone X data in
+# Niigata's north (10PB1) stay yamagata's (a layer reads one zone): a centre there is niigata's region but has no data
+# of niigata near it, so --source auto takes europe, as before. Ground, not surface (the blocks of two searches
+# against FABDEM and Copernicus on 893 forested gentle 30 m pixels: +0.90 m and -8.69 m, 5 x 5 m roughness 0.13 m)
+NG_ZONE, NG_CRS = 8, "EPSG:6676"
+# bytes_per_tile: what GDAL downloaded in R107's cold search (2026-11-28): 18.19 MB for 16 blocks, 1.14 MB a block
+# (the first place tried, at Yamakoshi: 23.40 MB, 1.46 MB a block)
+NG_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Noto earthquake 2024, Niigata (terrain)",
+                  f"niigata/r6-dem/{RF_EDITION}-{rf_stamp('r6')}", ("r6",), NG_ZONE, R6_YEARS,
+                  bytes_per_tile=1.14e6, credit=R6_CREDIT)
+# Offline boxes, as Yamagata's (cells of 0.05 x 0.01 degree meeting a data cell, kept where Niigata's land is at least
+# each other prefecture's, a cell without land where the nearest land is Niigata's): 1 668 of Niigata's 12 451 km²,
+# all 1 286 km² of its land with data, none of the neighbours' land
+NG_BOXES = tuple(("jp-15", box) for box in (
+    (37.15, 37.20, 138.79, 138.89), (37.20, 37.25, 138.66, 138.76), (37.20, 37.25, 138.79, 138.91),
+    (37.25, 37.30, 138.63, 138.77), (37.25, 37.30, 138.79, 138.94), (37.30, 37.35, 138.63, 138.98),
+    (37.35, 37.40, 138.67, 139.11), (37.40, 37.50, 138.68, 139.18), (37.50, 37.55, 138.72, 139.16),
+    (37.55, 37.60, 138.71, 139.03), (37.60, 37.65, 138.73, 138.89), (37.60, 37.65, 138.96, 139.01),
+    (37.65, 37.70, 138.75, 138.83), (37.70, 37.75, 138.78, 138.82)))
 
 SOURCES: List[Source] = [
     Source(
@@ -570,5 +598,19 @@ SOURCES: List[Source] = [
              "2024, PDL 1.0. Terrain only (no surface model: trees and buildings are not in the data). Surveyed in "
              "2024 over Noto and Kaga's north, the data reaching into Toyama along the border; the towns, the sea and "
              "the rest of Ishikawa have no data and are filled from the fallback model.",
+        coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2024")),
+    Source(
+        id="niigata", name="Niigata (Forestry Agency lidar 0.5 m, Chuetsu)",
+        description="Niigata Prefecture, the hills of Chuetsu: the Forestry Agency's DEM 0.5 m (terrain) of its lidar "
+                    "of 2024, JGD2011 / Japan Plane Rectangular CS VIII; no surface model",
+        nmt=NG_DTM, countries=("jp",), regions=("jp-15",), crs=NG_CRS, credits=(R6_CREDIT,),
+        listing=ReadmeRow("Niigata (JP), Chuetsu", "Forestry Agency DEM 0.5 m, Noto earthquake (2024)", "–", "–"),
+        offline=NG_BOXES, sample=(37.7133, 138.8008),  # a gully south of Mt. Kakuda (R107)
+        instead_without_data="europe",
+        note="Data: Forestry Agency (processed) from its lidar with the GSI after the Noto Peninsula earthquake of "
+             "2024, PDL 1.0. Terrain only (no surface model: trees and buildings are not in the data). Surveyed in "
+             "2024 over the hills of Chuetsu (Kashiwazaki's east, Izumozaki, Nagaoka's hills, Ojiya, Yamakoshi, "
+             "Tochio), about a tenth of Niigata; the rest of Niigata, the towns and the sea have no data and are filled "
+             "from the fallback model.",
         coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2024")),
 ]

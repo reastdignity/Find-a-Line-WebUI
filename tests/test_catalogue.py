@@ -22,7 +22,7 @@ IDS = ["czechia", "geoportal", "france", "france_rgealti", "france_guadeloupe", 
        "france_spm", "france_mayotte", "france_reunion", "france_reunion_rgealti", "swisstopo", "slovakia", "malta", "malta2012", "porto_santo", "desertas", "selvagens", "madeira", "spain_canarias", "spain", "mexico", "alaska",
        "alaska_ifsar", "usa", "usa_opr", "usgs10m", "greenland", "svalbard", "nunavut", "british_columbia", "ontario", "canada", "canada_2m", "mrdem30", "slovenia", "austria", "northern_ireland", "northern_ireland_10m", "scotland", "wales", "england", "saba", "sint_eustatius", "bonaire", "netherlands", "hesse",
        "mecklenburg_vorpommern", "saxony_anhalt", "hamburg", "bremen", "bremerhaven", "lower_saxony", "saxony", "baden_wurttemberg", "bavaria", "saarland", "rhineland_palatinate", "north_rhine_westphalia", "brandenburg", "schleswig_holstein", "south_tyrol", "trento", "sardinia", "aosta_valley", "tuscany", "tinitaly", "luxembourg", "denmark",
-       "finland", "norway", "new_zealand", "nz8m", "tasmania", "queensland", "queensland_demh", "australia", "iceland", "islandsdem10", "uruguay", "faroe_islands", "cyprus", "estonia", "rio_de_janeiro", "mie", "yamagata", "nagano", "hiroshima", "okayama", "ishikawa", "kanagawa", "yamanashi", "tokyo", "shizuoka", "miyagi", "hong_kong", "wallonia", "europe", "copernicus", "nasadem"]
+       "finland", "norway", "new_zealand", "nz8m", "tasmania", "queensland", "queensland_demh", "australia", "iceland", "islandsdem10", "uruguay", "faroe_islands", "cyprus", "estonia", "rio_de_janeiro", "mie", "yamagata", "nagano", "hiroshima", "okayama", "ishikawa", "niigata", "kanagawa", "yamanashi", "tokyo", "shizuoka", "miyagi", "hong_kong", "wallonia", "europe", "copernicus", "nasadem"]
 
 # Every source and layer as it was declared on 2026-10-31 (sources.py before the package)
 DECLARED = {'czechia': {'crs': 'EPSG:5514',
@@ -2633,6 +2633,28 @@ DECLARED = {'czechia': {'crs': 'EPSG:5514',
                                       "urvey with the GSI)",
                             'shift': (0.0, 0.0)},
                     'nmpt': None},
+            'niigata': {'crs': 'EPSG:6676',
+                    'countries': ('jp',),
+                    'bbox': None,
+                    'fallbacks': ['europe'],
+                    'grid_origin': (0.0, 0.0),
+                    'default_resolution': 1.0,
+                    'instead_without_data': 'europe',
+                    'local_crs': 'utm_crs',
+                    'ortho': None,
+                    'credits': ["Forestry Agency DEM 0.5 m, the Noto Peninsula earthquake of 2024 (the Agency's s"
+                                 "urvey with the GSI)"],
+                    'nmt': {'class': 'RfBlocks',
+                            'description': 'Forestry Agency DEM 0.5 m, Noto earthquake 2024, Niigata (terrain)',
+                            'folder': 'niigata/r6-dem/2025-20261001',
+                            'prefix': None,
+                            'native_res': 0.5,
+                            'processing': 1,
+                            'ttl_days': None,
+                            'credit': "Forestry Agency DEM 0.5 m, the Noto Peninsula earthquake of 2024 (the Agency's s"
+                                      "urvey with the GSI)",
+                            'shift': (0.0, 0.0)},
+                    'nmpt': None},
             'kanagawa': {'crs': 'EPSG:6677',
                          'countries': ('jp',),
                          'bbox': None,
@@ -3155,6 +3177,7 @@ PATHS = [
     ("hiroshima", "nmt", (43, -324), "hiroshima/h30-dem/2025-20261002/0_-7/43_-324.tif", (43, -324)),
     ("okayama", "nmt", (-171, -262), "okayama/h30-dem/2025-20261002/-4_-6/-171_-262.tif", (-171, -262)),
     ("ishikawa", "nmt", (-69, 303), "ishikawa/r6-dem/2025-20261001/-2_6/-69_303.tif", (-69, 303)),
+    ("niigata", "nmt", (53, 380), "niigata/r6-dem/2025-20261001/1_7/53_380.tif", (53, 380)),
     ("shizuoka", "nmt", "sheetset", "shizuoka/lp-grid/s/OF/04/2019_08OF0485_0123abcd.tif", None),
     ("kanagawa", "nmt", "sheetset-kg", "kanagawa/grid-mesh/q/NC/12/2024_09NC1222_0123abcd.tif", None),
     ("yamanashi", "nmt", "sheetset-ym", "yamanashi/dem/2024/s/KD/39/2024_08KD3949_0123abcd.tif", None),
@@ -3612,6 +3635,13 @@ BOXES = CZ_BOXES + [("mt", (35.78, 36.10, 14.15, 14.60)), ("pl", (49.0, 54.9, 14
          ("jp-17", (37.30, 37.35, 136.71, 137.28)), ("jp-17", (37.35, 37.40, 136.74, 137.28)),
          ("jp-17", (37.40, 37.45, 136.83, 136.92)), ("jp-17", (37.40, 37.45, 136.93, 137.37)),
          ("jp-17", (37.45, 37.50, 137.04, 137.37)), ("jp-17", (37.50, 37.55, 137.14, 137.37)),
+         ("jp-15", (37.15, 37.20, 138.79, 138.89)), ("jp-15", (37.20, 37.25, 138.66, 138.76)),
+         ("jp-15", (37.20, 37.25, 138.79, 138.91)), ("jp-15", (37.25, 37.30, 138.63, 138.77)),
+         ("jp-15", (37.25, 37.30, 138.79, 138.94)), ("jp-15", (37.30, 37.35, 138.63, 138.98)),
+         ("jp-15", (37.35, 37.40, 138.67, 139.11)), ("jp-15", (37.40, 37.50, 138.68, 139.18)),
+         ("jp-15", (37.50, 37.55, 138.72, 139.16)), ("jp-15", (37.55, 37.60, 138.71, 139.03)),
+         ("jp-15", (37.60, 37.65, 138.73, 138.89)), ("jp-15", (37.60, 37.65, 138.96, 139.01)),
+         ("jp-15", (37.65, 37.70, 138.75, 138.83)), ("jp-15", (37.70, 37.75, 138.78, 138.82)),
          ("cn-hk", (22.13, 22.17, 113.853, 114.503)), ("cn-hk", (22.17, 22.21, 113.820, 114.503)),
          ("cn-hk", (22.21, 22.25, 113.817, 114.503)), ("cn-hk", (22.25, 22.29, 113.831, 114.503)),
          ("cn-hk", (22.29, 22.33, 113.853, 114.503)), ("cn-hk", (22.33, 22.37, 113.867, 114.503)),
@@ -3890,6 +3920,9 @@ ATTRIBUTIONS = {
     "ishikawa": ("出典：林野庁（https://www.geospatial.jp/ckan/dataset/r6_noto-penins"
                  "ula-earthquake）、PDL1.0（https://www.digital.go.jp/resources/o"
                  "pen_data/public_data_license_v1.0）"),
+    "niigata": ("出典：林野庁（https://www.geospatial.jp/ckan/dataset/r6_noto-penins"
+                "ula-earthquake）、PDL1.0（https://www.digital.go.jp/resources/o"
+                "pen_data/public_data_license_v1.0）"),
     "mie": ("出典：国土交通省土地・建設産業局地籍整備課、東海農政局木曽川水系土地改良調査管理事務所、三重県森林・林業経営課、"
             "津市農林水産部林業振興室、菰野町産業観光課・三重県（北伊勢森林計画区）DEM（林野庁加工）"
             "（https://www.geospatial.jp/ckan/dataset/kitaise_081）、PDL1.0"
