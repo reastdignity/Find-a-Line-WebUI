@@ -11,6 +11,7 @@ import numpy as np
 from ..credit import Credit
 from ..indexes.tilings import FileBlockTiling, FileList
 from ..layers.fileblocks import FileBlocks
+from ..readers.windows import PIXEL_SLACK
 from ..source import Coverage, ReadmeRow, Source
 from . import japan
 
@@ -72,12 +73,24 @@ def rf_box(code: str) -> Tuple[int, float, float, float, float]:
     return int(code[:2]), left, top - QUARTER[1], left + QUARTER[0], top
 
 
+def rf_offset(a: float, e: float, c: float, f: float, width: int, height: int, res: float = RF_RES) -> float:
+    """A file's worst offset from the blocks' pixels (edges on whole multiples of res from the zone's origin), in
+    pixels: per axis the larger of its corner's offset and its far edge's (the corner's plus the pixel size's drift
+    over the file's width or height; the block on the next quarter reads the file's last column or row there), the
+    larger axis. What windows._coincide compares with a layer's slack at a block's origin (to 1e-7 px: the file's
+    pixel against res); the drift inside a block of RF_BLOCK_M is below 3e-4 px for Tokushima's files."""
+    def axis(origin: float, step: float, n: int) -> float:
+        return max(abs(p - round(p)) for p in (origin / res, (origin + n * step) / res))
+    return max(axis(c, a, width), axis(f, e, height))
+
+
 class RfFile(NamedTuple):
     """A file of the table (tools/forest_files.py): its record and quarter, its key in the bucket, what the bucket
     said of it (size, ETag, Last-Modified), what its tags say (EPSG code, pixel size a and e, the corner c and f,
     width and height, the mask's cell in px: a tiled file's tiles, 512 x 512 px cells for a strip file read whole, a
-    strip across the file for a larger one), its data mask (True: the cell holds data), the edition in its name and
-    whether every block over it reads its own pixels (windows._coincide)."""
+    strip across the file for a larger one), its data mask (True: the cell holds data), the edition in its name,
+    whether every block over it reads its own pixels by the reader's default slack (windows._coincide) and its worst
+    offset from the blocks' pixels in pixels (rf_offset), which rf_rows compares with its layer's slack."""
     record: str
     code: str
     key: str
@@ -96,13 +109,19 @@ class RfFile(NamedTuple):
     mask: Optional[np.ndarray]
     edition: int = RF_EDITION
     on_pixels: bool = True
+    offset_px: float = 0.0
 
     def window(self, box: Tuple[float, float, float, float]) -> Optional[Tuple[int, int, int, int]]:
         """The file's pixels (column, row from, to: c1, r1, c2, r2) under a box (left, bottom, right, top), None when
-        none (a pixel only touching the box's edge is not under it; float noise of the tags within 1e-6 px)."""
+        none (a pixel only touching the box's edge is not under it). The file's pixels are taken as the reader takes
+        them: a pixel whose edge lies off the box's by less than the file's own offset from the blocks' pixels
+        (offset_px, and 1e-6 px at least: the tags' float noise, the only tolerance for every file on the pixels) is on
+        that edge, so a box beside a file 1-2 cm off its quarter (Tokushima's) meets none of its pixels, as the block
+        read there copies none."""
         left, bottom, right, top = box
-        c1, c2 = math.floor((left - self.c) / self.a + 1e-6), math.ceil((right - self.c) / self.a - 1e-6)
-        r1, r2 = math.floor((top - self.f) / self.e + 1e-6), math.ceil((bottom - self.f) / self.e - 1e-6)
+        tol = max(1e-6, self.offset_px + 1e-7) if self.offset_px < 0.5 else 1e-6  # inf: an old table's, never served
+        c1, c2 = math.floor((left - self.c) / self.a + tol), math.ceil((right - self.c) / self.a - tol)
+        r1, r2 = math.floor((top - self.f) / self.e + tol), math.ceil((bottom - self.f) / self.e - tol)
         c1, r1, c2, r2 = max(c1, 0), max(r1, 0), min(c2, self.width), min(r2, self.height)
         return (c1, r1, c2, r2) if c1 < c2 and r1 < r2 else None
 
@@ -134,50 +153,62 @@ def load_table(path: str) -> Tuple[RfFile, ...]:
                 nx, ny = -(-int(t["width"][k]) // tw), -(-int(t["height"][k]) // th)
                 start = int(t["mask_start"][k])
                 mask = bits[start:start + nx * ny].astype(bool).reshape(ny, nx)
+            on_pixels = bool(t["on_pixels"][k]) if "on_pixels" in t.files else False
+            transform = tuple(float(v) for v in t["transform"][k])
+            if "offset_px" in t.files:
+                offset = float(t["offset_px"][k])
+            else:  # a table before the column: the offset of a file on the pixels from its transform, else unknown
+                offset = rf_offset(*transform, int(t["width"][k]), int(t["height"][k])) if on_pixels else math.inf
             rows.append(RfFile(str(t["record"][k]), str(t["code"][k]), str(t["key"][k]), int(t["size"][k]),
                                str(t["etag"][k]), str(t["modified"][k]), int(t["epsg"][k]),
-                               *(float(v) for v in t["transform"][k]), int(t["width"][k]), int(t["height"][k]),
-                               tw, th, mask, int(t["edition"][k]),
-                               bool(t["on_pixels"][k]) if "on_pixels" in t.files else False))
+                               *transform, int(t["width"][k]), int(t["height"][k]),
+                               tw, th, mask, int(t["edition"][k]), on_pixels, offset))
     return tuple(rows)
 
 
-def rf_stamp(record: str) -> str:
-    """The stamp of a record's state in the shipped table: the newest Last-Modified date of its files, YYYYMMDD
-    (the cache folder's, RF_EDITION's comment); ValueError for a record without files there."""
+def rf_stamp(*records: str) -> str:
+    """The stamp of the records' state in the shipped table: the newest Last-Modified date of their files, YYYYMMDD
+    (the cache folder's, RF_EDITION's comment; a layer over several records: the newest of them all); ValueError for
+    a record without files there."""
     from email.utils import parsedate_to_datetime
-    dates = [parsedate_to_datetime(r.modified) for r in rf_table() if r.record == record]
-    if not dates:
-        raise ValueError(f"{record}: no file in the table {RF_TABLE}")
+    dates = []
+    for record in records:
+        found = [parsedate_to_datetime(r.modified) for r in rf_table() if r.record == record]
+        if not found:
+            raise ValueError(f"{record}: no file in the table {RF_TABLE}")
+        dates += found
     return max(dates).strftime("%Y%m%d")
 
 
-def rf_rows(records: Sequence[str], zone: int) -> List[RfFile]:
+def rf_rows(records: Sequence[str], zone: int, slack: float = PIXEL_SLACK) -> List[RfFile]:
     """The files of the records in a zone (EPSG:6668 + zone by their tags), the records in their order; a strip file
     is one too (its mask on cells of 512 px from its pixels; a 500 m block of it reads 1 000 rows across the file:
-    0.06-0.13 MB at the median, 4.7 MB at most). A file whose blocks would not read its own pixels (on_pixels False:
-    Tokushima's, 0.49999987 m with corners 1-2 cm off) is refused: ValueError, until its source says how such files
-    are read."""
+    0.06-0.13 MB at the median, 4.7 MB at most). A file whose offset from the blocks' pixels (offset_px) is not below
+    the layer's slack (windows._coincide's test: its blocks would be resampled bilinearly, not read on its own pixels)
+    is refused: ValueError. Every file of the other sources lies within 1e-6 px; Tokushima's ten up to 0.0540 px,
+    read by tokushima's layer only, with its slack (TK_SLACK)."""
     order = {r: k for k, r in enumerate(records)}
     found = sorted((r for r in rf_table() if r.record in order and r.epsg == 6668 + zone and r.mask is not None),
                    key=lambda r: order[r.record])
-    off = [f"{r.record} {r.code}" for r in found if not r.on_pixels]
+    off = [f"{r.record} {r.code} ({r.offset_px:.4f} px)" for r in found if not r.offset_px < slack]
     if off:
-        raise ValueError(f"the blocks of {', '.join(off)} would not read the files' own pixels (windows._coincide): "
-                         f"their source must say how such files are read")
+        raise ValueError(f"the blocks of {', '.join(off)} would not read the files' own pixels within the layer's slack "
+                         f"of {slack:g} px (windows._coincide): their source must say how such files are read")
     return found
 
 
-def rf_files(records: Sequence[str], zone: int, years: Dict[str, int], block_m: float = RF_BLOCK_M):
+def rf_files(records: Sequence[str], zone: int, years: Dict[str, int], block_m: float = RF_BLOCK_M,
+             slack: float = PIXEL_SLACK):
     """files(i, j) of FileBlocks for the records' files in a zone: the files with data under block (i, j) by their
     masks (none: no request), the block's own quarter's files first (the records newest first: their order), then
     a neighbour whose extra column or row (a 40 001 x 30 001 px file) reaches into the block, to fill only what the
     own file leaves without data there (Windows reads a file only while the block has holes). Computed at each call
-    (about 0.1 ms: the table's rows of the zone, each mask a slice), so a patched table or bucket is seen."""
+    (about 0.1 ms: the table's rows of the zone, each mask a slice), so a patched table or bucket is seen. slack: the
+    layer's (rf_rows)."""
     def files(i: int, j: int) -> FileList:
         box = (i * block_m, j * block_m, (i + 1) * block_m, (j + 1) * block_m)
         own = rf_quarter(zone, box[0] + block_m / 2, box[1] + block_m / 2)
-        found = [r for r in rf_rows(records, zone) if r.has_data(box)]
+        found = [r for r in rf_rows(records, zone, slack) if r.has_data(box)]
         found.sort(key=lambda r: r.code != own)  # stable: the records' order within each
         return [(f"{r.record}_{r.code}", f"{RF_BUCKET}/{r.key}", years[r.record]) for r in found]
     return files
@@ -187,9 +218,11 @@ class RfBlockTiling(FileBlockTiling):
     """A FileBlockTiling over the Agency's files of some records in a zone: a block without a file with data (the
     masks) is no tile (no estimate, no record, no request), and has_data_near answers from the masks."""
 
-    def __init__(self, folder: str, records: Sequence[str], zone: int, years: Dict[str, int]):
-        super().__init__(f"EPSG:{6668 + zone}", folder, RF_RES, RF_BLOCK_M, rf_files(records, zone, years))
-        self.records, self.zone = tuple(records), zone
+    def __init__(self, folder: str, records: Sequence[str], zone: int, years: Dict[str, int],
+                 slack: float = PIXEL_SLACK):
+        super().__init__(f"EPSG:{6668 + zone}", folder, RF_RES, RF_BLOCK_M,
+                         rf_files(records, zone, years, slack=slack))
+        self.records, self.zone, self.slack = tuple(records), zone, slack
 
     def _tiles(self, grid) -> list:
         return [tile for tile in super()._tiles(grid) if self.files(*tile)]
@@ -200,19 +233,21 @@ class RfBlockTiling(FileBlockTiling):
         from rasterio.warp import transform
         xs, ys = transform("EPSG:4326", self.crs, [lon], [lat])
         box = (xs[0] - metres, ys[0] - metres, xs[0] + metres, ys[0] + metres)
-        return any(r.has_data(box) for r in rf_rows(self.records, self.zone))
+        return any(r.has_data(box) for r in rf_rows(self.records, self.zone, self.slack))
 
 
 class RfBlocks(FileBlocks):
     """Blocks of RF_BLOCK_M of the Agency's 0.5 m DEM files of some records in a zone (FileBlocks, read range by
-    range: serial, as Austria's big tiled files), the blocks and has_data_near from the shipped table's masks."""
+    range: serial, as Austria's big tiled files), the blocks and has_data_near from the shipped table's masks.
+    pixel_slack: the reader's (Windows(pixel_slack=)) and the table's test of each file (rf_rows): the default
+    everywhere but tokushima's layer (TK_SLACK)."""
 
     def __init__(self, description: str, folder: str, records: Sequence[str], zone: int, years: Dict[str, int],
-                 bytes_per_tile: float, credit: Optional[Credit] = None):
+                 bytes_per_tile: float, credit: Optional[Credit] = None, pixel_slack: float = PIXEL_SLACK):
         super().__init__(description, folder, f"EPSG:{6668 + zone}", RF_RES, RF_BLOCK_M,
-                         rf_files(records, zone, years), year=max(years.values()), bytes_per_tile=bytes_per_tile,
-                         credit=credit, serial=True)
-        self.index = RfBlockTiling(folder, records, zone, years)
+                         rf_files(records, zone, years, slack=pixel_slack), year=max(years.values()),
+                         bytes_per_tile=bytes_per_tile, credit=credit, serial=True, pixel_slack=pixel_slack)
+        self.index = RfBlockTiling(folder, records, zone, years, pixel_slack)
 
 
 # The licence (every record's notes, read 2026-11-27): 「本サイトのコンテンツには特段の記載が無い限り公共データ利用規約（第1.0版）

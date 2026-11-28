@@ -580,11 +580,17 @@ Forestry Agency's 0.5 m DEMs (PDL 1.0), one BigTIFF per quarter of a 1/50000 she
 `rf_box`) on the bucket `gsic-opendata`, read in blocks of 500 m on the files' own pixels: `RfBlocks`
 (`FileBlocks`, serial) over `RfBlockTiling` (only blocks meeting a data cell are tiles; `has_data_near`: data
 within 2 km, from the masks, no request), `rf_files` (a block's own quarter first, then a neighbour's extra row
-or column), `rf_rows` (a record's files of one zone; a file off the blocks' pixels is refused), the shipped
+or column), `rf_rows` (a record's files of one zone; a file whose offset from the blocks' pixels is not below the
+layer's slack is refused), the shipped
 table `japan_forest_files.npz` (`RfFile`, `load_table`; per file its record, quarter, address, size, ETag, date,
-CRS from its tags, geotransform and a data mask of 512 px cells) made only by `tools/forest_files.py` (the lists
+CRS from its tags, geotransform, a data mask of 512 px cells, `on_pixels` by the reader's default test and
+`offset_px`, its worst offset from the blocks' pixels in pixels, `rf_offset`: the corner's and the far edge's, the
+larger axis; a table without the column loads, a file on the pixels then measured from its transform, one off them
+refused; `RfFile.window` takes a file's pixels within that offset of a box's edge as on it) made only by
+`tools/forest_files.py` (the lists
 from CKAN's `package_show`, the facts from each file's header; an empty-sized tile beside data is read and
-compared, a strip file up to 32 MB read whole; `--record`, `--strips`, `--max-requests`); `rf_stamp`: a record's
+compared, a strip file up to 32 MB read whole; a listed file without a plain address in the bucket reported missing,
+not in the table; `--record`, `--strips`, `--max-requests`); `rf_stamp`: a record's (or several records')
 cache folder is `<source>/<record>-dem/2025-<newest Last-Modified date>`, so a table made again after a file was
 replaced moves the record to a new folder; `rf_credit` (the local bodies' form) and `rf_agency_credit`. Sources,
 each one prefecture's region with `europe` where no data are near: `mie` (Kitaise, zone VI), `yamagata` (Shonai,

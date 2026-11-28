@@ -11,9 +11,13 @@ answer gives the file's size, ETag and Last-Modified, the bytes its tags (read b
 MemoryFile). Each file must name the EPSG code of its code's zone (6668 + zone: the tags decide, never the record's
 notes), pixels of 0.5 m (1e-6 relative) and lie on its quarter (sources.catalogue.japan_forest.rf_box, one pixel more
 and 1 m of slack on every side), or the tool stops. Each file is also checked against the blocks' pixels by the
-reader's own test (windows._coincide, at the file's first block and at its far corner): `on_pixels` in the table;
-the catalogue refuses a file that is not (Tokushima's 0.49999987 m pixels with corners 1-2 cm off: every block would
-be resampled bilinearly) unless its source says how such files are read.
+reader's own test with its default slack (windows._coincide, at the file's first block and at its far corner):
+`on_pixels` in the table; and its worst offset from the blocks' pixels, in pixels, is stored beside it (`offset_px`,
+japan_forest.rf_offset: per axis the larger of its corner's offset and its far edge's, the corner's plus the pixel
+size's drift over the file; the larger axis), computed from the transform of every row saved (kept rows too). The
+catalogue refuses a file whose offset is not below its layer's slack (rf_rows): Tokushima's 0.49999987 m pixels with
+corners 1-2 cm off lie up to 0.0540 px off and are read only by tokushima's layer, whose slack holds them (the user's
+decision "3. a" of 2026-11-28; windows.PIXEL_SLACK).
 
 The data mask, one cell per tile (256 m at 0.5 m), comes from the files themselves, never from a byte count alone.
 Per file and class of tile (the tiles of one shape of valid pixels: full, the last row, the last column, the corner)
@@ -79,7 +83,9 @@ BUCKET = "https://gsic-opendata.s3.ap-northeast-1.amazonaws.com"
 RECORDS: Dict[str, str] = {
     "kitaise": "kitaise_081", "syounai": "028_syounai", "h30": "h30_7_gouu", "r6": "r6_noto-peninsula-earthquake",
     "inatani": "inatani_067", "tokushima": "tokushima_aerial_laser", "yoshinokawa": "yoshinokawa_116"}
-SHIPPED = ("kitaise", "syounai", "inatani", "h30", "r6")  # the records of the shipped table, made in one run
+# The records of the shipped table, made in one run. Yoshinokawa: its two files with a plain address in the bucket
+# (04GE4, 04GG1); its 14 others answered 500 at CKAN's download on 2026-11-27 and 2026-11-28 (reported as missing)
+SHIPPED = ("kitaise", "syounai", "inatani", "h30", "r6", "tokushima", "yoshinokawa")
 HEAD_BYTES = 65536
 MAX_HEAD_BYTES = 2 ** 20
 MAX_JSON_BYTES = 5_000_000
@@ -364,7 +370,7 @@ def file_row(record: str, code: str, key: str, edition: int, head: Got,
     (CRS, pixel size, place), or when tile entries stay unnamed in fewer bytes than the file has."""
     import rasterio
     from rasterio.io import MemoryFile
-    from sources.catalogue.japan_forest import RF_BLOCK_M, RF_RES, rf_box
+    from sources.catalogue.japan_forest import RF_BLOCK_M, RF_RES, rf_box, rf_offset
     zone, left, bottom, right, top = rf_box(code)
     data, size, etag, modified = head
     modified = http_date(modified, f"{record} {code}")
@@ -401,7 +407,8 @@ def file_row(record: str, code: str, key: str, edition: int, head: Got,
                            "width": src.width, "height": src.height, "tile_w": tw,
                            "tile_h": th, "mask": None, "empties": {},
                            "strip_rows": None if tiled else th, "compression": st.get("COMPRESSION"),
-                           "tiled": tiled, "on_pixels": on_pixels(src, RF_BLOCK_M)}
+                           "tiled": tiled, "on_pixels": on_pixels(src, RF_BLOCK_M),
+                           "offset_px": rf_offset(t.a, t.e, t.c, t.f, src.width, src.height)}
                     if st.get("COMPRESSION", "NONE") not in ("DEFLATE", "NONE") \
                             or st.get("PREDICTOR", "1") not in ("1", "2") or src.dtypes[0] != "float32":
                         raise ValueError(f"{record} {code}: no mask rule for {st.get('COMPRESSION')}, predictor "
@@ -425,7 +432,10 @@ def file_row(record: str, code: str, key: str, edition: int, head: Got,
 
 
 def save(path: str, rows: Sequence[Dict]):
-    """The table: one entry per file, sorted by record and code, the masks packed as bits in one array."""
+    """The table: one entry per file, sorted by record and code, the masks packed as bits in one array; each file's
+    offset from the blocks' pixels (offset_px) computed from its transform here (japan_forest.rf_offset), the same
+    rule for a row read now and one kept from an older table."""
+    from sources.catalogue.japan_forest import rf_offset
     rows = sorted(rows, key=lambda r: (r["record"], r["code"]))
     bits, starts, at = [], [], 0
     for r in rows:
@@ -444,6 +454,7 @@ def save(path: str, rows: Sequence[Dict]):
         tile_w=np.array([r["tile_w"] for r in rows], dtype=np.int32),
         tile_h=np.array([r["tile_h"] for r in rows], dtype=np.int32),
         on_pixels=np.array([bool(r["on_pixels"]) for r in rows], dtype=bool),
+        offset_px=np.array([rf_offset(*r["transform"], r["width"], r["height"]) for r in rows], dtype=np.float64),
         mask_start=np.array(starts, dtype=np.int64),
         masks=np.packbits(np.concatenate(bits) if bits else np.zeros(0, dtype=bool)))
 
@@ -456,7 +467,8 @@ def load(path: str) -> Dict[Tuple[str, str], Dict]:
     return {(r.record, r.code): {"record": r.record, "code": r.code, "key": r.key, "edition": r.edition,
                                  "size": r.size, "etag": r.etag, "modified": r.modified, "epsg": r.epsg,
                                  "transform": (r.a, r.e, r.c, r.f), "width": r.width, "height": r.height,
-                                 "tile_w": r.tile_w, "tile_h": r.tile_h, "on_pixels": r.on_pixels, "mask": r.mask}
+                                 "tile_w": r.tile_w, "tile_h": r.tile_h, "on_pixels": r.on_pixels, "mask": r.mask,
+                                 "offset_px": r.offset_px}
             for r in load_table(path)}
 
 
@@ -539,7 +551,8 @@ def record_rows(record: str, package: dict, get: RangeGet, report=print) -> List
     rows = []
     skipped = skipped_dems(package)
     if skipped:
-        report(f"{record}: {len(skipped)} DEM files without a plain address in the bucket, left out: {skipped}")
+        report(f"{record}: {len(skipped)} DEM files missing (listed, no plain address in the bucket), not in the "
+               f"table: {skipped}")
     listed = dem_resources(package)
     if not listed:
         raise ValueError(f"{record}: its listing names no DEM file: nothing saved (a table without the record's rows "
@@ -551,11 +564,21 @@ def record_rows(record: str, package: dict, get: RangeGet, report=print) -> List
     return rows
 
 
+def rf_offset_of(row: Dict) -> float:
+    """A row's offset from the blocks' pixels in pixels (japan_forest.rf_offset of its transform and size)."""
+    from sources.catalogue.japan_forest import rf_offset
+    return rf_offset(*row["transform"], row["width"], row["height"])
+
+
 def describe(row: Dict) -> str:
     """A row as one line of the tool's report."""
     cell = "cells" if row.get("whole") else "tiles"
+    offset = row.get("offset_px")
+    if offset is None:
+        offset = rf_offset_of(row)
     return (f"{row['record']} {row['code']}: EPSG:{row['epsg']} {row['width']} x {row['height']} px, {row['size']} "
-            f"bytes, {'on' if row['on_pixels'] else 'OFF'} the blocks' pixels, "
+            f"bytes, {'on' if row['on_pixels'] else 'OFF'} the blocks' pixels (up to {offset:.4f} px, "
+            f"{offset * abs(row['transform'][0]) * 100:.2f} cm off), "
             + (f"{cell} {row['tile_w']} x {row['tile_h']}, {int(row['mask'].sum())} of {row['mask'].size} with data, "
                f"empty sizes {dict(sorted(row['empties'].items()))}" if row["mask"] is not None
                else f"strips of {row['strip_rows']} rows, {row['compression']}: no mask")

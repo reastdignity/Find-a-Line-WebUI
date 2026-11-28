@@ -163,14 +163,17 @@ STRIPS = {"10NB1": 5, "10NC4": 20, "10PB3": 15, "03QE1": 28, "03QE3": 13, "03QG2
 def test_shipped_table_of_stage_two():
     """The records of stage 2 in the table (tools/forest_files.py, 2026-11-28, the mask read from the files): Shonai
     17 files in zone X, Inadani 23 in zone VIII (40 000 x 30 000 px), Noto's r6 21 in zone VII and 11 in zone VIII;
-    each CRS from the tags, every file on the blocks' pixels, nothing of Aichi, Oita or Tokushima; the sources take
-    their zone's files only. h30 (the July 2018 rains): 24 files in zone III and 41 in zone V, no file in both zones.
+    each CRS from the tags, every file on the blocks' pixels, nothing of Aichi or Oita (Tokushima's records: the test
+    below); the sources take their zone's files only. h30 (the July 2018 rains): 24 files in zone III and 41 in zone
+    V, no file in both zones.
     The seven strip files (Shonai's 10NB1, 10NC4, 10PB3; h30's 03QE1, 03QE3, 03QG2, one-row Deflate, and 05MB4,
     uncompressed) read whole (--strips, 36.6 MB) and masked on cells of 512 px: 112 cells with data where the strip
     rule had marked 15 292 strips, 62 blocks of 500 m meeting data where it had marked 435."""
-    rows = jf.rf_table()
+    rows = [r for r in jf.rf_table() if r.record not in ("tokushima", "yoshinokawa")]
     by = {rec: [r for r in rows if r.record == rec] for rec in ("syounai", "inatani", "r6", "h30")}
-    assert {r.record for r in rows} == {"kitaise", "syounai", "inatani", "r6", "h30"}
+    assert {r.record for r in jf.rf_table()} == {"kitaise", "syounai", "inatani", "r6", "h30", "tokushima",
+                                                  "yoshinokawa"}
+    assert all(r.offset_px < 1e-6 for r in rows)  # on the blocks' pixels within the tags' float noise
     h3, h5 = jf.rf_rows(("h30",), 3), jf.rf_rows(("h30",), 5)
     assert len(h3) == 24 and len(h5) == 41 and len(by["h30"]) == 65 and not {r.code for r in h3} & {r.code for r in h5}
     strips = {r.code: r for r in rows if r.code in STRIPS}
@@ -188,6 +191,35 @@ def test_shipped_table_of_stage_two():
     assert all(r.tile_w == r.tile_h == 512 for r in rows)  # no strip file left masked strip by strip
     assert [r.code for r in jf.rf_rows(("r6",), 8)] == sorted(r.code for r in by["r6"] if r.epsg == 6676)
     assert sum(int(r.mask.sum()) for r in by["syounai"] if r.code not in STRIPS) == 18_401
+
+
+TK_DATA = {"04GF3": 776, "04GF4": 2797, "04GG3": 2856, "04GG4": 521, "04HF1": 1765, "04HF2": 4614, "04HF4": 3430,
+           "04HG1": 3950, "04HG2": 382, "04HG3": 394, "04GE4": 3697, "04GG1": 3451}  # tiles with data
+
+
+def test_shipped_table_of_tokushima():
+    """Tokushima's records in the table (tools/forest_files.py --record tokushima --record yoshinokawa, 2026-11-28):
+    Tokushima's own ten files and Yoshinokawa's two with a plain address (04GE4, 04GG1; its 14 others answered 500 and
+    are not in the table), all in zone IV (EPSG:6672 by their tags), tiled 512 x 512. Tokushima's ten lie off the
+    blocks' pixels by the reader's default test (on_pixels False), their stored offsets 0.0247-0.0540 px: below
+    0.0541 px, 2.705 cm, so no file is farther off than the 2.7 cm per axis the user was told (the user's decision
+    "3. a"); Yoshinokawa's two lie on the pixels within the default slack, so tokushima's layer's slack changes nothing
+    for them."""
+    rows = {r.code: r for r in jf.rf_table() if r.record in ("tokushima", "yoshinokawa")}
+    assert {r.code for r in rows.values() if r.record == "tokushima"} == {
+        "04GF3", "04GF4", "04GG3", "04GG4", "04HF1", "04HF2", "04HF4", "04HG1", "04HG2", "04HG3"}
+    assert {r.code for r in rows.values() if r.record == "yoshinokawa"} == {"04GE4", "04GG1"}
+    assert {r.epsg for r in rows.values()} == {6672} and all(r.tile_w == r.tile_h == 512 for r in rows.values())
+    assert {code: int(r.mask.sum()) for code, r in rows.items()} == TK_DATA
+    tk = [r for r in rows.values() if r.record == "tokushima"]
+    assert not any(r.on_pixels for r in tk) and min(r.offset_px for r in tk) > jf.PIXEL_SLACK
+    assert max(r.offset_px for r in tk) < 0.0541 and max(r.offset_px for r in tk) * 0.5 * 100 < 2.705
+    assert max(r.offset_px for r in tk) == pytest.approx(0.054001, abs=1e-6)  # 04GG4 and 04HG2 at their east edge
+    for code in ("04GE4", "04GG1"):
+        assert rows[code].on_pixels and rows[code].offset_px < jf.PIXEL_SLACK
+    with pytest.raises(ValueError, match=r"tokushima 04GF3 \(0.0247 px\)"):  # the default slack refuses the ten
+        jf.rf_rows(("tokushima",), 4)
+    assert len(jf.rf_rows(("yoshinokawa",), 4)) == 2
 
 
 def _row(record, code, mask, size=1000, etag="e"):
@@ -237,8 +269,9 @@ def test_folder_stamp_follows_the_table(tmp_path, monkeypatch):
 
 def test_rows_of_one_zone_and_off_pixels_refused(tmp_path, monkeypatch):
     """rf_rows takes the files of the source's zone only (a record's file in another zone, numerically on the same
-    box, as h30's zones III and V, is never served in this zone's CRS); a file whose blocks would not read its own
-    pixels (on_pixels False, Tokushima's) is refused, not resampled in silence."""
+    box, as h30's zones III and V, is never served in this zone's CRS); a file whose offset from the blocks' pixels is
+    not below the layer's slack (by default windows.PIXEL_SLACK: a corner 1 cm off, 0.02 px) is refused, not
+    resampled in silence; a layer whose slack holds it takes it (Tokushima's), one beyond that slack not."""
     import forest_files
     full = np.ones((59, 79), dtype=bool)
     path = str(tmp_path / "t.npz")
@@ -246,9 +279,17 @@ def test_rows_of_one_zone_and_off_pixels_refused(tmp_path, monkeypatch):
     monkeypatch.setattr(jf, "rf_table", lambda: jf.load_table(path))
     assert [n for n, _, _ in jf.rf_files(("a",), 6, {"a": 2020})(40, -211)] == ["a_06NE4"]
     assert [n for n, _, _ in jf.rf_files(("a",), 7, {"a": 2020})(40, -211)] == ["a_07NE4"]
-    forest_files.save(path, [_row("a", "06NE4", full), {**_row("a", "06NE2", full), "on_pixels": False}])
-    with pytest.raises(ValueError, match="a 06NE2 would not read the files' own pixels"):
+    off = _row("a", "06NE2", full)
+    off["transform"] = (0.5, -0.5, off["transform"][2] - 0.01, off["transform"][3] + 0.005)  # 0.02 px west
+    forest_files.save(path, [_row("a", "06NE4", full), off])
+    assert jf.load_table(path)[0].offset_px == pytest.approx(0.02)
+    with pytest.raises(ValueError, match=r"a 06NE2 \(0.0200 px\) would not read the files' own pixels within the "
+                                         r"layer's slack of 0.01 px"):
         jf.rf_files(("a",), 6, {"a": 2020})(40, -211)
+    # its 30 001st row reaches into the block: after the block's own file
+    assert [n for n, _, _ in jf.rf_files(("a",), 6, {"a": 2020}, slack=0.03)(40, -211)] == ["a_06NE4", "a_06NE2"]
+    with pytest.raises(ValueError, match="slack of 0.015 px"):
+        jf.rf_files(("a",), 6, {"a": 2020}, slack=0.015)(40, -211)
 
 
 def test_files_of_a_block():
@@ -502,18 +543,75 @@ def test_no_row_without_a_last_modified(tmp_path):
 
 
 def test_an_old_table_without_the_on_pixels_column(tmp_path, monkeypatch):
-    """A table written before the on_pixels column reads every file as off the blocks' pixels, so rf_rows refuses
-    them all (safe: nothing read through a resampling unseen)."""
+    """A table written before the on_pixels and offset_px columns reads every file as off the blocks' pixels by an
+    unknown offset, so rf_rows refuses them all (safe: nothing read through a resampling unseen), whatever the slack."""
     import forest_files
     path = str(tmp_path / "t.npz")
     forest_files.save(path, [_row("a", "06NE4", np.ones((59, 79), dtype=bool))])
     with np.load(path) as t:
-        arrays = {k: t[k] for k in t.files if k != "on_pixels"}
+        arrays = {k: t[k] for k in t.files if k not in ("on_pixels", "offset_px")}
     np.savez_compressed(path, **arrays)
     monkeypatch.setattr(jf, "rf_table", lambda: jf.load_table(path))
-    assert jf.load_table(path)[0].on_pixels is False
-    with pytest.raises(ValueError, match="a 06NE4 would not read the files' own pixels"):
+    assert jf.load_table(path)[0].on_pixels is False and jf.load_table(path)[0].offset_px == math.inf
+    with pytest.raises(ValueError, match=r"a 06NE4 \(inf px\) would not read the files' own pixels"):
         jf.rf_files(("a",), 6, {"a": 2020})(40, -211)
+    with pytest.raises(ValueError, match="a 06NE4"):
+        jf.rf_files(("a",), 6, {"a": 2020}, slack=0.4)(40, -211)
+
+
+def test_a_table_before_the_offset_column(tmp_path, monkeypatch):
+    """A table with on_pixels but no offset_px (the shipped table of stages 1 to 3a): a file on the blocks' pixels
+    gets its offset from its transform (rf_offset) and is served as before; a file off them gets an unknown offset
+    and is refused even by a layer with a slack."""
+    import forest_files
+    path = str(tmp_path / "t.npz")
+    on = _row("a", "06NE4", np.ones((59, 79), dtype=bool))
+    off = {**_row("a", "06NE2", np.ones((59, 79), dtype=bool)), "on_pixels": False}
+    off["transform"] = (0.49999987, -0.49999987, 19_999.99, -89_999.99)
+
+    def old_table(rows):
+        forest_files.save(path, rows)
+        with np.load(path) as t:
+            arrays = {k: t[k] for k in t.files if k != "offset_px"}
+        np.savez_compressed(path, **arrays)
+    monkeypatch.setattr(jf, "rf_table", lambda: jf.load_table(path))
+    old_table([on, off])
+    table = {r.code: r for r in jf.load_table(path)}
+    assert table["06NE4"].offset_px == 0.0 and table["06NE2"].offset_px == math.inf
+    for slack in (jf.PIXEL_SLACK, 0.055):
+        with pytest.raises(ValueError, match=r"the blocks of a 06NE2 \(inf px\) would not"):
+            jf.rf_files(("a",), 6, {"a": 2020}, slack=slack)(40, -212)
+    old_table([on])
+    assert [n for n, _, _ in jf.rf_files(("a",), 6, {"a": 2020})(40, -212)] == ["a_06NE4"]
+
+
+def test_offset_from_the_blocks_pixels():
+    """rf_offset: the larger axis of the corner's offset and the far edge's (the pixel size's drift over the file), in
+    pixels: Kitaise's float noise nothing; Tokushima's 04GG4 (its header's tags, 2026-11-28) 0.0540 px at its far
+    east edge, 2.70 cm, where its corner is 0.0437 px off; an exact corner with Tokushima's pixel 0.0104 px at the
+    far edge; the axis that is off decides."""
+    assert jf.rf_offset(0.4999999999999944, -0.4999999999999944, 19_999.9999999998, -105_000.0, 40_001, 30_001) < 1e-6
+    tk = jf.rf_offset(0.499999871586, -0.499999875208, 99_999.978136, 105_000.008587, 40_001, 30_001)
+    assert tk == pytest.approx(0.054001, abs=2e-6) and tk * 50 == pytest.approx(2.70, abs=0.001)
+    assert jf.rf_offset(0.499999871586, -0.5, 99_999.978136, 105_000.0, 0, 0) == pytest.approx(0.043728, abs=2e-6)
+    assert jf.rf_offset(0.49999987, -0.5, 20_000.0, -105_000.0, 40_001, 512) == pytest.approx(0.0104, abs=1e-4)
+    assert jf.rf_offset(0.5, -0.5, 20_000.0, -105_000.012, 40_001, 30_001) == pytest.approx(0.024)
+
+
+def test_a_box_beside_a_file_off_its_quarter_meets_none_of_it():
+    """RfFile.window takes a file's pixels as the reader with the layer's slack takes them: a file 1-2 cm north-west of
+    its quarter's corner (Tokushima's 04GF3) gives the block beside it, north and west, none of its pixels (the
+    block's read would copy none: it would be a tile that opens the file for nothing), its own first block its
+    first 1 000 columns and rows, the block east of its far edge its 40 001st column (the next quarter's first)."""
+    a, e, c, f = 0.499999871586, -0.499999875208, 39_999.993546, 105_000.008587
+    r = jf.RfFile("t", "04GF3", "k", 1, "e", "m", 6672, a, e, c, f, 40_001, 30_001, 512, 512,
+                  np.ones((59, 79), dtype=bool), offset_px=jf.rf_offset(a, e, c, f, 40_001, 30_001))
+    assert r.window((40_000, 105_000, 40_500, 105_500)) is None      # north of the file
+    assert r.window((39_500, 104_500, 40_000, 105_000)) is None      # west of it
+    assert r.window((40_000, 104_500, 40_500, 105_000)) == (0, 0, 1000, 1000)
+    assert r.window((60_000, 104_500, 60_500, 105_000)) == (40_000, 0, 40_001, 1000)
+    plain = r._replace(offset_px=0.0)  # without the file's offset: a row for nothing, a column too many
+    assert plain.window((40_000, 105_000, 40_500, 105_500)) == (0, 0, 1001, 1)
 
 
 def _strips(path, band, rows=1, compress="deflate", origin=(20_000, -105_000)):
@@ -682,12 +780,14 @@ def test_on_pixels_by_the_readers_test(tmp_path):
     a corner 1.3 cm off the grid fails at once; Tokushima's 0.49999987 m pixel with an exact corner fails only at the
     far edge (0.0104 px over 40 001 px), so the far edge must be asked."""
     import forest_files
-    for name, pixel, origin, expected in (("kitaise", 0.4999999999999944, (19_999.9999999998, -105_000), True),
-                                          ("corner", 0.5, (20_000.013, -105_000), False),
-                                          ("pixel", 0.49999987, (20_000.0, -105_000), False)):
+    for name, pixel, origin, expected, offset in (
+            ("kitaise", 0.4999999999999944, (19_999.9999999998, -105_000), True, 0.0),
+            ("corner", 0.5, (20_000.013, -105_000), False, 0.026),
+            ("pixel", 0.49999987, (20_000.0, -105_000), False, 0.0104)):
         data = _wide(str(tmp_path / f"{name}.tif"), pixel, origin)
         row = forest_files.file_row("t", "06NE4", "k", 2025, (data, len(data), "e", LM))
         assert row["on_pixels"] is expected, name
+        assert row["offset_px"] == pytest.approx(offset, abs=1e-4), name  # the stored offset, beside it
 
 
 def test_tool_reads_more_when_the_header_is_cut(tmp_path):
@@ -823,7 +923,8 @@ def test_tool_main_makes_every_shipped_record_in_one_run(http_server, monkeypatc
     table = {r.code: r for r in jf.load_table(out)}
     assert table["06NE4"].mask.tolist() == [[True, False, False, False]] and table["06NE3"].record == "a"
     printed = capsys.readouterr().out
-    assert "b 06NE4: EPSG:6674 2048 x 512 px" in printed and "on the blocks' pixels, tiles 512 x 512, 1 of 4" in printed
+    assert "b 06NE4: EPSG:6674 2048 x 512 px" in printed
+    assert "on the blocks' pixels (up to 0.0000 px, 0.00 cm off), tiles 512 x 512, 1 of 4" in printed
     forest_files.save(out, [forest_files.load(out)[("a", "06NE3")]])  # a alone in the table
     forest_files.main(["--record", "b", "--out", out, "--data-dir", data])
     assert {r.code: r for r in jf.load_table(out)}["06NE4"].mask.tolist() == [[True, False, False, False]]
