@@ -1477,3 +1477,17 @@ by the user's answers or as named:
   limit show a blank stage with their texts in sight, as the 3D view's "Only valid lines" entry above.
 - **Unsettled**: whether a spot's first-shown line is always its representative, with a saved profile. The
   measurement read so, the plan said often not. A profile on demand covers either case.
+
+## Texts found stale while the docs were rewritten: known and left (2026-11-28)
+
+- **The grouping "can be changed later in the result"**: `field.group_distance.help` (locales/en.json) ends "You can
+  change it later in the result.", and `params.py`'s help of `group_distance` says the same. The result view has no
+  grouping to set (the spots are made when the run is saved; `ViewFilters.tsx` passes `grouping={false}`). A text of
+  the app: its new wording needs the user's yes (docs/wording.md).
+- **The square rule's share of lines kept**: the comment in `messages.py` says "1.5 to 4.2 %", the Decisions row of
+  docs/roadmap.md "1.2-4.2 %". Not checked which is right; the docs carry the number in docs/public-site.md's
+  `LINES_MAX` row (1.5 to 4.2 %).
+- **"the run panel"** in docs/data.md's sentence on where a run lists its data's licences: the result page has no
+  part of that name (the credits are under *Data credits* at the bottom of the map). Left, because the sentence is
+  a licence statement kept word for word.
+
