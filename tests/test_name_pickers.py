@@ -7,9 +7,9 @@ moves the map once, when its estimate answers, and never on a later estimate, af
 after a refusal; a box in "Limit to" fits at once by Enter and by Tab, "Use the map view" moves nothing; Edit & run
 again of a named area fits on its first estimate, of a box when the form opens; the keys and the ARIA; the bar's lines
 T5, T12, T14 and their touch twins; on the iPhone 13 (WebKit) and the Pixel 7 (Chromium) every list (both pickers and
-"Go to a place") opens 4 px above its field, and the rows in sight above an on-screen keyboard of the mock-up's height
-are counted; the list keeps that place after a scroll and when fixed's frame is shifted (the user's iPhone with its
-keyboard up), and its cap reads the visible top from `visualViewport.pageTop`.
+"Go to a place") opens under its field, in the form, and the form scrolls it above an on-screen keyboard of the
+mock-up's height (the visual viewport panned as on the user's iPhone) without lifting the field's top out of sight; the
+rows in sight are counted, and the list stays under its field when the form scrolls.
 
 Every wait is an event with a deadline; the checks that nothing happens (no estimate, no move) wait past the estimate's
 pause or for the estimate's answer. The map's moves are counted by Leaflet's `movestart` (a fit fires it at once).
@@ -493,86 +493,6 @@ def test_a_waiting_fit_and_the_users_move(site, edge, move):
         assert _inside(view["box"], GOZO_BOX), view
 
 
-def test_the_phone_list_back_under_the_field(site, edge):
-    """A list opened above its field in the phone's layout (a narrow window) lies under the field again, without the
-    phone's placement, once the window is wide enough for the desktop's layout."""
-    page = _open(site, edge, mode="osm", context={"viewport": {"width": 700, "height": 800}})
-    page.fill(OSM, "Jura")
-    page.keyboard.press("Enter")
-    page.wait_for_selector(".s-placebox-list.s-up", timeout=WAIT)
-    page.set_viewport_size({"width": 1400, "height": 900})
-    page.wait_for_selector(".s-placebox-list:not(.s-up)", timeout=WAIT)
-    found = page.evaluate("""() => { const l = document.querySelector('.s-placebox-list'), f = document.querySelector('.c-form');
-      return {style: l.getAttribute('style') || '', width: l.getBoundingClientRect().width, column: f.getBoundingClientRect().width,
-              below: l.getBoundingClientRect().top >= document.querySelector('.s-namebox .s-name-row').getBoundingClientRect().bottom}; }""")
-    page.context.close()
-    assert found["style"].strip() == "" and found["width"] <= found["column"] and found["below"], found
-
-
-def test_phone_list_keeps_its_least_height(site):
-    """On a phone a list opened above its field keeps at least the mock-up's 96 px when little room is left above the
-    field (the visual viewport's top just over it, as when a phone scrolls the page for its keyboard)."""
-    p = site[0]
-    browser = p.chromium.launch()
-    try:
-        context = {k: v for k, v in p.devices["Pixel 7"].items() if k != "default_browser_type"}
-        page = _open(site, browser, mode="osm", context=context)
-        page.fill(OSM, "Jura")
-        # the visible top 40 px over the field: NameBox reads it as the document's rect plus `pageTop`
-        page.evaluate("""(sel) => { const top = document.querySelector(sel).closest('.s-name-row').getBoundingClientRect().top;
-          Object.defineProperty(window.visualViewport, 'pageTop',
-            {get: () => top - 40 - document.documentElement.getBoundingClientRect().top, configurable: true}); }""", OSM)
-        page.keyboard.press("Enter")
-        page.wait_for_selector(".s-placebox-list.s-up", timeout=WAIT)
-        found = page.evaluate("""() => { const l = document.querySelector('.s-placebox-list');
-          return {height: l.getBoundingClientRect().height, cap: parseFloat(l.style.maxHeight)}; }""")
-        page.context.close()
-    finally:
-        browser.close()
-    assert found["height"] >= 96 and found["cap"] == 96, found  # the cap at its floor: the stub was read
-
-
-PLACED = """(sel) => { const l = document.querySelector('.s-placebox-list').getBoundingClientRect();
-  const r = document.querySelector(sel).closest('.s-name-row').getBoundingClientRect();
-  return {gap: r.top - l.bottom, left: l.left - r.left, width: l.width - r.width}; }"""
-
-
-def test_phone_list_placed_where_fixed_lands(site):
-    """The list opened above its field stands GAP (4 px) over the field's row by the rects: again after the form
-    scrolls under it (the document's scroll listener), and when the offsets of `position: fixed` are not counted from
-    the viewport, as with iOS Safari's keyboard up (map-start's phone check: the list stood about the keyboard's pan too
-    high). A transform on the field's box makes it the list's containing block in Chromium, so a placement from
-    `clientHeight` lands elsewhere; a measured one does not."""
-    p = site[0]
-    browser = p.chromium.launch()
-    found = {}
-    try:
-        context = {k: v for k, v in p.devices["Pixel 7"].items() if k != "default_browser_type"}
-        page = _open(site, browser, mode="osm", context=context)
-        page.fill(OSM, "Jura")
-        page.keyboard.press("Enter")
-        page.wait_for_selector(".s-placebox-list.s-up", timeout=WAIT)
-        found["opened"] = page.evaluate(PLACED, OSM)
-        found["scrolled"] = page.evaluate("""() => { const f = document.querySelector('.c-form');
-          f.style.paddingBottom = '600px'; const before = f.scrollTop; f.scrollTop += 30; return f.scrollTop - before; }""")
-        page.wait_for_function(f"(sel) => Math.abs(({PLACED})(sel).gap - 4) < 0.5", arg=OSM, timeout=WAIT)
-        found["after scroll"] = page.evaluate(PLACED, OSM)
-        page.keyboard.press("Escape")
-        page.wait_for_selector(".s-placebox-list", state="detached", timeout=WAIT)
-        page.evaluate("(sel) => { document.querySelector(sel).closest('.s-namebox').style.transform = 'translateZ(0)'; }",
-                      OSM)
-        page.keyboard.press("Enter")
-        page.wait_for_selector(".s-placebox-list.s-up", timeout=WAIT)
-        found["shifted frame"] = page.evaluate(PLACED, OSM)
-        page.context.close()
-    finally:
-        browser.close()
-    assert found["scrolled"] == 30, found
-    for k in ("opened", "after scroll", "shifted frame"):
-        c = found[k]
-        assert abs(c["gap"] - 4) < 0.5 and abs(c["left"]) < 0.5 and abs(c["width"]) < 0.5, (k, found)
-
-
 def test_limit_to_looks_up_a_text_that_is_no_box(site, edge):
     """Enter in "Limit to" on a text of numbers that is no valid box ("12,3") looks it up, as any name (the mock-up's
     rule); only a valid S,W,N,E commits at once."""
@@ -841,31 +761,51 @@ def test_bar_lines(site, edge):
     assert lines["emptied"] == {"estimate": "incomplete", "problem": T["error.need_osm_name"], "start": False}, lines
 
 
-# The rows of the open list wholly in sight above an on-screen keyboard of `kbd` px at the page's foot, the field just
-# above it (as a phone scrolls a focused field), and under the page's top bar
-PLACE_FIELD = """([sel, kbd]) => {
-  const form = document.querySelector('.c-form'), input = document.querySelector(sel);
-  const page = document.documentElement.clientHeight, top = page - kbd;
-  form.style.paddingBottom = kbd + 'px';  // the room a keyboard makes (the page scrolls the field above it)
-  form.scrollTop += input.getBoundingClientRect().bottom - (top - 8);
-  return input.getBoundingClientRect().bottom; }"""
-ROWS_IN_SIGHT = """([sel, kbd]) => {
-  const page = document.documentElement.clientHeight, top = page - kbd;
-  const list = document.querySelector('.s-placebox-list'), input = document.querySelector(sel);
-  const row = input.closest('.s-name-row').getBoundingClientRect(), l = list.getBoundingClientRect();
-  const bar = document.querySelector('.c-subtop').getBoundingClientRect().bottom;
+# An on-screen keyboard of `kbd` px as the user's iPhone showed it (map-start's phone check, 2026-11-28): the page keeps
+# its height and the visual viewport, `kbd` px shorter, is panned to the page's foot (`pageTop` = `kbd`). The form's
+# content gets room above and below it (margins of its first and last child: padding would grow the form's own box past
+# the bar) and is scrolled so the field's row stands just above the foot of the form's part in sight (where a phone
+# scrolls a focused field at the lowest).
+KEYBOARD_UP = """([sel, kbd]) => {
+  const view = window.visualViewport, page = document.documentElement.clientHeight;
+  Object.defineProperty(view, 'pageTop', {get: () => kbd, configurable: true});
+  Object.defineProperty(view, 'height', {get: () => page - kbd, configurable: true});
+  const form = document.querySelector('.c-form'), row = document.querySelector(sel).closest('.s-name-row');
+  form.firstElementChild.style.marginTop = form.lastElementChild.style.marginBottom = page + 'px';
+  form.scrollTop += row.getBoundingClientRect().bottom - (Math.min(form.getBoundingClientRect().bottom, page) - 8);
+  return form.scrollTop; }"""
+# The open list against its field and against the form's part in sight (the form's box cut by the visual viewport),
+# and its rows wholly in sight
+LIST_IN_SIGHT = """(sel) => {
+  const view = window.visualViewport, form = document.querySelector('.c-form'), list = document.querySelector('.s-placebox-list');
+  const row = document.querySelector(sel).closest('.s-name-row').getBoundingClientRect(), l = list.getBoundingClientRect();
+  const f = form.getBoundingClientRect(), seen = document.documentElement.getBoundingClientRect().top + view.pageTop;
+  const top = Math.max(f.top, seen), bottom = Math.min(f.bottom, seen + view.height);
   const rows = [...list.querySelectorAll('[role=option]')].map((li) => li.getBoundingClientRect());
-  return {rows: rows.length, inSight: rows.filter((r) => r.top >= bar - 0.5 && r.bottom <= top + 0.5).length,
-          fixed: getComputedStyle(list).position, up: list.classList.contains('s-up'),
-          above: l.bottom <= row.top + 0.5, gap: row.top - l.bottom, underBar: l.top >= bar - 0.5}; }"""
+  return {rows: rows.length, inSight: rows.filter((r) => r.top >= top - 0.5 && r.bottom <= bottom + 0.5).length,
+          position: getComputedStyle(list).position, under: l.top - row.bottom, rowTop: row.top - top,
+          room: bottom - (l.bottom + 8), scrolled: form.scrollTop}; }"""
+LOOKED_UP = "(t) => ![...document.querySelectorAll('.s-hint')].some((p) => p.textContent === t)"
+
+
+def _list_in_sight(page, sel, kbd):
+    """Types a name in `sel`, puts the keyboard up and the field at the foot of what is in sight, looks the name up."""
+    before = page.evaluate(KEYBOARD_UP, [sel, kbd])
+    page.keyboard.press("Enter")
+    page.wait_for_selector(LIST, timeout=WAIT)
+    page.wait_for_function(LOOKED_UP, arg=T["ui.search.looking_up"], timeout=WAIT)
+    return {**page.evaluate(LIST_IN_SIGHT, sel), "before": before}
 
 
 @pytest.mark.parametrize("device, engine", [("iPhone 13", "webkit"), ("Pixel 7", "chromium")])
-def test_phone_lists_open_above_the_field(site, device, engine, capsys):
-    """P9 c on both phones (Playwright's profiles): the list of "Go to a place", of "Named OSM area" and of "Limit to"
-    opens above its field, over the map, under the page's top bar; with the field just above an on-screen keyboard of
-    the mock-up's height (Playwright draws none) the rows wholly in sight are counted (reported; all of them expected).
-    The bar's lines are the touch twins (T6, T13, T15); a tap on Start after a refusal starts with the new name."""
+def test_phone_lists_open_under_the_field(site, device, engine, capsys):
+    """On both phones (Playwright's profiles) the list of "Go to a place", of "Named OSM area" and of "Limit to" opens
+    under its field, in the form's flow (the user's answer of 2026-11-28, in place of P9 c's fixed list above the
+    field); with an on-screen keyboard of the mock-up's height up (Playwright draws none: the visual viewport is
+    stubbed, panned as on the user's iPhone) and the field at the foot of what is in sight, the form scrolls the list
+    above the keyboard, never lifting the field's top out of sight; the rows wholly in sight are counted (reported).
+    After a scroll of the form the list still lies under its field. The bar's lines are the touch twins (T6, T13,
+    T15); a tap on Start after a refusal starts with the new name."""
     p, base, path = site
     kind = getattr(p, engine)
     if not os.path.exists(kind.executable_path):
@@ -877,24 +817,20 @@ def test_phone_lists_open_above_the_field(site, device, engine, capsys):
         page = _open(site, browser, context=context, mode="osm")
         kbd = KEYBOARD[device]
         for name, sel, q in (("Go to a place", ".s-placebox input", "Kraków"), ("Named OSM area", OSM, "Jura")):
-            page.evaluate(PLACE_FIELD, [sel, kbd])
             page.fill(sel, q)
             page.focus(sel)
-            page.keyboard.press("Enter")
-            page.wait_for_selector(LIST, timeout=WAIT)
-            counts[name] = page.evaluate(ROWS_IN_SIGHT, [sel, kbd])
+            counts[name] = _list_in_sight(page, sel, kbd)
             page.keyboard.press("Escape")
             page.wait_for_selector(LIST, state="detached", timeout=WAIT)
         lines = _bar_lines(page)
         helps = _helps(page)
         page.click(".s-where [role=radio]:text-is('Cliffs')")
         page.wait_for_selector(WITHIN, timeout=WAIT)
-        page.evaluate(PLACE_FIELD, [WITHIN, kbd])
         page.fill(WITHIN, "Jura")
         page.focus(WITHIN)
-        page.keyboard.press("Enter")
-        page.wait_for_selector(LIST, timeout=WAIT)
-        counts["Limit to"] = page.evaluate(ROWS_IN_SIGHT, [WITHIN, kbd])
+        counts["Limit to"] = _list_in_sight(page, WITHIN, kbd)
+        follow = page.evaluate(f"""(sel) => {{ document.querySelector('.c-form').scrollTop -= 30;
+          return ({LIST_IN_SIGHT})(sel); }}""", WITHIN)
         placeholder = page.get_attribute(OSM if page.query_selector(OSM) else WITHIN, "placeholder")
         errors = [e for e in page.errors if "ResizeObserver loop" not in e]
         page.context.close()
@@ -907,12 +843,35 @@ def test_phone_lists_open_above_the_field(site, device, engine, capsys):
         print(f"\n{device}: rows in sight above a {KEYBOARD[device]} px keyboard: "
               + ", ".join(f"{k} {v['inSight']} of {v['rows']}" for k, v in counts.items()))
     for name, c in counts.items():
-        assert c["up"] and c["fixed"] == "fixed" and c["above"] and c["underBar"], (device, name, c)
-        assert abs(c["gap"] - 4) < 0.5, (device, name, c)  # GAP over the field's row, in both engines
-        assert c["inSight"] == c["rows"], (device, name, c)
+        assert c["position"] == "static" and c["under"] >= 0, (device, name, c)  # in the form's flow, under the field
+        assert c["scrolled"] > c["before"], (device, name, c)  # the form moved the list up
+        # within 1 px: WebKit keeps a scroll offset in whole pixels
+        assert c["rowTop"] >= -1, (device, name, c)  # the field's top never out of sight
+        assert c["room"] >= -1 or abs(c["rowTop"]) < 1, (device, name, c)  # all above the keyboard, or no more room
+    assert abs(follow["under"] - counts["Limit to"]["under"]) < 0.5, (follow, counts["Limit to"])
     assert lines["typed"]["problem"] == T["ui.search.name_typed_touch"], lines
     assert lines["listed"]["problem"] == T["ui.search.name_listed_touch"], lines
     assert lines["none"]["problem"] == T["ui.search.name_none_touch"], lines
     assert placeholder == T["ui.search.osm_placeholder_touch"] and errors == [], (placeholder, errors)
     assert tapped["job"]["params"]["area"] == "osm:Comino", tapped
     assert helps == [T["hint.area_name.help_touch"], T["field.within.help_touch"]], helps
+
+
+def test_phone_list_scroll_keeps_the_field_in_sight(site):
+    """With less of the form in sight than the field and its list need (a keyboard leaving 150 px of it), the form
+    lifts the field's row to the top of what is in sight and no further: the field stays in sight, the list's foot
+    stays under the keyboard."""
+    p = site[0]
+    browser = p.chromium.launch()
+    try:
+        context = {k: v for k, v in p.devices["Pixel 7"].items() if k != "default_browser_type"}
+        page = _open(site, browser, mode="osm", context=context)
+        page.fill(OSM, "Jura")
+        page.focus(OSM)
+        kbd = page.evaluate("""() => Math.min(document.querySelector('.c-form').getBoundingClientRect().bottom,
+                                              document.documentElement.clientHeight) - 150""")
+        found = _list_in_sight(page, OSM, kbd)
+        page.context.close()
+    finally:
+        browser.close()
+    assert found["scrolled"] > found["before"] and abs(found["rowTop"]) < 1 and found["room"] < 0, found

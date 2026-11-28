@@ -33,9 +33,6 @@
 .ui .s-placebox-list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui .s-placebox-list li.u-on, .ui .s-placebox-list li:hover { background: var(--accent-soft); }
 .ui .s-placebox-list li.u-on .u-small, .ui .s-placebox-list li:hover .u-small { color: var(--ink-2); }  /* --muted: under 4.5:1 on the fill */
-/* a phone (P9 c): the list above its field, over the map, out of the on-screen keyboard's reach; NameBox places it
-   (left, width, bottom, max-height) from the field's row, corrected by where they land (iOS with its keyboard up) */
-.ui .s-placebox-list.s-up { position: fixed; z-index: var(--z-card); overflow-y: auto; overscroll-behavior: contain; }
 .ui .s-hint { margin: 0; font-size: var(--fs-2); color: var(--muted); }
 .ui .s-point { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
 .ui .s-point .u-ic { width: 16px; height: 16px; color: var(--accent); }

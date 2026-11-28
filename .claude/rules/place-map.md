@@ -53,12 +53,11 @@ decisions: docs/roadmap.md ("The place map's start and the area pickers") and do
 
 - `NameBox` is the one lookup combobox: "Go to a place" and both pickers use it.
 - Tests drive the place box by `.s-placebox input` and `.s-placebox-list li b`.
-- On a phone its list is `position: fixed` inside `.c-form`, at least 96 px tall (`UP_MIN`). No transform,
-  `will-change` or `contain` may sit on the list or its ancestors (it would clip the list and scroll it with the
-  form; `test_phone_list_placed_where_fixed_lands` sets one only to shift fixed's frame).
-- The list is placed by reading back where its fixed offsets landed, and its cap's visible top is the root's rect
-  plus `visualViewport.pageTop`. Never from `clientHeight` or `offsetTop` alone: on the user's iPhone with the
-  keyboard up, client rects and fixed offsets did not share a frame. `<html>` keeps no margin, border or transform.
+- Its list lies under the field in the form's flow on every screen (the user's answer of 2026-11-28 in place of
+  P9 c). Never `position: fixed`: on the user's iPhone a fixed list stood apart from its field once the form scrolled.
+- On a phone the form scrolls a lookup's list into sight once (`NameBox` `inSight`). The part in sight is the form's
+  rect cut by the visual viewport, whose top is the root's rect plus `visualViewport.pageTop`, never `offsetTop`
+  (that iPhone's keyboard panned the page 291 px).
 
 ### The commit rule and the fits
 

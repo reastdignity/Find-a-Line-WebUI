@@ -184,9 +184,9 @@ checks with the site's bounds (`rigProblem`, `rigMax`), `whereForGoal`, `findali
 tested in Node; Where is one element kept between the tabs' own parts (`BasicTop`/`BasicBottom`, `AdvancedTop`/
 `AdvancedBottom`) in one tab panel (the WAI-ARIA tabs, manual activation); `useRigs.ts` the
 saved rigs, `/api/rigs`; `NameBox.tsx` the one lookup combobox (Enter looks up, the arrows, Esc, a pick; on the
-phone layout, NewSearch's not wide, its list opens above the field, over the map, placed from the field's row and
-capped by the top bar, at least 96 px tall, its placement cleared in the desktop's layout: the user's P9 c of
-map-start; leaving the field or typing drops a lookup on its way) of `PlaceBox.tsx`, the place-name box ("Go to a place"), and of
+phone layout, NewSearch's not wide, the form scrolls its list, which lies under the field on every screen, above
+the on-screen keyboard, never lifting the field's top out of sight: the user's answer of 2026-11-28 in place of
+map-start's P9 c; leaving the field or typing drops a lookup on its way) of `PlaceBox.tsx`, the place-name box ("Go to a place"), and of
 Where's two area pickers, "Named OSM area" and "Limit to" (`/api/place` with `"areas": true`, `osm.areas`; a row's
 second line the kind first, `areaDetail`; Enter in Limit to commits a valid box at once, looks up any other text;
 an edited named limit shows its name without "osm:", `request.ts` `withinText`); the commit rule in `useSearch`: each picker holds a typed and a committed
