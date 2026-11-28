@@ -186,7 +186,7 @@ def rf_rows(records: Sequence[str], zone: int, slack: float = PIXEL_SLACK) -> Li
     0.06-0.13 MB at the median, 4.7 MB at most). A file whose offset from the blocks' pixels (offset_px) is not below
     the layer's slack (windows._coincide's test: its blocks would be resampled bilinearly, not read on its own pixels)
     is refused: ValueError. Every file of the other sources lies within 1e-6 px; Tokushima's ten up to 0.0540 px,
-    read by tokushima's layer only, with its slack (TK_SLACK)."""
+    read by tokushima's layer only, with its slack (TS_SLACK)."""
     order = {r: k for k, r in enumerate(records)}
     found = sorted((r for r in rf_table() if r.record in order and r.epsg == 6668 + zone and r.mask is not None),
                    key=lambda r: order[r.record])
@@ -240,7 +240,7 @@ class RfBlocks(FileBlocks):
     """Blocks of RF_BLOCK_M of the Agency's 0.5 m DEM files of some records in a zone (FileBlocks, read range by
     range: serial, as Austria's big tiled files), the blocks and has_data_near from the shipped table's masks.
     pixel_slack: the reader's (Windows(pixel_slack=)) and the table's test of each file (rf_rows): the default
-    everywhere but tokushima's layer (TK_SLACK)."""
+    everywhere but tokushima's layer (TS_SLACK)."""
 
     def __init__(self, description: str, folder: str, records: Sequence[str], zone: int, years: Dict[str, int],
                  bytes_per_tile: float, credit: Optional[Credit] = None, pixel_slack: float = PIXEL_SLACK):
@@ -268,7 +268,13 @@ def rf_credit(data: str, bodies: str, name: str, record_url: str, approval: str 
     （<record>）、PDL1.0（<terms>）, the bodies' names as the record's notes give them, approval a sentence the record
     asks for (Inadani's); the notice says the data were edited, by whom, and that neither the bodies nor the Agency made
     it."""
-    source = f"{bodies}・{name}（林野庁加工）{approval}（{record_url}）"
+    return rf_records_credit(data, [(bodies, name, record_url, approval)])
+
+
+def rf_records_credit(data: str, records: Sequence[Tuple[str, str, str, str]]) -> Credit:
+    """The credit of a layer over several records of the local bodies' variant (bodies, name, record URL, approval
+    each): every record's own 出典 part as rf_credit writes it, joined by 、 in one 出典, then PDL1.0 once."""
+    source = "、".join(f"{bodies}・{name}（林野庁加工）{approval}（{url}）" for bodies, name, url, approval in records)
     return Credit(data, f"出典：{source}、PDL1.0（{PDL[1]}）", *PDL,
                   notice=f"出典：{source}{RF_EDITED}。Edited by Find-a-Line (resampled and combined onto a working "
                          f"grid); not made by the local bodies named nor by the Forestry Agency.")
@@ -604,6 +610,63 @@ TY_BOXES = tuple(("jp-16", box) for box in (
     (36.93, 36.94, 136.92, 137.05), (36.94, 36.95, 136.93, 137.05), (36.95, 36.96, 136.98, 137.06),
     (36.96, 36.97, 136.99, 137.00), (36.96, 36.97, 137.03, 137.04)))
 
+# --- Tokushima: the records tokushima_aerial_laser (那賀・海部川森林計画区) and yoshinokawa_116 (吉野川森林計画区) --------
+# Two records of the prefecture's lidar the Agency received from Tokushima Prefecture's forestry promotion division
+# (both notes: 「林野庁が徳島県林業振興課から提供を受けた航空レーザ測量成果…」, read 2026-11-28), each with the local bodies'
+# variant of the important notes, so one credit names both records in one 出典 (rf_records_credit). The data sheets
+# (データ諸元.pdf, read 2026-11-28): Naka-Kaifugawa surveyed in FY2018-2020 (平成30年度～令和2年度: Kito and the old
+# villages around it, Kaiyo, Kaminaka and Aioi, Minami, Mugi, parts of Naka and Anan), Yoshinokawa in FY2019-2022
+# (令和元年度～令和4年度; FY2019 Nishi-Iya, Higashi-Iya and Kamiyama). Where the data lie, by Nominatim's municipality at
+# a data cell of each 0.05 degree square with data (2026-11-28): Naka-Kaifugawa's in Naka (about 610 km²), Kaiyo,
+# Minami, Anan and Mugi, a few km² in Katsuura, Kamiyama, Kamikatsu, Mima and across Kochi's border (Umaji, Kitagawa,
+# Kami); Yoshinokawa's 04GE4 in Miyoshi (Iya, about 230 km²) and Otoyo (Kochi), its 04GG1 in Tokushima city's
+# south-west (about 110 km²), Kamiyama, Sanagochi, Komatsushima, Katsuura, Ishii and Kamikatsu. Built from the 12 files
+# that can be downloaded
+# (the user's decision "1a" of 2026-11-27): Tokushima's own ten and Yoshinokawa's 04GE4 (Iya) and 04GG1; Yoshinokawa's
+# 14 others answered 500 at CKAN's download and 404 at the bucket (2026-11-27 and 28: tools/forest_files.py reports
+# them missing) and the 30 m source fills their area. All twelve in zone IV (EPSG:6672 by their tags), 9.67 GB, 28 633
+# data cells: 1 845.8 km², 1 822.5 of them on Tokushima's land (43.8 % of it; LAND_NUMBERS), 13.9 on Kochi's along the
+# border and 9.5 off Natural Earth's coast. One layer over both records (a
+# source has one nmt): the records in the order of their newest survey (Yoshinokawa FY2022 first; they touch with under
+# 0.01 % in common, and no quarter is in the table twice: Yoshinokawa's 04GG3 is among its missing files), the folder
+# naming both and stamped with the newest date of them all (rf_stamp of both records).
+# Tokushima's own ten files have a pixel of 0.49999987 m (0.499999871586 x 0.499999875208 by their tags) and corners
+# 0.65-2.2 cm west and 0.86-1.6 cm north of whole metres, so their pixels lie up to 0.0540 px (2.70 cm) off the blocks'
+# per axis (04GG4's and 04HG2's east edge; rf_offset, the table's offset_px; 3.1 cm along the diagonal at 04HG2's far
+# corner): the reader's default test (0.01 px) would resample every block of them bilinearly. The user's decision "3. a"
+# of 2026-11-28: they are read on their own pixels, no height changed, positions off by what the files are off the grid.
+# TS_SLACK is the smallest round value above the ten files' largest offset (0.054001 px: the block east of 04GG4 reads
+# its 40 001st column exactly that far off, and windows._coincide's test is strict): 0.055 px, 2.75 cm of ground. It is
+# the tolerance, not the offset: the files are at most 2.70 cm off per axis (tests/test_japan_forest.py pins the table's
+# offsets below 0.0541 px), and rf_rows refuses a file of this layer that is not below 0.055 px. Yoshinokawa's two files
+# lie on the blocks' pixels (offset 0 px), so the slack changes nothing for them.
+TS_RECORD = "https://www.geospatial.jp/ckan/dataset/tokushima_aerial_laser"
+YS_RECORD = "https://www.geospatial.jp/ckan/dataset/yoshinokawa_116"
+TS_ZONE, TS_CRS = 4, "EPSG:6672"
+TS_RECORDS = ("yoshinokawa", "tokushima")  # newest survey first (rf_files keeps the records' order)
+TS_YEARS = {"yoshinokawa": 2022, "tokushima": 2020}  # each record's newest survey (fiscal years)
+TS_SLACK = 0.055
+TS_CREDIT = rf_records_credit(
+    "Forestry Agency DEM 0.5 m, Naka-Kaifugawa and Yoshinokawa forest planning areas (Tokushima; the prefecture's "
+    "surveys, processed by the Forestry Agency)",
+    [("徳島県林業振興課", "徳島県（那賀・海部川森林計画区）DEM", TS_RECORD, ""),
+     ("徳島県林業振興課", "徳島県（吉野川森林計画区）DEM", YS_RECORD, "")])
+# bytes_per_tile: what GDAL downloaded in R106's cold search (2026-11-28)
+TS_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Tokushima (terrain)",
+                  f"tokushima/tokushima-yoshinokawa-dem/{RF_EDITION}-{rf_stamp(*TS_RECORDS)}", TS_RECORDS, TS_ZONE,
+                  TS_YEARS, bytes_per_tile=1.4e6, credit=TS_CREDIT, pixel_slack=TS_SLACK)
+# Offline boxes: as Yamagata's (cells of 0.05 x 0.01 degree meeting a data cell), cut by OpenStreetMap's outlines
+# (LAND_NUMBERS): a cell kept where Tokushima's land is at least each neighbour's (Kochi, Kagawa, Ehime, Hyogo,
+# Wakayama), a cell without land where the nearest land is Tokushima's. They hold 2 240 km² of Tokushima's land, 1 791.8
+# of its 1 822.5 km² with data (30.7 in no box, along the borders) and 23.9 km² of Kochi's (no source there: offline a
+# centre there runs on tokushima)
+TS_BOXES = tuple(("jp-36", box) for box in (
+    (33.50, 33.55, 134.31, 134.33), (33.55, 33.60, 134.19, 134.38), (33.60, 33.65, 134.16, 134.40),
+    (33.65, 33.70, 134.17, 134.52), (33.70, 33.75, 134.06, 134.58), (33.75, 33.80, 134.06, 134.68),
+    (33.80, 33.85, 133.86, 133.94), (33.80, 33.85, 134.03, 134.69), (33.85, 33.90, 134.08, 134.61),
+    (33.85, 33.95, 133.71, 133.94), (33.90, 33.95, 134.22, 134.32), (33.90, 33.95, 134.36, 134.58),
+    (33.95, 34.05, 134.36, 134.59), (34.05, 34.10, 134.38, 134.59)))
+
 SOURCES: List[Source] = [
     Source(
         id="mie", name="Mie (Forestry Agency lidar 0.5 m)",
@@ -726,4 +789,24 @@ SOURCES: List[Source] = [
              "Yahiko hills), about a tenth of Niigata; the rest of Niigata, the towns and the sea have no data and are "
              "filled from the fallback model.",
         coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2024")),
+    Source(
+        id="tokushima", name="Tokushima (Forestry Agency lidar 0.5 m)",
+        description="Tokushima Prefecture, the south (the Naka-Kaifugawa forest planning area), Iya and the hills "
+                    "from Kamiyama to Tokushima city: the Forestry Agency's DEM 0.5 m (terrain) of the prefecture's "
+                    "lidar surveys of FY2018-2022, JGD2011 / Japan Plane Rectangular CS IV; the forests only, no "
+                    "surface model",
+        nmt=TS_DTM, countries=("jp",), regions=("jp-36",), crs=TS_CRS, credits=(TS_CREDIT,),
+        listing=ReadmeRow("Tokushima (JP), the south, Iya and the hills from Kamiyama to Tokushima city",
+                          "Forestry Agency DEM 0.5 m, Naka-Kaifugawa and Yoshinokawa (FY2018-2022)", "–", "–"),
+        offline=TS_BOXES, sample=(33.8778, 133.8502),  # Iya (Yoshinokawa's 04GE4)
+        instead_without_data="europe",
+        note="Data: Forestry Agency (processed) from Tokushima Prefecture's lidar, PDL 1.0. Terrain only (no surface "
+             "model: trees and buildings are not in the data). The Naka-Kaifugawa forest planning area (Naka, Kaiyo, "
+             "Minami, Mugi and Anan's hills; surveyed in FY2018-2020) and, of the Yoshinokawa area, the two files that "
+             "can be downloaded (Iya in Miyoshi, and the hills of Kamiyama, Sanagochi and Tokushima city's south-west; "
+             "FY2019-2022); the rest of Tokushima, the plains, the towns and the sea have no data and are filled from "
+             "the fallback model. The ten Naka-Kaifugawa files lie slightly off the working grid (up to "
+             "2.7 cm on each axis, 3.1 cm diagonally): they are read on their own pixels, heights unchanged, so "
+             "positions there may be off by that much.",
+        coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2018–2022")),
 ]

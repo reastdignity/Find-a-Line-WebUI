@@ -359,10 +359,12 @@ GEOFABRIK_OF_CODE = {"gb-eng": "england", "gb-wls": "wales", "de-he": "hessen", 
                      # Hiroshima, Kure, Okayama and Tsuyama), Ishikawa in "chubu" (Wajima, Sosogi, Anamizu; checked
                      # 2026-11-28); Niigata in "chubu" (its chubu.poly holds Nagaoka, Kashiwazaki, Ojiya, Tochio and
                      # Teradomari's port, tohoku.poly none of them; checked 2026-11-28), Toyama in "chubu" (Takaoka,
-                     # Himi, Oyabe, Toyama; checked 2026-11-28)
+                     # Himi, Oyabe, Toyama; checked 2026-11-28); Tokushima in "shikoku" (its shikoku.poly holds Iya,
+                     # Kamiyama, Kito, Kaiyo, Mugi, Minami, Anan and Tokushima city, kansai.poly none of them; checked
+                     # 2026-11-28)
                      "jp-13": "kanto", "jp-22": "chubu", "jp-19": "chubu", "jp-14": "kanto", "jp-04": "tohoku",
                      "jp-24": "kansai", "jp-06": "tohoku", "jp-20": "chubu", "jp-34": "chugoku", "jp-33": "chugoku",
-                     "jp-17": "chubu", "jp-15": "chubu", "jp-16": "chubu",
+                     "jp-17": "chubu", "jp-15": "chubu", "jp-16": "chubu", "jp-36": "shikoku",
                      # Hong Kong (the region cn-hk of Nominatim's "cn"): Geofabrik's "hong-kong" (asia/china/hong-kong,
                      # 38 MB; China whole is 1.6 GB; checked 2026-11-16)
                      "cn-hk": "hong-kong",

@@ -402,7 +402,8 @@ def test_serial_sources():
     # the Forestry Agency's sources (japan_forest.RfBlocks): measured on mie, 2026-11-28 (the same section); niigata
     # and toyama read r6's files as ishikawa does
     assert serial == {"austria", "luxembourg", "british_columbia",
-                      "mie", "yamagata", "nagano", "hiroshima", "okayama", "ishikawa", "niigata", "toyama"}
+                      "mie", "yamagata", "nagano", "hiroshima", "okayama", "ishikawa", "niigata", "toyama",
+                      "tokushima"}
 
 
 def test_strips_end_on_the_rows_of_tiles():

@@ -193,7 +193,7 @@ def test_shipped_table_of_stage_two():
     assert sum(int(r.mask.sum()) for r in by["syounai"] if r.code not in STRIPS) == 18_401
 
 
-TK_DATA = {"04GF3": 776, "04GF4": 2797, "04GG3": 2856, "04GG4": 521, "04HF1": 1765, "04HF2": 4614, "04HF4": 3430,
+TS_DATA = {"04GF3": 776, "04GF4": 2797, "04GG3": 2856, "04GG4": 521, "04HF1": 1765, "04HF2": 4614, "04HF4": 3430,
            "04HG1": 3950, "04HG2": 382, "04HG3": 394, "04GE4": 3697, "04GG1": 3451}  # tiles with data
 
 
@@ -210,7 +210,7 @@ def test_shipped_table_of_tokushima():
         "04GF3", "04GF4", "04GG3", "04GG4", "04HF1", "04HF2", "04HF4", "04HG1", "04HG2", "04HG3"}
     assert {r.code for r in rows.values() if r.record == "yoshinokawa"} == {"04GE4", "04GG1"}
     assert {r.epsg for r in rows.values()} == {6672} and all(r.tile_w == r.tile_h == 512 for r in rows.values())
-    assert {code: int(r.mask.sum()) for code, r in rows.items()} == TK_DATA
+    assert {code: int(r.mask.sum()) for code, r in rows.items()} == TS_DATA
     tk = [r for r in rows.values() if r.record == "tokushima"]
     assert not any(r.on_pixels for r in tk) and min(r.offset_px for r in tk) > jf.PIXEL_SLACK
     assert max(r.offset_px for r in tk) < 0.0541 and max(r.offset_px for r in tk) * 0.5 * 100 < 2.705
@@ -1316,20 +1316,65 @@ def test_niigata_rows_and_offline():
         assert _offline(lat, lon) is None, (lat, lon)
 
 
+def test_tokushima_entry_rows_and_offline(monkeypatch, tmp_path):
+    """tokushima: one layer over Tokushima's own record and Yoshinokawa's two files (the newest survey's record first),
+    zone IV, the folder naming both records and stamped with the newest date of them all, read with the layer's slack
+    TS_SLACK (0.055 px, 2.75 cm: above the ten files' largest offset 0.054001 px, below 0.06) in every read of a block
+    (the reader's and the table's); one credit naming both records in the local bodies' variant with the notes' body
+    (徳島県林業振興課); has_data_near true at Iya, at Kito and on Tokushima city's hills, false at Naruto and Ikeda (europe,
+    no request); offline its boxes hold the data's places (Iya, Kito, Kaiyo, Kamiyama) and not Naruto or Ikeda."""
+    def no_request(*args, **kwargs):
+        raise AssertionError("a request")
+    monkeypatch.setattr(src.net, "_get", no_request)
+    source = src.SOURCES["tokushima"]
+    layer = source.nmt
+    assert layer is jf.TS_DTM and isinstance(layer, jf.RfBlocks) and layer.reader.serial
+    assert layer.index.records == ("yoshinokawa", "tokushima") and layer.index.zone == 4
+    assert source.regions == ("jp-36",) and source.crs == "EPSG:6672" and source.instead_without_data == "europe"
+    assert layer.folder == f"tokushima/tokushima-yoshinokawa-dem/2025-{jf.rf_stamp('tokushima', 'yoshinokawa')}"
+    assert jf.rf_stamp("tokushima", "yoshinokawa") == "20261002"
+    assert jf.TS_SLACK == 0.055 and layer.reader.pixel_slack == jf.TS_SLACK and layer.index.slack == jf.TS_SLACK
+    worst = max(r.offset_px for r in jf.rf_rows(jf.TS_RECORDS, 4, jf.TS_SLACK))
+    assert worst < jf.TS_SLACK < 0.06 and round(jf.TS_SLACK * 0.5 * 100, 2) == 2.75  # 2.75 cm of ground
+    assert len(jf.rf_rows(jf.TS_RECORDS, 4, jf.TS_SLACK)) == 12
+    # every other source of the family reads with the default slack
+    assert {s.id for s in jf.SOURCES if s.nmt.reader.pixel_slack != jf.PIXEL_SLACK} == {"tokushima"}
+    credit = source.credits[0]
+    assert credit is jf.TS_CREDIT is layer.credit and credit.licence == "PDL 1.0"
+    assert credit.attribution == (f"出典：徳島県林業振興課・徳島県（那賀・海部川森林計画区）DEM（林野庁加工）（{jf.TS_RECORD}）、"
+                                  f"徳島県林業振興課・徳島県（吉野川森林計画区）DEM（林野庁加工）（{jf.YS_RECORD}）、PDL1.0（{jf.PDL[1]}）")
+    assert "をもとにFind-a-Lineが作成" in credit.notice and "not made by" in credit.notice
+    assert jf.TS_YEARS == {"yoshinokawa": 2022, "tokushima": 2020} and source.coverage.survey == "2018–2022"
+    assert "FY2018-2020" in source.note and "FY2019-2022" in source.note and "2.7 cm" in source.note
+    for lat, lon in ((33.8778, 133.8502), (33.7700, 134.1500), (34.0239, 134.4758)):  # Iya, Kito, Tokushima's hills
+        assert layer.has_data_near(lat, lon, str(tmp_path)) is True, (lat, lon)
+    for lat, lon in ((34.1720, 134.6090), (34.0390, 133.8070)):  # Naruto, Ikeda (Miyoshi): no data within 2 km
+        assert layer.has_data_near(lat, lon, str(tmp_path)) is False, (lat, lon)
+    assert source.offline == jf.TS_BOXES and all(r == "jp-36" for r, _ in jf.TS_BOXES)
+    for lat, lon in ((33.8778, 133.8502), (33.7700, 134.1500), (33.6000, 134.3500), (33.9600, 134.3700)):
+        assert _offline(lat, lon) == "jp-36", (lat, lon)
+    for lat, lon in ((34.1720, 134.6090), (34.0390, 133.8070)):  # Naruto, Ikeda: no box
+        assert _offline(lat, lon) is None, (lat, lon)
+    monkeypatch.setattr(src.choose, "country_code", lambda lat, lon, cache_dir: "jp")
+    monkeypatch.setattr(src.choose, "region_codes", lambda lat, lon, cache_dir, code: ("jp-36",))
+    assert src.choose_source("auto", 33.8778, 133.8502, str(tmp_path))[0].id == "tokushima"
+    assert src.choose_source("auto", 34.1720, 134.6090, str(tmp_path))[0].id == "europe"
+
+
 def test_registries_of_the_agencys_prefectures():
     """The values beside each prefecture's source that no other test asserts: Geofabrik's extract that holds its data
     (osm.py's comment: checked against each extract's .poly), its name for Nominatim (AREA_NAMES: an area download's
     outline) and the coverage map's region names in both languages."""
     import osm
     extract = {"jp-24": "kansai", "jp-06": "tohoku", "jp-20": "chubu", "jp-34": "chugoku", "jp-33": "chugoku",
-               "jp-17": "chubu", "jp-15": "chubu", "jp-16": "chubu"}
+               "jp-17": "chubu", "jp-15": "chubu", "jp-16": "chubu", "jp-36": "shikoku"}
     names = {"jp-24": "三重県", "jp-06": "山形県", "jp-20": "長野県", "jp-34": "広島県", "jp-33": "岡山県", "jp-17": "石川県",
-             "jp-15": "新潟県", "jp-16": "富山県"}
+             "jp-15": "新潟県", "jp-16": "富山県", "jp-36": "徳島県"}
     assert {code: osm.GEOFABRIK_OF_CODE[code] for code in extract} == extract
     assert {code: src.AREA_NAMES[code] for code in names} == names
     assert {s.regions[0] for s in jf.SOURCES} == set(extract)
     root = os.path.join(os.path.dirname(HERE), "locales", "coverage")
-    region = {"jp-15": "Niigata", "jp-16": "Toyama"}  # the same in Polish
+    region = {"jp-15": "Niigata", "jp-16": "Toyama", "jp-36": "Tokushima"}  # the same in Polish
     for lang in ("en", "pl"):
         with open(os.path.join(root, f"{lang}.json"), encoding="utf-8") as f:
             texts = json.load(f)
