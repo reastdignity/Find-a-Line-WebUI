@@ -1033,6 +1033,40 @@
    "survey": "2019–2024",
    "trees": "no"
   },
+  "jp-15": {
+   "added": "2026-11-28",
+   "level": 1,
+   "notes": [
+    {
+     "code": "no_trees"
+    }
+   ],
+   "partial": true,
+   "provider": "Forestry Agency",
+   "res": [
+    1
+   ],
+   "source": "niigata",
+   "survey": "2024",
+   "trees": "no"
+  },
+  "jp-16": {
+   "added": "2026-11-28",
+   "level": 1,
+   "notes": [
+    {
+     "code": "no_trees"
+    }
+   ],
+   "partial": true,
+   "provider": "Forestry Agency",
+   "res": [
+    1
+   ],
+   "source": "toyama",
+   "survey": "2024",
+   "trees": "no"
+  },
   "jp-17": {
    "added": "2026-11-28",
    "level": 1,
@@ -1633,6 +1667,8 @@
    "jp-06",
    "jp-13",
    "jp-14",
+   "jp-15",
+   "jp-16",
    "jp-17",
    "jp-19",
    "jp-20",

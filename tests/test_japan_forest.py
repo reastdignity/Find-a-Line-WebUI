@@ -1081,15 +1081,19 @@ def test_mie_catalogue_entry():
     ("yamagata", (38.6013, 139.7778), (38.2554, 140.3397), (38.5212, 139.5984)),   # Niigata's part of 10PB1
     ("nagano", (35.7448, 137.8643), (36.6486, 138.1948), (35.7802, 138.2034)),     # Yamanashi's part of 08KD3
     ("hiroshima", (34.6332, 133.1886), (34.8580, 133.0170), None),                 # zone III's data all Hiroshima's
-    ("okayama", (34.7827, 133.4858), (34.3963, 132.4596), (35.3453, 133.5954)),    # Tottori's part of 05MC1
-    ("ishikawa", (37.1185, 137.0093), (36.5613, 136.6562), (36.8050, 136.8633))])  # Toyama's part of 07HD1
+    ("okayama", (34.7827, 133.4858), (34.3963, 132.4596), (35.3453, 133.5954)),    # in Tottori, Okayama's data within 2 km
+    ("ishikawa", (37.1185, 137.0093), (36.5613, 136.6562), (36.8050, 136.8633)),   # Toyama's part of 07HD1
+    ("niigata", (37.7133, 138.8008), (37.9162, 139.0364), None),                   # zone VIII's data all Niigata's
+    ("toyama", (36.7869, 136.8753), (36.6959, 137.2137), (36.8036, 136.8369))])    # Ishikawa's part of 07HD1
 def test_stage_two_sources(sid, inside, outside, neighbour, monkeypatch, tmp_path):
-    """yamagata (Shonai, zone X), nagano (Inadani, zone VIII), hiroshima and okayama (h30's zones III and V) and
-    ishikawa (r6's zone VII): their entries, credits in the local bodies' variant with the notes' names (Inadani's
-    with the forestry department's approval; h30's 林野庁、岡山県) or the Agency's own (r6), folders named by the record
-    and its state, has_data_near inside the data, far from it (Yamagata city, Nagano city, Shobara, Hiroshima city for
-    okayama, Kanazawa: europe without a request) and inside a neighbouring prefecture's part of the files (true: the
-    files' data are not cut at the border)."""
+    """yamagata (Shonai, zone X), nagano (Inadani, zone VIII), hiroshima and okayama (h30's zones III and V),
+    ishikawa (r6's zone VII), and of stage 3 niigata (r6's zone VIII) and toyama (r6's zone VII again): their entries,
+    credits in the local bodies' variant with the notes' names (Inadani's with the forestry department's approval;
+    h30's 林野庁、岡山県) or the Agency's own (r6), folders named by the source, the record and its state,
+    has_data_near inside the data, far from it (Yamagata city, Nagano city, Shobara, Hiroshima city for okayama,
+    Kanazawa, Niigata city, Toyama city: europe without a request) and at a point of a neighbouring prefecture within
+    2 km of the files' data (true: has_data_near does not stop at the prefecture's border; the data may lie on either
+    side of it)."""
     def no_request(*args, **kwargs):
         raise AssertionError("a request")
     monkeypatch.setattr(src.net, "_get", no_request)
@@ -1099,11 +1103,14 @@ def test_stage_two_sources(sid, inside, outside, neighbour, monkeypatch, tmp_pat
                                  "nagano": ("inatani", 8, "EPSG:6676", "jp-20"),
                                  "hiroshima": ("h30", 3, "EPSG:6671", "jp-34"),
                                  "okayama": ("h30", 5, "EPSG:6673", "jp-33"),
-                                 "ishikawa": ("r6", 7, "EPSG:6675", "jp-17")}[sid]
+                                 "ishikawa": ("r6", 7, "EPSG:6675", "jp-17"),
+                                 "niigata": ("r6", 8, "EPSG:6676", "jp-15"),
+                                 "toyama": ("r6", 7, "EPSG:6675", "jp-16")}[sid]
     assert source.regions == (region,) and source.crs == crs and source.instead_without_data == "europe"
     assert isinstance(layer, jf.RfBlocks) and layer.reader.serial and layer.index.records == (record,)
+    # GDAL's downloads in the entries' cold searches
     assert layer.bytes_per_tile() == {"yamagata": 0.63e6, "nagano": 0.68e6, "hiroshima": 1.67e6, "okayama": 0.55e6,
-                                      "ishikawa": 1.35e6}[sid]  # GDAL's downloads in the entries' cold searches
+                                      "ishikawa": 1.35e6, "niigata": 1.14e6, "toyama": 1.63e6}[sid]
     assert layer.folder == f"{sid}/{record}-dem/2025-{jf.rf_stamp(record)}"
     assert all(r.epsg == 6668 + zone for r in jf.rf_rows((record,), zone))
     assert layer.has_data_near(*inside, str(tmp_path)) is True
@@ -1118,9 +1125,11 @@ def test_stage_two_sources(sid, inside, outside, neighbour, monkeypatch, tmp_pat
         assert credit.attribution.startswith(f"出典：林野庁、岡山県・平成30年7月豪雨 DEM（林野庁加工）（{jf.H30_RECORD}）、PDL1.0（")
         assert source.neighbours == () and source.border_boxes == () and source.credits == (jf.H30_CREDIT,)
         assert source.coverage.survey == "2018" and jf.H30_YEARS == {"h30": 2018}
-    elif sid == "ishikawa":
+    elif sid in ("ishikawa", "niigata", "toyama"):  # zones VII and VIII 114 km apart; ishikawa and toyama read the
+        # same files: no neighbour pair (gate 4)
         assert credit.attribution == f"出典：林野庁（{jf.R6_RECORD}）、PDL1.0（{jf.PDL[1]}）"
         assert source.neighbours == () and source.coverage.survey == "2024" and jf.R6_YEARS == {"r6": 2024}
+        assert source.credits == (jf.R6_CREDIT,) and source.border_boxes == ()
     else:
         assert credit.attribution.startswith("出典：長野県森林政策課及び同県森林づくり推進課・長野県（伊那谷森林計画区）DEM（林野庁加工）"
                                              "（長野県林務部長承認（承認番号７森政第51-2号）に基づき林野庁作成）")
@@ -1174,3 +1183,83 @@ def test_the_agencys_family_before_japans_offline():
     assert any(region == "jp-22" and s <= 35.2075 <= n and w <= 137.8225 <= e
                for region, (s, n, w, e) in choose.OFFLINE_BOXES)
     assert offline(35.7525, 138.1825) == "jp-19"   # Nagano's land in Yamanashi's box only
+
+
+def _offline(lat, lon):
+    """The region of the first offline box holding a point (choose.OFFLINE_BOXES: the catalogue's own order)."""
+    from sources import choose
+    return next((region for region, (s, n, w, e) in choose.OFFLINE_BOXES if s <= lat <= n and w <= lon <= e), None)
+
+
+def test_niigata_rows_and_offline():
+    """niigata reads r6's 11 files of zone VIII (EPSG:6676 by their tags) and nothing of zone VII, in its own folder
+    beside ishikawa's (the same record, the same stamp and credit object); has_data_near is true 1.8 km west of
+    Teradomari's breakwater, where the 2 km square holds 5 data cells, all off Natural Earth's coast (the breakwater's:
+    without them it would be false, as 440 m farther west), and false in Niigata city; offline its boxes hold the data's
+    places (Yamakoshi, Nagaoka's hills, Izumozaki) and not Niigata city or Joetsu."""
+    rows = jf.rf_rows(("r6",), 8)
+    assert sorted(r.code for r in rows) == ["08DE4", "08EE1", "08EE2", "08EE3", "08EE4", "08EF1", "08EF3", "08FE1",
+                                            "08FE2", "08FE4", "08FF1"]
+    assert {r.epsg for r in rows} == {6676} and sum(r.size for r in rows) == 5_281_222_390
+    layer = src.SOURCES["niigata"].nmt
+    assert layer is jf.NG_DTM and layer.index.zone == 8 and layer.index.records == ("r6",)
+    assert layer.folder == "niigata/r6-dem/2025-20261001" != jf.ISH_DTM.folder
+    assert src.SOURCES["niigata"].credits[0] is src.SOURCES["ishikawa"].credits[0] is jf.R6_CREDIT is layer.credit
+    assert layer.has_data_near(37.6500, 138.7350, "") is True     # only the breakwater's cells within 2 km
+    assert layer.has_data_near(37.6500, 138.7300, "") is False    # 440 m farther west: none
+    assert layer.has_data_near(37.9162, 139.0364, "") is False    # Niigata city
+    assert src.SOURCES["niigata"].offline == jf.NG_BOXES and all(r == "jp-15" for r, _ in jf.NG_BOXES)
+    for lat, lon in ((37.3911, 138.9233), (37.4460, 138.8510), (37.6200, 138.7700)):
+        assert _offline(lat, lon) == "jp-15", (lat, lon)
+    for lat, lon in ((37.9162, 139.0364), (37.1478, 138.2361)):  # Niigata city, Joetsu: no box
+        assert _offline(lat, lon) is None, (lat, lon)
+
+
+def test_registries_of_the_agencys_prefectures():
+    """The values beside each prefecture's source that no other test asserts: Geofabrik's extract that holds its data
+    (osm.py's comment: checked against each extract's .poly), its name for Nominatim (AREA_NAMES: an area download's
+    outline) and the coverage map's region names in both languages."""
+    import osm
+    extract = {"jp-24": "kansai", "jp-06": "tohoku", "jp-20": "chubu", "jp-34": "chugoku", "jp-33": "chugoku",
+               "jp-17": "chubu", "jp-15": "chubu", "jp-16": "chubu"}
+    names = {"jp-24": "三重県", "jp-06": "山形県", "jp-20": "長野県", "jp-34": "広島県", "jp-33": "岡山県", "jp-17": "石川県",
+             "jp-15": "新潟県", "jp-16": "富山県"}
+    assert {code: osm.GEOFABRIK_OF_CODE[code] for code in extract} == extract
+    assert {code: src.AREA_NAMES[code] for code in names} == names
+    assert {s.regions[0] for s in jf.SOURCES} == set(extract)
+    root = os.path.join(os.path.dirname(HERE), "locales", "coverage")
+    region = {"jp-15": "Niigata", "jp-16": "Toyama"}  # the same in Polish
+    for lang in ("en", "pl"):
+        with open(os.path.join(root, f"{lang}.json"), encoding="utf-8") as f:
+            texts = json.load(f)
+        assert {code: texts[f"region.{code}"] for code in region} == region, lang
+
+
+def test_r6_split_by_zone():
+    """r6's 32 files: niigata reads the 11 of zone VIII, toyama and ishikawa the 21 of zone VII; no file in both."""
+    seven, eight = jf.rf_rows(("r6",), 7), jf.rf_rows(("r6",), 8)
+    assert len(seven) == 21 and len(eight) == 11 and not {r.code for r in seven} & {r.code for r in eight}
+    assert len({r.key for r in seven + eight}) == 32 == len([r for r in jf.rf_table() if r.record == "r6"])
+    assert (jf.NG_DTM.index.zone, jf.TY_DTM.index.zone, jf.ISH_DTM.index.zone) == (8, 7, 7)
+
+
+def test_toyama_rows_and_offline():
+    """toyama reads ishikawa's files (r6's 21 of zone VII: the same rows, the same files of a block) in a folder of
+    its own; ISH_DTM keeps its folder; offline toyama's boxes stand before ishikawa's: a point of Toyama's data goes to
+    jp-16, one just across the border in Ishikawa to jp-17, a point both sources' boxes hold to jp-16."""
+    ty, ish = jf.TY_DTM, jf.ISH_DTM
+    assert (ty.index.records, ty.index.zone) == (ish.index.records, ish.index.zone) == (("r6",), 7)
+    assert jf.rf_rows(ty.index.records, ty.index.zone) == jf.rf_rows(ish.index.records, ish.index.zone)
+    for block in ((-50, 161), (-59, 178), (-69, 303)):
+        assert ty.index.files(*block) == ish.index.files(*block), block
+    assert ty.folder == "toyama/r6-dem/2025-20261001" and ish.folder == "ishikawa/r6-dem/2025-20261001"
+    assert src.SOURCES["toyama"].credits[0] is jf.R6_CREDIT and ty.credit is ish.credit
+    order = list(src.SOURCES)
+    assert order.index("toyama") < order.index("ishikawa")
+    assert src.SOURCES["toyama"].offline == jf.TY_BOXES and all(r == "jp-16" for r, _ in jf.TY_BOXES)
+    # the points' prefectures by Nominatim (the app's region lookup, 2026-11-28), not by Natural Earth's outline
+    assert _offline(36.7289, 136.8922) == "jp-16"   # Toyama's data (the sample, Oyabe's hills)
+    assert _offline(36.7869, 136.8753) == "jp-16"   # Toyama's data nearer the border
+    assert _offline(36.8000, 136.8100) == "jp-17"   # Ishikawa's land beside the border, inside zone VII's data too
+    assert any(r == "jp-17" and s <= 36.805 <= n and w <= 137.075 <= e for r, (s, n, w, e) in jf.ISH_BOXES)
+    assert _offline(36.805, 137.075) == "jp-16"     # in both sources' boxes: toyama's first

@@ -3091,7 +3091,8 @@ Japan's Forestry Agency files (2026-11-28; `mie`, 16 blocks of 500 m at Gozaisho
 the seconds taken in the lock's shared lane, not alone): one multi-range request per block 69.9 MB / 19 GET /
 36.8 s, range by range 37.3 MB / 39 GET / 11.6 s (each of the 81 tiles once: 37.1 MB; a block of 500 m lies over
 2-3 x 2-3 tiles of 256 m and shares most with the blocks beside it). Faster too, so C by the same rule: `RfBlocks`
-is serial for all six sources of `japan_forest.py` (one bucket, one file layout; measured on Mie's only).
+is serial for every source of `japan_forest.py` (one bucket, one file layout; measured on Mie's only; `niigata` and
+`toyama` since 2026-11-28).
 
 ### B: the country prefetch in groups
 
