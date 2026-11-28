@@ -1329,6 +1329,7 @@ def test_tokushima_entry_rows_and_offline(monkeypatch, tmp_path):
     source = src.SOURCES["tokushima"]
     layer = source.nmt
     assert layer is jf.TS_DTM and isinstance(layer, jf.RfBlocks) and layer.reader.serial
+    assert layer.bytes_per_tile() == 1.42e6  # GDAL's downloads in R106's and the off-grid files' cold searches
     assert layer.index.records == ("yoshinokawa", "tokushima") and layer.index.zone == 4
     assert source.regions == ("jp-36",) and source.crs == "EPSG:6672" and source.instead_without_data == "europe"
     assert layer.folder == f"tokushima/tokushima-yoshinokawa-dem/2025-{jf.rf_stamp('tokushima', 'yoshinokawa')}"

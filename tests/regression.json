@@ -2951,6 +2951,33 @@
     "notes": "added 2026-11-28: --source auto picks nagano (JP-20); the research's place (08KC9523, 85 degrees in the file), 97.2 % of the area from the source: its holes would be filled by the 2013-14 set once nagano becomes the stack (the user's decision 4 a), and whether the 2021-22 set reaches here is not known, so this entry may move then; a second try at the record's roughest tiles (36.0916, 138.0313) found no line; the first search asked gsic-opendata 16 times (GDAL reads)",
     "seconds": 2.5
   },
+  "R106": {
+    "place": "Iya (Nishi-Iya, Miyoshi, JP-36): the Forestry Agency's DEM 0.5 m of Tokushima Prefecture's lidar (the record yoshinokawa_116, zone IV), read in blocks of 500 m from the quarter file 04GE4 in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS IV",
+    "args": "--lat 33.8778 --lon 133.8502 --radius 400 --min-length 20 --max-length 100",
+    "sets": [
+      "sources",
+      "jp"
+    ],
+    "expected": {
+      "anchors": 115007,
+      "open": 2186,
+      "checked": 318,
+      "lines": 9,
+      "spots": 2,
+      "csv_sha256": "923bd8740c296e789cce0899a57ac7d45b4ea4705ae670659357a0c3a7dc4d63",
+      "length_km": 0.573,
+      "clearance_min": 0.08,
+      "clearance_mean": 0.672,
+      "clearance_max": 1.8,
+      "over_trees": 0,
+      "coverage": 100.0,
+      "empty_tiles": 0,
+      "source": "Tokushima (Forestry Agency lidar 0.5 m)",
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-11-28: --source auto picks tokushima (JP-36); the first try, the research's steepest tile of 04GE4; 100 % of the area from the source; the lines hang on rock outcrops of the forested slopes above the Iya valley, anchors at a median 80 degrees, none within 2 m of no data or of a file's edge; on Yoshinokawa's file, which lies on the working grid (the slack of Tokushima's own ten files changes nothing here); the first search asked gsic-opendata 16 times (GDAL: 39 GETs, 2 HEADs, 28.4 MB)",
+    "seconds": 48.1
+  },
   "R107": {
     "place": "A gully in the hills between Mt. Kakuda and Mt. Yahiko (Nishikan ward of Niigata city, JP-15): the Forestry Agency's DEM 0.5 m of its lidar of 2024 (the record r6, zone VIII), read in blocks of 500 m from the quarter file 08DE4 in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS VIII",
     "args": "--lat 37.7133 --lon 138.8008 --radius 400 --min-length 20 --max-length 100",

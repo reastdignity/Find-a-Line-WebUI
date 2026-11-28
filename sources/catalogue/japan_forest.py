@@ -651,10 +651,17 @@ TS_CREDIT = rf_records_credit(
     "surveys, processed by the Forestry Agency)",
     [("徳島県林業振興課", "徳島県（那賀・海部川森林計画区）DEM", TS_RECORD, ""),
      ("徳島県林業振興課", "徳島県（吉野川森林計画区）DEM", YS_RECORD, "")])
-# bytes_per_tile: what GDAL downloaded in R106's cold search (2026-11-28)
+# bytes_per_tile: what GDAL downloaded in two cold searches (2026-11-28): R106's on Yoshinokawa's 04GE4, 28.39 MB for
+# 16 blocks, and one on Tokushima's 04GF3 and 04HF1 (33.8119, 134.1361), 11.44 MB for 12: 39.83 MB for 28, 1.42 MB a
+# block. Ground, not surface (the blocks of searches against FABDEM and Copernicus on forested gentle 30 m pixels):
+# Tokushima's record -5.23 m and -14.09 m on 1 105 pixels, Yoshinokawa's (04GG1) +2.14 m and -9.60 m on 393. The cells
+# off Natural Earth's coast (9.5 km², up to 1.6 km out, by Takegashima's islet in 04HF4): six 500 m blocks read, one
+# without data, the others 3.7-51 % data, the shore, the islet and their rocks (-1.4 to 94.6 m), flat patches near sea
+# level of at most 2 251 m², none
+# bordering no data or a steep pixel; the sea itself no data
 TS_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Tokushima (terrain)",
                   f"tokushima/tokushima-yoshinokawa-dem/{RF_EDITION}-{rf_stamp(*TS_RECORDS)}", TS_RECORDS, TS_ZONE,
-                  TS_YEARS, bytes_per_tile=1.4e6, credit=TS_CREDIT, pixel_slack=TS_SLACK)
+                  TS_YEARS, bytes_per_tile=1.42e6, credit=TS_CREDIT, pixel_slack=TS_SLACK)
 # Offline boxes: as Yamagata's (cells of 0.05 x 0.01 degree meeting a data cell), cut by OpenStreetMap's outlines
 # (LAND_NUMBERS): a cell kept where Tokushima's land is at least each neighbour's (Kochi, Kagawa, Ehime, Hyogo,
 # Wakayama), a cell without land where the nearest land is Tokushima's. They hold 2 240 km² of Tokushima's land, 1 791.8
