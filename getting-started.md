@@ -1,6 +1,6 @@
 # Getting started with Find-a-Line
 
-Find-a-Line reads elevation data and shows you where a highline could go: two anchors on steep ground, with enough air under the webbing. You point at a place on a map, wait a few minutes, and get a map of possible lines with their length, height and clearance.
+You know the feeling: a valley, two rock faces, and the question whether a line would go between them. Find-a-Line answers that from elevation data. It puts anchors on steep ground, checks every pair for enough air under the webbing, and draws what is left on a map.
 
 ![A result: the spots on the map, the values of one line and its terrain profile](docs/images/start-result.jpg)
 
@@ -9,14 +9,14 @@ There are two ways to use it:
 - **On the website.** Nothing to install. The site may limit how large a search can be and how many you run in a day.
 - **On your own computer.** About 15 minutes to set up, once. No limits after that.
 
-Start with the website. If you like what you see, set it up on your own computer later: it looks and works the same there.
+We start with the website. If you like what you see, set it up on your own computer later: it looks and works the same there.
 
 ## 1. Open the website
 
 1. Go to [findaline.lukawski.org](https://findaline.lukawski.org).
-2. Sign in with GitHub or Google. The site keeps your user id and display name from them, no e-mail address.
+2. Sign in with GitHub or Google. The sign-in page says what that means: "The site keeps your provider's user id and display name, no e-mail address."
 
-You land on *Home*. It is empty for now; later your searches live here.
+You land on *Home*. Your searches will live here, as cards like the one in the picture.
 
 ![Home, with the New search button and one finished search](docs/images/start-home.png)
 
@@ -34,25 +34,29 @@ For the first try, pick a crag you already know. You will see at once what the m
 
 ![The search page: the goals on the left, the circle on the map, Start search at the bottom right](docs/images/start-search.jpg)
 
-You are back on *Home*, and your search is a card that shows its progress. A small search takes a few minutes. When it is done, click the card.
+You are back on *Home*, and your search is a card that shows its progress. The first search in a new place is the slow one, because its elevation data has to be downloaded first. When it is done, click the card.
 
 One thing to check before you start: the bar at the bottom names the data the search will use. A **1 m grid** is detailed data, good for lines of any length. A **30 m grid** means the place has only coarse data, and only long lines (about 100 m and more) can be found. The [coverage map](https://findaline.lukawski.org/coverage) shows which countries have which.
 
 ## 3. Reading the result
 
-That is the picture at the top of this page. What you are looking at:
+That is the picture at the top of this page.
 
-- **The tags B1, B2 and so on are spots.** Many found lines are almost the same, with anchors a few metres apart, so they are put together into one spot. The list on the left holds the same spots.
-- **Pink lines** are clear of the ground. **Orange lines** are clear of the ground, but not of trees or buildings.
-- **Click a line** (or its row in the list) to see its length, mean height, clearance and both anchors on the right.
-- **The profile** at the bottom is the line seen from the side: the ground, the webbing and how far it sags with an athlete on it.
-- **3D view** shows the line in the terrain. The layers button in the map's top-right corner switches to **Orthophoto**, aerial photos you can zoom into to check the rock and the trees.
-- **Too many lines?** The chips *Length*, *Clearance* and *Height* hide the ones you do not want. They hide lines only; they never start a new search.
-- **The star** keeps a line in your *Favourites*.
+The tags B1, B2 and so on are *spots*. Many found lines are almost the same, with anchors a few metres apart, so they are put together into one spot. The list on the left holds the same spots. Pink lines are clear of the ground; orange lines are clear of the ground, but not of trees or buildings.
 
-On a phone the list is a sheet at the bottom of the map: slide it up.
+Click a line, or its row in the list. On the right you get its length, mean height, clearance and both anchors. At the bottom is its profile, the line seen from the side: the ground, the webbing, and how far it sags with an athlete on it.
 
-**Then go and look.** The result comes from terrain data. It does not see loose rock, small trees or new buildings, and it does not check a fall onto the backup. Check every line on the spot before you rig it.
+A few things worth trying:
+
+- *3D view* shows the line in the terrain.
+- The layers button in the map's top-right corner switches to *Orthophoto*: aerial photos you can zoom into, to check the rock and the trees.
+- Too many lines? The chips *Length*, *Clearance* and *Height* hide the ones you do not want. They never start a new search.
+- The star keeps a line in your *Favourites*.
+- On a phone the list is a sheet at the bottom of the map: slide it up.
+
+Then go and look. The app says it best itself:
+
+> The result comes from terrain data. It does not see loose rock, small trees or new buildings, and it does not check a fall onto the backup. Check every line before you rig it.
 
 ## 4. Running it on your own computer
 
@@ -62,23 +66,23 @@ You need Windows, macOS or Linux, an internet connection and about 1 GB of free 
 
 uv is a small tool that fetches Python and everything else Find-a-Line needs. You do not install Python yourself.
 
-- **Windows:** press the Windows key, type `powershell`, press Enter. Paste this line and press Enter:
+On **Windows**, press the Windows key, type `powershell` and press Enter. Paste this line and press Enter:
 
-  ```
-  powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-  ```
+```
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
 
-- **macOS:** press Command+Space, type `terminal`, press Enter. **Linux:** open a terminal. Paste this line and press Enter:
+On **macOS**, press Command+Space, type `terminal` and press Enter. On **Linux**, open a terminal. Paste this line and press Enter:
 
-  ```
-  curl -LsSf https://astral.sh/uv/install.sh | sh
-  ```
+```
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
 
 Then close that window.
 
 ### Get Find-a-Line
 
-Pick one.
+Pick one of the two.
 
 **A ZIP file**, if you just want to try it:
 
@@ -87,11 +91,14 @@ Pick one.
 
 **Git**, if you want to get new versions with one command later:
 
-```
-git clone https://github.com/reastdignity/Find-a-Line-WebUI.git
-```
+1. Install Git. Windows: from [git-scm.com](https://git-scm.com/downloads/win), the default options are fine. macOS: run `xcode-select --install` in the Terminal. Linux: it is in your package manager.
+2. Open a new PowerShell or terminal window and run:
 
-This makes a `Find-a-Line-WebUI` folder in your user folder. No Git yet? On Windows get it from [git-scm.com](https://git-scm.com/downloads/win); on macOS run `xcode-select --install`; on Linux it is in your package manager.
+   ```
+   git clone https://github.com/reastdignity/Find-a-Line-WebUI.git
+   ```
+
+   This makes a `Find-a-Line-WebUI` folder in your user folder.
 
 ### Start it
 
@@ -105,25 +112,27 @@ The first start takes a few minutes, with a lot of text scrolling by: uv is down
 
 The window that opened with it is Find-a-Line itself. Keep it open while you work, and close it to stop.
 
-Searches are slower to begin with than on the website: the first one in a new place downloads its elevation data and aerial photos, which can take 10 to 20 minutes. The data are kept, so the next search nearby is much faster.
+Everything a search downloads is kept on your disk, so the second search in the same area is much faster than the first.
 
 ### Next time, and new versions
 
-Next time just start it the same way: `start.bat`, `start.command` or `./start.sh`.
+Next time just start it the same way.
 
 For a new version, close Find-a-Line first. Then:
 
 - **With Git:** open a terminal, then `cd Find-a-Line-WebUI` and `git pull`.
-- **With a ZIP:** download and unpack the new ZIP. Move the folders `cache`, `runs` and `work` and the file `jobs.sqlite` from the old folder into the new one. They hold your data and your searches.
+- **With a ZIP:** download and unpack the new ZIP. Move the folders `cache`, `runs` and `work` and every file whose name starts with `jobs.sqlite` from the old folder into the new one. They hold your data, your searches and your favourites.
 
 ## If something goes wrong
 
-- **"uv is not recognised" or "command not found".** Close every terminal window and start again. Still the same? Run the install line once more.
-- **macOS will not open `start.command`.** Open the Terminal, type `cd ` (with the space), drag the Find-a-Line folder into the window, press Enter. Then run `chmod +x start.command` and try again.
-- **The search takes forever.** Cancel it from the ⋯ menu on its card and start a smaller one: a shorter radius does the most.
-- **No lines found.** Try a larger radius. If the bar said 30 m grid, choose **Long and exposed**: short lines cannot be found there.
-- **A download failed.** The data servers are busy now and then. Choose *Edit & run again* in the card's ⋯ menu; what was already downloaded is kept.
-- **The disk is full** (your own computer). Delete folders inside `cache`. Whatever a search needs is downloaded again.
+| What you see | What to do |
+| --- | --- |
+| "uv is not recognised" or "command not found" | Close every terminal window and start again. Still the same? Run the install line once more. |
+| macOS will not open `start.command` | Open the Terminal, type `cd ` (with the space), drag the Find-a-Line folder into the window and press Enter. Then run `sh start.command`. |
+| The search takes forever | Cancel it from the ⋯ menu on its card and start a smaller one. A shorter radius does the most. |
+| No lines found | Try a larger radius. If the bar said 30 m grid, choose *Long and exposed*: short lines cannot be found there. |
+| A download failed | The data servers are busy now and then. Choose *Edit & run again* in the card's ⋯ menu; what was already downloaded is kept. |
+| The disk is full (your own computer) | Delete folders inside `cache`. Whatever a search needs is downloaded again. |
 
 ## Want more?
 
