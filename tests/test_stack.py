@@ -139,9 +139,9 @@ def _opr_requests(server):
     return [r.path for r in server.log if r.path.startswith("/api") or "/OPR/" in r.path or r.path == "/wesm.csv"]
 
 
-def _mosaic(stack, grid, cache_dir, path, download=True):
+def _mosaic(stack, grid, cache_dir, path, download=True, masks=True):
     src.mosaic.used_data.clear()
-    src.prepare_layer(stack, grid, cache_dir, path, "terrain", download=download)
+    src.prepare_layer(stack, grid, cache_dir, path, "terrain", download=download, masks=masks)
     return np.load(path)
 
 
@@ -306,8 +306,9 @@ def test_cold_warm_and_unwanted_blocks_one_mosaic(place, tmp_path, monkeypatch, 
     assert k == 1 and mask[:900].all() and not mask[1850:].any() and mask[950:960, 1000:].all()
     assert not mask[960:1850, :].any()
     _never_over_the_grid(monkeypatch, lower)
-    b = _mosaic(stack, grid, cold, str(tmp_path / "b.npy"))
-    assert np.array_equal(a, b, equal_nan=True)
+    b = _mosaic(stack, grid, cold, str(tmp_path / "b.npy"), masks=False)  # a country tile, a profile: no mask
+    assert np.array_equal(a, b, equal_nan=True) and src.mosaic.member_masks(str(tmp_path / "b.npy"), stack) == []
+    assert [e["layer"] for e in src.mosaic.used_data] == ["Local holes", "Test OPR"]
     warm = str(tmp_path / "warm")
     alone = place.layer()  # usa_opr's own layer (another object): every OPR block of the grid, (500, 4400) too
     alone.download(grid, warm, None, "usa_opr")
@@ -434,6 +435,14 @@ def test_opr_not_read_a_search_goes_on(place, tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out.count("not read here") == 1
     assert np.isnan(empty[:900]).all() and np.isfinite(empty[1850:]).all()
     assert [e["layer"] for e in src.mosaic.used_data] == ["Local nr"]
+    # a survey that cannot be read (its measurement fails: tnm.SurveyNotRead), the index answering
+    place.server.routes.pop(0)
+    from sources.layers import oprsurveys
+    monkeypatch.setattr(oprsurveys, "survey_record", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no file")))
+    surveyless = _mosaic(stack, grid, str(tmp_path / "surveyless"), str(tmp_path / "surveyless.npy"))
+    out = capsys.readouterr().out
+    assert out.count("Test OPR: not read here (survey W_UTM: its record could not be made") == 1
+    assert np.isnan(surveyless[:900]).all() and np.isfinite(surveyless[1850:]).all()
 
 
 def test_an_opr_block_that_cannot_be_read(place, tmp_path, capsys):

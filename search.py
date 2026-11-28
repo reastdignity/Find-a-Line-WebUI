@@ -923,6 +923,8 @@ def work_bytes(plan: Plan) -> int:
     if _fills_gaps(plan):
         floats += len(source.fallbacks) * (1 + surface)
         masks += len(source.fallbacks) + (len(source.neighbours) + 1 if source.neighbours else 0)
+        # bool: a stack's lower members' pixels in the terrain (nmt.member1.npy ...: sources/mosaic.member_masks)
+        masks += len(getattr(source.nmt, "members", ())) - 1 if isinstance(source.nmt, src.Stack) else 0
     return 4 * floats + masks
 
 
@@ -1113,8 +1115,10 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
     _step(plan, 1, f"downloading elevation data ({source.name})")
     try:
         _download_layers(plan)
+        # A stack's member masks (sources/layers/stack.py) only where the run's terrain sources are counted
         elevation_path = src.prepare_layer(source.nmt, grid, cache_dir, os.path.join(work, "nmt.npy"), "terrain",
-                                           p.update, download=False, rows=rows)
+                                           p.update, download=False, rows=rows,
+                                           masks=_fills_gaps(plan) and shore == "segments")
         progress.compute.start("area coverage", 1, unit="step")
         if rows is None:
             mask = plan.area.mask(grid)

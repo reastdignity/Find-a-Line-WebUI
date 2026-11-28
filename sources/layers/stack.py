@@ -187,8 +187,8 @@ def cover(stack: "Stack", k: int, grid: Grid, cache_dir: str, update: Optional[s
         member = stack.members[j]
         if j == 0:
             use = getattr(member, "_use", None)
-            if use is not None:
-                use(cache_dir, update)
+            if use is not None:  # without an update given, the member's own (the mosaic after a --update download)
+                use(cache_dir, update if update is not None else getattr(getattr(member, "index", None), "update", None))
             tiles = member.tiles(grid)
             if tiles is None:  # the index cannot be reached: what the cache holds (spec-b2.md A2)
                 known = False
