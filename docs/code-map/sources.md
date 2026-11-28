@@ -162,6 +162,16 @@ before, another real CRS still raises `WrongCrs`): the Caribbean Netherlands' AH
 in degrees), pixels checked to 1/1000 px and resampled by nearest only when the service answers on others, a 404 or
 an answer without a valid pixel missing (Geoscience Australia).
 
+Forestry Agency stage 3b: `windows.py` `PIXEL_SLACK` (0.01 px: how far a block's origin may lie off a file's pixel
+and the block still be copied from the file's own pixels, `_coincide(src, transform, slack=)`) and
+`Windows(pixel_slack=)` / `FileBlocks(pixel_slack=)`: one slack for every "own pixels" decision of a block, passed down
+`_read_block` (`_read_file`, `_read_ranged`) and `read_group` to `_values_on`, `_ranged_values`, `_group_values`,
+`_read_window` and `_coincide`, and taken by the probe's window (`probe._window`: the reader's `pixel_slack`); a slack
+other than the default is passed as a keyword only (`_slack`), so every other layer's calls are those of before. The OPR
+path (`opr_method`, `_opr_read`) always takes the default (`Windows(opr=)` refuses another). A non-OPR block's key is
+its files' names only: a slack changed later for a layer with cached blocks reads none of them again. One user:
+`tokushima` (`japan_forest.py`, the user's decision "3. a" of 2026-11-28; docs/resampling.md).
+
 USA wave B-1: `windows.py` `Windows(opr=)` (the OPR layer's `rule_of`: a file's factor, method and survey) composes
 a block by `compose_opr` in place of `_read_block`/`read_group`: each file's method by its own header (`opr_method`:
 a copy on the block's pixels, average below `OPR_FINER`, cubic to `OPR_MAX_PIXEL_M`, else skipped and named once;

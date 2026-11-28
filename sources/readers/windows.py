@@ -119,12 +119,12 @@ def _warp_window(src, crs: str, transform: Affine, shape: Tuple[int, int], warp:
 
 
 def _values_on(src, crs: str, transform: Affine, shape: Tuple[int, int],
-               warp: Optional[Resampling] = None) -> np.ndarray:
+               warp: Optional[Resampling] = None, slack: Optional[float] = None) -> np.ndarray:
     """The values of an open raster on a block's pixels: warped from another CRS (_warped: _warp_window), else as
-    _read_window reads them."""
+    _read_window reads them (slack: its test of the file's own pixels, _coincide; None the default)."""
     if _warped(src, crs, warp):
         return _warp_window(src, crs, transform, shape, warp)
-    return _read_window(src, transform, shape)
+    return _read_window(src, transform, shape, **_slack(slack))
 
 
 def _scan_directories(src, window: Window):
@@ -170,13 +170,14 @@ def _read_masked(src, window: Window) -> np.ma.MaskedArray:
     return src.read(1, window=window, masked=True)
 
 
-def _read_window(src, transform: Affine, shape: Tuple[int, int]) -> np.ndarray:
+def _read_window(src, transform: Affine, shape: Tuple[int, int], slack: Optional[float] = None) -> np.ndarray:
     """The values of an open raster on the pixels of transform and shape (in its CRS), NaN
     where it has none: read as they are when the pixels coincide (the usual case: the
-    blocks are on the files' own pixels), resampled bilinearly otherwise."""
+    blocks are on the files' own pixels; _coincide within slack, None the default PIXEL_SLACK),
+    resampled bilinearly otherwise."""
     t = src.transform
     out = np.full(shape, np.nan, dtype=np.float32)
-    origin = _coincide(src, transform)
+    origin = _coincide(src, transform, **_slack(slack))
     if origin is not None:
         r0, c0 = origin
         r1, c1 = max(r0, 0), max(c0, 0)
@@ -217,8 +218,10 @@ class WrongCrs(RuntimeError):
 
 
 def _read_file(url: str, crs: str, transform: Affine, shape: Tuple[int, int], name: str,
-               what: str, force_crs: bool = False, warp: Optional[Resampling] = None) -> np.ndarray:
-    """The values of one file on a block's pixels (_values_on). Raises WrongCrs when the file is in
+               what: str, force_crs: bool = False, warp: Optional[Resampling] = None,
+               slack: Optional[float] = None) -> np.ndarray:
+    """The values of one file on a block's pixels (_values_on, slack its test of the file's own pixels). Raises
+    WrongCrs when the file is in
     another CRS (with force_crs, a file naming only a local CRS is taken in crs; with warp, a file in another
     real CRS is warped: _wrong_crs), Incomplete when GDAL signalled an error while opening or reading it: values
     it could not fetch come back as nodata or zeros without an exception (net.gdal_errors). The open is retried
@@ -229,26 +232,28 @@ def _read_file(url: str, crs: str, transform: Affine, shape: Tuple[int, int], na
         if _wrong_crs(src, crs, force_crs, warp):
             raise WrongCrs(what, name, src.crs.to_string(), crs)
         with net.gdal_errors() as reading:
-            values = _values_on(src, crs, transform, shape, warp)
+            values = _values_on(src, crs, transform, shape, warp, slack)
     if errors or reading:
         raise Incomplete("; ".join(dict.fromkeys(errors + reading)))
     return values
 
 
 def _read_ranged(url: str, crs: str, transform: Affine, shape: Tuple[int, int], name: str, what: str,
-                 force_crs: bool = False, warp: Optional[Resampling] = None) -> Optional[np.ndarray]:
+                 force_crs: bool = False, warp: Optional[Resampling] = None,
+                 slack: Optional[float] = None) -> Optional[np.ndarray]:
     """The values of one remote file on a block's pixels read through our own range requests (ranges.open_remote,
     the first bytes checked to be a TIFF's), never GDAL's /vsicurl/: a URL GDAL will not open as a .tif (Estonia's
     PHP download address) or a server that answers its errors as a part of a file (HTTP 206 with an HTML page). None
     when the file is not there (404); WrongCrs as _read_file. Every range is asked again by get_range itself
-    (net.RETRIES), so a failure here raises RuntimeError at once, never a block of what came."""
+    (net.RETRIES), so a failure here raises RuntimeError at once, never a block of what came. slack: as
+    _read_file's."""
     from . import ranges
     try:
         with net.gdal_errors() as errors, ranges.open_remote(url, tiff_only=True) as (src, file):
             if not errors and file.error is None:
                 if _wrong_crs(src, crs, force_crs, warp):
                     raise WrongCrs(what, name, src.crs.to_string(), crs)
-                values = _ranged_values(src, file, crs, transform, shape, warp)
+                values = _ranged_values(src, file, crs, transform, shape, warp, **_slack(slack))
         problem = file.error or ("; ".join(dict.fromkeys(errors)) if errors else None)
     except ranges.Missing:  # the file is not there (its first range: the open)
         return None
@@ -266,19 +271,20 @@ def _read_ranged(url: str, crs: str, transform: Affine, shape: Tuple[int, int], 
 
 
 def _ranged_values(src, file, crs: str, transform: Affine, shape: Tuple[int, int],
-                   warp: Optional[Resampling] = None) -> np.ndarray:
+                   warp: Optional[Resampling] = None, slack: Optional[float] = None) -> np.ndarray:
     """The values of a file opened through our own ranges (ranges.open_remote) on a block's pixels: a block on the
-    file's own pixels (_coincide) read as a group reads it (_group_values: in strips, each strip's tiles prefetched,
-    a request per run of tiles), any other block (warped, off the file's pixels) as _values_on reads it. GDAL alone
+    file's own pixels (_coincide within slack) read as a group reads it (_group_values: in strips, each strip's tiles
+    prefetched, a request per run of tiles), any other block (warped, off the file's pixels) as _values_on reads it.
+    GDAL alone
     reads a big window through 64 KB plain reads: 37-127 requests for a block of 2000 x 2000 px of a file like
     Sint Eustatius', 11 in strips (measured 2026-11-24), each a turn of basisdata.nl's 54 a minute. A prefetched
     range that could not be read whole raises (RuntimeError, net.Unreachable), never a block of what came; a
     missing range (404) of a file that was there is such a failure, not a missing file."""
     from . import ranges
-    if _warped(src, crs, warp) or _coincide(src, transform) is None:
-        return _values_on(src, crs, transform, shape, warp)
+    if _warped(src, crs, warp) or _coincide(src, transform, **_slack(slack)) is None:
+        return _values_on(src, crs, transform, shape, warp, slack)
     try:
-        (_, values), = list(_group_values(src, [BlockRequest((), crs, transform, shape)], file, warp))
+        (_, values), = list(_group_values(src, [BlockRequest((), crs, transform, shape)], file, warp, slack))
     except ranges.Missing as e:
         raise RuntimeError(f"HTTP 404 for a range of a file that was there: {cache.clean_error(e)}") from e
     return values
@@ -286,7 +292,8 @@ def _ranged_values(src, file, crs: str, transform: Affine, shape: Tuple[int, int
 
 def _read_block(files: Sequence[Tuple[str, str, int]], crs: str, transform: Affine, shape: Tuple[int, int],
                 path: str, what: str, geoid: Optional[Geoid] = None, serial: bool = False,
-                force_crs: bool = False, warp: Optional[Resampling] = None, ranged: bool = False) -> Fetched:
+                force_crs: bool = False, warp: Optional[Resampling] = None, ranged: bool = False,
+                slack: Optional[float] = None) -> Fetched:
     """Compose a block from windows of remote files (name, url, survey year), newest first:
     each file fills only the pixels still without data, and the next one is read only while
     some remain. Saved to path with the names and years of the files used (tags "sources",
@@ -303,7 +310,8 @@ def _read_block(files: Sequence[Tuple[str, str, int]], crs: str, transform: Affi
     used (said); when no file of the block could be read for that reason, the block raises (WrongCrs).
     force_crs: a file naming only a local CRS is read in the block's CRS (_wrong_crs). warp: a file in another
     real CRS is warped onto the block's pixels with that resampling (_warp_window). ranged: each remote file read
-    through our own range requests (_read_ranged), not GDAL's /vsicurl/."""
+    through our own range requests (_read_ranged), not GDAL's /vsicurl/. slack: how far (in the file's pixels) a
+    file's pixels may lie off the block's and still be copied as they are (_coincide; None: PIXEL_SLACK)."""
     undulation = geoid.undulation(crs, transform, shape) if geoid is not None and files else None
     block = np.full(shape, np.nan, dtype=np.float32)
     used, years = [], []
@@ -314,7 +322,7 @@ def _read_block(files: Sequence[Tuple[str, str, int]], crs: str, transform: Affi
         for name, url, year in files:
             if ranged and re.match(r"https?://", url):
                 try:
-                    values = _read_ranged(url, crs, transform, shape, name, what, force_crs, warp)
+                    values = _read_ranged(url, crs, transform, shape, name, what, force_crs, warp, slack)
                     read += values is not None
                 except WrongCrs as e:
                     print(f"{e}; not used")
@@ -330,7 +338,7 @@ def _read_block(files: Sequence[Tuple[str, str, int]], crs: str, transform: Affi
                 net.rate_turn(url)
                 with servicecounts.request(url, read=True) as counted:
                     try:
-                        values = _read_file(url, crs, transform, shape, name, what, force_crs, warp)
+                        values = _read_file(url, crs, transform, shape, name, what, force_crs, warp, slack)
                         read += 1
                         break
                     except WrongCrs as e:
@@ -393,13 +401,31 @@ def _finish(block: np.ndarray, used: list, years: list, undulation: Optional[np.
     return tags
 
 
-def _coincide(src, transform: Affine) -> Optional[Tuple[int, int]]:
+# How far (in the file's pixels) a block's first pixel may lie off a file's pixel, and the block still read on the
+# file's own pixels (_coincide): float noise of a file's tags (Kitaise's 19999.9999999998). The default of every layer
+# and always of the OPR path (opr_method, _opr_read: the method is in a block's key and in results). A layer may name
+# a larger slack (Windows(pixel_slack=), FileBlocks(pixel_slack=)): its files are then copied pixel for pixel although
+# their pixels lie up to that far off the block's, so positions shift by up to it and no height changes (Tokushima's
+# files, the user's decision "3. a" of 2026-11-28; docs/resampling.md). A non-OPR block's key is its files' names
+# only: a slack changed later for a layer with cached blocks reads none of them again
+PIXEL_SLACK = 0.01
+
+
+def _slack(slack: Optional[float]) -> Dict[str, float]:
+    """The keyword of a slack other than the default, to pass down (_read_window, _ranged_values, _coincide): none for
+    the default, so that every other layer's calls stay as they were (and a wrapper of the old signature serves
+    them)."""
+    return {} if slack is None or slack == PIXEL_SLACK else {"slack": slack}
+
+
+def _coincide(src, transform: Affine, slack: float = PIXEL_SLACK) -> Optional[Tuple[int, int]]:
     """The row and column of the file where a block's first pixel lies, when the block is on the file's own
-    pixels (the condition of _read_window), else None."""
+    pixels (the condition of _read_window): the same pixel size (1e-6 relative) and an origin less than slack of the
+    file's pixels off one of them on each axis; else None."""
     t = src.transform
     col, row = (transform.c - t.c) / t.a, (transform.f - t.f) / t.e
     if math.isclose(t.a, transform.a, rel_tol=1e-6) and math.isclose(t.e, transform.e, rel_tol=1e-6) \
-            and abs(col - round(col)) < 0.01 and abs(row - round(row)) < 0.01:
+            and abs(col - round(col)) < slack and abs(row - round(row)) < slack:
         return round(row), round(col)
     return None
 
@@ -450,17 +476,17 @@ def _read_strips(src, c1: int, r1: int, c2: int, r2: int, file=None) -> np.ma.Ma
     return np.ma.MaskedArray(data, mask)
 
 
-def _group_values(src, blocks: Sequence[BlockRequest], file=None,
-                  warp: Optional[Resampling] = None) -> Iterator[Tuple[int, np.ndarray]]:
+def _group_values(src, blocks: Sequence[BlockRequest], file=None, warp: Optional[Resampling] = None,
+                  slack: Optional[float] = None) -> Iterator[Tuple[int, np.ndarray]]:
     """The values of an open raster on the pixels of each block, as _values_on gives them, as (index, values) one
     block after another (so that the caller holds the window and one block's values, not every block's twice): the
-    blocks on the file's own pixels from one window over all of them (read once, in strips, and sliced), the others
-    by _values_on (warped from another CRS with warp, else _read_window)."""
+    blocks on the file's own pixels (_coincide within slack) from one window over all of them (read once, in strips,
+    and sliced), the others by _values_on (warped from another CRS with warp, else _read_window)."""
     at = {}
     for k, r in enumerate(blocks):
-        origin = None if _warped(src, r.crs, warp) else _coincide(src, r.transform)
+        origin = None if _warped(src, r.crs, warp) else _coincide(src, r.transform, **_slack(slack))
         if origin is None:
-            yield k, _values_on(src, r.crs, r.transform, r.shape, warp)
+            yield k, _values_on(src, r.crs, r.transform, r.shape, warp, slack)
         else:
             at[k] = origin
     if at:
@@ -482,7 +508,8 @@ def _group_values(src, blocks: Sequence[BlockRequest], file=None,
 
 def read_group(blocks: Sequence[BlockRequest], what: str, geoid: Optional[Geoid] = None,
                force_crs: bool = False, warp: Optional[Resampling] = None,
-               tiff_only: bool = False) -> List[Tuple[Optional[np.ndarray], Optional[Dict[str, str]]]]:
+               tiff_only: bool = False,
+               slack: Optional[float] = None) -> List[Tuple[Optional[np.ndarray], Optional[Dict[str, str]]]]:
     """Compose blocks as _read_block composes each one (files newest first, each filling only the pixels still
     without data, the next one read only for the blocks with some left; tags "sources" and "years"; with geoid
     h - N), reading each file once for the blocks that need it: one window through our own range requests
@@ -490,7 +517,7 @@ def read_group(blocks: Sequence[BlockRequest], what: str, geoid: Optional[Geoid]
     those of one CRS. Returns (values, tags) per block, (None, None) where no file has data. A file of another
     CRS is not used (said) and a missing one (404) skipped, as there; a block none of whose files could be read
     for its CRS, and anything else, raises RuntimeError (the caller then reads the group's blocks one by one,
-    where such a block fails alone). force_crs and warp: as _read_block's; tiff_only: a file whose first bytes
+    where such a block fails alone). force_crs, warp and slack: as _read_block's; tiff_only: a file whose first bytes
     are not a TIFF's raises (ranges.NotTiff: a server's error page served as a part of the file)."""
     from . import ranges
     state = [[np.full(r.shape, np.nan, dtype=np.float32), [], [], None, not r.files] for r in blocks]
@@ -519,7 +546,7 @@ def read_group(blocks: Sequence[BlockRequest], what: str, geoid: Optional[Geoid]
                 src, file = opened[url]
                 with net.gdal_errors() as errors:
                     try:  # each block's values applied as they come: an error below discards the whole group
-                        for m, v in _group_values(src, [blocks[b] for b in members], file, warp):
+                        for m, v in _group_values(src, [blocks[b] for b in members], file, warp, slack):
                             s = state[members[m]]
                             s[4] = _apply(s[0], v, s[1], s[2], name, year)
                             read[members[m]] = True
@@ -851,14 +878,21 @@ class Windows(Reader):
     average for its DSM of 0.5 m) instead of being refused (WrongCrs). ranged: every remote file is read through
     our own range requests (_read_ranged, the first bytes checked to be a TIFF's), never GDAL's /vsicurl/:
     Estonia's PHP download address, which GDAL does not open as a .tif and which answers its errors as HTTP 206
-    with an HTML page. opr (the OPR layer's rule_of: a file's URL -> its survey's factor, sampled methods and survey): the
-    rule of USGS's OPR DEMs (compose_opr) in place of all of this, for tnm.OprBlocks only."""
+    with an HTML page. pixel_slack: how far (in the file's pixels) a block's origin may lie off a file's pixel and the
+    block still be copied from the file's own pixels, in every read of a block (_read_block, read_group, the ranged
+    path, the probe's window); the default PIXEL_SLACK, more only for a layer whose files lie measurably off its
+    blocks' pixels (Tokushima's: PIXEL_SLACK's comment). opr (the OPR layer's rule_of: a file's URL -> its survey's
+    factor, sampled methods and survey): the rule of USGS's OPR DEMs (compose_opr) in place of all of this, for
+    tnm.OprBlocks only, always with the default slack."""
     rewrites = True  # the cached tile is written by _write_tile: reencode / cache migrate may convert it
 
     def __init__(self, description: str, geoid: Optional[Geoid] = None, serial: bool = False,
-                 force_crs: bool = False, warp: Optional[Resampling] = None, ranged: bool = False, opr=None):
+                 force_crs: bool = False, warp: Optional[Resampling] = None, ranged: bool = False, opr=None,
+                 pixel_slack: float = PIXEL_SLACK):
+        if opr is not None and pixel_slack != PIXEL_SLACK:
+            raise ValueError("the OPR path reads with the default slack (its method is in a block's key)")
         self.description, self.geoid, self.serial, self.force_crs = description, geoid, serial, force_crs
-        self.warp, self.ranged, self.opr = warp, ranged, opr
+        self.warp, self.ranged, self.opr, self.pixel_slack = warp, ranged, opr, pixel_slack
 
     def url(self, request: BlockRequest) -> Optional[str]:
         return request.files[0][1] if request.files else None
@@ -873,7 +907,7 @@ class Windows(Reader):
             _write_tile(path, block, request.crs, request.transform, tags=tags)
             return Fetched(os.path.getsize(path), url)
         return _read_block(request.files, request.crs, request.transform, request.shape, path, self.description,
-                           self.geoid, self.serial, self.force_crs, self.warp, self.ranged)
+                           self.geoid, self.serial, self.force_crs, self.warp, self.ranged, self.pixel_slack)
 
     def fetch_group(self, requests: Sequence[BlockRequest]) -> List[Tuple[Optional[np.ndarray], Optional[Dict]]]:
         """Several blocks of one CRS composed in memory, each file read once over them (read_group); with opr, each
@@ -884,4 +918,5 @@ class Windows(Reader):
                 block, tags = compose_opr(r.files, r.crs, r.transform, r.shape, self.description, self.opr)
                 out.append((block, tags) if tags is not None else (None, None))
             return out
-        return read_group(requests, self.description, self.geoid, self.force_crs, self.warp, self.ranged)
+        return read_group(requests, self.description, self.geoid, self.force_crs, self.warp, self.ranged,
+                          self.pixel_slack)
