@@ -3007,6 +3007,33 @@
     "notes": "added 2026-11-28: --source auto picks niigata (JP-15); the second try (the first, the steepest window of a screen of Copernicus GLO-30 slopes inside the data, above Yamakoshi at 37.3911, 138.9233, found no line), the second window of that screen; 99.0 % of the area from the source, the rest beyond the record's last row of files to the north; the lines span a narrow ravine (cross-sections every 10 m: its floor 2-7 m wide, falling 30 % along it, the walls 24-48 m above it within 40 m, their steepest pixels 51-84 degrees), anchors at a median 81 degrees, none within 2 m of no data or of a file's edge; the first search asked gsic-opendata 30 times (GDAL: 28 GETs, 2 HEADs, 18.2 MB)",
     "seconds": 2.4
   },
+  "R108": {
+    "place": "A steep forested slope near Oriudaniyama (折宇谷山, Naka, JP-36): the Forestry Agency's DEM 0.5 m of Tokushima Prefecture's lidar (the record tokushima_aerial_laser, zone IV), read in blocks of 500 m from the quarter files 04GF3 and 04HF1 (across their seam) in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS IV",
+    "args": "--lat 33.8119 --lon 134.1361 --radius 300 --min-length 20 --max-length 100",
+    "sets": [
+      "sources",
+      "jp"
+    ],
+    "expected": {
+      "anchors": 196988,
+      "open": 1238,
+      "checked": 326,
+      "lines": 93,
+      "spots": 3,
+      "csv_sha256": "b5cf799757b4f4089ee9090ebfb868eb29c454b8eece67c5dc1458a5ef5724ff",
+      "length_km": 2.958,
+      "clearance_min": 0.05,
+      "clearance_mean": 1.107,
+      "clearance_max": 3.26,
+      "over_trees": 0,
+      "coverage": 100.0,
+      "empty_tiles": 0,
+      "source": "Tokushima (Forestry Agency lidar 0.5 m)",
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-11-28 (the coordinator's decision: an entry on Tokushima's own files): --source auto picks tokushima (JP-36, Nominatim); the first run, at radius 300 m (93 lines in 3 spots, as at 400 m); Tokushima's own files lie 1-2 cm off the blocks' pixels and are read on their own pixels by the layer's slack (TS_SLACK), so this entry proves that read only when its blocks are read cold (--cold): a block's key holds no slack, and warm it reads no file; 9 blocks, 6 of 04GF3 and 3 of 04HF1; the lines hang on rock outcrops of steep forested gullies, anchors at a median 83 degrees, none within 2 m of no data or of a file's edge (the seam of 04GF3 and 04HF1 at y 90 000 lies about 200 m south of the anchors); 100 % of the area from the source; the first search asked gsic-opendata 9 times",
+    "seconds": 18.9
+  },
   "R110": {
     "place": "The Oregon cove (Otter Crest) as --source usa_opr: no 1 m DEM within 2 km, terrain from the lidar survey's own DEM (CA_WestCoastElNinoUTM10_2016: 0.5 m UTM 10N tiles, averaged onto 1 m blocks; its unit measured in metres); the rest from the 1/3 arc-second DEM",
     "args": "--lat 44.767488 --lon -124.070346 --source usa_opr",
