@@ -4,7 +4,7 @@ For athletes who want to know what a search computes and how far to trust it: th
 
 ## Maximum elevation formula
 
-Due to deflection, the further an athlete travels from the nearest anchor the lower elevation required. The maximum safe elevation for a hypothetical 0 metre highline is 6 metres lower than the anchors - this is to account for a leash fall. From there we require 15cm more clearance for every metre longer the line is. This slope was calculated based on 155kg athlete walking a median stretch webbing tensioned at 2kN.
+Due to deflection, the further an athlete travels from the nearest anchor the lower elevation required. The maximum safe elevation for a hypothetical 0 metre highline is 6 metres lower than the anchors- this is to account for a leash fall. From there we require 15cm more clearance for every metre longer the line is. This slope was calculated based on 155kg athlete walking a median stretch webbing tensioned at 2kN.
 
 The formula for safe elevation at any given point on a highline can be described as
 
@@ -23,9 +23,9 @@ This can also be visualised as a slope below the line that is always exactly 6 m
 
 Please be aware that our formula **does not** take into account the additional height required for a safe mainline failure. Because our formula always takes into account the elevation of the lowest anchor, the lines may be off-level, or required to be rigged shorter than shown on the map.
 
-## Sag estimator
+## Sag Estimator
 
-Instead of the formula above, lines can be checked against a physical estimate of the webbing (`--model sag`). Inspired by the [Highline Sag Calculator](https://sagcalc.krw.sk), the webbing is modelled as an elastic catenary.
+Instead of the formula above, lines can be checked against a physical estimate of the webbing (`--model sag`). Inspired by the [Highline Sag Calculator](https://sagcalc.krw.sk), the webbing is modelled as an elastic catenary. For every position of the athlete along the line the webbing shape is solved, which gives the *sag envelope*: how low the webbing is under the athlete at each point.
 
 | Option | In the model | Default |
 | --- | --- | --- |
@@ -35,15 +35,13 @@ Instead of the formula above, lines can be checked against a physical estimate o
 | `--athlete-mass` | The athlete, a point load, kg | 80 |
 | `--fall-zone` | A zone below the sag envelope that must stay free of terrain, and of trees and buildings with NMPT, m | 6 |
 
-For every position of the athlete along the line the webbing shape is solved, which gives the *sag envelope*: how low the webbing is under the athlete at each point.
-
 Anchors are taken at ground level, as with the formula, unless the line is rigged on A-frames ([below](#no-fall-zone-and-a-frames)). With the default values the estimator is less strict than the formula for most lengths, so it finds more lines: two to three times as many in the Polish valleys of the regression tests R2–R5. Tune the values to your setup.
 
 The interactive map always shows the estimator in the line profile, whichever model was used for the search.
 
 ## No-fall zone and A-frames
 
-Two options change what the terrain may reach under the ends of a line, with either model. Both are off by default (0); either finds many more lines and takes longer.
+Two options let the terrain come closer to the webbing, with either model: `--end-zone` near the anchors, `--anchor-lift` along the whole line. Both are off by default (0); either finds many more lines and takes longer.
 
 | Option | What it does |
 | --- | --- |

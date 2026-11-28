@@ -269,14 +269,14 @@ Most European countries publish LiDAR terrain models as open data, many through 
 
 ### An entry
 
-Austria's entry, from [sources/catalogue/austria.py](../sources/catalogue/austria.py), as it is. Its credit (lines 16-17):
+Austria's entry, from [sources/catalogue/austria.py](../sources/catalogue/austria.py), as it is. Its credit, `BEV_CREDIT`:
 
 ```python
 BEV_CREDIT = Credit("ALS DTM / DSM Höhenraster 1 m (BEV, Austria)",
                     "Datenquelle: BEV - Bundesamt für Eich- und Vermessungswesen, CC BY 4.0", *CC_BY)
 ```
 
-Its layers, its orthophoto and the entry itself (lines 47-75):
+Its layers, its orthophoto and the entry itself, from `BEV_DTM` to the end of `SOURCES`:
 
 ```python
 BEV_DTM = FileBlocks("ALS DTM 1 m (terrain)", f"austria/als-dtm/{BEV_EDITION}", "EPSG:3035", 1.0, 1000,
