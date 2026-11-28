@@ -36,9 +36,13 @@ The web service publishes its ports on the host's loopback only: the site's (`12
 | `FINDALINE_GOOGLE_CLIENT_ID` and `FINDALINE_GOOGLE_CLIENT_SECRET` | `findaline.env`; the secret in `secrets/findaline_google_client_secret` | None | The Google OAuth client. Callback address: `/auth/google`. |
 | `FINDALINE_MICROSOFT_CLIENT_ID` and `FINDALINE_MICROSOFT_CLIENT_SECRET` | `findaline.env`; the secret in `secrets/findaline_microsoft_client_secret` | None | The Microsoft Entra app. Callback address: `/auth/microsoft`. |
 | `FINDALINE_ADMINS` | `findaline.env` | None | The administrators: `github:<numeric user id>`, `google:<sub>`, `microsoft:<sub>`, comma-separated |
+| `FINDALINE_ACCOUNTS_DIR` | compose.yaml (`/accounts`, for `web`) | The data folder | The folder of `accounts.sqlite`: off the worker's volume |
 | `FINDALINE_SIGNUP` | `findaline.env` | `approval` | New accounts: `approval` (they wait for an administrator), `open` (approved at once) or `closed` (only the administrators can sign in) |
 | `FINDALINE_LIMIT_<NAME>` | `findaline.env` | The public site's values | The limits: [Limits of the web app](#limits-of-the-web-app) |
 | `FINDALINE_MIRROR_URL` | `findaline.env` | `https://mirror.findaline.lukawski.org` | The project's data server, where the worker downloads the project's own tiles; `off`: none |
+| `FINDALINE_OVERPASS_URL` | `findaline.env` | `https://overpass-api.de/api/interpreter` | The one Overpass server asked, in place of the default |
+| `FINDALINE_OVERPASS_DAY_MAX` | `findaline.env` | 75 | Overpass queries per UTC day per data folder, all processes together |
+| `FINDALINE_WARM_UP` | `findaline.env` | On | `0`: the worker does not compile its kernels at its start; the first search does |
 | `FINDALINE_3D_RING`, `FINDALINE_3D_RING_URL` | `findaline.env` | `off` (`FINDALINE_3D_RING`) | The 3D view's terrain ring: [below](#the-3d-views-terrain-ring) |
 
 `web --public` needs the session secret and the OAuth client of at least one provider: both its client id and secret. A provider without them is not offered.
@@ -57,13 +61,15 @@ A source whose key is missing is not offered by `--source auto` (it says why) an
 
 ### .env
 
-`.env` (from `.env.example`) is optional. Besides the cores and memory of the web service and the containers' DNS resolvers, it sets:
+`.env` (from `.env.example`) is optional. It sets:
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
+| `WEB_CPUS` / `WEB_MEMORY` | 1 / `1g` | The web service's cores and memory |
 | `WORKER_CPUS` / `WORKER_MEMORY` | 3 / `8g` | The worker's cores and memory: the number of cores minus one, and what the host can spare |
 | `WORKER_COMPUTE_SLOTS` / `WORKER_DOWNLOAD_SLOTS` | 1 / 1 | Searches computed / downloaded at once: 3 / 2 on 8 cores with `WORKER_MEMORY=20g`. They set `COMPUTE_SLOTS` / `DOWNLOAD_SLOTS` of the limits. |
-| `FINDALINE_MIRROR_DIR` | None | A local copy of the project's own tiles; without it the worker downloads them from the project's data server, `FINDALINE_MIRROR_URL` in `findaline.env` |
+| `FINDALINE_MIRROR_DIR` | None | A local copy of the project's own tiles, mounted read-only into the worker as its `FINDALINE_MIRROR` (`/mirror`); without it the worker downloads them from the project's data server, `FINDALINE_MIRROR_URL` in `findaline.env` |
+| `CONTAINER_DNS_1` / `CONTAINER_DNS_2` | `9.9.9.9` / `1.1.1.1` | The DNS resolvers of both services: public ones, because the firewall keeps the containers away from private addresses |
 | `WEB_PORT` | 8765 | The host's port of the web service |
 | `METRICS_PORT` | 8766 | The host's port of its metrics |
 
@@ -201,7 +207,7 @@ compose.yaml publishes it on the host's loopback ([How it runs](#how-it-runs)). 
 
 ## The 3D view's terrain ring
 
-The 3D view of a line can also show the terrain around its patch, a coarse ring of a few kilometres that the browser loads itself from a tile server of Terrarium-encoded elevation (Mapterhorn by default). It is off: Mapterhorn's maintainer has not been asked yet whether a public site may use its tiles, and it is switched on only once they agree.
+The 3D view of a line can also show the terrain around its patch, a coarse ring of a few kilometres that the browser loads itself from a tile server of Terrarium-encoded elevation (Mapterhorn by default). It is a setting, off by default: an operator switches it on.
 
 While it is on, the page's Content-Security-Policy lets the browser fetch the ring's tiles and their imagery (the tile server, Esri and the orthophoto services of the catalogue), the privacy page says that the browser asks Mapterhorn, and the about page credits it.
 

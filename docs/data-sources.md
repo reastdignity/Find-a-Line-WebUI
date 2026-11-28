@@ -265,7 +265,7 @@ The rules in `.claude/rules/sources.md` point here for their measurements and ex
 ## 6. Adding a country: the catalogue entry
 For whoever adds a source to the code: what a catalogue entry holds. How to research a country's data and choose between files, WCS and a hosted copy is in sections [1](#1-what-to-find-out) and [2](#2-ways-to-get-the-data-best-first) above.
 
-Most European countries publish LiDAR terrain models as open data, many through an INSPIRE WCS service. To add one, add a module to [sources/catalogue/](../sources/catalogue) with its `Source` objects in a list `SOURCES`, modelled on [malta.py](../sources/catalogue/malta.py), and the module to `FAMILIES` in `sources/catalogue/__init__.py` (the order `--source auto` tries them in).
+Countries publish their terrain models in many ways: files, WCS and other services, archives. To add a source, add a module to [sources/catalogue/](../sources/catalogue) with its `Source` objects in a list `SOURCES`, modelled on [austria.py](../sources/catalogue/austria.py), and the module to `FAMILIES` in `sources/catalogue/__init__.py` (the order `--source auto` tries them in).
 
 ### An entry
 

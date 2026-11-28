@@ -480,8 +480,8 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))" > secrets/findalin
   (`..._DOWNLOAD_MB_DAY_MAX=10000`) and the request rates (`..._JOB_RATE=10/minute;60/hour`), also those of
   a share link's visitors, all of a link together (`..._LINK_PROFILE_RATE=30/minute;500/hour`,
   `..._LINK_PATCH_RATE=10/minute;120/hour`, `..._LINK_REACH_RATE=12/minute;200/hour`: a user's values, settings
-  of their own); public-site.md's table lists all of them. `FINDALINE_3D_RING` stays unset (off): the 3D view's coarse
-  ring of terrain from Mapterhorn's tiles is switched on only once its maintainer agrees (public-site.md,
+  of their own); public-site.md's table lists all of them. `FINDALINE_3D_RING` is unset (off) by default: `on` shows the 3D view's coarse
+  ring of terrain from Mapterhorn's tiles (public-site.md,
   *The 3D view's terrain ring*); `web` reads it at its start.
 - `.env` (compose itself): `WORKER_CPUS` (the number of cores minus one, a whole number: it is
   also the worker's `NUMBA_NUM_THREADS`; `nproc` tells them),

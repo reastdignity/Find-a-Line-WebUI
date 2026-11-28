@@ -3907,7 +3907,7 @@ def test_docs_list_every_source():
         return "".join(pieces)
     # every address of a credit is an autolink that ends where the address ends (a bare one runs on through a
     # full-width bracket on GitHub), and none is left bare
-    assert not re.search(r"(?<![<(])https?://", block)
+    assert not re.search(r"(?<!<)(?<!\]\()https?://", block)
     assert all(re.fullmatch(r"[!-~]+", url) for url in re.findall(autolink, block))
     expected = {}
     for sid, source in src.SOURCES.items():

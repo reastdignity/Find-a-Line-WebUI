@@ -2072,6 +2072,12 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
 - **No shell anywhere**: the worker calls `run_search()` directly.
 
 ## To check
+- **Figures of the user's docs that nobody re-measured when the README was split** (2026-11-28; the user: "Keep, and list them for a later check"). Each stands as it was written:
+  1. docs/data.md, *Notes per country*: on steep rock South Tyrol's 2.5 m surface model stands metres above its terrain model, so most lines there are marked as over trees or buildings (the regression entry R30 can tell).
+  2. docs/data.md, *Notes per country*: England's surveys newer than the LIDAR Composite exist only as 5 km archives.
+  3. docs/highline-layer.md: Slovakia's download, "DMR 5.0 alone is about 60 GB"; the size with DMP 1.0, which the count also downloads, is not stated.
+  4. docs/command-line.md, *Run time and data size* and *Aerial photos for offline use*, and docs/examples.md: the seconds, megabytes and tile counts of the examples; "two to three times as many in R2-R5" in docs/how-it-works.md.
+  5. docs/public-site.md, *Limits of the web app*: "a compute slot's 4.95 GB" in the access mark's note, against "about 5.35 GB each" in `.env.example` (the VPS limits task measures the slots).
 - **A surface model that covers less than the terrain: one rule for every source** (the user, 2026-11-27: "Do 3
   and puth 4 into roadmap", after Spain's zeros; tag `history/spain-zeros`). Around Ceuta and Melilla IGN's MDS05 holds
   only zeros (no data since that branch) over land MDT05 covers. Five things were seen there; `spain` got a switch
