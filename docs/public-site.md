@@ -1,7 +1,115 @@
 # Running a public site
 
+For whoever runs a public Find-a-Line site for others. This page holds its settings, accounts, limits, what it stores and its metrics; the setup on a server, step by step, is in [docs/deployment.md](deployment.md).
+
+## How it runs
+
+The public site runs in Docker. `Dockerfile` builds one image: Python and the locked dependencies, no build tools; it runs as uid 10001. `compose.yaml` runs it twice:
+
+| Service | Command | Good to know |
+| --- | --- | --- |
+| `web` | `findaline.py web --public` | Serves the site behind a reverse proxy and never runs the worker itself. `--host` other than 127.0.0.1 only with `--public`. The accounts and sessions are in a volume of this service alone, `/accounts`. |
+| `worker` | `findaline.py worker --public` | Runs the searches, the estimates and the profiles |
+
+Both share the data volume (`/data`) and have read-only root file systems: the work goes to the volumes and `/tmp`.
+
+nginx on the host serves it over HTTPS: [docs/deployment.md](deployment.md) has the whole setup, and `deploy/vps.sh` runs its steps (`setup`, `update`, `check`).
+
+The web service publishes its ports on the host's loopback only: the site's (`127.0.0.1:8765`), where nginx finds it, and its metrics' (`127.0.0.1:8766`), which Telegraf of the monitoring reads. On your own computer the page of a test is at `http://127.0.0.1:8765/`, with `FINDALINE_PUBLIC_URL=http://127.0.0.1:8765`.
+
+`docker compose up -d --build` needs `findaline.env` and `secrets/`; `.env` is optional.
+
+## Settings
+
+### findaline.env and secrets/
+
+`findaline.env` (from `findaline.env.example`) is read by both services. Secrets go into `secrets/` instead: one file per secret, listed in `secrets/README.md` (empty ones in `deploy/secrets.example/`). They reach the services as Docker secrets, never the image. The settings of the site and of the sign-in may come from the environment or from a Docker secret.
+
+| Variable | Set in | Default | What it sets |
+| --- | --- | --- | --- |
+| `FINDALINE_PUBLIC_URL` | `findaline.env` | Required | The site's address, `https://...` (`http://` only on localhost, for tests). The worker's requests name it in their User-Agent. |
+| `FINDALINE_TRUSTED_PROXY` | `findaline.env` | Required | The address nginx's connections arrive from: the gateway of the network `web`, `172.30.0.1`. IP addresses or networks, comma-separated. |
+| `FINDALINE_CONTACT` | `findaline.env` | Required | The operator's e-mail or URL, added to the User-Agent of every request ([below](#requests-to-other-services)) |
+| `FINDALINE_CONCURRENCY` | `findaline.env` | 400 | Connections and requests the web service handles at once, an open page holding one for its event stream; more are answered with 503 |
+| `FINDALINE_SESSION_SECRET` | `secrets/findaline_session_secret` | Required by `web` | At least 32 random characters |
+| `FINDALINE_GITHUB_CLIENT_ID` and `FINDALINE_GITHUB_CLIENT_SECRET` | `findaline.env`; the secret in `secrets/findaline_github_client_secret` | None | The GitHub OAuth app. Callback address: `<FINDALINE_PUBLIC_URL>/auth/github`. |
+| `FINDALINE_GOOGLE_CLIENT_ID` and `FINDALINE_GOOGLE_CLIENT_SECRET` | `findaline.env`; the secret in `secrets/findaline_google_client_secret` | None | The Google OAuth client. Callback address: `/auth/google`. |
+| `FINDALINE_MICROSOFT_CLIENT_ID` and `FINDALINE_MICROSOFT_CLIENT_SECRET` | `findaline.env`; the secret in `secrets/findaline_microsoft_client_secret` | None | The Microsoft Entra app. Callback address: `/auth/microsoft`. |
+| `FINDALINE_ADMINS` | `findaline.env` | None | The administrators: `github:<numeric user id>`, `google:<sub>`, `microsoft:<sub>`, comma-separated |
+| `FINDALINE_SIGNUP` | `findaline.env` | `approval` | New accounts: `approval` (they wait for an administrator), `open` (approved at once) or `closed` (only the administrators can sign in) |
+| `FINDALINE_LIMIT_<NAME>` | `findaline.env` | The public site's values | The limits: [Limits of the web app](#limits-of-the-web-app) |
+| `FINDALINE_MIRROR_URL` | `findaline.env` | `https://mirror.findaline.lukawski.org` | The project's data server, where the worker downloads the project's own tiles; `off`: none |
+| `FINDALINE_3D_RING`, `FINDALINE_3D_RING_URL` | `findaline.env` | `off` | The 3D view's terrain ring: [below](#the-3d-views-terrain-ring) |
+
+`web --public` needs the session secret and the OAuth client of at least one provider: both its client id and secret. A provider without them is not offered.
+
+The data services' keys and the satellite layer's key are files of `secrets/` too:
+
+| File | Service | What it holds |
+| --- | --- | --- |
+| `esri_api_key` | `web` | ArcGIS Location Platform, the maps' satellite layer; empty: no such layer |
+| `opentopography_api_key` | `worker` | For `--source nasadem`, administrators only |
+| `datafordeler_api_key` | `worker` | Denmark |
+| `lantmateriet_user`, `lantmateriet_password` | `worker` | Sweden, not used yet |
+| `nls_api_key` | `worker` | Finland's orthophoto, not used yet |
+
+A source whose key is missing is not offered by `--source auto` (it says why) and refused by `--source <id>`.
+
+### .env
+
+`.env` (from `.env.example`) is optional. Besides the cores and memory of the web service and the containers' DNS resolvers, it sets:
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `WORKER_CPUS` | 3 | The worker's cores: the number of cores minus one |
+| `WORKER_MEMORY` | `8g` | The worker's memory |
+| `WORKER_COMPUTE_SLOTS` / `WORKER_DOWNLOAD_SLOTS` | 1 / 1 | Searches computed / downloaded at once: 3 / 2 on 8 cores with `WORKER_MEMORY=20g`. They set `COMPUTE_SLOTS` / `DOWNLOAD_SLOTS` of the limits. |
+| `FINDALINE_MIRROR_DIR` | None | A local copy of the project's own tiles; without it the worker downloads them from the project's data server, `FINDALINE_MIRROR_URL` in `findaline.env` |
+| `WEB_PORT` | 8765 | The host's port of the web service |
+| `METRICS_PORT` | 8766 | The host's port of its metrics |
+
+### Requests to other services
+
+Every request names Find-a-Line, its version and who runs it in its User-Agent: `Find-a-Line/<version> (highline finder; self-hosted)` from the command line and the local app, the site's address (`FINDALINE_PUBLIC_URL`) from a public site's worker. A public site sets `FINDALINE_CONTACT` (an e-mail or URL) to add its operator's contact, as the Nominatim and Overpass usage policies ask.
+
+## Accounts
+
+### Sign-in and sign-up
+
+Visitors sign in with GitHub, Google or Microsoft, whichever providers the site has set up. With `FINDALINE_SIGNUP=approval` new accounts wait for an administrator's approval. With `open` the sign-in page's note leaves out the wait, and accounts still waiting are approved when `web --public` starts.
+
+Each user sees only their own searches and runs; an administrator sees every search. When `web --public` starts, runs that have no owner, such as those a local app saved in the data folder, go to the first administrator of `FINDALINE_ADMINS`.
+
+### Kinds of account
+
+| Kind | Good to know |
+| --- | --- |
+| *User* | Has all the limits of the table [Limits of the web app](#limits-of-the-web-app) |
+| *Without limits* | An administrator makes a user so. The limits on options, the search limits, the quotas and the rates do not apply to them, and they may set the options of `NOT_ALLOWED`. They still see only their own searches and runs, and have no administrator's rights. |
+| *Administrator* | Named in `FINDALINE_ADMINS`; without limits too |
+
+The time limits, `QUEUE_MAX` and `FREE_DISK_GB_MIN` apply to everyone. The source `nasadem` (it uses the server's OpenTopography key) is offered to administrators only.
+
+### The Admin page
+
+Administrators find *Admin* in the account menu.
+
+| Part | What it holds |
+| --- | --- |
+| *Server* | The worker, the free disk and the queue |
+| *Users* | Approve, block and unblock, *Without limits*, *End sessions* |
+| *All searches* | Every search with its owner (cancel) |
+| *Runs* | Every run with its owner and a switch *Demo (open to everyone)* |
+| *Problem reports* | The users' problem reports: done or open, delete |
+| *OpenStreetMap extracts* | A link to them; also in the account menu, for administrators and the local app |
+
+### Example runs
+
+A run whose switch *Demo (open to everyone)* is on is an example for the site's users: its map is open to everyone, also without an account. What a visitor and a user see of it is in [Using the app](using-the-app.md#on-the-public-site).
+
 ## Limits of the web app
-Each is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limited by default (the local app). The public site (`--public`) starts from the values below instead, and each can be changed the same way (`none`: no limit). The form shows them as the smallest and largest values of its fields, and leaves out what is not allowed. A refusal with 429 (a rate, or another estimate, profile or 3D view of yours still waiting: then 5 s) says in its `Retry-After` header how many seconds to wait.
+
+Each limit is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limited by default (the local app). The public site (`--public`) starts from the values below instead, and each can be changed the same way (`none`: no limit). The form shows them as the smallest and largest values of its fields, and leaves out what is not allowed. *How a search works* lists a user's limits.
 
 | Variable (`FINDALINE_LIMIT_...`) | Public site | Limits |
 | --- | --- | --- |
@@ -9,7 +117,7 @@ Each is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limited by 
 | `OSM_SECONDS` | 7200 | Time of a download or update of an OpenStreetMap extract |
 | `QUICK_SECONDS` | 120 | Time of an estimate or a profile (the page waits at most this long for each one ahead of it and its own, plus 30 s, at most 10 min) |
 | `KEEP_EVENTS_DAYS` | 90 (also locally) | Days the messages and progress of a finished search are kept |
-| `COMPUTE_SLOTS` / `DOWNLOAD_SLOTS` | 1 / 1 (also locally) | Searches the worker computes / downloads the data of at once; with several compute slots each search gets an equal share of the memory free at the worker's start, less a grid of 6000 × 6000 pixels for the profiles measured on a map and 0.8 GB per download slot (its tiles and `LINES_MAX`'s memory check use that share), and the worker warns at its start when the largest search the limits allow does not fit into one; compose.yaml sets them from `WORKER_COMPUTE_SLOTS` / `WORKER_DOWNLOAD_SLOTS` of `.env`. The waiting search of the user with the fewest running searches goes first (the oldest one of those) |
+| `COMPUTE_SLOTS` / `DOWNLOAD_SLOTS` | 1 / 1 (also locally) | Searches the worker computes / downloads the data of at once; with several compute slots each search gets an equal share of the memory free at the worker's start, less what the profiles measured on a map and the download slots need (its tiles and `LINES_MAX`'s memory check use that share), and the worker warns at its start when the largest search the limits allow does not fit into one; compose.yaml sets them from `WORKER_COMPUTE_SLOTS` / `WORKER_DOWNLOAD_SLOTS` of `.env`. The waiting search of the user with the fewest running searches goes first (the oldest one of those) |
 | `BUFFER_MAX` | 500 | Largest `--buffer`, m |
 | `MAX_LENGTH_MAX` | 2000 | Largest `--max-length`, m |
 | `PROMINENCE_SPAN_MAX` / `DROP_RADIUS_MAX` | 1000 / 1000 | Largest `--prominence-span` / `--drop-radius`, m |
@@ -25,7 +133,7 @@ Each is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limited by 
 | `GRID_MPX_MAX` | 64 | Most pixels of the grid of a circle, or of a tile of an area with its overlap, in millions (about 50 bytes of memory each; the tiles are made smaller to fit) |
 | `TILES_MAX` | 300 | Most tiles over the bounding box of an area |
 | `ANCHORS_MAX` | 3000000 | Most anchors of a grid or a tile |
-| `LINES_MAX` | 1500000 | Most lines of a search (all its tiles), before their coordinates and profiles; the refusal names what finds fewer, of what applies to the search, the strongest first: `--same-line-square 5` while it is off (it kept 1.5 to 4.2 % of the lines where measured), then (as measured on 15 refused searches) `--end-zone 0` with `--anchor-lift 0`, `--end-zone 0`, `--model formula`, `--max-anchor-diff-m 5` (or half of both height differences), `--anchor-lift 0`, `--slope-threshold` 10° higher, at most four of them, then a smaller area or a lower `--max-length`; a search is also refused when its lines and grids would not fit into the memory free when it started (or its compute slot's share) (about 900 bytes per line, plus about 100 bytes per point of the profile a circle keeps for each line, and 50 bytes per pixel; also up to about 0.75 GiB for sorting the spots into sectors, all of it from 10 000 lines on), and the worker warns at its start when these limits do not fit into its container's memory. With `--same-line-square` both count the lines kept, not the lines found (those are never held) |
+| `LINES_MAX` | 1500000 | Most lines of a search (all its tiles), before their coordinates and profiles; the refusal names what finds fewer, of what applies to the search, the strongest first: `--same-line-square 5` while it is off, then `--end-zone 0` with `--anchor-lift 0`, `--end-zone 0`, `--model formula`, `--max-anchor-diff-m 5` (or half of both height differences), `--anchor-lift 0`, `--slope-threshold` 10° higher, at most four of them, then a smaller area or a lower `--max-length`; a search is also refused when its lines and grids would not fit into the memory free when it started (or its compute slot's share), and the worker warns at its start when these limits do not fit into its container's memory. With `--same-line-square` both count the lines kept, not the lines found (those are never held) |
 | `LINES_EARLY_STOP` | true (also locally) | A search over `LINES_MAX`, or over the memory without the profiles (the memory also for users without limits), is stopped as soon as the lines checked so far exceed it ("more than N lines"), instead of after all the pairs it found are checked; `false`: refused only then, with the exact number of its lines |
 | `DOWNLOAD_MB_MAX` | 3000 | Largest download of a search (its estimate), MB |
 | `ORTHO_MINUTES` | 10 | Orthophoto that would take longer to download is not cached (the map loads it online) |
@@ -49,38 +157,54 @@ Each is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limited by 
 | `QUEUE_MAX` | 50 | Searches waiting or running on the site at once (everyone) |
 | `FREE_DISK_GB_MIN` | 20 | No new searches while the data folder's disk has less free space, GB (everyone); a search fails when it is short before its download or its computing |
 
-On the public site there are three kinds of accounts. A *user* has all the limits above. An administrator can make a user *without limits*: the limits on options, the search limits, the quotas and the rates do not apply to them, and they may set the options of `NOT_ALLOWED`; they still see only their own searches and runs, and have no administrator's rights. *Administrators* are without limits too. The time limits, `QUEUE_MAX` and `FREE_DISK_GB_MIN` apply to everyone. `GET /api/usage` tells the signed-in user what they used of the quotas: the Mpx (and km², with that quota), downloads and Nominatim requests of the last 24 hours, the searches started in 24 hours and those waiting or running, the GB of their runs, each with its quota (`null` without one: users without limits, administrators and the local app, whose one user has no quotas), and the limits of one search (`search`: `AREA_KM2_MAX`, `RADIUS_MAX`, `MAX_LENGTH_MAX` and `BBOX_KM_MAX`, `null` the same way); the search's intro *How a search works* lists them. The source `nasadem` (it uses the server's OpenTopography key) is offered to administrators only. A profile computed on a map of the public site must lie in the run's area (with a margin of its `--max-length`) and be at most `--max-length` long; on runs from `nasadem` (demo runs) only administrators compute profiles.
+Other rules of the public site:
 
-Several places at once: give `--point LAT,LON` (WGS84) once per place, optionally with a name for the run, `--point LAT,LON,NAME`. They are searched one after another with the same options, and each is saved as its own run. Example: `--point 50.15595,19.75627,"Żabi Koń" --point 50.17332,19.74092`
+| Rule | Good to know |
+| --- | --- |
+| A profile computed on a map | Must lie in the run's area (with a margin of its `--max-length`) and be at most `--max-length` long. On runs from `nasadem` (example runs) only administrators compute profiles. |
+| The access mark | With a compute slot's 4.95 GB, the mark is left out where the box around the area is larger than about 34 by 34 km at 1 m data, about 69 km at 2 m (computed) |
 
-## Public site
-The public site runs in Docker: `Dockerfile` builds one image (Python and the locked dependencies, no build tools; it runs as uid 10001), and `compose.yaml` runs it twice, `web` (`findaline.py web --public`) and `worker` (`findaline.py worker --public`), sharing the data volume (`/data`; the accounts and sessions are in a volume of the web service alone, `/accounts`), with read-only root file systems (the work goes to the volumes and `/tmp`). nginx on the host serves it over HTTPS: [docs/deployment.md](deployment.md) describes the whole setup on a VPS with Ubuntu 26.04, step by step (nginx, certbot and fail2ban from Ubuntu's packages, their configuration in `deploy/nginx/` and `deploy/fail2ban/`: limits per address, the event stream, compression, a log without share tokens, a jail), with SSH, the firewall that keeps the containers from the host and from private addresses, the sign-in apps of GitHub, Google and Microsoft, backups with `sqlite3` and restic, and the checks after start-up; `deploy/vps.sh` runs these steps (`setup`, `update`, `check`), and `tests/nginx_check.sh` runs the nginx and fail2ban files in CI. What `docker compose up -d --build` needs:
-- `findaline.env` (from `findaline.env.example`): `FINDALINE_PUBLIC_URL`, `FINDALINE_TRUSTED_PROXY` (the address nginx's connections arrive from: the gateway of the network `web`, `172.30.0.1`), `FINDALINE_CONTACT`, sign-in (`FINDALINE_GITHUB_CLIENT_ID`, `FINDALINE_GOOGLE_CLIENT_ID`, `FINDALINE_MICROSOFT_CLIENT_ID`, `FINDALINE_ADMINS`, `FINDALINE_SIGNUP`), `FINDALINE_LIMIT_*`, and `FINDALINE_CONCURRENCY` (400 by default: connections and requests the web service handles at once, an open page holding one for its event stream; more are answered with 503);
-- `secrets/`: one file per secret, listed in `secrets/README.md` (empty ones in `deploy/secrets.example/`); they reach the services as Docker secrets, never the image: the sign-in secrets and `esri_api_key` (ArcGIS Location Platform, the maps' satellite layer; empty: no such layer) the web service, the keys of data services the worker: `opentopography_api_key` (for `--source nasadem`, administrators only), `datafordeler_api_key` (Denmark), `lantmateriet_user`/`lantmateriet_password` (Sweden, not used yet), `nls_api_key` (Finland's orthophoto, not used yet); a source whose key is missing is not offered by `--source auto` (it says why) and refused by `--source <id>`;
-- optionally `.env` (from `.env.example`): the cores and memory of the services (`WORKER_CPUS`: the number of cores minus one; `WORKER_COMPUTE_SLOTS` / `WORKER_DOWNLOAD_SLOTS`: searches computed / downloaded at once, 3 / 2 on 8 cores with `WORKER_MEMORY=20g`), an optional local copy of the project's own tiles (`FINDALINE_MIRROR_DIR`; without it the worker downloads them from the project's data server, `FINDALINE_MIRROR_URL` in `findaline.env`), the containers' DNS resolvers, the host's port of the web service (`WEB_PORT`, 8765) and of its metrics (`METRICS_PORT`, 8766).
+## What the site stores
 
-The web service publishes its ports on the host's loopback only: the site's (`127.0.0.1:8765`), where nginx finds it, and its metrics' (`127.0.0.1:8766`), which Telegraf of the monitoring reads; on your own computer the page of a test is at `http://127.0.0.1:8765/` (with `FINDALINE_PUBLIC_URL=http://127.0.0.1:8765`).
+| What | What is kept, and for how long |
+| --- | --- |
+| An account | The site keeps the provider's user id and display name of an account, no e-mail address, and the country of the browser's time zone, which the app sends after a sign-in (only the country code, from tzdata's `zone.tab`; the account menu shows it) |
+| A session | A session lasts 30 days, or ends after 7 days without a visit |
+| A search | The worker stores the area of every search in km², its outline (simplified to about 50 m) and the country it lies in: the account menu and the home page show your km² of today, of the last 30 days and in total (finished searches), and the public site's sign-in page the total of everyone |
+| A search's messages | The messages and progress of searches that ended more than 90 days ago are deleted (the searches stay in the queue): `KEEP_EVENTS_DAYS` |
+| Problem reports | Administrators find the reports on the Admin page (done or open, delete), and they are kept until an administrator deletes them. What a report holds: [Using the app](using-the-app.md#reporting-a-problem). |
+| Share links | Only a hash of the link: [Using the app](using-the-app.md#sharing-a-run) |
+| The metrics | Aggregates only: the queue, the worker, finished jobs, accounts by status and country, km² by country, the worker's requests to outside services per host and outcome, the site's requests per route, open event streams, what the housekeeping removed, the area searched at least once and the searches per cell of 0.25°; no user ids, addresses or titles ([Metrics](#metrics)) |
 
-## From the app's page: the operator's side
-Moved here word for word from the page on using the app; laid out with the rest when this page is rewritten.
+### The audit log
 
-`--public` serves the public site behind a reverse proxy instead (it needs `FINDALINE_PUBLIC_URL`, `FINDALINE_TRUSTED_PROXY` and `FINDALINE_CONTACT`, from the environment or Docker secrets, and never runs the worker itself: `findaline.py worker --public` does; `--host` other than 127.0.0.1 only with it). Its visitors sign in with GitHub or Google: `web --public` also needs `FINDALINE_SESSION_SECRET` (at least 32 random characters) and the OAuth client of at least one provider (`FINDALINE_GITHUB_CLIENT_ID` and `FINDALINE_GITHUB_CLIENT_SECRET`, `FINDALINE_GOOGLE_CLIENT_ID` and `FINDALINE_GOOGLE_CLIENT_SECRET`; the callback addresses are `<FINDALINE_PUBLIC_URL>/auth/github` and `/auth/google`). `FINDALINE_ADMINS` names the administrators (`github:<numeric user id>`, `google:<sub>`, comma-separated); new accounts wait for an administrator's approval (`FINDALINE_SIGNUP=approval`, or `open`, or `closed`; with `open` the sign-in page no longer says so, and accounts still waiting are approved when `web --public` starts). The site keeps the provider's user id and display name of an account, no e-mail address, and the country of the browser's time zone, which the app sends after a sign-in (only the country code, from tzdata's `zone.tab`; the account menu shows it); a session lasts 30 days, or ends after 7 days without a visit.
+It keeps an audit log (`audit.sqlite` in the data folder), with the user id and no IP address, for 90 days. It records:
 
-Each user sees only their own searches and runs (an administrator sees every search); the runs saved before the site went public belong to the first administrator.
+- sign-ins and sign-ups, approvals and blocks;
+- searches and cancels;
+- share links;
+- runs renamed (not their names) and deleted;
+- exports of a run's lines made (CSV or GeoJSON: the format, not the content);
+- the demo flag;
+- favourite lines and their folders (not the folders' names);
+- rigs saved, changed and deleted (not their names or values);
+- problem reports (not their text);
+- changes of an account's country;
+- administrators' actions and refusals by a limit (a share link's with its run, not the link).
 
-Administrators find *Admin* in the account menu: the worker, the free disk and the queue; the users (approve, block and unblock, *without limits*, *end sessions*); every search with its owner (cancel); every run with its owner and a *demo* switch; the users' problem reports; a link to the OpenStreetMap extracts (*OpenStreetMap extracts* in the account menu, for administrators and the local app).
+There is no viewer in the app: `sqlite3 audit.sqlite "SELECT * FROM audit ORDER BY id DESC LIMIT 50"`.
 
-Administrators find the reports on the Admin page (done or open, delete), and they are kept until an administrator deletes them.
+## Metrics
 
-It keeps an audit log (`audit.sqlite` in the data folder: sign-ins and sign-ups, approvals and blocks, searches and cancels, share links, runs renamed (not their names) and deleted, exports of a run's lines made (CSV or GeoJSON: the format, not the content), the demo flag, favourite lines and their folders (not the folders' names), rigs saved, changed and deleted (not their names or values), problem reports (not their text), changes of an account's country, administrators' actions and refusals by a limit (a share link's with its run, not the link), with the user id and no IP address) for 90 days; there is no viewer in the app: `sqlite3 audit.sqlite "SELECT * FROM audit ORDER BY id DESC LIMIT 50"`.
+`web --public` also serves the site's statistics for its monitoring in the Prometheus format on its own port, `--metrics-port`: 8766 by default with `--public`, on every address of its container; `0`: none. The local app serves them only when given, on 127.0.0.1.
 
-Time limits and limits on the options can be set in environment variables (see *Limits of the web app* below); by default there are none, and the messages and progress of searches that ended more than 90 days ago are deleted (the searches stay in the queue).
+compose.yaml publishes it on the host's loopback (`127.0.0.1:8766`), never through nginx. What the metrics hold is under [What the site stores](#what-the-site-stores); the monitoring is in [docs/monitoring.md](monitoring.md).
 
-The worker stores the area of every search in km², its outline (simplified to about 50 m) and the country it lies in: the account menu and the home page show your km² of today, of the last 30 days and in total (finished searches), and the public site's sign-in page the total of everyone.
+## The 3D view's terrain ring
 
-`web --public` also serves the site's statistics for its monitoring (aggregates only: the queue, the worker, finished jobs, accounts by status and country, km² by country, the worker's requests to outside services per host and outcome, the site's requests per route, open event streams, what the housekeeping removed, the area searched at least once and the searches per cell of 0.25°; no user ids, addresses or titles) in the Prometheus format on its own port, `--metrics-port` (8766 by default with `--public`, on every address of its container; `0`: none; the local app serves them only when given, on 127.0.0.1); compose.yaml publishes it on the host's loopback (`127.0.0.1:8766`), never through nginx ([docs/monitoring.md](monitoring.md)).
+The view can also show the terrain around its patch, a coarse ring of a few kilometres that the browser loads itself from a tile server of Terrarium-encoded elevation (Mapterhorn by default). It is off: Mapterhorn's maintainer has not been asked yet whether a public site may use its tiles, and it is switched on only once they agree.
 
-The view can also show the terrain around its patch, a coarse ring of a few kilometres that the browser loads itself from a tile server of Terrarium-encoded elevation (Mapterhorn by default). It is off: Mapterhorn's maintainer has not been asked yet whether a public site may use its tiles, and it is switched on only once they agree. While it is on, the page's Content-Security-Policy lets the browser fetch the ring's tiles and their imagery (the tile server, Esri and the orthophoto services of the catalogue), the privacy page says that the browser asks Mapterhorn, and the about page credits it.
+While it is on, the page's Content-Security-Policy lets the browser fetch the ring's tiles and their imagery (the tile server, Esri and the orthophoto services of the catalogue), the privacy page says that the browser asks Mapterhorn, and the about page credits it.
 
 | Variable | Default | Setting |
 | --- | --- | --- |
