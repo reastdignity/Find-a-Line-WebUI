@@ -5,8 +5,9 @@
 // and leaving the field closes it (the pickers then commit their text: `onCommit`). A row shows the match's first part
 // and `detail` under it. On the page's phone layout (`phone`: NewSearch's not wide) the list opens above the field,
 // over the map, where the on-screen keyboard does not reach (the user's P9 c, map-start's mock-up v2), placed from the
-// field's row and capped by the page's top bar, again on the form's scroll and the visual viewport's changes; on a
-// desktop it lies under the field. The field is one line (an <input>, cut with "…" while not focused: P3 a).
+// field's row (where `position: fixed` lands is measured: iOS Safari with its keyboard up) and capped by the page's top
+// bar, again on any scroll and the visual viewport's changes; on a desktop it lies under the field. The field is one
+// line (an <input>, cut with "…" while not focused: P3 a).
 // An own component rather than leaflet-control-geocoder: that one would need an adapter to /api/place all the same,
 // brings its own light styles and sits on the map, not in the panel (docs/roadmap.md, the place-name box).
 
@@ -53,11 +54,16 @@ export const areaDetail = (p: Place) => [(p.addresstype || "").replace(/_/g, " "
 export const firstPart = (name: string) => name.split(",")[0].trim();
 const rest = (name: string) => name.split(",").slice(1).join(",").trim();
 
-/** The page's top bar's bottom, the highest a list opened upwards may reach (the visual viewport's top, too). */
+/** The highest a list opened upwards may reach, in the frame of getBoundingClientRect: the page's top bar's bottom, or
+ *  the visual viewport's top when that lies lower (a phone's keyboard pans the visual viewport down the page). The
+ *  visible top is the document's own rect plus `pageTop` (the visual viewport's offset in the document), which holds
+ *  whether client rects follow the layout viewport or the visual one: iOS Safari with its keyboard up (map-start's
+ *  phone check) did not match `offsetTop` taken as a client coordinate. */
 function topLimit(): number {
   const bar = document.querySelector(".c-subtop, .c-top");  // a focused page's own top bar, else the app's
   const top = bar ? bar.getBoundingClientRect().bottom : 0;
-  return Math.max(top, window.visualViewport?.offsetTop ?? 0);
+  const view = window.visualViewport;
+  return view ? Math.max(top, document.documentElement.getBoundingClientRect().top + view.pageTop) : top;
 }
 
 const GAP = 4;  // px between the field and a list opened above it (R7's grid)
@@ -125,32 +131,41 @@ export function NameBox(props: NameBoxProps) {
 
   const up = open && !!phone;
   // P9 c: on a phone the list stands above the field's row, over the map, as high as the top bar lets it (fixed: the
-  // form scrolls under it, so it is placed again on the form's scroll and the visual viewport's resize and scroll)
+  // form scrolls under it, so it is placed again on any scroll (the form's, the window's), on the visual viewport's
+  // resize and scroll and on the window's resize). Where `position: fixed` puts an offset is measured, not assumed:
+  // the list is placed as if fixed counted from the client rects' frame, read back, and moved by the difference. With
+  // iOS Safari's keyboard up the two frames differ (map-start's phone check: the list stood about the keyboard's pan
+  // above its field). It stays anchored by its bottom, so rows that grow with no event (a late font) grow upwards.
   useLayoutEffect(() => {
     const ul = list.current, box = row.current;
     if (!up || !ul || !box) return;
     const place = () => {
       const r = box.getBoundingClientRect();
-      const page = document.documentElement.clientHeight;  // the layout viewport, which `position: fixed` is in
-      Object.assign(ul.style, {left: `${r.left}px`, width: `${r.width}px`, bottom: `${page - r.top + GAP}px`,
-                               maxHeight: `${Math.max(UP_MIN, r.top - GAP - topLimit())}px`});
+      const want = r.top - GAP;  // the list's bottom, in the frame of `r`
+      let bottom = document.documentElement.clientHeight - want, left = r.left;
+      Object.assign(ul.style, {left: `${left}px`, width: `${r.width}px`, bottom: `${bottom}px`,
+                               maxHeight: `${Math.max(UP_MIN, want - topLimit())}px`});
+      const l = ul.getBoundingClientRect();  // where those offsets landed, in the frame of `r`
+      bottom += l.bottom - want;
+      left += r.left - l.left;
+      Object.assign(ul.style, {left: `${left}px`, bottom: `${bottom}px`});
     };
     place();
-    const form = box.closest(".c-form, .s-c-form");
+    const scrolled = (e: Event) => { if (e.target !== ul) place(); };  // not the list's own rows scrolling
     const view = window.visualViewport;
-    form?.addEventListener("scroll", place, {passive: true});
+    document.addEventListener("scroll", scrolled, {capture: true, passive: true});  // every scroller, the window too
     view?.addEventListener("resize", place);
     view?.addEventListener("scroll", place);
     window.addEventListener("resize", place);
     return () => {
-      form?.removeEventListener("scroll", place);
+      document.removeEventListener("scroll", scrolled, {capture: true});
       view?.removeEventListener("resize", place);
       view?.removeEventListener("scroll", place);
       window.removeEventListener("resize", place);
       // the same list in the desktop's layout (a window grown past it) lies under its field again
       Object.assign(ul.style, {left: "", width: "", bottom: "", maxHeight: ""});
     };
-  }, [up, found]);
+  }, [up, found, busy]);  // busy: "Looking up…" under the row may still stand at the list's first draw and go a render later
 
   return <div class={[icon ? "s-placebox" : "s-namebox", props.class].filter(Boolean).join(" ")}>
     <div class="s-name-row" ref={row}>

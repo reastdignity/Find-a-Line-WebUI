@@ -7,8 +7,9 @@ moves the map once, when its estimate answers, and never on a later estimate, af
 after a refusal; a box in "Limit to" fits at once by Enter and by Tab, "Use the map view" moves nothing; Edit & run
 again of a named area fits on its first estimate, of a box when the form opens; the keys and the ARIA; the bar's lines
 T5, T12, T14 and their touch twins; on the iPhone 13 (WebKit) and the Pixel 7 (Chromium) every list (both pickers and
-"Go to a place") opens above its field, and the rows in sight above an on-screen keyboard of the mock-up's height are
-counted.
+"Go to a place") opens 4 px above its field, and the rows in sight above an on-screen keyboard of the mock-up's height
+are counted; the list keeps that place after a scroll and when fixed's frame is shifted (the user's iPhone with its
+keyboard up), and its cap reads the visible top from `visualViewport.pageTop`.
 
 Every wait is an event with a deadline; the checks that nothing happens (no estimate, no move) wait past the estimate's
 pause or for the estimate's answer. The map's moves are counted by Leaflet's `movestart` (a fit fires it at once).
@@ -517,15 +518,59 @@ def test_phone_list_keeps_its_least_height(site):
         context = {k: v for k, v in p.devices["Pixel 7"].items() if k != "default_browser_type"}
         page = _open(site, browser, mode="osm", context=context)
         page.fill(OSM, "Jura")
+        # the visible top 40 px over the field: NameBox reads it as the document's rect plus `pageTop`
         page.evaluate("""(sel) => { const top = document.querySelector(sel).closest('.s-name-row').getBoundingClientRect().top;
-          Object.defineProperty(window.visualViewport, 'offsetTop', {get: () => top - 40, configurable: true}); }""", OSM)
+          Object.defineProperty(window.visualViewport, 'pageTop',
+            {get: () => top - 40 - document.documentElement.getBoundingClientRect().top, configurable: true}); }""", OSM)
         page.keyboard.press("Enter")
         page.wait_for_selector(".s-placebox-list.s-up", timeout=WAIT)
-        height = page.evaluate("() => document.querySelector('.s-placebox-list').getBoundingClientRect().height")
+        found = page.evaluate("""() => { const l = document.querySelector('.s-placebox-list');
+          return {height: l.getBoundingClientRect().height, cap: parseFloat(l.style.maxHeight)}; }""")
         page.context.close()
     finally:
         browser.close()
-    assert height >= 96, height
+    assert found["height"] >= 96 and found["cap"] == 96, found  # the cap at its floor: the stub was read
+
+
+PLACED = """(sel) => { const l = document.querySelector('.s-placebox-list').getBoundingClientRect();
+  const r = document.querySelector(sel).closest('.s-name-row').getBoundingClientRect();
+  return {gap: r.top - l.bottom, left: l.left - r.left, width: l.width - r.width}; }"""
+
+
+def test_phone_list_placed_where_fixed_lands(site):
+    """The list opened above its field stands GAP (4 px) over the field's row by the rects: again after the form
+    scrolls under it (the document's scroll listener), and when the offsets of `position: fixed` are not counted from
+    the viewport, as with iOS Safari's keyboard up (map-start's phone check: the list stood about the keyboard's pan too
+    high). A transform on the field's box makes it the list's containing block in Chromium, so a placement from
+    `clientHeight` lands elsewhere; a measured one does not."""
+    p = site[0]
+    browser = p.chromium.launch()
+    found = {}
+    try:
+        context = {k: v for k, v in p.devices["Pixel 7"].items() if k != "default_browser_type"}
+        page = _open(site, browser, mode="osm", context=context)
+        page.fill(OSM, "Jura")
+        page.keyboard.press("Enter")
+        page.wait_for_selector(".s-placebox-list.s-up", timeout=WAIT)
+        found["opened"] = page.evaluate(PLACED, OSM)
+        found["scrolled"] = page.evaluate("""() => { const f = document.querySelector('.c-form');
+          f.style.paddingBottom = '600px'; const before = f.scrollTop; f.scrollTop += 30; return f.scrollTop - before; }""")
+        page.wait_for_function(f"(sel) => Math.abs(({PLACED})(sel).gap - 4) < 0.5", arg=OSM, timeout=WAIT)
+        found["after scroll"] = page.evaluate(PLACED, OSM)
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".s-placebox-list", state="detached", timeout=WAIT)
+        page.evaluate("(sel) => { document.querySelector(sel).closest('.s-namebox').style.transform = 'translateZ(0)'; }",
+                      OSM)
+        page.keyboard.press("Enter")
+        page.wait_for_selector(".s-placebox-list.s-up", timeout=WAIT)
+        found["shifted frame"] = page.evaluate(PLACED, OSM)
+        page.context.close()
+    finally:
+        browser.close()
+    assert found["scrolled"] == 30, found
+    for k in ("opened", "after scroll", "shifted frame"):
+        c = found[k]
+        assert abs(c["gap"] - 4) < 0.5 and abs(c["left"]) < 0.5 and abs(c["width"]) < 0.5, (k, found)
 
 
 def test_limit_to_looks_up_a_text_that_is_no_box(site, edge):
@@ -812,7 +857,7 @@ ROWS_IN_SIGHT = """([sel, kbd]) => {
   const rows = [...list.querySelectorAll('[role=option]')].map((li) => li.getBoundingClientRect());
   return {rows: rows.length, inSight: rows.filter((r) => r.top >= bar - 0.5 && r.bottom <= top + 0.5).length,
           fixed: getComputedStyle(list).position, up: list.classList.contains('s-up'),
-          above: l.bottom <= row.top + 0.5, underBar: l.top >= bar - 0.5}; }"""
+          above: l.bottom <= row.top + 0.5, gap: row.top - l.bottom, underBar: l.top >= bar - 0.5}; }"""
 
 
 @pytest.mark.parametrize("device, engine", [("iPhone 13", "webkit"), ("Pixel 7", "chromium")])
@@ -863,6 +908,7 @@ def test_phone_lists_open_above_the_field(site, device, engine, capsys):
               + ", ".join(f"{k} {v['inSight']} of {v['rows']}" for k, v in counts.items()))
     for name, c in counts.items():
         assert c["up"] and c["fixed"] == "fixed" and c["above"] and c["underBar"], (device, name, c)
+        assert abs(c["gap"] - 4) < 0.5, (device, name, c)  # GAP over the field's row, in both engines
         assert c["inSight"] == c["rows"], (device, name, c)
     assert lines["typed"]["problem"] == T["ui.search.name_typed_touch"], lines
     assert lines["listed"]["problem"] == T["ui.search.name_listed_touch"], lines
