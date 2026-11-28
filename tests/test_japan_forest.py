@@ -1081,7 +1081,7 @@ def test_mie_catalogue_entry():
     ("yamagata", (38.6013, 139.7778), (38.2554, 140.3397), (38.5212, 139.5984)),   # Niigata's part of 10PB1
     ("nagano", (35.7448, 137.8643), (36.6486, 138.1948), (35.7802, 138.2034)),     # Yamanashi's part of 08KD3
     ("hiroshima", (34.6332, 133.1886), (34.8580, 133.0170), None),                 # zone III's data all Hiroshima's
-    ("okayama", (34.7827, 133.4858), (34.3963, 132.4596), (35.3453, 133.5954)),    # 05MC1's cells over Tottori
+    ("okayama", (34.7827, 133.4858), (34.3963, 132.4596), (35.3453, 133.5954)),    # in Tottori, Okayama's data within 2 km
     ("ishikawa", (37.1185, 137.0093), (36.5613, 136.6562), (36.8050, 136.8633)),   # Toyama's part of 07HD1
     ("niigata", (37.7133, 138.8008), (37.9162, 139.0364), None),                   # zone VIII's data all Niigata's
     ("toyama", (36.7869, 136.8753), (36.6959, 137.2137), (36.8036, 136.8369))])    # Ishikawa's part of 07HD1
@@ -1091,8 +1091,9 @@ def test_stage_two_sources(sid, inside, outside, neighbour, monkeypatch, tmp_pat
     credits in the local bodies' variant with the notes' names (Inadani's with the forestry department's approval;
     h30's 林野庁、岡山県) or the Agency's own (r6), folders named by the source, the record and its state,
     has_data_near inside the data, far from it (Yamagata city, Nagano city, Shobara, Hiroshima city for okayama,
-    Kanazawa, Niigata city, Toyama city: europe without a request) and inside a neighbouring prefecture's part of the
-    files (true: the files' data are not cut at the border)."""
+    Kanazawa, Niigata city, Toyama city: europe without a request) and at a point of a neighbouring prefecture within
+    2 km of the files' data (true: has_data_near does not stop at the prefecture's border; the data may lie on either
+    side of it)."""
     def no_request(*args, **kwargs):
         raise AssertionError("a request")
     monkeypatch.setattr(src.net, "_get", no_request)
@@ -1192,8 +1193,9 @@ def _offline(lat, lon):
 
 def test_niigata_rows_and_offline():
     """niigata reads r6's 11 files of zone VIII (EPSG:6676 by their tags) and nothing of zone VII, in its own folder
-    beside ishikawa's (the same record, the same stamp and credit object); has_data_near is true on Teradomari's
-    breakwater (the only data off Niigata's outline) and false in Niigata city; offline its boxes hold the data's
+    beside ishikawa's (the same record, the same stamp and credit object); has_data_near is true 1.8 km west of
+    Teradomari's breakwater, where the 2 km square holds 5 data cells, all off Natural Earth's coast (the breakwater's:
+    without them it would be false, as 440 m farther west), and false in Niigata city; offline its boxes hold the data's
     places (Yamakoshi, Nagaoka's hills, Izumozaki) and not Niigata city or Joetsu."""
     rows = jf.rf_rows(("r6",), 8)
     assert sorted(r.code for r in rows) == ["08DE4", "08EE1", "08EE2", "08EE3", "08EE4", "08EF1", "08EF3", "08FE1",
@@ -1203,7 +1205,8 @@ def test_niigata_rows_and_offline():
     assert layer is jf.NG_DTM and layer.index.zone == 8 and layer.index.records == ("r6",)
     assert layer.folder == "niigata/r6-dem/2025-20261001" != jf.ISH_DTM.folder
     assert src.SOURCES["niigata"].credits[0] is src.SOURCES["ishikawa"].credits[0] is jf.R6_CREDIT is layer.credit
-    assert layer.has_data_near(37.6500, 138.7556, "") is True     # Teradomari's breakwater, off the outline
+    assert layer.has_data_near(37.6500, 138.7350, "") is True     # only the breakwater's cells within 2 km
+    assert layer.has_data_near(37.6500, 138.7300, "") is False    # 440 m farther west: none
     assert layer.has_data_near(37.9162, 139.0364, "") is False    # Niigata city
     assert src.SOURCES["niigata"].offline == jf.NG_BOXES and all(r == "jp-15" for r, _ in jf.NG_BOXES)
     for lat, lon in ((37.3911, 138.9233), (37.4460, 138.8510), (37.6200, 138.7700)):
