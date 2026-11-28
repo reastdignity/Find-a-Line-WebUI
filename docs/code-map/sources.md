@@ -597,7 +597,10 @@ each one prefecture's region with `europe` where no data are near: `mie` (Kitais
 X), `nagano` (Inadani, VIII; neighbours `yamanashi`, `shizuoka`; later the middle layer of Nagano's stack),
 `hiroshima` and `okayama` (the record h30 by zone, III and V), `ishikawa` (r6's zone VII), `niigata` (r6's zone
 VIII: Nagaoka and around it), `toyama` (r6's zone VII again: `TY_DTM` reads ishikawa's files in a folder of its own, its offline boxes
-before ishikawa's). Not built: Aichi and Oita (files unreachable), Tokushima (files off the pixels: stage 3b),
+before ishikawa's), `tokushima` (`TS_DTM`, one layer over two records, Yoshinokawa's first, zone IV, folder
+`tokushima/tokushima-yoshinokawa-dem/2025-<stamp of both>`, the one layer with a slack: `TS_SLACK` 0.055 px, above its
+ten own files' largest offset 0.054001 px, `RfBlocks(pixel_slack=)` to the reader, `rf_files` and the tiling;
+`rf_records_credit`: one 出典 naming both records). Not built: Aichi and Oita (files unreachable),
 Tottori (h30's cells over its land, 31.8 km², straddle Okayama's border; at the 17 places read that hold data, on
 Tottori's and Hyogo's borders, the pixels stop at it), Hyogo (the user); the land numbers of the module's stage-3a comments: its LAND_NUMBERS comment;
 `jp_sheet`, `jp_quad_sheet`, `jp_cell`, `jp_quad_cell` and

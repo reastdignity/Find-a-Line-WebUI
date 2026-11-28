@@ -1667,7 +1667,8 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     user, 2026-11-27, dropped the archive reader for now and asks the providers whether a tiled copy may be
     hosted (the Survey Act's Article 43: a copy receivable by the public needs the planning body's approval).
   - *The Forestry Agency's areas* (`mie`, `yamagata`, `nagano`, `hiroshima`, `okayama`, `ishikawa`; built
-    2026-11-27/28, tag `history/japan-forest`; stage 3a, 2026-11-28: `niigata`, `toyama`): the Agency's 0.5 m
+    2026-11-27/28, tag `history/japan-forest`; stage 3a, 2026-11-28: `niigata`, `toyama`; stage 3b: `tokushima`):
+    the Agency's 0.5 m
     DEMs of forest planning areas and of its disaster surveys (PDL 1.0), one source per prefecture (the user,
     2026-11-27), read in blocks of 500 m from
     tiled quarter files; each covers part of its prefecture, and the 30 m source takes over where no data lie
@@ -1686,10 +1687,19 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     user decides: h30's zone V cells over Tottori's land are 31.8 km² (Natural Earth's border, kilometres off
     there, had suggested 220), none wholly inside, and where pixels were read (three searches and 9 blocks on
     Tottori's border, 5 blocks on Hyogo's, 2026-11-28) the data stop at Okayama's border (no pixel deeper than about 0.6 m
-    inside); between those places nothing was read. Held by the user until the provider's files answer again (HTTP
-    500 since 2026-11): Aichi (Owari-nishimikawa's files can be read, Higashimikawa's not) and Oita. Open: Tokushima
-    (its own ten files have a pixel of 0.49999987 m and lie 1-2 cm off the grid: read on their own pixels, the
-    user's decision "3. a" of 2026-11-28; Yoshinokawa has 2 of 16 files); Hyogo's part of h30 (15.1 km² of cells)
+    inside); between those places nothing was read. Stage 3b (2026-11-28): `tokushima`, one layer over Tokushima's
+    own record (the Naka-Kaifugawa area, FY2018-2020, 10 of 10 files) and Yoshinokawa's two downloadable files
+    (04GE4: Iya; 04GG1: the hills from Kamiyama to Tokushima city's south-west; FY2019-2022), 1 822.5 km² of
+    Tokushima's land (43.8 %). The ten own files have a pixel of 0.49999987 m and corners 1-2 cm off the 0.5 m grid
+    (up to 2.70 cm per axis, 3.1 cm along the diagonal): read on their own pixels, heights unchanged (the user's
+    decision "3. a"), by the window reader's per-layer slack (`Windows(pixel_slack=)`, 0.055 px for this layer only,
+    the default 0.01 px everywhere else and always for the OPR path; docs/resampling.md); the table stores each
+    file's offset (`offset_px`) and refuses a file beyond its layer's slack. R106 at Iya (9 lines in 2 spots, on
+    Yoshinokawa's file, which lies on the grid); a cold search on the off-grid files at 33.8119, 134.1361 (Naka) found
+    93 lines in 3 spots (not an entry: the user decides whether the off-grid files get one). Yoshinokawa's 14 other
+    files still answer 500 (2026-11-28): the 30 m source fills their area. Held by the user until the provider's files
+    answer again (HTTP 500 since 2026-11; Oita's file 403 on 2026-11-28): Aichi (Owari-nishimikawa's files can be read,
+    Higashimikawa's not) and Oita. Open: Hyogo's part of h30 (15.1 km² of cells)
     gets no source (the user); a cached block's folder names the table's state, so a re-published file is read again
     only after `tools/forest_files.py` made the table again; flat ground wholly enclosed by empty tiles would be
     taken for no data (none found in six records); the stage-2 numbers of land across a border (okayama's boxes'
