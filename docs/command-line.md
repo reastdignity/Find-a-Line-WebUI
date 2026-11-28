@@ -119,9 +119,7 @@ A static map is shown in a separate window, with one line per group; close it to
 
 ### In the app
 
-`findaline.py view` opens a run in the app, described in [Using the app](using-the-app.md#the-result); the app's Home lists all runs. A few things the app does not say: the browser remembers the list's sort and its direction, and the page's address follows the selected line.
-
-Favourite lines and folders can be dragged onto a folder. The anchor percentile filter passes the lines of runs saved without the terrain's statistics. On a phone the page does not zoom outside the map.
+`findaline.py view` opens a run in the app, and the app's Home lists all runs: see [Using the app](using-the-app.md#the-result).
 
 ### The run's folder
 

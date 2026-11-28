@@ -79,6 +79,7 @@ The formula, the sag estimator and each step in detail: [docs/how-it-works.md](d
 | Search from a terminal: areas, all options, a run's files, exports | [docs/command-line.md](docs/command-line.md) |
 | See a worked example with pictures | [docs/examples.md](docs/examples.md) |
 | Know where the heights come from, how fresh they are, and their licences | [docs/data.md](docs/data.md) |
+| Count the lines of a whole country, for the app's highline layer | [docs/highline-layer.md](docs/highline-layer.md) |
 | Run a public site for others: accounts, limits, the server | [docs/public-site.md](docs/public-site.md), [docs/deployment.md](docs/deployment.md) |
 | Add a country's data | [docs/data-sources.md](docs/data-sources.md) |
 | Work on the code | [docs/workflow.md](docs/workflow.md), [docs/code-map/](docs/code-map/), [docs/regression-tests.md](docs/regression-tests.md) |

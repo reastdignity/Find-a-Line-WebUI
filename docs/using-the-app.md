@@ -62,7 +62,7 @@ A finished search opens in the app from its card on Home. A run made on the comm
 
 The page has the list on the left, the selected spot's details on the right and the map between them, with a line's terrain profile as a card over the bottom of the map. Drag a panel's edge or the card's edges to resize them, and fold them with the arrow on a panel's edge or the card's ▾. The browser remembers the sizes.
 
-On a phone the result is the map with a sheet that slides up in three steps. A phone held sideways is asked to turn upright.
+On a phone the result is the map with a sheet that slides up in three steps. A phone held sideways is asked to turn upright, and the page does not zoom outside the map.
 
 *Download*, in the bar at the top, makes the run's lines as CSV or GeoJSON.
 
@@ -76,13 +76,14 @@ On a phone the result is the map with a sheet that slides up in three steps. A p
 | *notices*, in the credits at the bottom | Opens the run's `ATTRIBUTION.txt` |
 | A clearance marked in the list | Less than 1 m, with the run's A-frames up, rounded down to 0.1 m. Nothing is hidden by the mark. |
 | "Sector 1, south-east" | A part of the search area, named by its direction |
-| *Stands for*, in a line's details | In a run made with the square rule: how many found lines this one stands for. See [The command line](command-line.md#results). |
+| The list's sort | The browser remembers it, and its direction |
+| *Stands for*, in a line's details | In a run made with the square rule: how many found lines this one stands for. See [The command line](command-line.md#one-line-per-pair-of-anchor-squares). |
 
 ### A line's details and its profile
 
 A spot's other lines can be shown in place of its shown line: step through them with ‹ › in the details, or click one of the thin lines of the selected spot on the map. The spots themselves stay the same.
 
-*Copy link* gives the address of the line, `map.html#line=<lat1>,<lon1>,<lat2>,<lon2>`, with the anchors as in the CSV export. A line that is not in the run is measured as with *Measure*.
+*Copy link* gives the address of the line, `map.html#line=<lat1>,<lon1>,<lat2>,<lon2>`, with the anchors as in the CSV export; the page's address follows the selection too. A line that is not in the run is measured as with *Measure*.
 
 The profile shows the terrain (NMT), the trees and buildings (NMPT) and the safety limit used by the search, with the point of smallest clearance marked. Change the rigging values in its panel to see the effect at once.
 
@@ -94,7 +95,7 @@ Filters hide lines; they never start a new search. The browser remembers them fo
 
 | Filter | Good to know |
 | --- | --- |
-| Anchor percentile | Where each anchor stands among the heights of the search area's land: the lower anchor's at least, the upper one's at most |
+| Anchor percentile | Where each anchor stands among the heights of the search area's land: the lower anchor's at least, the upper one's at most. Lines of a run saved without these statistics pass. |
 | Angle to the wall | The filter takes the larger of the two anchors' angles |
 | Any filter, with *Compare* | Applies to the lines of the other runs too, each run's percentiles against its own area |
 
@@ -104,7 +105,7 @@ What the values mean is in [The command line](command-line.md#results), which de
 
 Every Basic search marks whether you can walk to each anchor. In *Advanced* it is the ticked field *Mark anchors you can walk to*, under *More settings*, *Anchors*.
 
-The mark is read from the terrain alone. The map cannot see paths, fences, private land or trees, nor tell rock from grass: *easy access* means the ground allows a walk. No line is filtered out by it. The exact rules are under [`--access`](command-line.md#results).
+The mark is read from the terrain alone. The map cannot see paths, fences, private land or trees, nor tell rock from grass: *easy access* means the ground allows a walk. No line is filtered out by it. The exact rules are in [The command line](command-line.md#access-to-the-anchors).
 
 ### Measure and Compare
 
@@ -124,6 +125,7 @@ The app keeps your favourite lines, not the browser. A spot with a favourite sho
 | Topic | Rule |
 | --- | --- |
 | Limits | At most 10000 favourites per user, and 1000 folders, at most 8 deep |
+| Moving | Favourite lines and folders can be dragged onto a folder |
 | Deleting a folder | Deletes the folders and favourite lines in it |
 | When a favourite goes | When you remove it, or when its run is deleted |
 | Example runs (public site) | A favourite of an example run is listed only while the run is an example |
