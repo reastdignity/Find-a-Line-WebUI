@@ -126,19 +126,15 @@ What each catalogue module holds: docs/code-map/sources.md. The general rules of
   per island group, each its own mirror dataset: Porto Santo's is EPSG:3061 with the sea written as 0, the Desertas'
   file says EPSG:3061 but is PTRA08 (EPSG:5016); the island sources come before `madeira` in pt-30, chosen by their
   boxes; their floor of -1 m is set at the cut (`floor=` in `DATASETS`), not by a layer.
-- **Batch 6, Japan and Hong Kong** (2026-11-15/16): Tokyo's bucket answers 403 for a key it does not have, so the
-  static table (`tokyo_sheets.npz`, `tools/tokyo_sheets.py`) decides what exists and a listed 403 is asked once and
-  is an error; the wards' sheets name no EPSG code and are point-registered; 85 sheets lie in both folders (2024
-  first, 2023 fills). Shizuoka: LP grids only (the ALB grids hold the seabed), surveys composed newest first; one
-  owner index tile per sheet (the 0.25° tile of its centre) decides its sets, key, prune and 404; ETags change in
-  place (they are in the sheet's key); the CSV variant "n,x,y,z,flag" keeps every row. `MetricCellTiling(cell=(w,
-  h))` serves Japan's and Hong Kong's sheets; its right and top edges are exclusive. Hong Kong: Nominatim "cn" with
-  CN-HK (zoom 8), the map area `hk`; map 17's file names are a kilometre off their boxes (kept as published);
-  heights above HKPD, lowered 1.30 m on the grid (`height_offset`: the user's decision; no floor, Kowloon has land
-  to -6 m); Tokyo's island sheets take a -1 m floor (`TokyoSheets.floor_of`), the mainland never (land to -4.42 m);
-  the credit names the Government and the CSDI Portal as source, the terms linked;
-  no hosted copy without CEDD's yes; no orthophoto (LandsD's API requires its logo on the map). A URL captured from
-  a Windows program's output keeps a trailing CR: re-ask a "missing listed file" with a clean URL before concluding.
+- **Batch 6, Japan and Hong Kong** (2026-11-15/16): Japan's sources (Tokyo, Shizuoka, the later prefectures, the
+  Forestry Agency) have a rule of their own, `providers-japan.md`: it loads with `japan.py` and `japan_forest.py`.
+  `MetricCellTiling(cell=(w, h))` serves Japan's and Hong Kong's sheets; its right and top edges are exclusive.
+  Hong Kong: Nominatim "cn" with CN-HK (zoom 8), the map area `hk`; map 17's file names are a kilometre off their
+  boxes (kept as published); heights above HKPD, lowered 1.30 m on the grid (`height_offset`: the user's decision;
+  no floor, Kowloon has land to -6 m); the credit names the Government and the CSDI Portal as source, the terms
+  linked; no hosted copy without CEDD's yes; no orthophoto (LandsD's API requires its logo on the map). A URL
+  captured from a Windows program's output keeps a trailing CR: re-ask a "missing listed file" with a clean URL
+  before concluding.
 - **Batch 6, Ontario** (2026-11-16): package ZIPs read by Range (420 terrain, 451 surface packages; a directory of
   65 kB in one tail read); the footprints miss tiles by up to 968 m (`MARGIN_DEG` 0.02); three member formats
   (GeoTIFF Area, GeoTIFF PixelIsPoint with the tie point at the first pixel's centre, ERDAS .img read as EPSG:26917):
