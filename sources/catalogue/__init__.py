@@ -37,11 +37,14 @@ from . import belgium
 # holds Monterrey, Mexico's keep clear of US land; Cyprus and Estonia anywhere before the global ones; Portugal
 # (Madeira) before Spain: Spain's offline box holds Madeira; Brazil (Rio de Janeiro) anywhere before the global ones;
 # Japan (Kanagawa, Yamanashi, Tokyo, Shizuoka, Miyagi; Kanagawa and Yamanashi first within it: their offline boxes
-# overlap the others' over their own land) anywhere before the global ones; Japan's Forestry Agency sources (Mie, Yamagata, Nagano, Hiroshima, Okayama, Ishikawa)
-# right after it (their own family, importing the sheet scheme of japan); Hong Kong anywhere before the global ones;
+# overlap the others' over their own land) anywhere before the global ones; Japan's Forestry Agency sources
+# (Mie, Yamagata, Nagano, Hiroshima, Okayama, Ishikawa: their own family, importing the sheet scheme of japan) right
+# before it: their offline boxes are cut to their data, Shizuoka's and Yamanashi's rough ones reach over Nagano's land
+# (measured 2026-11-28 on a 0.005 degree lattice: Nagano's land going to shizuoka offline 478 points this way round 195,
+# Shizuoka's going to nagano 0 against 35; no other pair moves); Hong Kong anywhere before the global ones;
 # Belgium (Wallonia) after Luxembourg: Luxembourg's offline box holds Arlon and Martelange, which stay Luxembourg's
 # offline (Wallonia's own offline boxes keep off France, Flanders, the Netherlands and Germany)
-FAMILIES = (czechia, poland, france, switzerland, slovakia, malta, portugal, spain, mexico, usa, arctic, canada, slovenia, austria, uk, netherlands, germany, italy, luxembourg, denmark, finland, norway, new_zealand, australia, iceland, uruguay, faroe, cyprus, estonia, brazil, japan, japan_forest, hong_kong, belgium, world)
+FAMILIES = (czechia, poland, france, switzerland, slovakia, malta, portugal, spain, mexico, usa, arctic, canada, slovenia, austria, uk, netherlands, germany, italy, luxembourg, denmark, finland, norway, new_zealand, australia, iceland, uruguay, faroe, cyprus, estonia, brazil, japan_forest, japan, hong_kong, belgium, world)
 SOURCES: Dict[str, Source] = {s.id: s for family in FAMILIES for s in family.SOURCES}
 
 # Each area of the coverage map (Source.map_areas: ISO 3166-1 alpha-2 or 3166-2, lower case) by its name for

@@ -1155,3 +1155,22 @@ def test_mie_offline_boxes():
         assert offline(lat, lon) == "jp-24", (lat, lon)
     for lat, lon in ((34.9650, 136.6400), (34.7339, 136.5103), (34.4870, 136.7090)):
         assert offline(lat, lon) is None, (lat, lon)
+
+
+def test_the_agencys_family_before_japans_offline():
+    """The Agency's sources come before japan's in SOURCES, so offline their boxes, cut to their data, win over
+    Shizuoka's rough ones on Nagano's land (the first box holding a point wins): a place of Nagano inside both goes
+    to nagano; one of Nagano that only Yamanashi's box holds stays Yamanashi's, in either order (Inadani has no data
+    there). With japan first 478 lattice points of Nagano's land went to shizuoka, this way round 195, and 35 of
+    Shizuoka's go to nagano (0.005 degrees, at least 300 m inside the prefecture, 2026-11-28)."""
+    from sources import choose
+    order = list(src.SOURCES)
+    assert max(order.index(s.id) for s in jf.SOURCES) < min(order.index(s) for s in ("kanagawa", "yamanashi"))
+
+    def offline(lat, lon):
+        return next((region for region, (s, n, w, e) in choose.OFFLINE_BOXES if s <= lat <= n and w <= lon <= e),
+                    None)
+    assert offline(35.2075, 137.8225) == "jp-20"   # Nagano's Tenryu, also inside a box of Shizuoka's
+    assert any(region == "jp-22" and s <= 35.2075 <= n and w <= 137.8225 <= e
+               for region, (s, n, w, e) in choose.OFFLINE_BOXES)
+    assert offline(35.7525, 138.1825) == "jp-19"   # Nagano's land in Yamanashi's box only
