@@ -398,9 +398,10 @@ INA_BORDER_BOXES = (
 # one-row Deflate in zone III; 05MB4 uncompressed in zone V), read whole for their masks (22.9 MB, 2026-11-28).
 # Zone V's mask cells (256 m) reach into Tottori (32 km²), Hyogo (15) and Hiroshima (15) by OpenStreetMap's outlines
 # (Nominatim's; Natural Earth's admin-1, off by kilometres along these borders, gave 224, 57 and 13), but the pixels
-# stop at Okayama's border: of 1.4 million valid pixels sampled in the blocks of three searches along the Tottori
-# border (2026-11-28) 23 lay inside Tottori, none deeper than its outline's edge, so no source was built for Tottori
-# (the user's decision "2. a" assumed 230 km²; stage 3a's report) and Hyogo has none (the user). Online (Nominatim) a
+# stop at Okayama's border: no mask cell lies wholly inside Tottori or Hyogo (every one straddles the border), and of
+# 1.4 million valid pixels sampled in the blocks of three searches along the Tottori border (2026-11-28) 23 lay inside
+# Tottori, none deeper than its outline's edge; so no source was built for Tottori (the user's decision "2. a" assumed
+# 230 km²) and Hyogo has none (the user). Online (Nominatim) a
 # centre in Tottori or Hyogo is not okayama's and runs on europe, offline (the boxes) a centre in their and
 # Hiroshima's land inside okayama's boxes runs on okayama. Kojima's water (05PD1, the lake west
 # of the bay's dike) is in the data, flat at -0.2 to 0.0 m: a search centred on it (radius 400 m, 2026-11-28) found no

@@ -1680,9 +1680,9 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     Mt. Kakuda and Mt. Yahiko (10 in 1; the second place tried); `toyama` (r6's zone VII files again in a layer and folder of
     its own, 424 km² in Toyama), no entry (three places, no line: rounded forested hills); offline the new
     boxes, cut by OpenStreetMap's outlines, stand before ishikawa's. Not built: Tottori, whose share of h30's
-    zone V turned out to be mask cells over the border only (the pixels stop at Okayama's border; Natural
-    Earth's outline, kilometres off there, had suggested 220 km²: by OpenStreetMap's 32 km² of cells, none of
-    pixels); the user decides. Held by the user until the provider's files answer again (HTTP 500 since
+    zone V turned out to be mask cells straddling the border (by OpenStreetMap's outline 32 km² of cells, none
+    wholly inside, and in three places sampled the pixels stop at Okayama's border; Natural Earth's outline,
+    kilometres off there, had suggested 220 km²); the user decides. Held by the user until the provider's files answer again (HTTP 500 since
     2026-11): Aichi (Owari-nishimikawa's files can be read, Higashimikawa's not) and Oita. Open: Tokushima (its
     own ten files have a pixel of 0.49999987 m and lie 1-2 cm off the grid: read on their own pixels, the
     user's decision "3. a" of 2026-11-28; Yoshinokawa has 2 of 16 files); Hyogo's part of h30 gets no source
