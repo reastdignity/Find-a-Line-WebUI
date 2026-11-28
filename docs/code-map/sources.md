@@ -168,7 +168,8 @@ and the block still be copied from the file's own pixels, `_coincide(src, transf
 `_read_block` (`_read_file`, `_read_ranged`) and `read_group` to `_values_on`, `_ranged_values`, `_group_values`,
 `_read_window` and `_coincide`, and taken by the probe's window (`probe._window`: the reader's `pixel_slack`); a slack
 other than the default is passed as a keyword only (`_slack`), so every other layer's calls are those of before. The OPR
-path (`opr_method`, `_opr_read`) always takes the default (`Windows(opr=)` refuses another). A non-OPR block's key is
+path (`opr_method`, `_opr_read`) always takes the default (`Windows(opr=)` refuses another); `Windows` refuses a slack
+below `PIXEL_SLACK` or at 0.5 px and above (NaN too). A non-OPR block's key is
 its files' names only: a slack changed later for a layer with cached blocks reads none of them again. One user:
 `tokushima` (`japan_forest.py`, the user's decision "3. a" of 2026-11-28; docs/resampling.md).
 

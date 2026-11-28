@@ -618,28 +618,37 @@ TY_BOXES = tuple(("jp-16", box) for box in (
 # villages around it, Kaiyo, Kaminaka and Aioi, Minami, Mugi, parts of Naka and Anan), Yoshinokawa in FY2019-2022
 # (令和元年度～令和4年度; FY2019 Nishi-Iya, Higashi-Iya and Kamiyama). Where the data lie, by Nominatim's municipality at
 # a data cell of each 0.05 degree square with data (2026-11-28): Naka-Kaifugawa's in Naka (about 610 km²), Kaiyo,
-# Minami, Anan and Mugi, a few km² in Katsuura, Kamiyama, Kamikatsu, Mima and across Kochi's border (Umaji, Kitagawa,
-# Kami); Yoshinokawa's 04GE4 in Miyoshi (Iya, about 230 km²) and Otoyo (Kochi), its 04GG1 in Tokushima city's
-# south-west (about 110 km²), Kamiyama, Sanagochi, Komatsushima, Katsuura, Ishii and Kamikatsu. Built from the 12 files
+# Minami, Anan and Mugi, a few km² in Katsuura, Kamiyama, Kamikatsu and Mima; Yoshinokawa's 04GE4 in Miyoshi (Iya,
+# about 230 km²), its 04GG1 in Tokushima city's south-west (about 110 km²), Kamiyama, Sanagochi, Komatsushima,
+# Katsuura, Ishii and Kamikatsu. Kochi: the data cells (256 m) meeting Kochi's land straddle the prefecture line, the
+# pixels stop at it: 12 blocks of 500 m read along the whole border (9 of the own record's files from 04HF1's west to
+# 04HF4's coast, 3 of 04GE4's), OpenStreetMap's outlines of both prefectures (Nominatim's polygons): in 11 blocks with
+# data the valid pixels inside Kochi lie at most 3.3 m beyond Tokushima's outline (0.1 m in 10 of them), 0.0-0.3 % of
+# each block's part in Kochi; the twelfth (Takegashima's coast) has none there (2026-11-28). Built from the 12 files
 # that can be downloaded
 # (the user's decision "1a" of 2026-11-27): Tokushima's own ten and Yoshinokawa's 04GE4 (Iya) and 04GG1; Yoshinokawa's
 # 14 others answered 500 at CKAN's download and 404 at the bucket (2026-11-27 and 28: tools/forest_files.py reports
 # them missing) and the 30 m source fills their area. All twelve in zone IV (EPSG:6672 by their tags), 9.67 GB, 28 633
-# data cells: 1 845.8 km², 1 822.5 of them on Tokushima's land (43.8 % of it; LAND_NUMBERS), 13.9 on Kochi's along the
-# border and 9.5 off Natural Earth's coast. One layer over both records (a
+# data cells: 1 845.8 km², 1 822.5 of them on Tokushima's land (43.8 % of it; LAND_NUMBERS), 13.9 km² of cells over
+# Kochi's land (cells straddling the line: their pixels stop at it, above) and 9.5 off Natural Earth's coast. One
+# layer over both records (a
 # source has one nmt): the records in the order of their newest survey (Yoshinokawa FY2022 first; they touch with under
 # 0.01 % in common, and no quarter is in the table twice: Yoshinokawa's 04GG3 is among its missing files), the folder
 # naming both and stamped with the newest date of them all (rf_stamp of both records).
 # Tokushima's own ten files have a pixel of 0.49999987 m (0.499999871586 x 0.499999875208 by their tags) and corners
-# 0.65-2.2 cm west and 0.86-1.6 cm north of whole metres, so their pixels lie up to 0.0540 px (2.70 cm) off the blocks'
-# per axis (04GG4's and 04HG2's east edge; rf_offset, the table's offset_px; 3.1 cm along the diagonal at 04HG2's far
-# corner): the reader's default test (0.01 px) would resample every block of them bilinearly. The user's decision "3. a"
-# of 2026-11-28: they are read on their own pixels, no height changed, positions off by what the files are off the grid.
+# 0.65-2.2 cm west and 0.86-1.6 cm north of whole metres, off the blocks' pixels: the reader's default test (0.01 px)
+# would resample every block of them bilinearly. The user's decision "3. a" of 2026-11-28, in the option's words: "On
+# their own pixels: no height changes, positions off by at most 2.7 cm." Measured (rf_offset, the table's offset_px;
+# tests/test_japan_forest.py pins them): at the worst 2.70 cm per axis (0.054001 px, 04GG4's and 04HG2's east edge); as a
+# distance 3.14 cm at 04HG2's far corner, where the file holds no data; over the table's data cells at most 2.43 cm per
+# axis and under 2.73 cm as a distance (an upper bound: a data cell's 512 px measured at their corners). Whether the
+# distances above 2.7 cm are accepted is the user's to say (asked 2026-11-28).
 # TS_SLACK is the smallest round value above the ten files' largest offset (0.054001 px: the block east of 04GG4 reads
 # its 40 001st column exactly that far off, and windows._coincide's test is strict): 0.055 px, 2.75 cm of ground. It is
-# the tolerance, not the offset: the files are at most 2.70 cm off per axis (tests/test_japan_forest.py pins the table's
-# offsets below 0.0541 px), and rf_rows refuses a file of this layer that is not below 0.055 px. Yoshinokawa's two files
-# lie on the blocks' pixels (offset 0 px), so the slack changes nothing for them.
+# the tolerance, not the offset (tests/test_japan_forest.py pins the table's offsets below 0.0541 px), and rf_rows
+# refuses a file of this layer that is not below 0.055 px. Yoshinokawa's two files lie on the blocks' pixels (offset
+# 0 px), so the slack changes nothing for them. tools/check_source.py's alignment check compares the cached blocks,
+# which lie on the grid by construction, so it cannot see the files' offset: the table and the tests hold it.
 TS_RECORD = "https://www.geospatial.jp/ckan/dataset/tokushima_aerial_laser"
 YS_RECORD = "https://www.geospatial.jp/ckan/dataset/yoshinokawa_116"
 TS_ZONE, TS_CRS = 4, "EPSG:6672"
@@ -665,8 +674,9 @@ TS_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Tokushima (terrain)",
 # Offline boxes: as Yamagata's (cells of 0.05 x 0.01 degree meeting a data cell), cut by OpenStreetMap's outlines
 # (LAND_NUMBERS): a cell kept where Tokushima's land is at least each neighbour's (Kochi, Kagawa, Ehime, Hyogo,
 # Wakayama), a cell without land where the nearest land is Tokushima's. They hold 2 240 km² of Tokushima's land, 1 791.8
-# of its 1 822.5 km² with data (30.7 in no box; where, not mapped) and 23.9 km² of Kochi's (no source there: offline a
-# centre there runs on tokushima)
+# of its 1 822.5 km² with data (30.7 in no box; where, not mapped) and 23.9 km² of Kochi's land, where the files hold
+# no data beyond a few metres from the line (the Kochi blocks above; no source there: offline a centre there runs on
+# tokushima, which finds data within 2 km only near the line)
 TS_BOXES = tuple(("jp-36", box) for box in (
     (33.50, 33.55, 134.31, 134.33), (33.55, 33.60, 134.19, 134.38), (33.60, 33.65, 134.16, 134.40),
     (33.65, 33.70, 134.17, 134.52), (33.70, 33.75, 134.06, 134.58), (33.75, 33.80, 134.06, 134.68),
@@ -812,8 +822,7 @@ SOURCES: List[Source] = [
              "Minami, Mugi and Anan's hills; surveyed in FY2018-2020) and, of the Yoshinokawa area, the two files that "
              "can be downloaded (Iya in Miyoshi, and the hills of Kamiyama, Sanagochi and Tokushima city's south-west; "
              "FY2019-2022); the rest of Tokushima, the plains, the towns and the sea have no data and are filled from "
-             "the fallback model. The ten Naka-Kaifugawa files lie slightly off the working grid (up to "
-             "2.7 cm on each axis, 3.1 cm diagonally): they are read on their own pixels, heights unchanged, so "
-             "positions there may be off by that much.",
+             "the fallback model. The ten Naka-Kaifugawa files lie slightly off the working grid: they are read on "
+             "their own pixels, heights unchanged, so positions there may be off by up to about 3 cm.",
         coverage=Coverage(provider="Forestry Agency", added="2026-11-28", partial=True, survey="2018–2022")),
 ]

@@ -564,18 +564,10 @@ def record_rows(record: str, package: dict, get: RangeGet, report=print) -> List
     return rows
 
 
-def rf_offset_of(row: Dict) -> float:
-    """A row's offset from the blocks' pixels in pixels (japan_forest.rf_offset of its transform and size)."""
-    from sources.catalogue.japan_forest import rf_offset
-    return rf_offset(*row["transform"], row["width"], row["height"])
-
-
 def describe(row: Dict) -> str:
-    """A row as one line of the tool's report."""
+    """A row as one line of the tool's report (a row file_row made: its offset_px set)."""
     cell = "cells" if row.get("whole") else "tiles"
-    offset = row.get("offset_px")
-    if offset is None:
-        offset = rf_offset_of(row)
+    offset = row["offset_px"]
     return (f"{row['record']} {row['code']}: EPSG:{row['epsg']} {row['width']} x {row['height']} px, {row['size']} "
             f"bytes, {'on' if row['on_pixels'] else 'OFF'} the blocks' pixels (up to {offset:.4f} px, "
             f"{offset * abs(row['transform'][0]) * 100:.2f} cm off), "

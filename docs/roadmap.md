@@ -1690,13 +1690,17 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     inside); between those places nothing was read. Stage 3b (2026-11-28): `tokushima`, one layer over Tokushima's
     own record (the Naka-Kaifugawa area, FY2018-2020, 10 of 10 files) and Yoshinokawa's two downloadable files
     (04GE4: Iya; 04GG1: the hills from Kamiyama to Tokushima city's south-west; FY2019-2022), 1 822.5 km² of
-    Tokushima's land (43.8 %). The ten own files have a pixel of 0.49999987 m and corners 1-2 cm off the 0.5 m grid
-    (up to 2.70 cm per axis, 3.1 cm along the diagonal): read on their own pixels, heights unchanged (the user's
-    decision "3. a"), by the window reader's per-layer slack (`Windows(pixel_slack=)`, 0.055 px for this layer only,
-    the default 0.01 px everywhere else and always for the OPR path; docs/resampling.md); the table stores each
-    file's offset (`offset_px`) and refuses a file beyond its layer's slack. R106 at Iya (9 lines in 2 spots, on
-    Yoshinokawa's file, which lies on the grid); a cold search on the off-grid files at 33.8119, 134.1361 (Naka) found
-    93 lines in 3 spots (not an entry: the user decides whether the off-grid files get one). Yoshinokawa's 14 other
+    Tokushima's land (43.8 %); the data cells over Kochi's land (13.9 km²) straddle the line and the pixels stop at it
+    (12 blocks read along the border: at most 3.3 m beyond it). The ten own files have a pixel of 0.49999987 m and
+    corners 1-2 cm off the 0.5 m grid: the user's decision "3. a", in the option's words "On their own pixels: no height
+    changes, positions off by at most 2.7 cm.", built by the window reader's per-layer slack (`Windows(pixel_slack=)`,
+    0.055 px for this layer only, at least the default 0.01 px and below 0.5; the default everywhere else and always
+    for the OPR path; docs/resampling.md); the table stores each file's offset (`offset_px`) and refuses a file
+    beyond its layer's slack. Measured: at the worst 2.70 cm per axis; as a distance 3.14 cm at 04HG2's far corner,
+    where the file holds no data; over the data cells at most 2.43 cm per axis and under 2.73 cm as a distance.
+    Whether the distances above 2.7 cm are accepted: asked 2026-11-28, open. R106 at Iya (9 lines in 2 spots, on
+    Yoshinokawa's file, which lies on the grid); R108 on the off-grid files (04GF3 and 04HF1, Naka; 93 lines in 3
+    spots), which proves their read only when run cold. Yoshinokawa's 14 other
     files still answer 500 (2026-11-28): the 30 m source fills their area. Held by the user until the provider's files
     answer again (HTTP 500 since 2026-11; Oita's file 403 on 2026-11-28): Aichi (Owari-nishimikawa's files can be read,
     Higashimikawa's not) and Oita. Open: Hyogo's part of h30 (15.1 km² of cells)

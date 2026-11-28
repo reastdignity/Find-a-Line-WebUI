@@ -201,10 +201,10 @@ def test_shipped_table_of_tokushima():
     """Tokushima's records in the table (tools/forest_files.py --record tokushima --record yoshinokawa, 2026-11-28):
     Tokushima's own ten files and Yoshinokawa's two with a plain address (04GE4, 04GG1; its 14 others answered 500 and
     are not in the table), all in zone IV (EPSG:6672 by their tags), tiled 512 x 512. Tokushima's ten lie off the
-    blocks' pixels by the reader's default test (on_pixels False), their stored offsets 0.0247-0.0540 px: below
-    0.0541 px, 2.705 cm, so no file is farther off than the 2.7 cm per axis the user was told (the user's decision
-    "3. a"); Yoshinokawa's two lie on the pixels within the default slack, so tokushima's layer's slack changes nothing
-    for them."""
+    blocks' pixels by the reader's default test (on_pixels False), their stored offsets (per axis) 0.0247-0.0540 px,
+    below 0.0541 px (2.705 cm): the measurement beside the user's decision "3. a" ("positions off by at most 2.7 cm"),
+    not a reading of it. Yoshinokawa's two lie on the pixels within the default slack, so tokushima's layer's slack
+    changes nothing for them."""
     rows = {r.code: r for r in jf.rf_table() if r.record in ("tokushima", "yoshinokawa")}
     assert {r.code for r in rows.values() if r.record == "tokushima"} == {
         "04GF3", "04GF4", "04GG3", "04GG4", "04HF1", "04HF2", "04HF4", "04HG1", "04HG2", "04HG3"}
@@ -220,6 +220,27 @@ def test_shipped_table_of_tokushima():
     with pytest.raises(ValueError, match=r"tokushima 04GF3 \(0.0247 px\)"):  # the default slack refuses the ten
         jf.rf_rows(("tokushima",), 4)
     assert len(jf.rf_rows(("yoshinokawa",), 4)) == 2
+
+
+def test_shift_where_tokushimas_data_lie():
+    """The shift a block's copy gives, as the texts state it (japan_forest's comment, docs/resampling.md): per file the
+    offset of the block's pixel edges against the file's (windows._coincide's measure) at the corners of every data
+    cell's pixels: over the data cells at most 2.43 cm per axis and under 2.73 cm as a distance (04GG4, 04HG2; an upper
+    bound: a cell says data lie somewhere in its 512 px); at a file's far corner, where 04HG2 holds no data cell, 3.14
+    cm as a distance."""
+    def off(origin, step, k):
+        edge = (origin + k * step) / 0.5
+        return abs(edge - round(edge))
+    axis = dist = corner = 0.0
+    for r in jf.rf_rows(("tokushima",), 4, jf.TS_SLACK):
+        for y, x in zip(*np.nonzero(r.mask)):
+            for c in (x * r.tile_w, min((x + 1) * r.tile_w, r.width) - 1):
+                for rr in (y * r.tile_h, min((y + 1) * r.tile_h, r.height) - 1):
+                    dx, dy = off(r.c, r.a, c), off(r.f, r.e, rr)
+                    axis, dist = max(axis, dx, dy), max(dist, math.hypot(dx, dy))
+        corner = max(corner, math.hypot(off(r.c, r.a, r.width), off(r.f, r.e, r.height)))
+    assert round(axis * 50, 2) == 2.43 and 2.72 < dist * 50 < 2.73
+    assert round(corner * 50, 2) == 3.14
 
 
 def _row(record, code, mask, size=1000, etag="e"):
@@ -596,6 +617,36 @@ def test_offset_from_the_blocks_pixels():
     assert jf.rf_offset(0.499999871586, -0.5, 99_999.978136, 105_000.0, 0, 0) == pytest.approx(0.043728, abs=2e-6)
     assert jf.rf_offset(0.49999987, -0.5, 20_000.0, -105_000.0, 40_001, 512) == pytest.approx(0.0104, abs=1e-4)
     assert jf.rf_offset(0.5, -0.5, 20_000.0, -105_000.012, 40_001, 30_001) == pytest.approx(0.024)
+
+
+def test_window_keeps_the_float_noise_floor():
+    """RfFile.window's tolerance is never below 1e-6 px for a file on the pixels (its offset_px is float noise, about
+    1e-9): a box whose edge lies 4e-7 px short of a pixel edge of Kitaise's shipped 06NE4 (tags with float noise)
+    starts at that pixel, as before the offset column, so the older sources' windows and has_data_near answers stay
+    those of before (the code review's R2: 38 answers moved at whole-kilometre points without the floor)."""
+    r = next(r for r in jf.rf_table() if r.record == "kitaise" and r.code == "06NE4")
+    assert r.offset_px < 1e-8
+    left = r.c + 1000 * r.a - 4e-7 * r.a        # 4e-7 px west of the edge of column 1000
+    top = r.f + 2000 * r.e - 4e-7 * r.e         # 4e-7 px north of the edge of row 2000
+    c1, r1, c2, r2 = r.window((left, top - 500, left + 500, top))
+    assert (c1, r1) == (1000, 2000) and (c2 - c1, r2 - r1) == (1000, 1000)
+
+
+def test_rf_rows_refuses_a_file_exactly_at_the_slack(tmp_path, monkeypatch):
+    """rf_rows refuses a file whose offset equals its layer's slack, as windows._coincide's strict test would resample
+    its blocks: a file 0.25 px off (exact in binary) refused at a slack of 0.25, served at 0.2501 (the code review's
+    R3)."""
+    import forest_files
+    full = np.ones((59, 79), dtype=bool)
+    row = _row("a", "06NE4", full)
+    row["transform"] = (0.5, -0.5, row["transform"][2] - 0.125, row["transform"][3])
+    path = str(tmp_path / "t.npz")
+    forest_files.save(path, [row])
+    monkeypatch.setattr(jf, "rf_table", lambda: jf.load_table(path))
+    assert jf.load_table(path)[0].offset_px == 0.25
+    with pytest.raises(ValueError, match=r"a 06NE4 \(0.2500 px\)"):
+        jf.rf_rows(("a",), 6, 0.25)
+    assert len(jf.rf_rows(("a",), 6, 0.2501)) == 1
 
 
 def test_a_box_beside_a_file_off_its_quarter_meets_none_of_it():
@@ -1356,7 +1407,7 @@ def test_tokushima_entry_rows_and_offline(monkeypatch, tmp_path):
                                   f"徳島県林業振興課・徳島県（吉野川森林計画区）DEM（林野庁加工）（{jf.YS_RECORD}）、PDL1.0（{jf.PDL[1]}）")
     assert "をもとにFind-a-Lineが作成" in credit.notice and "not made by" in credit.notice
     assert jf.TS_YEARS == {"yoshinokawa": 2022, "tokushima": 2020} and source.coverage.survey == "2018–2022"
-    assert "FY2018-2020" in source.note and "FY2019-2022" in source.note and "2.7 cm" in source.note
+    assert "FY2018-2020" in source.note and "FY2019-2022" in source.note and "up to about 3 cm" in source.note
     for lat, lon in ((33.8778, 133.8502), (33.7700, 134.1500), (34.0239, 134.4758)):  # Iya, Kito, Tokushima's hills
         assert layer.has_data_near(lat, lon, str(tmp_path)) is True, (lat, lon)
     for lat, lon in ((34.1720, 134.6090), (34.0390, 133.8070)):  # Naruto, Ikeda (Miyoshi): no data within 2 km
