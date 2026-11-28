@@ -1338,6 +1338,16 @@ def test_tokushima_entry_rows_and_offline(monkeypatch, tmp_path):
     worst = max(r.offset_px for r in jf.rf_rows(jf.TS_RECORDS, 4, jf.TS_SLACK))
     assert worst < jf.TS_SLACK < 0.06 and round(jf.TS_SLACK * 0.5 * 100, 2) == 2.75  # 2.75 cm of ground
     assert len(jf.rf_rows(jf.TS_RECORDS, 4, jf.TS_SLACK)) == 12
+    # the seams on the shipped rows: on 04GG3's top row of blocks (x 97 500-98 500) its own file first, then the
+    # 30 001st row of Yoshinokawa's 04GG1 above it; the blocks above (in 04GG1) not 04GG3, whose top edge lies 0.86 cm
+    # north of the seam (RfFile.window takes it as on the seam); the blocks north of 04GF3 (its quarter's 04GF1 is
+    # among Yoshinokawa's missing files) none. With Yoshinokawa's 04GG3 missing, no quarter is in two records, so the
+    # records' order decides nothing at a block's own quarter today
+    files = layer.index.files
+    for i in (195, 196):
+        assert [n for n, _, _ in files(i, 209)] == ["tokushima_04GG3", "yoshinokawa_04GG1"], i
+        assert [n for n, _, _ in files(i, 210)] == ["yoshinokawa_04GG1"], i
+    assert all(files(i, 210) == [] for i in range(80, 120))
     # every other source of the family reads with the default slack
     assert {s.id for s in jf.SOURCES if s.nmt.reader.pixel_slack != jf.PIXEL_SLACK} == {"tokushima"}
     credit = source.credits[0]

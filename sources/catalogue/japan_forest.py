@@ -665,7 +665,7 @@ TS_DTM = RfBlocks("Forestry Agency DEM 0.5 m, Tokushima (terrain)",
 # Offline boxes: as Yamagata's (cells of 0.05 x 0.01 degree meeting a data cell), cut by OpenStreetMap's outlines
 # (LAND_NUMBERS): a cell kept where Tokushima's land is at least each neighbour's (Kochi, Kagawa, Ehime, Hyogo,
 # Wakayama), a cell without land where the nearest land is Tokushima's. They hold 2 240 km² of Tokushima's land, 1 791.8
-# of its 1 822.5 km² with data (30.7 in no box, along the borders) and 23.9 km² of Kochi's (no source there: offline a
+# of its 1 822.5 km² with data (30.7 in no box; where, not mapped) and 23.9 km² of Kochi's (no source there: offline a
 # centre there runs on tokushima)
 TS_BOXES = tuple(("jp-36", box) for box in (
     (33.50, 33.55, 134.31, 134.33), (33.55, 33.60, 134.19, 134.38), (33.60, 33.65, 134.16, 134.40),
