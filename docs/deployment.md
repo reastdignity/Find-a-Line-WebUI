@@ -1231,7 +1231,7 @@ The tiles of section 16 are served by a data server of the project at
 its own behind the home server's SWAG, and a second one, the SFTP door the PC publishes through
 (docs/mirror-hosting/spec.md). How to install it, attach SWAG to its network, add its name to
 SWAG's certificate in a planned stop, set up the door and check it all: `deploy/mirror/README.md`.
-Publishing a dataset from the PC that holds the master: `tools/mirror_publish.py` (README, "The
+Publishing a dataset from the PC that holds the master: `tools/mirror_publish.py` (data.md, "The
 project's data server"). A first publish of a dataset leaves "directory not found" lines in
 rclone's log (`--log`): the tool checks folders before it makes them; they are no fault. The VPS
 watches it (section 15: C7 when it gives no good answer for 45

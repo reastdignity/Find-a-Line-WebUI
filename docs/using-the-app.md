@@ -41,18 +41,11 @@ Home lists your searches as cards with a small map, and your favourite lines bes
 
 One search computes at a time; the next one already downloads its data meanwhile.
 
-The ⋯ menu of a card:
+A card's ⋯ menu has *Open the result*, *Edit & run again*, *Share…*, *Rename…*, *Cancel the search*, *Remove…* (for a cancelled search), *Delete…* and *Report a problem…*. Three of them do more than their name says:
 
-| Item | What it does |
-| --- | --- |
-| *Open the result* | Opens the finished search |
-| *Edit & run again* | Loads its place and options into a new search: on *Basic* when they fit a goal and the rig in use, else on *Advanced*. A large area resumes where it stopped. |
-| *Share…* | Makes a link to the run's map: see [Sharing a run](#sharing-a-run) |
-| *Rename…* | On the public site, for your own finished runs. The name changes on every list, in the map's title and in the credits file; the run's links and favourites stay. On a desktop the pencil after the name in the result does the same. |
-| *Cancel the search* | Stops a search that waits or runs |
-| *Remove…* | Takes a cancelled search off the list |
-| *Delete…* | Deletes the run and its files |
-| *Report a problem…* | See [Reporting a problem](#reporting-a-problem) |
+- *Edit & run again* loads the search's place and options into a new search: on *Basic* when they fit a goal and the rig in use, else on *Advanced*. A large area resumes where it stopped.
+- *Rename…* is there on the public site, for your own finished runs. The name changes on every list, in the map's title and in the credits file; the run's links and favourites stay. On a desktop the pencil after the name in the result does the same.
+- *Share…* makes a link to the run's map: see [Sharing a run](#sharing-a-run).
 
 ## A new search
 
@@ -103,6 +96,8 @@ The page has a bar at the top, the list on the left, the selected spot's details
 - The browser remembers these sizes.
 
 On a phone the result is the map with a sheet that slides up from the bottom in three steps: low, half height, full height. A phone held sideways is asked to turn upright, and the page does not zoom outside the map.
+
+The app's other result page is one address away: `?view=today` before the `#` of the address opens it, and the browser keeps that choice until `?view=b`.
 
 The bar names the run, leads back to the app (a share link has no way back) and holds the run's actions: *Edit & run again*, *Measure*, *Compare*, *Share* and *Download*. On a phone they are icons in a pill, without *Compare*. *Download* makes the run's lines as CSV or GeoJSON for the browser to save.
 
@@ -262,7 +257,7 @@ The limits and rules:
 | --- | --- |
 | The map, every line's profile, *Measure* and the 3D view of a line | The other runs, favourite lines, downloads |
 
-The site computes these within the link's own limits, shared by all visitors of the link: see the `LINK_…_RATE` rows in [Running a public site](public-site.md#limits-of-the-web-app).
+The site computes these within the link's own limits, shared by all visitors of the link: the rows `LINK_PROFILE_RATE`, `LINK_PATCH_RATE` and `LINK_REACH_RATE` in [Running a public site](public-site.md#limits-of-the-web-app).
 
 A new link replaces the old one, which stops working, and *Stop sharing* revokes it. The site stores only a hash of the link, so a link is shown once.
 
@@ -275,10 +270,6 @@ On the public site there are three ways:
 - *Report a problem*, which opens from the account menu, from a search's ⋯ menu, and from a line's details (*Report this line*: its run and line are sent with it).
 
 A report holds its kind (results, water level, interface, other), the text (at most 4000 characters), the page, the run and line, the window's size and the browser's User-Agent.
-
-### The earlier result page
-
-The result page the app had before this one is one address away: put `?view=today` before the `#` of the page's address. The browser keeps that choice until `?view=b`.
 
 ## The 3D view of a line
 

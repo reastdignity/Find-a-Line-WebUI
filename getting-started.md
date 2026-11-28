@@ -138,7 +138,7 @@ For a new version, close Find-a-Line first. Then:
 
 The reference lives in `docs/`:
 
-- [Every button of the app](docs/using-the-app.md), and the other four goals of a search
+- [Every part of the app](docs/using-the-app.md): the search page, the result, the 3D view
 - [Which countries have detailed data](docs/data.md), how to refresh downloaded data and how to use your own elevation file
 - [A worked example](docs/examples.md) at Żabi Koń, with pictures
 - [The command line](docs/command-line.md) and [all its options](docs/command-line.md#options), for searching without the browser
