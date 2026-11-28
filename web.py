@@ -180,7 +180,7 @@ def schema(limits: Optional[Limits] = None, hidden_sources=()) -> List[Dict]:
     with their label, unit, hint (help) and the labels of their choices from the message catalogue,
     with the bounds of `limits` (min/max, and min_factor: --group-distance's smallest multiple of
     the grid size; fields and choices they do not allow are left out) and
-    without the sources of `hidden_sources` (ADMIN_SOURCES for all but administrators)."""
+    without the sources of `hidden_sources` (admin_sources() for all but administrators)."""
     import typing
 
     import sources as src
@@ -310,8 +310,9 @@ def profile_problem(folder: str, points: List[float], admin: bool = False,
                     patch: bool = False) -> Optional[messages.UserError]:
     """Why a profile of a run may not be computed on the public site (None: it may): both points in
     the box of the run's area grown by its --max-length, and at most --max-length apart (1% and
-    2 m of slack for the projection). A run from a source of ADMIN_SOURCES (a demo run any user may
-    open) only for administrators: its profile may download a tile with the server's key. `patch`:
+    2 m of slack for the projection). A run from a source of admin_sources() (a demo run any user may
+    open) only for administrators: its profile may download a tile with the server's key, or read a source held
+    off the site (sources.HELD_SOURCES). `patch`:
     the same bounds for the terrain of the 3D view (/api/patch), with its codes (a line longer than
     the run's --max-length, or of a run without a box, is no line of the run: patch_line)."""
     import runs as rn
@@ -325,7 +326,7 @@ def profile_problem(folder: str, points: List[float], admin: bool = False,
     E = messages.UserError
     if box is None:
         return E("this run has no profiles", "patch_line" if patch else "no_profiles")
-    if source in ADMIN_SOURCES and not admin:
+    if source in admin_sources() and not admin:
         return E(f"profiles of runs from {source} are computed for administrators only",
                  "patch_admin_only" if patch else "profile_admin_only", source=source)
     lat1, lon1, lat2, lon2 = points
@@ -496,6 +497,14 @@ SHARE_BYTES = 32  # the random part of a share link
 # OpenTopography gives one user for their own use (malta2012 is CC BY 4.0 like malta: open to everyone); usa_opr
 # (USGS's lidar source DEMs, every survey measured on first sight: the user's D6, "Not on the public site")
 ADMIN_SOURCES = ("nasadem", "usa_opr")
+
+
+def admin_sources() -> tuple:
+    """The sources for administrators only on the public site: ADMIN_SOURCES and the sources held off the site until
+    the user's word (sources.HELD_SOURCES: Japan's, the user's choice of 2026-11-28, which the worker's auto never
+    chooses there)."""
+    import sources as src
+    return ADMIN_SOURCES + src.HELD_SOURCES
 SSE_PER_USER = 3  # open event streams of one user (the public mode)
 SESSION_CHECK = 30  # seconds between checks of the session inside an open event stream (the public mode)
 # A refusal by a rate or a quota is one row of the audit log per user and kind in this many seconds;
@@ -519,7 +528,7 @@ class LinkVisitor:
     """The caller of a computed route (/api/profile, /api/patch, /api/reach) with a valid share link's header
     (run_or_link): not a user (no id: no quotas of one, no one-waiting rule of the quick lane, whose tasks of a
     link have user_id NULL and wait behind users'), not an administrator (profile_problem refuses
-    ADMIN_SOURCES), limited: the link's rates (Limits.link_<kind>_rate), keyed on its run, so every visitor of
+    admin_sources()), limited: the link's rates (Limits.link_<kind>_rate), keyed on its run, so every visitor of
     a link shares them and renewing the link does not reset them. Its fields are those of accounts.User the
     endpoints read."""
     id = None
@@ -1398,7 +1407,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
     no_worker_link = NO_WORKER_LINK.detail()  # the text of a share link's visitor (the user's T2 of 2026-11-26)
 
     def hidden_sources(user: ac.User) -> tuple:
-        return ADMIN_SOURCES if public and not user.admin else ()
+        return admin_sources() if public and not user.admin else ()
 
     rates = {}  # kind -> the parsed rates of Limits.<kind>_rate (requests of a user)
     rate_limiter = strategies.SlidingWindowCounterRateLimiter(storage.MemoryStorage())

@@ -11,7 +11,7 @@ import osm
 from .source import MIN_RESOLUTION, Source
 from .layers.files import FileLayer
 from .readers.tilebases import mirror_url
-from .catalogue import SOURCES
+from .catalogue import HELD_SOURCES, SOURCES
 
 # Rough boxes used when the country cannot be looked up (offline): the sources' own
 # (Source.offline), in the order of SOURCES; the first box holding a point wins. A box of a
@@ -22,6 +22,9 @@ OFFLINE_BOXES = [box for source in SOURCES.values() for box in source.offline]
 # also in mountains, forests and on a coast; 5 (state) gives lvl4 only (tried 2026-11-01:
 # tests/data/recorded/nominatim/)
 REGION_ZOOM = 8
+# The public site's worker (jobs.run_phase, run_quick set it): auto never chooses a source of HELD_SOURCES; a named
+# one (the form offers them to administrators only: web.admin_sources) is used as anywhere
+PUBLIC_SITE = False
 
 
 def _country_of(code: str) -> str:
@@ -99,10 +102,10 @@ def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_f
     if found:
         source = found[0]
         where = next((r for r in regions if r in source.regions), code).upper()
-        why = _cannot_use(source, reach)
+        why = _held(source) or _cannot_use(source, reach)
         if why:  # e.g. our own Slovak tiles without a copy set up: the next source of the place (Valle d'Aosta's
             # without its mirror: TINITALY, the country's), else europe
-            after = next((s for s in found[1:] if not _cannot_use(s, reach)), SOURCES["europe"])
+            after = next((s for s in found[1:] if not _held(s) and not _cannot_use(s, reach)), SOURCES["europe"])
             return after, f"the centre is in {where}, but {why}"
         if source.instead_without_data and source.nmt.has_data_near(lat, lon, cache_dir) is False:
             return (SOURCES[source.instead_without_data],
@@ -129,6 +132,11 @@ def source_unreachable(source: Source) -> Optional[str]:
         if why:
             return why
     return None
+
+
+def _held(source: Source) -> Optional[str]:
+    """Why auto does not choose a source on the public site (HELD_SOURCES), or None."""
+    return f"{source.id} is not offered on this site yet" if PUBLIC_SITE and source.id in HELD_SOURCES else None
 
 
 def _cannot_use(source: Source, reach: bool) -> Optional[str]:
