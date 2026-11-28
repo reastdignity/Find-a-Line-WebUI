@@ -48,6 +48,15 @@ def no_host_rates(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def not_the_public_worker(monkeypatch):
+    """A test that calls a phase of the public worker in the test's process (jobs.run_phase, run_quick with
+    public=True) sets sources.choose.PUBLIC_SITE: every test starts as the local app, so a later auto test in the
+    same process still chooses the held sources (sources.HELD_SOURCES)."""
+    from sources import choose
+    monkeypatch.setattr(choose, "PUBLIC_SITE", False)
+
+
+@pytest.fixture(autouse=True)
 def no_service_counts():
     """A test that calls a phase of the worker in the test's process (jobs.run_phase) turns the
     counting of servicecounts on: it is off again after every test, so no later test counts into

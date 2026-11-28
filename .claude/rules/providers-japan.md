@@ -35,4 +35,5 @@ what was researched and what is not built: docs/source-survey/asia.md.
 - **Off the public site** until the user's word (2026-11-28): `catalogue.HELD_COUNTRIES` ("jp") makes them
   `HELD_SOURCES` (no public auto, the form and profiles for administrators only, out of the coverage map, rows of
   the area download). Turning on: empty it, `tools/coverage_data.py`, `node build.mjs`, `coverage_media.py readme`
-  with `README_LEFT_OUT` emptied, East Asia's image back in README.
+  with `README_LEFT_OUT` emptied, East Asia's image and README's public-site sentence, the roadmap's row and
+  `tests/test_held_sources.py` (it expects 14).

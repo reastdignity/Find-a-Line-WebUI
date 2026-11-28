@@ -224,7 +224,7 @@ Writes README's "Data sources" table and the ids of the `--source` row from `Sou
 ## `tools/coverage_data.py`, `coverage_shapes.py`, `coverage_contrast.py`, `coverage_media.py`
 
 The coverage map (/coverage): `coverage_data.py` writes `viewer/src/coverage/coverage.json` from `Source.coverage`
-(`--check`; `tests/test_coverage.py`; no git read: `Coverage.added` holds the dates), `coverage_shapes.py` the
+(without `sources.HELD_SOURCES`, the sources held off the public site; `--check`; `tests/test_coverage.py`; no git read: `Coverage.added` holds the dates), `coverage_shapes.py` the
 outlines `viewer/src/coverage/shapes.json` from Natural Earth 5.1.1 (sha256 pinned, downloads to the temp folder; a
 country split at `Coverage.box` or its source's `bbox` into a `rest` feature at 30 m; a region without an admin-1 unit
 cut from its country by a box, `CUT`: Jan Mayen; `small` under 10 000 km²). Run by hand: `coverage_contrast.py`
@@ -799,7 +799,7 @@ and counts it apart ("1 downloading, 49 queued").
 
 The window of the area download (`area_download.py tui --settings <file>`, Textual, the group `tui`: not in a plain
 `uv sync` nor in the image; `area_download.py` imports it only for that command): the coverage map's areas
-(`area_rows.catalogue`: `coverage.json`, continents and km² from `shapes.json`, a region takes its country's
+(`area_rows.catalogue`: `coverage.json` and the areas of `sources.HELD_SOURCES`, continents and km² from `shapes.json`, a region takes its country's
 continent; `COUNTRIES` the titles, `sources.AREA_NAMES` each area's Nominatim name (also the country layer's
 territories), each checked once against the outlines: an administrative boundary of the area, larger on a coast by the
 territorial waters), the parts of the country-wide sources (`area_rows.parts`, `PARTS`: the 50 states of `usa`,

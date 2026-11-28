@@ -71,8 +71,10 @@ def test_the_public_form_offers_them_to_administrators_only():
     public = _sources_of(web.schema(hidden_sources=web.admin_sources()))
     assert not set(public) & set(src.HELD_SOURCES) and "geoportal" in public
     assert set(src.HELD_SOURCES) <= set(_sources_of(web.schema()))
-    with pytest.raises(Exception):
-        web.check_request({"lat": TOKYO[0], "lon": TOKYO[1], "source": "tokyo"}, hidden_sources=web.admin_sources())
+    request = {"params": {"lat": TOKYO[0], "lon": TOKYO[1], "source": "tokyo"}}
+    with pytest.raises(web.messages.UserError, match="source: one of"):
+        web.check_request(request, hidden_sources=web.admin_sources())
+    assert web.check_request(request)["params"]["source"] == "tokyo"  # an administrator's, the local app's
 
 
 def test_profiles_of_their_runs_for_administrators_only(tmp_path):
