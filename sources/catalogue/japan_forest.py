@@ -660,7 +660,7 @@ SOURCES: List[Source] = [
                     "of 2024, JGD2011 / Japan Plane Rectangular CS VIII; no surface model",
         nmt=NG_DTM, countries=("jp",), regions=("jp-15",), crs=NG_CRS, credits=(R6_CREDIT,),
         listing=ReadmeRow("Niigata (JP), Chuetsu", "Forestry Agency DEM 0.5 m, Noto earthquake (2024)", "–", "–"),
-        offline=NG_BOXES, sample=(37.7133, 138.8008),  # a gully south of Mt. Kakuda (R107)
+        offline=NG_BOXES, sample=(37.7133, 138.8008),  # a gully between Mt. Kakuda and Mt. Yahiko (R107)
         instead_without_data="europe",
         note="Data: Forestry Agency (processed) from its lidar with the GSI after the Noto Peninsula earthquake of "
              "2024, PDL 1.0. Terrain only (no surface model: trees and buildings are not in the data). Surveyed in "

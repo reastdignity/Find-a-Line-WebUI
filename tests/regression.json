@@ -2952,7 +2952,7 @@
     "seconds": 2.5
   },
   "R107": {
-    "place": "A gully in the hills south of Mt. Kakuda (Nishikan ward of Niigata city, Chuetsu, JP-15): the Forestry Agency's DEM 0.5 m of its lidar of 2024 (the record r6, zone VIII), read in blocks of 500 m from the quarter file 08DE4 in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS VIII",
+    "place": "A gully in the hills between Mt. Kakuda and Mt. Yahiko (Nishikan ward of Niigata city, JP-15): the Forestry Agency's DEM 0.5 m of its lidar of 2024 (the record r6, zone VIII), read in blocks of 500 m from the quarter file 08DE4 in the bucket gsic-opendata, JGD2011 / Japan Plane Rectangular CS VIII",
     "args": "--lat 37.7133 --lon 138.8008 --radius 400 --min-length 20 --max-length 100",
     "sets": [
       "sources",

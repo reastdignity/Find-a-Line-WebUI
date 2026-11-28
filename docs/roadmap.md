@@ -1676,8 +1676,8 @@ Researched 2026-10-25 (how: docs/data-sources.md). Order: Slovakia (DSM needs a 
     lines in 25 spots), R101 the Asahi range's foot (12 in 1), R102 a man-made pit beside the Ota river (45 in
     1; three places tried), R103 below the Nariwa reservoir (7 in 2), R104 the coast at Kami-Ozawa (1), R105
     above Komagane (11 in 1). Stage 3a (the user, 2026-11-28: small sources of the two disaster surveys' data
-    beyond their prefectures): `niigata` (r6's 11 zone VIII files, 1 295 km² of Chuetsu), R107 a gully south of
-    Mt. Kakuda (10 in 1; the second place tried); `toyama` (r6's zone VII files again in a layer and folder of
+    beyond their prefectures): `niigata` (r6's 11 zone VIII files, 1 295 km² of Chuetsu), R107 a gully between
+    Mt. Kakuda and Mt. Yahiko (10 in 1; the second place tried); `toyama` (r6's zone VII files again in a layer and folder of
     its own, 424 km² in Toyama), no entry (three places, no line: rounded forested hills); offline the new
     boxes, cut by OpenStreetMap's outlines, stand before ishikawa's. Not built: Tottori, whose share of h30's
     zone V turned out to be mask cells over the border only (the pixels stop at Okayama's border; Natural
