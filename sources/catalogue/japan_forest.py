@@ -452,8 +452,9 @@ INA_BORDER_BOXES = (
 # edge): 9 blocks on Tottori's border (133.37-134.30 E), 5 on Hyogo's (34.89-35.15 N), 2 without any data; in each of
 # the 14 with data 4-52 pixels lie inside the neighbour's outline, none deeper than about 0.6 m. Where read, the data
 # stop at Okayama's border as OpenStreetMap draws it; between the 19 places read nothing was read (Tottori's border
-# from 133.26 to 134.41 E, Hyogo's from 34.78 to 35.15 N). No source was built for Tottori (the user's decision "2.
-# a" assumed 230 km²) and Hyogo has none (the user). Online (Nominatim) a
+# from 133.26 to 134.41 E, Hyogo's from 34.78 to 35.15 N). No source is built for Tottori: the user's decision to
+# build one ("2. a") rested on 230 km² by Natural Earth's outline, and the user dropped it the same day (2026-11-28)
+# once the above was measured; Hyogo has none (the user). Online (Nominatim) a
 # centre in Tottori or Hyogo is not okayama's and runs on europe, offline (the boxes) a centre in their and
 # Hiroshima's land inside okayama's boxes runs on okayama. Kojima's water (05PD1, the lake west
 # of the bay's dike) is in the data, flat at -0.2 to 0.0 m: a search centred on it (radius 400 m, 2026-11-28) found no
