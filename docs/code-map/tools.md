@@ -355,9 +355,28 @@ Search a cell, the OSM page, the highline layer, the kit's search page): `KEY` (
 `VIEW_KEY`), `VIEW` (Żabi Koń at zoom 13, the map's start before the remembered view) and `SCRIPT` (an init script that
 leaves `VIEW` under `KEY`, in try/catch). Unpinned, a fresh profile opens at its time zone's city at zoom 6 (Warsaw on
 this PC) or at the whole world (CI's UTC). It stands in `tests/test_web.py`'s `CSP_STUB` (every stub page of the app
-derives from it), `tools/ui_shots.py`'s `pass_context` (so `ui_metrics.py` too) and `tools/ui_walks.py`'s context; it
+derives from it), `tools/ui_shots.py`'s `pass_context` (so `ui_metrics.py` too), `tools/ui_walks.py`'s context and
+`tools/android_lists.py`'s `_load`; it
 runs at every load of a document, so a reload opens at Żabi Koń again while a hash change keeps a moved view.
 `tests/test_start_view.py` checks that the page reads its JSON as Żabi Koń at zoom 13; its own page tests open unpinned.
+
+## `tools/android_lists.py`
+
+Run by hand: the new search's lookup lists ("Go to a place", "Named OSM area", "Limit to") with Android's real
+on-screen keyboard. Chrome on an Android emulator is driven over adb: its DevTools through `adb forward` to
+`chrome_devtools_remote` and Playwright's `connect_over_cdp`, the local app through `adb reverse`, and real taps and
+keys through `adb shell input`.
+
+For each field it pins the start view (`_load`, `start_view.SCRIPT`) and scrolls the form so the field's row ends at
+`--at` of the page's height. A calibrating tap lands on a cover over the page, which gives the screen's pixels
+(`device_point`, `screen_size`). Then a real tap on the field, the name typed by Gboard and Enter. It reports the
+viewport's numbers and `LIST_IN_SIGHT`, takes screenshots with `--out`, and exits 1 on `failures` (the keyboard not
+up, the list out of the form's flow, `follows_rule` broken).
+
+`LIST_IN_SIGHT`, `LOOKED_UP` and `follows_rule` are the ones `tests/test_name_pickers.py` imports. The emulator's start
+(under the test lock, 4 GB) is in the docstring. Measured on 2026-11-28 (Pixel 7 AVD, Android 16, Chrome 133):
+Chrome pans the visual viewport for the keyboard as iOS does, and every row was in sight. The offline parts are
+tested by `tests/test_android_lists.py`.
 
 ## `tools/zone_places.py`
 

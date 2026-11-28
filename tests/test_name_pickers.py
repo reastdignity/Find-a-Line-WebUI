@@ -7,9 +7,9 @@ moves the map once, when its estimate answers, and never on a later estimate, af
 after a refusal; a box in "Limit to" fits at once by Enter and by Tab, "Use the map view" moves nothing; Edit & run
 again of a named area fits on its first estimate, of a box when the form opens; the keys and the ARIA; the bar's lines
 T5, T12, T14 and their touch twins; on the iPhone 13 (WebKit) and the Pixel 7 (Chromium) every list (both pickers and
-"Go to a place") opens under its field, in the form, and the form scrolls it above an on-screen keyboard of the
-mock-up's height (the visual viewport panned as on the user's iPhone, or not panned) without lifting the field's top
-out of sight; the rows in sight are counted; on a desktop the form never scrolls for the list.
+"Go to a place") opens under its field, in the form, and the form scrolls it above an on-screen keyboard of a measured
+height (the visual viewport panned, as on the user's iPhone and in Android's Chrome, or not panned) without lifting
+the field's top out of sight; the rows in sight are counted; on a desktop the form never scrolls for the list.
 
 Every wait is an event with a deadline; the checks that nothing happens (no estimate, no move) wait past the estimate's
 pause or for the estimate's answer. The map's moves are counted by Leaflet's `movestart` (a fit fires it at once).
@@ -24,6 +24,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_web import CSP_STUB, EDGE, WAIT, _playwright, _server  # noqa: E402
 import start_view  # noqa: E402  (tools/, on the path through test_web: the pin of the place map's first view)
+import android_lists  # noqa: E402  (tools/: the list's measure and NameBox's rule, which the Android check shares)
 
 pytestmark = pytest.mark.skipif(not _playwright(), reason="needs Playwright (group ui)")
 
@@ -31,7 +32,9 @@ DESKTOP = {"viewport": {"width": 1400, "height": 900}}
 # The start view pinned to Żabi Koń (tools/start_view.py) and the intros away
 PIN = start_view.SCRIPT + ("try { localStorage.setItem('findaline.intro.search', 'seen');"
                            " localStorage.setItem('findaline.layer.coverage', '0'); } catch (e) {}")
-KEYBOARD = {"iPhone 13": 291, "Pixel 7": 280}  # px of the page an on-screen keyboard takes (the mock-up's, F4)
+# px of the page an on-screen keyboard takes: the pan on the user's iPhone; Gboard in Android's Chrome on the emulator
+# (tools/android_lists.py, 2026-11-28; 360 px with Chrome's autofill strip over it)
+KEYBOARD = {"iPhone 13": 291, "Pixel 7": 312}
 T = {k: v for k, v in json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                                   "locales", "en.json"), encoding="utf-8")).items()
      if k.startswith(("ui.search.name_", "ui.search.no_area", "error.need_osm_name", "ui.search.osm_placeholder",
@@ -762,11 +765,11 @@ def test_bar_lines(site, edge):
 
 
 # An on-screen keyboard of `kbd` px: the page keeps its height and the visual viewport is `kbd` px shorter, panned to
-# the page's foot as the user's iPhone showed it (map-start's phone check, 2026-11-28: `pageTop` = `kbd`) or, with
-# `pan` false, left at the page's top (the keyboard over the page's foot). The form's content gets room above and below
-# it (margins of its first and last child: padding would grow the form's own box past the bar) and is scrolled so the
-# field's row stands just above the foot of the form's part in sight (where a phone scrolls a focused field at the
-# lowest).
+# the page's foot as the user's iPhone and Android's Chrome show it (map-start's phone check and the emulator,
+# 2026-11-28: `pageTop` = `kbd`) or, with `pan` false, left at the page's top (the keyboard over the page's foot).
+# The form's content gets room above and below it (margins of its first and last child: padding would grow the form's
+# own box past the bar) and is scrolled so the field's row stands just above the foot of the form's part in sight
+# (where a phone scrolls a focused field at the lowest).
 KEYBOARD_UP = """([sel, kbd, pan]) => {
   const view = window.visualViewport, page = document.documentElement.clientHeight;
   Object.defineProperty(view, 'pageTop', {get: () => pan ? kbd : 0, configurable: true});
@@ -777,17 +780,9 @@ KEYBOARD_UP = """([sel, kbd, pan]) => {
   form.scrollTop += row.getBoundingClientRect().bottom - (foot - 8);
   return form.scrollTop; }"""
 # The open list against its field and against the form's part in sight (the form's box cut by the visual viewport),
-# and its rows wholly in sight
-LIST_IN_SIGHT = """(sel) => {
-  const view = window.visualViewport, form = document.querySelector('.c-form'), list = document.querySelector('.s-placebox-list');
-  const row = document.querySelector(sel).closest('.s-name-row').getBoundingClientRect(), l = list.getBoundingClientRect();
-  const f = form.getBoundingClientRect(), seen = document.documentElement.getBoundingClientRect().top + view.pageTop;
-  const top = Math.max(f.top, seen), bottom = Math.min(f.bottom, seen + view.height);
-  const rows = [...list.querySelectorAll('[role=option]')].map((li) => li.getBoundingClientRect());
-  return {rows: rows.length, inSight: rows.filter((r) => r.top >= top - 0.5 && r.bottom <= bottom + 0.5).length,
-          position: getComputedStyle(list).position, under: l.top - row.bottom, rowTop: row.top - top,
-          room: bottom - (l.bottom + 8), scrolled: form.scrollTop}; }"""
-LOOKED_UP = "(t) => ![...document.querySelectorAll('.s-hint')].some((p) => p.textContent === t)"
+# its rows wholly in sight, and NameBox's rule for the form's scroll: one copy, in the Android check's tool
+LIST_IN_SIGHT, LOOKED_UP = android_lists.LIST_IN_SIGHT, android_lists.LOOKED_UP
+_scrolled_by_the_rule = android_lists.follows_rule
 
 
 def _list_in_sight(page, sel, kbd, pan=True):
@@ -799,20 +794,14 @@ def _list_in_sight(page, sel, kbd, pan=True):
     return {**page.evaluate(LIST_IN_SIGHT, sel), "before": before}
 
 
-def _scrolled_by_the_rule(c) -> bool:
-    """The form scrolled the list's foot to 8 px above the foot of what is in sight, or the field's row to the top of
-    it with the list cut; never the field's top out of sight (within 1 px: WebKit keeps a scroll offset in whole
-    pixels; 1.5 px for the foot, which adds the list's own fraction)."""
-    return c["rowTop"] >= -1 and (abs(c["room"]) <= 1.5 or (abs(c["rowTop"]) < 1 and c["room"] < 0))
-
-
 @pytest.mark.parametrize("device, engine", [("iPhone 13", "webkit"), ("Pixel 7", "chromium")])
 def test_phone_lists_open_under_the_field(site, device, engine, capsys):
     """On both phones (Playwright's profiles) the list of "Go to a place", of "Named OSM area" and of "Limit to" opens
     under its field, in the form's flow (the user's answer of 2026-11-28, in place of P9 c's fixed list above the
-    field); with an on-screen keyboard of the mock-up's height up (Playwright draws none: the visual viewport is
-    stubbed, panned as on the user's iPhone) and the field at the foot of what is in sight, the form scrolls the list
-    above the keyboard, never lifting the field's top out of sight; the rows wholly in sight are counted (reported).
+    field); with an on-screen keyboard of the measured height up (Playwright draws none: the visual viewport is
+    stubbed, panned as on the user's iPhone and in Android's Chrome) and the field at the foot of what is in sight, the
+    form scrolls the list above the keyboard, never lifting the field's top out of sight; the rows wholly in sight are
+    counted (reported).
     The bar's lines are the touch twins (T6, T13, T15); a tap on Start after a refusal starts with the new name."""
     p, base, path = site
     kind = getattr(p, engine)
@@ -881,9 +870,10 @@ def test_phone_list_scroll_keeps_the_field_in_sight(site):
 
 @pytest.mark.parametrize("device, engine", [("iPhone 13", "webkit"), ("Pixel 7", "chromium")])
 def test_phone_list_keyboard_not_panned(site, device, engine, capsys):
-    """With the keyboard over the page's foot and no pan (the top bar and the map stay in sight: how Android's Chrome
-    shows it is not measured), the keyboard's top is the foot of what is in sight: the form scrolls by the same rule;
-    the rows in sight are reported (map-start's code review of 3b35f664, findings 1 and 2)."""
+    """With the keyboard over the page's foot and no pan (the top bar and the map stay in sight), the keyboard's top is
+    the foot of what is in sight: the form scrolls by the same rule; the rows in sight are reported (map-start's code
+    review of 3b35f664, findings 1 and 2). Android's Chrome pans as iOS does (tools/android_lists.py on the emulator,
+    2026-11-28): this keeps the rule for a browser that lays the keyboard over the page instead."""
     p = site[0]
     kind = getattr(p, engine)
     if not os.path.exists(kind.executable_path):
