@@ -643,8 +643,8 @@ source of the place (`europe` for Slovakia): section 16. The site's own copy, ke
 server is new, is taken out of `.env` and then deleted on the operator's word (the specification's
 rollout, docs/mirror-hosting/spec.md section 11).
 
-**Country cubes (the highline explorer).** The page `#layer` (administrators only on the public
-site) reads `/data/countries/<id>/cube/` of the data volume. The server never counts countries
+**Country cubes (the highline explorer).** The page `#layer` (on the public site for every
+approved user, or for the administrators only with `FINDALINE_LAYER=admins`) reads `/data/countries/<id>/cube/` of the data volume. The server never counts countries
 (`findaline.py country run` is a job for a strong PC), so copy a built cube from the machine that
 counted it (Slovakia's 4.9 GB with the layer's profile) after each build:
 

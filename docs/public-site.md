@@ -38,6 +38,7 @@ The web service publishes its ports on the host's loopback only: the site's (`12
 | `FINDALINE_ADMINS` | `findaline.env` | None | The administrators: `github:<numeric user id>`, `google:<sub>`, `microsoft:<sub>`, comma-separated |
 | `FINDALINE_ACCOUNTS_DIR` | compose.yaml (`/accounts`, for `web`) | The data folder | The folder of `accounts.sqlite`: off the worker's volume |
 | `FINDALINE_SIGNUP` | `findaline.env` | `approval` | New accounts: `approval` (they wait for an administrator), `open` (approved at once) or `closed` (only the administrators can sign in) |
+| `FINDALINE_LAYER` | `findaline.env` | `users` | Who may open the [*Highline layer*](highline-layer.md): `users` (every approved user) or `admins` (the administrators only); read when `web --public` starts |
 | `FINDALINE_LIMIT_<NAME>` | `findaline.env` | The public site's values | The limits: [Limits of the web app](#limits-of-the-web-app) |
 | `FINDALINE_MIRROR_URL` | `findaline.env` | `https://mirror.findaline.lukawski.org` | The project's data server, where the worker downloads the project's own tiles; `off`: none |
 | `FINDALINE_OVERPASS_URL` | `findaline.env` | `https://overpass-api.de/api/interpreter` | The one Overpass server asked, in place of the default |
@@ -161,6 +162,7 @@ Each limit is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limit
 | `REPORT_RATE` | `3/minute;20/day` | Problem reports a user may send, refused ones too |
 | `TIME_ZONE_RATE` | `5/minute;20/day` | Time zones a user's app may send (the country of the account), refused ones too |
 | `JOB_RATE` | `10/minute;60/hour` | Requests to start a search a user may send, refused ones too |
+| `LAYER_RATE` | `240/minute;3000/hour` | Requests of the [*Highline layer*](highline-layer.md) a user may send (its cells, charts and outlines, and the search of a cell); the page sends one or two after each move or click once the map stands still (measured: 38 to 57 a minute while browsing, at most 182 when panning or clicking the charts briskly) |
 | `QUEUE_MAX` | 50 | Searches waiting or running on the site at once (everyone) |
 | `FREE_DISK_GB_MIN` | 20 | No new searches while the data folder's disk has less free space, GB (everyone); a search fails when it is short before its download or its computing |
 

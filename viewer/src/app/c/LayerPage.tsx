@@ -1,4 +1,5 @@
-// The highline layer (#layer; the local app and administrators): the countries searched offline in fixed tiles
+// The highline layer (#layer; the local app, and on the public site its users unless the site keeps it for the
+// administrators: `user.layer`): the countries searched offline in fixed tiles
 // (country.py) keep only counts, in counter cubes on one global lattice of 30″ cells and its levels 1′, 2′, 4′
 // (countcube.py, cube v2). The page browses every country's cube at once (a study area, a box of a country, and a
 // country of another layer profile only alone: layerState.ts activeCubes): the rows of the cubes in view
@@ -788,7 +789,7 @@ function Explorer({place, aside, source, cubes, params, pick, extras}:
 }
 
 export function LayerPage({params}: {params: URLSearchParams}) {
-  if (!user.local && !user.admin) return <div class="c-page"><p>{t("ui.layer.admins_only")}</p></div>;
+  if (!user.local && !user.layer) return <div class="c-page"><p>{t("ui.layer.admins_only")}</p></div>;
   return <MapPage title={t("ui.layer.title")} aside={t("ui.layer.histograms")}>{(place, aside, extras) =>
     <LayerPanel place={place} aside={aside} source={SERVER} params={params} extras={extras} />}</MapPage>;
 }

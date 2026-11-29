@@ -213,7 +213,7 @@ opening a panel under the card with `result/view/RunRename.tsx` `RenameForm`; th
 phone's bottom bar); `NewSearch.tsx`
 the search (it waits for the saved rigs: a request to edit opens Basic or Advanced by them), whose panel
 `search/SearchPanel.tsx` has one layout since its variant of B went (the demo `?ui=kit-search` shows it); `AdminC.tsx`, `OsmC.tsx` the admin and OSM pages; `LayerPage.tsx` the highline layer (`#layer`; the local
-app and administrators, from the account menu; `MapPage` with an `aside`: two side panels as the result's
+app, and on the public site whoever the page's user `layer` lets in, from the account menu; `MapPage` with an `aside`: two side panels as the result's
 (`ui/SidePanel.tsx`; `layout.ts` `fitPanels` with `LAYER_LIMITS`: left 320-560 px, right 300-640, the map at least
 360, the defaults 340 and 485; kept under `findaline.layer.layout`, version 2, a version 1 value's old default widths read as the defaults), each one's content in a scroll box, the rails' labels from the page
 (`MapPageExtras`), a panel's change restarting the automatic level; phones one scrolling column, no edges, the map sticky at its top on a screen 600 px high or more; on the left

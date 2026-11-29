@@ -48,7 +48,9 @@ partner row's part beyond it within the layer's reach (`Cube.cut_outside`), none
 cells reaching the bbox (`view=`, corners rounded to `COUNTRY_DECIMALS`) with `level` and `cell_deg`: each dimension's
 bins, both modes' `totals` and the lines' `border` split, interior, owned, partner), `/api/countries/<id>/outline`
 (`Cube.outline_simplified`; 404 also without its area.geojson), `/api/countries/<id>/request`
-(`countcube.cell_request`), all `require_admin`, the work in `run_in_threadpool`, cells and histograms through
+(`countcube.cell_request`), all `layer_user` (`current_user`; on the public site the administrators only when
+`AccountSettings.layer` is "admins", the page's user meta `layer` saying whether the menu offers it; a limited user
+within `Limits.layer_rate`), the work in `run_in_threadpool`, cells and histograms through
 `LayerSlots` (at most `COUNTRY_SLOTS` at once, the others waiting without a thread `COUNTRY_WAIT_MAX` at most: 503;
 `COUNTRY_SECONDS_MAX` each: 504; stopped between two chunks of rows when the client goes away, a task awaiting
 `http.disconnect`: the page aborts its fetch on every move; the thread by `anyio.to_thread.run_sync(abandon_on_cancel=True)`,
@@ -279,7 +281,7 @@ server's safeguards for everyone (`queue_max`, `free_disk_gb_min`, also checked 
 `lines_early_stop` (F7, true unless set: the line search stops as soon as its lines are over `lines_max` or the
 memory; false: refused at the end with their exact number); `PublicSettings` of `--public` (`FINDALINE_PUBLIC_URL`,
 `_TRUSTED_PROXY`, `_CONTACT`, Docker secrets); `AccountSettings` of `web --public` (session secret, OAuth clients,
-administrators, sign-up, `FINDALINE_ACCOUNTS_DIR`: the folder of `accounts.sqlite`, by default the data folder);
+administrators, sign-up, who may open the highline layer (`FINDALINE_LAYER`), `FINDALINE_ACCOUNTS_DIR`: the folder of `accounts.sqlite`, by default the data folder);
 `ServiceKeys` (keys of data services; `ViewSettings` of the 3D view (`FINDALINE_3D_RING`, off, and
 `FINDALINE_3D_RING_URL`: the ring of terrain from Mapterhorn's tiles; the environment only, read once by
 `web.create_app`): `opentopography_api_key` (the default of `--opentopo-key`), `datafordeler_api_key`,

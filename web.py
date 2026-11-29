@@ -515,6 +515,7 @@ RATE_NAMES = {"estimate": "estimates", "profile": "profiles", "patch": "3D views
               "place": "place lookups", "export": "downloads",
               # Limits.<kind>_rate
               "report": "problem reports", "time_zone": "time zones sent", "job": "searches started",
+              "layer": "requests of the highline layer",
               # a share link's (Limits.link_<kind>_rate; LinkVisitor)
               "link_profile": "profiles on this link", "link_patch": "3D views on this link",
               "link_reach": "reach calculations on this link"}
@@ -1175,6 +1176,8 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             raise HTTPException(429, "too many sign-in attempts: try again later")
         return client
 
+    layer_open = not public or accounts.layer == "users"  # the highline layer for every approved user (layer_user)
+
     @app.get("/", response_class=HTMLResponse)
     def page(request: Request):
         if not public:
@@ -1182,7 +1185,9 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
                                    keys=key_meta(esri_key))
         found = signed_in(request)
         if found and found[0].approved:
-            return APP_HTML.format(token=found[1], user=html.escape(json.dumps(found[0].public())),
+            # `layer`: whether the account menu offers the highline layer (layer_user lets its user in)
+            user = {**found[0].public(), "layer": layer_open or found[0].admin}
+            return APP_HTML.format(token=found[1], user=html.escape(json.dumps(user)),
                                    contact=html.escape(public.contact), keys=key_meta(esri_key))
         return signin_page(accounts.providers, *(found or (None, None)), demos=runs_of(None), total=everyone(),
                            signup=accounts.signup)
@@ -2225,7 +2230,16 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         request = {"osm": {"action": action, "region": region}}
         return {"id": await run_in_threadpool(queue, request, f"OSM {action}: {region}", user)}
 
-    # --- The highline layer of a country (countcube.py; the local app and administrators) ---
+    # --- The highline layer of a country (countcube.py; locally, and on the public site every approved user, or
+    # the administrators only with FINDALINE_LAYER=admins) ---
+
+    def layer_user(user: ac.User = Depends(current_user)) -> ac.User:
+        """Who may ask the layer: the signed-in, approved user (current_user), an administrator when the site keeps
+        the layer for them (AccountSettings.layer "admins": 403); a user with limits within Limits.layer_rate (429)."""
+        if public and not layer_open and not user.admin:
+            raise HTTPException(403, "administrators only")
+        within_rate("layer", user)
+        return user
 
     countries = Countries(data_dir)
     layer = app.state.layer = LayerSlots()  # the bound on the layer's work in flight
@@ -2256,22 +2270,22 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
                 cube = newer
 
     @app.get("/api/countries")
-    async def country_list(user: ac.User = Depends(require_admin)):
+    async def country_list(user: ac.User = Depends(layer_user)):
         """The countries with a highline layer: their cube.json without "config", "origin" and "arrays"."""
         return {"countries": await run_in_threadpool(countries.listing)}
 
     @app.get("/api/countries/{country}/cells")
-    async def country_cells(country: str, request: Request, user: ac.User = Depends(require_admin)):
+    async def country_cells(country: str, request: Request, user: ac.User = Depends(layer_user)):
         """The cells of the layer in view passing the filters (Countries.cells), with their corners."""
         return await layer_answer(country, request, countries.cells)
 
     @app.get("/api/countries/{country}/histogram")
-    async def country_histogram(country: str, request: Request, user: ac.User = Depends(require_admin)):
+    async def country_histogram(country: str, request: Request, user: ac.User = Depends(layer_user)):
         """The counts of the layer in view per bin of each filter dimension (Countries.histogram)."""
         return await layer_answer(country, request, countries.histogram)
 
     @app.get("/api/countries/{country}/outline")
-    async def country_outline(country: str, user: ac.User = Depends(require_admin)):
+    async def country_outline(country: str, user: ac.User = Depends(layer_user)):
         """The country's outline simplified for the map (Countries.outline)."""
         cube = await country_cube(country)
         try:
@@ -2282,7 +2296,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             raise HTTPException(400, str(e))
 
     @app.get("/api/countries/{country}/request")
-    async def country_request(country: str, request: Request, user: ac.User = Depends(require_admin)):
+    async def country_request(country: str, request: Request, user: ac.User = Depends(layer_user)):
         """The search of one cell of a layer band (a SearchRequest for the app's form)."""
         cube = await country_cube(country)
         try:

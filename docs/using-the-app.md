@@ -17,7 +17,7 @@ On your own computer, start it with `uv run findaline.py web`, or with the start
 
 To stop it, close the server's window or press Ctrl+C. A search running at that moment is stopped; a large area resumes where it stopped when you start the search again.
 
-In the local app the account menu has *OpenStreetMap extracts*, for downloading a country's OpenStreetMap data once: see [Data](data.md#openstreetmap-extracts).
+In the local app the account menu has *OpenStreetMap extracts*, for downloading a country's OpenStreetMap data once: see [Data](data.md#openstreetmap-extracts). The account menu also has the *Highline layer*, where whole countries were searched ahead: how many lines and spots each cell of the map holds, with filters ([Highline layer](highline-layer.md)).
 
 ## On the public site
 
