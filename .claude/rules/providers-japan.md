@@ -32,3 +32,8 @@ what was researched and what is not built: docs/source-survey/asia.md.
   the blocks' pixels (`offset_px`) needs the user's word before a slack (tokushima 0.055 px), and a changed slack
   needs a new folder (a block's key is its files' names). Areas per prefecture and offline boxes from
   OpenStreetMap's outlines: Natural Earth's are kilometres off in Japan.
+- **Off the public site** until the user's word (2026-11-28): `catalogue.HELD_COUNTRIES` ("jp") makes them
+  `HELD_SOURCES` (no public auto, the form and profiles for administrators only, out of the coverage map, rows of
+  the area download). Turning on: empty it, `tools/coverage_data.py`, `node build.mjs`, `coverage_media.py readme`
+  with `README_LEFT_OUT` emptied, East Asia's image in docs/data.md, docs/public-site.md's sentence, the roadmap's row and
+  `tests/test_held_sources.py` (it expects 14).

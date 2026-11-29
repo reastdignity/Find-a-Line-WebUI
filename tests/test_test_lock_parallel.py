@@ -45,6 +45,24 @@ def test_a_full_pytest_gets_workers():
                                                       "--deselect", "tests/a.py"])
 
 
+@pytest.mark.parametrize("folder", ["tests", "tests/", "./tests", "tests\\", r"C:\x\.claude\worktrees\w\tests",
+                                    "/c/x/tests/"])
+def test_the_tests_folder_named_is_the_whole_suite(folder):
+    """`pytest <worktree>\\tests` is a full run (kind pytest-all, workers added), as `pytest` alone: named so,
+    the map-start squash's full run went serial for over 90 min (2026-11-28)."""
+    command = [PY, "-m", "pytest", folder, "-q", "-p", "no:cacheprovider", "--basetemp", r"C:\fal\x", "-rfEs"]
+    assert tl.command_kind(command) == "pytest-all"
+    assert tl.parallel_command(command, 8) == [PY, "-m", "pytest", "-n", "8", "--dist", "loadfile", *command[3:]]
+
+
+@pytest.mark.parametrize("args", [["tests/test_web.py"], ["tests/sub"], [r"C:\x\tests\test_a.py::test_b"],
+                                  ["tests", "tests/test_web.py"], ["tests", "-k", "grouping"], ["tests", "-m", "slow"],
+                                  ["tests", "-n", "0"], ["mytests"], ["tests.py"]])
+def test_a_choice_beside_the_tests_folder_stays(args):
+    """A file, a subfolder or a node id in it, a second path, -k or -m, an own -n: as given."""
+    assert tl.parallel_command([PY, "-m", "pytest", *args], 8) is None
+
+
 @pytest.mark.parametrize("args", [
     ["-n", "4"], ["-n", "0"], ["-n4"], ["-n", "auto"], ["--numprocesses=2"], ["--numprocesses", "2"],
     ["--dist", "loadscope"], ["--dist=load"], ["--tx", "popen"], ["--maxprocesses", "2"],

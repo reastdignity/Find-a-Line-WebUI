@@ -95,6 +95,8 @@ Each user sees only their own searches and runs; an administrator sees every sea
 
 The time limits, `QUEUE_MAX` and `FREE_DISK_GB_MIN` apply to everyone. The source `nasadem` (it uses the server's OpenTopography key) is offered to administrators only.
 
+Japan's sources (every source of Japan in [*Data sources*](data.md#data-sources)) are held off the public site for now: there `--source auto` takes the global 30 m data in Japan, the form offers them to administrators only, only administrators compute profiles and 3D views of their runs, and the coverage map leaves Japan out; the local app and the command line use them as before.
+
 ### The Admin page
 
 Administrators find *Admin* in the account menu.

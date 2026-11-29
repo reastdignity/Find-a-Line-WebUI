@@ -210,7 +210,6 @@ Publishing a dataset is the operator's task: [deploy/mirror/README.md](../deploy
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/coverage-na-dark.png"><img src="images/coverage-na-light.png" alt="Detailed elevation data in North America" width="49%"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/coverage-caribbean-dark.png"><img src="images/coverage-caribbean-light.png" alt="Detailed elevation data in the Caribbean" width="49%"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/coverage-sa-dark.png"><img src="images/coverage-sa-light.png" alt="Detailed elevation data in South America" width="49%"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/coverage-asia-dark.png"><img src="images/coverage-asia-light.png" alt="Detailed elevation data in East Asia" width="49%"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/coverage-oceania-dark.png"><img src="images/coverage-oceania-light.png" alt="Detailed elevation data in Oceania" width="49%"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="images/coverage-africa-dark.png"><img src="images/coverage-africa-light.png" alt="Detailed elevation data in Africa (Réunion and Mayotte)" width="49%"></picture>
 </p>

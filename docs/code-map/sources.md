@@ -644,7 +644,9 @@ neighbours `luxembourg`, `north_rhine_westphalia` (whose `border_boxes` hold the
 
 The source of a search (`choose_source`, `country_code` (zoom 3), `region_codes` (zoom `REGION_ZOOM` = 8, asked only
 for a country with a source that has `Source.regions`: every `ISO3166-2-lvl*` code; offline the region boxes),
-`OFFLINE_BOXES` (a region's box, `gb-wls`, gives its country and the region)); layers on the working grid
+`OFFLINE_BOXES` (a region's box, `gb-wls`, gives its country and the region); `PUBLIC_SITE`, set by the public
+worker's `jobs.run_phase` and `run_quick`: auto skips the sources of `catalogue.HELD_SOURCES`, those of
+`HELD_COUNTRIES`, Japan's since 2026-11-28, with "not offered on this site yet", a named one is used); layers on the working grid
 (`prepare_layer`, `build_mosaic`: the cached files opened with `GDAL_NUM_THREADS` = `WARP_THREADS`, so their
 compressed blocks decode in parallel (remote reads keep one thread: `net._gdal_http`), a window read once as float32
 (`_read_band`: a float32 band with NaN as its nodata, every cached tile of ours, without GDAL's mask, which decoded

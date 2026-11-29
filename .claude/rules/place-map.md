@@ -12,6 +12,7 @@ paths:
   - "tests/test_start_view.py"
   - "tests/test_zone_places.py"
   - "tests/test_name_pickers.py"
+  - "tools/android_lists.py"
 ---
 # The place map's first view, and the area pickers
 
@@ -37,7 +38,8 @@ decisions: docs/roadmap.md ("The place map's start and the area pickers") and do
 - A test or tool that opens a place map pins the view with `start_view.SCRIPT`. The pins today:
   - `tests/test_web.py` `CSP_STUB`, and the stubs built on it;
   - `ui_shots` `pass_context` and `ui_walks` `_context`;
-  - `tests/test_name_pickers.py` `PIN`.
+  - `tests/test_name_pickers.py` `PIN`;
+  - `tools/android_lists.py` `_load`.
 
   Only `tests/test_start_view.py` opens unpinned.
 - `startView.ts` imports no Leaflet code, since Node bundles it.
@@ -58,6 +60,9 @@ decisions: docs/roadmap.md ("The place map's start and the area pickers") and do
 - On a phone the form scrolls a lookup's list into sight once (`NameBox` `inSight`). The part in sight is the form's
   rect cut by the visual viewport, whose top is the root's rect plus `visualViewport.pageTop`, never `offsetTop`
   (that iPhone's keyboard panned the page 291 px). `<html>` keeps no margin, border or transform.
+- Android's Chrome pans the same way (Gboard on the emulator: 312 px, 360 with the autofill strip). The list's measure
+  `LIST_IN_SIGHT` and the scroll's rule `follows_rule` live once, in `tools/android_lists.py`, which drives the real
+  keyboard; `tests/test_name_pickers.py` imports both.
 
 ### The commit rule and the fits
 

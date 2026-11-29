@@ -227,7 +227,7 @@ page's reading of web.py; not `OSM_CREDIT`), `sources.YEAR` as `YEAR_TEXT`, the 
 ## `tools/coverage_data.py`, `coverage_shapes.py`, `coverage_contrast.py`, `coverage_media.py`
 
 The coverage map (/coverage): `coverage_data.py` writes `viewer/src/coverage/coverage.json` from `Source.coverage`
-(`--check`; `tests/test_coverage.py`; no git read: `Coverage.added` holds the dates), `coverage_shapes.py` the
+(without `sources.HELD_SOURCES`, the sources held off the public site; `--check`; `tests/test_coverage.py`; no git read: `Coverage.added` holds the dates), `coverage_shapes.py` the
 outlines `viewer/src/coverage/shapes.json` from Natural Earth 5.1.1 (sha256 pinned, downloads to the temp folder; a
 country split at `Coverage.box` or its source's `bbox` into a `rest` feature at 30 m; a region without an admin-1 unit
 cut from its country by a box, `CUT`: Jan Mayen; `small` under 10 000 km²). Run by hand: `coverage_contrast.py`
@@ -378,9 +378,28 @@ Search a cell, the OSM page, the highline layer, the kit's search page): `KEY` (
 `VIEW_KEY`), `VIEW` (Żabi Koń at zoom 13, the map's start before the remembered view) and `SCRIPT` (an init script that
 leaves `VIEW` under `KEY`, in try/catch). Unpinned, a fresh profile opens at its time zone's city at zoom 6 (Warsaw on
 this PC) or at the whole world (CI's UTC). It stands in `tests/test_web.py`'s `CSP_STUB` (every stub page of the app
-derives from it), `tools/ui_shots.py`'s `pass_context` (so `ui_metrics.py` too) and `tools/ui_walks.py`'s context; it
+derives from it), `tools/ui_shots.py`'s `pass_context` (so `ui_metrics.py` too), `tools/ui_walks.py`'s context and
+`tools/android_lists.py`'s `_load`; it
 runs at every load of a document, so a reload opens at Żabi Koń again while a hash change keeps a moved view.
 `tests/test_start_view.py` checks that the page reads its JSON as Żabi Koń at zoom 13; its own page tests open unpinned.
+
+## `tools/android_lists.py`
+
+Run by hand: the new search's lookup lists ("Go to a place", "Named OSM area", "Limit to") with Android's real
+on-screen keyboard. Chrome on an Android emulator is driven over adb: its DevTools through `adb forward` to
+`chrome_devtools_remote` and Playwright's `connect_over_cdp`, the local app through `adb reverse`, and real taps and
+keys through `adb shell input`.
+
+For each field it pins the start view (`_load`, `start_view.SCRIPT`) and scrolls the form so the field's row ends at
+`--at` of the page's height. A calibrating tap lands on a cover over the page, which gives the screen's pixels
+(`device_point`, `screen_size`). Then a real tap on the field, the name typed by Gboard and Enter. It reports the
+viewport's numbers and `LIST_IN_SIGHT`, takes screenshots with `--out`, and exits 1 on `failures` (the keyboard not
+up, the list out of the form's flow, `follows_rule` broken).
+
+`LIST_IN_SIGHT`, `LOOKED_UP` and `follows_rule` are the ones `tests/test_name_pickers.py` imports. The emulator's start
+(under the test lock, 4 GB) is in the docstring. Measured on 2026-11-28 (Pixel 7 AVD, Android 16, Chrome 133):
+Chrome pans the visual viewport for the keyboard as iOS does, and every row was in sight. The offline parts are
+tested by `tests/test_android_lists.py`.
 
 ## `tools/zone_places.py`
 
@@ -848,7 +867,7 @@ and counts it apart ("1 downloading, 49 queued").
 
 The window of the area download (`area_download.py tui --settings <file>`, Textual, the group `tui`: not in a plain
 `uv sync` nor in the image; `area_download.py` imports it only for that command): the coverage map's areas
-(`area_rows.catalogue`: `coverage.json`, continents and km² from `shapes.json`, a region takes its country's
+(`area_rows.catalogue`: `coverage.json` and the areas of `sources.HELD_SOURCES`, continents and km² from `shapes.json`, a region takes its country's
 continent; `COUNTRIES` the titles, `sources.AREA_NAMES` each area's Nominatim name (also the country layer's
 territories), each checked once against the outlines: an administrative boundary of the area, larger on a coast by the
 territorial waters), the parts of the country-wide sources (`area_rows.parts`, `PARTS`: the 50 states of `usa`,
@@ -977,7 +996,8 @@ test lock page" at logon, the main checkout's `.venv` pythonw and its copy of th
 failure, started at once, by PowerShell's `Register-ScheduledTask`; the desktop shortcut `Test lock.lnk` running
 `msedge --app=http://127.0.0.1:8771/`, Edge from the registry's App Paths), `uninstall`, both with `--dry-run` (an
 agent runs neither for real: the user installs it); a full pytest in parallel processes (pytest-xdist): a command
-of kind `pytest-all` gets `-n MODE_WORKERS[mode] --dist loadfile` after the word pytest when it is queued
+of kind `pytest-all` (no test chosen: `_selects`; the tests folder itself named counts as none, `_whole_suite`)
+gets `-n MODE_WORKERS[mode] --dist loadfile` after the word pytest when it is queued
 (`parallel_command`; 6 workers shared, 8 heavy and exclusive), unless it names its own `-n`/`--numprocesses`/
 `--dist`/`--tx`/`--maxprocesses` or `-p no:xdist` (`-n 0`: a serial full run), gives one of `SERIAL_ONLY` (--pdb,
 --trace, -s, --collect-only, --looponfail, --stepwise) or its Python has no xdist (`xdist_available`: a probe import;

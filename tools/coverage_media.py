@@ -67,6 +67,9 @@ GIF_WIDTH = 900
 POSTER_DPI = 300         # the A3 poster: 3508 x 4961 px are 297 x 420 mm
 # README's assets: the GIF of each theme and the static maps of these views (FAL_MEDIA's `gh-<view>`)
 README_VIEWS = ("world", "europe", "na", "caribbean", "sa", "asia", "oceania", "africa")
+# Views `readme` leaves out: East Asia while Japan's sources are held off the public site (sources.HELD_SOURCES; the
+# user, 2026-11-28: docs/data.md shows it again once they are on)
+README_LEFT_OUT = ("asia",)
 LOAD_SECONDS = 60
 
 
@@ -563,7 +566,7 @@ def run(args: argparse.Namespace):
         elif args.command == "readme":
             for theme in THEMES:
                 _gif(page, ffmpeg, os.path.join(folder, f"coverage-{theme}.gif"), theme, "en")
-                for view in README_VIEWS:
+                for view in (v for v in README_VIEWS if v not in README_LEFT_OUT):
                     _image(page, os.path.join(folder, f"coverage-{view}-{theme}.png"), f"gh-{view}", theme, "en")
         else:
             _all(page, ffmpeg, folder, args)
