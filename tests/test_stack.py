@@ -556,6 +556,7 @@ def test_the_estimate_sentence(monkeypatch):
                                                                                   fallbacks=[], neighbours=(),
                                                                                   fallback=None))
     parts = [("3DEP 1 m DEM (terrain)", 4, 100, 200.0, False), ("3DEP source DEMs, OPR (terrain)", 6, 100, 200.0, True)]
+    plan.limits = types.SimpleNamespace(download_mb_max=300)
     for answer, lines, word in (
             ((10, 200, 400.0), ["3DEP 1 m DEM (terrain): 10 tiles, 200 to download (~400 MB)"], "about"),
             (st.AtLeast((10, 200, 400.0), True, parts),
@@ -571,6 +572,10 @@ def test_the_estimate_sentence(monkeypatch):
         assert messages[:len(lines)] == lines
         assert estimate.reasons == [f"{word} 400 MB to download (USGS 3DEP (1 m DEM))"]
         assert estimate.download_mb == 400.0
+        with pytest.raises(search.SearchError, match="download_too_large|400 MB"):  # the limit on this estimate
+            search.check_estimate(plan, estimate)
+    plan.limits = types.SimpleNamespace(download_mb_max=400)
+    search.check_estimate(plan, estimate)  # at the limit: no refusal (phase 2 checks nothing of its own)
 
 
 # The choice of a source and a neighbour's stack
@@ -756,9 +761,7 @@ def test_a_country_tile_fails_without_opr(place, tmp_path):
         src.download_layers([(holes, "terrain")], grid, str(tmp_path / "a"), on_lower=src.layer.lower_not_read)
     complete = st.Stack(LocalBlocks(_complete(), name="tile-full"), place.layer())
     src.download_layers([(complete, "terrain")], grid, str(tmp_path / "b"), on_lower=src.layer.lower_not_read)
-    import country
-    import inspect
-    assert "tile_plan_.lower_fails = True" in inspect.getsource(country.TileWork.count)
+    # TileWork.count's Plan.lower_fails: test_country.py::test_a_lower_member_fails_a_tile_and_a_retry_counts_it
 
 
 def test_country_run_retry_failed(tmp_path, monkeypatch):
@@ -1274,3 +1277,169 @@ def test_m3_the_cover_holds_on_squares_whose_answers_fail(place, tmp_path):
     _mosaic(stack, grid, cache_dir, str(tmp_path / "m.npy"))
     placed = sorted(os.path.basename(p).split("_")[1:3] for p in stack.lower_files(1, grid, cache_dir))
     assert placed == [["500", "4401"], ["501", "4400"], ["501", "4401"]]
+
+
+# Fix round 1: the branches the code review found without a test (its section 2)
+
+def test_header_box_of_a_cached_file(tmp_path):
+    """stack._header_box: a cached file's box from its own header (a member that cannot tell a tile's box); None for a
+    file that cannot be read."""
+    path = str(tmp_path / "a.tif")
+    _write_tile(path, np.ones((4, 4), np.float32), ZONE, from_origin(X0, Y0 + 4, 1, 1))
+    assert st._header_box(path) == (ZONE, X0, Y0, X0 + 4, Y0 + 4)
+    (tmp_path / "b.tif").write_bytes(b"not a tiff")
+    assert st._header_box(str(tmp_path / "b.tif")) is None
+
+
+def test_the_kept_listings_evict_the_oldest(place, tmp_path, monkeypatch):
+    """Stack.lower_part keeps PARTS_KEPT listings (the mosaics after their downloads take them): the oldest goes first,
+    lower_tiles of an evicted grid lists again (the same blocks), of a kept one not."""
+    monkeypatch.setattr(st, "PARTS_KEPT", 2)
+    stack = st.Stack(LocalBlocks(_holes(), name="kept"), place.layer())
+    cache_dir = str(tmp_path / "cache")
+    grids = [make_grid((X0 + 50 + d, Y0 + 50, X0 + 1950 + d, Y0 + 1950), 1.0, ZONE) for d in (0, 10, 20)]
+    src.download_layers([(stack, "terrain")], grids[0], cache_dir)
+    first = stack.lower_tiles(1, grids[0], cache_dir)
+    assert len(first) == 3
+    for grid in grids[1:]:
+        stack.lower_part(1, grid, cache_dir)
+    assert list(stack._parts) == [stack._part_key(1, g, cache_dir) for g in grids[1:]]
+    calls = []
+    real = stack.members[1].tiles_where
+    monkeypatch.setattr(stack.members[1], "tiles_where", lambda *a, **k: calls.append(1) or real(*a, **k))
+    assert stack.lower_tiles(1, grids[2], cache_dir) and calls == []
+    assert stack.lower_tiles(1, grids[0], cache_dir) == first and calls == [1]
+
+
+def _covered_cache(place, tmp_path, name):
+    """All four OPR blocks cached (a usa_opr search), then a stack's mosaic, and every first-member answer of the
+    folder's grid cached: (stack, grid, cache_dir), the OPR block (500, 4400) under the full first-member block."""
+    from sources.indexes.cached import index_tiles
+    grid = make_grid(GRID, 1.0, ZONE)
+    cache_dir = str(tmp_path / "cache")
+    stack = st.Stack(LocalBlocks(_holes(), name=name), place.layer())
+    place.layer().download(grid, cache_dir, None, "usa_opr")
+    _mosaic(stack, grid, cache_dir, str(tmp_path / "m.npy"))
+    for lat, lon in index_tiles(make_grid((X0, Y0, X0 + 10000, Y0 + 10000), 1000.0, ZONE)):
+        stack.members[0].index.answers(cache_dir, lat, lon)
+    return stack, grid, cache_dir
+
+
+def test_the_delete_everywhere_within_a_box(place, tmp_path):
+    """delete_covered_everywhere's bbox (`cache update --bbox`): the folders meeting it only."""
+    stack, grid, cache_dir = _covered_cache(place, tmp_path, "bbox")
+    assert st.delete_covered_everywhere(stack, cache_dir, (-104.0, 41.0, -103.0, 42.0)) == 0
+    assert len(stack.members[1].cached_where(grid, None, cache_dir)) == 4
+    assert st.delete_covered_everywhere(stack, cache_dir, (-105.1, 39.6, -104.9, 39.9)) == 1
+
+
+def test_the_renewal_step_of_country_run_deletes(place, tmp_path, monkeypatch):
+    """country._renew (a cube's first start): after the renewal, the stack's covered lower blocks are deleted and
+    said."""
+    import types
+    import country
+    from sources import renewal
+    stack, grid, cache_dir = _covered_cache(place, tmp_path, "ren")
+    monkeypatch.setattr(renewal, "renew", lambda layers, g, c, say, asked: renewal.Renewal())
+    monkeypatch.setattr(country, "_fallback_layers", lambda c: [])
+    monkeypatch.setattr(country, "_write_json", lambda path, state: None)
+    said = []
+    plans = {"S": types.SimpleNamespace(layers=[stack], grid=grid, paths=types.SimpleNamespace(cache=cache_dir))}
+    country._renew(None, plans, str(tmp_path), {}, said.append)
+    assert "1 cached blocks of Test OPR the Local ren now covers deleted" in said
+    assert len(stack.members[1].cached_where(grid, None, cache_dir)) == 3
+
+
+def test_prefetch_bytes_counts_a_stacks_parts(place, tmp_path):
+    """country.prefetch_bytes over a stack: its first member's missing tiles by their share and each lower member's
+    known part (stack.AtLeast.parts), asking OPR nothing."""
+    import country
+    grid = make_grid(GRID, 1.0, ZONE)
+    cache_dir = str(tmp_path / "cache")
+    upper, lower = LocalBlocks(_holes(), name="pre"), place.layer()
+    stack = st.Stack(upper, lower)
+    src.download_layers([(stack, "terrain")], grid, cache_dir)
+    blocks = [lower.tile_path(cache_dir, b) for b in lower.cached_where(grid, None, cache_dir)]
+    cache.forget(cache_dir, blocks + [upper.tile_path(cache_dir, b) for b in upper.tiles(grid) if b.i == 501])
+    asked = len(_opr_requests(place.server))
+    estimate = stack.estimate(grid, cache_dir, None)
+    first, lower_part = estimate.parts[0][3], estimate.parts[1][3]
+    assert first > 0 and lower_part > 0
+    assert country.prefetch_bytes([(1.0, [(stack, "terrain")], grid)], cache_dir) == int(first * 1e6 + lower_part * 1e6)
+    assert len(_opr_requests(place.server)) == asked
+
+
+def test_group_m_takes_a_stacks_first_member(tmp_path, monkeypatch):
+    """area_download._group_m: a stack's first member decides (its lower members are read block by block)."""
+    import types
+    import country
+    grid = make_grid(GRID, 1.0, ZONE)
+    ad, area, _ = _row(tmp_path, monkeypatch, None, grid)
+    first = LocalBlocks(_holes(), name="gm", reader=GroupReader)
+    lower = LocalBlocks(_complete(), name="gm-low", reader=GroupReader)
+    lower.native_res = 0.5
+    assert first.groups and lower.groups
+    assert ad._group_m(area, types.SimpleNamespace(layers=[st.Stack(first, lower)])) == country.PREFETCH_GROUP_M
+    assert ad._group_m(area, types.SimpleNamespace(layers=[lower])) == country.PREFETCH_GROUP_M * 0.5
+
+
+def test_cache_updates_lists_walk_a_stacks_members():
+    """update's lists (_live_layers, _sheet_layers, _layers_with_folders) hold usa's members, never the stack."""
+    import update
+    members = (src.USGS_1M, src.catalogue.usa.USGS_OPR)
+    for listed in (update._sheet_layers(), update._layers_with_folders()):
+        assert all(any(layer is m for layer in listed) for m in members)
+    for listed in (update._live_layers(), update._sheet_layers(), update._layers_with_folders()):
+        assert not any(isinstance(layer, src.Stack) for layer in listed)
+
+
+def test_check_source_over_a_stack(place, tmp_path):
+    """tools/check_source.py over a stack: its tiles by member (_tiles, StackTiles), their states through the member
+    (_state, _unwrap), the cached ones and the check of tiles without data."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+    import check_source
+    grid = make_grid(GRID, 1.0, ZONE)
+    cache_dir = str(tmp_path / "cache")
+    stack = st.Stack(LocalBlocks(_holes(), name="chk"), place.layer())
+    _mosaic(stack, grid, cache_dir, str(tmp_path / "m.npy"))
+    tiles = check_source._tiles(stack, grid, cache_dir)
+    assert sorted(t.member for t in tiles) == [0, 0, 0, 1, 1, 1]
+    assert check_source._unwrap(stack, tiles[-1])[0] is stack.members[1]
+    assert len(check_source._cached_tiles(stack, grid, cache_dir)) == 5
+    assert check_source.check_missing(stack, grid, cache_dir)["text"].startswith("1 of 6 tiles without data")
+
+
+def test_prepare_data_writes_member_masks_only_for_a_runs_terrain_sources(monkeypatch):
+    """search.prepare_data asks prepare_layer for a stack's member masks only where the run's terrain sources are
+    counted (gaps filled, shore "segments"), never for a country tile or a profile (shore "none")."""
+    import types
+    import search
+
+    class Seen(Exception):
+        pass
+    asked = []
+
+    def prepare(*args, masks=False, **kwargs):
+        asked.append(masks)
+        raise Seen()
+    monkeypatch.setattr(search, "_download_layers", lambda plan: None)
+    monkeypatch.setattr(src, "prepare_layer", prepare)
+    for fill_gaps, shore, masks in (("on", "segments", True), ("on", "none", False), ("off", "segments", False)):
+        plan = types.SimpleNamespace(
+            params=types.SimpleNamespace(update=None, water="off", fill_gaps=fill_gaps), grid=make_grid(GRID, 1.0, ZONE),
+            source=types.SimpleNamespace(name="S", nmt=None, fallback="usgs10m", neighbours=()), tile_label="",
+            paths=types.SimpleNamespace(cache="c", work="w"), emit=lambda kind, text: None)
+        asked.clear()
+        with pytest.raises(Seen):
+            search.prepare_data(plan, shore=shore)
+        assert asked == [masks]
+
+
+def test_only_the_stacks_upper_members_are_counted():
+    """The catalogue's counted layers (the count table, A1) are the stacks' upper members only: usa's 1 m DEM, which
+    alaska's terrain shares (the core review's F3, accepted: its blocks are counted too)."""
+    counted = {id(m): m for s in src.SOURCES.values() for layer in (s.nmt, s.nmpt) if layer is not None
+               for m in st.members_of(layer) if m.counted}
+    uppers = {id(m): m for s in src.SOURCES.values() if isinstance(s.nmt, st.Stack) for m in s.nmt.members[:-1]}
+    assert set(counted) == set(uppers) == {id(src.USGS_1M)}
+    assert src.SOURCES["alaska"].nmt is src.USGS_1M
