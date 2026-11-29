@@ -2998,7 +2998,10 @@ stands still. Requests, per step and per minute (desktop / phone):
 
 The user's choice (2026-11-29): `240/minute;3000/hour`, above every phase measured; an hour of non-stop brisk use
 (about 180 a minute) would reach the hourly bound after 16 to 17 minutes. The two `COUNTRY_SLOTS` stay the bound on
-the computing in flight. The script and its output: `local/layer-public-2026-11-29/`.
+the computing in flight. Measured with one cube in view: the page asks each cube in view its own histogram and cells,
+so a view over two countries' cubes sends about twice as many (brisk panning about 360 a minute, over the bound);
+with Slovakia alone on the site nothing changes, a second country's cube is the time to measure again. The script
+and its output: `local/layer-public-2026-11-29/`.
 
 ## The terrain statistics of step 1 (2026-11-03, branch `elevation-filter`)
 
