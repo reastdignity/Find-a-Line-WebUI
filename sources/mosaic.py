@@ -39,6 +39,9 @@ WARP_KWARGS = {"num_threads": 1, "NUM_THREADS": WARP_THREADS}
 
 # What the layers prepared in this process came from (Layer.used), saved with the run
 used_data: List[Dict] = []
+# A stack's members whose files gave pixels to a mosaic, by its out_path (_prepare_stack): the console's line
+# "Elevation data: ... from ..." names them (search.data_names)
+members_wrote: Dict[str, Tuple[int, ...]] = {}
 
 # A categorical mosaic (build_mosaic: the water body mask's categories 0-3) is uint8 with this code
 # where no raster has a value (NaN in the float32 mosaics)
@@ -186,6 +189,9 @@ def _prepare_stack(layer: "Stack", grid: Grid, cache_dir: str, out_path: str, la
             if not gave:
                 os.remove(path)
     del mosaic
+    ends = list(starts.values()) + [len(files)]
+    members_wrote[out_path] = ((0,) if files else ()) if wrote is None else tuple(
+        k for k, (a, b) in enumerate(zip([0] + ends[:-1], ends)) if any(wrote[a:b]))
     used_data.extend(read_window(layer.used_entries(grid, cache_dir, None if wrote is None else
                                                     dict(zip(files, wrote))), before, cache_dir))
     return out_path

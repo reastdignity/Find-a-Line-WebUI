@@ -404,8 +404,7 @@ def _delete_covered(cache_dir: str, folder: Optional[str], bbox: Optional[Tuple[
             continue
         removed = stack.delete_covered_everywhere(cache_dir, bbox)
         if removed:
-            print(f"{', '.join(m.description for m in stack.members[1:])}: {removed} cached blocks the "
-                  f"{stack.members[0].description} now covers deleted")
+            print(src.stack.deleted_text(stack, removed))
 
 
 def _run_checks(cache_dir: str, todo: List[Check]) -> int:

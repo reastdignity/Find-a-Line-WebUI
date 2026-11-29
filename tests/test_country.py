@@ -399,7 +399,7 @@ def test_a_lower_member_fails_a_tile_and_a_retry_counts_it(env, full, monkeypatc
     run = ["run", ID, "--data-dir", data, "--processes", "0", "--bands", "S,M"]
     assert _country(*run, "--yes") == 1
     rows = [r for r in _manifest(data) if r[0] in ("S", "M")]
-    assert rows and all(r[2] == "failed" and r[3] == 2 and "Test OPR: not read here" in r[4] for r in rows)
+    assert rows and all(r[2] == "failed" and r[3] == 2 and "Test OPR could not be read (" in r[4] for r in rows)
     monkeypatch.setattr(src, "download_layers", real)
     monkeypatch.setattr(country, "_ask", lambda question: False)
     assert _country(*run, "--retry-failed") == 1  # declined at "Start?"

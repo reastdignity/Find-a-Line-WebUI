@@ -291,7 +291,7 @@ def test_cold_warm_and_unwanted_blocks_one_mosaic(place, tmp_path, monkeypatch, 
     a = _mosaic(stack, grid, cold, str(tmp_path / "a.npy"))
     record = [dict(e) for e in src.mosaic.used_data]
     out = capsys.readouterr().out
-    assert "not read" not in out and "3 tiles (0 cached, 3 to download)" in out
+    assert "not read" not in out and "could not be read" not in out and "3 tiles (0 cached, 3 to download)" in out
     truth = _truth(grid)
     assert np.isfinite(a).all()
     assert np.allclose(a[1850:], truth[1850:] + UPPER, atol=0.01)  # the full block (500, 4400): its south-west part
@@ -428,11 +428,12 @@ def test_opr_not_read_a_search_goes_on(place, tmp_path, monkeypatch, capsys):
         os.remove(os.path.join(warm, "usa", "sheet-index", "opr", name))
     again = _mosaic(stack, grid, warm, str(tmp_path / "again.npy"))
     out = capsys.readouterr().out
-    assert out.count("Test OPR: not read here") == 1 and "the rest is filled as without it" in out
+    assert out.count("Test OPR could not be read (") == 1
+    assert "): its blocks already downloaded are used; the rest of its holes come from the coarser data." in out
     assert np.array_equal(good, again, equal_nan=True)
     cold = str(tmp_path / "cold")
     empty = _mosaic(stack, grid, cold, str(tmp_path / "empty.npy"))
-    assert capsys.readouterr().out.count("not read here") == 1
+    assert capsys.readouterr().out.count("could not be read (") == 1
     assert np.isnan(empty[:900]).all() and np.isfinite(empty[1850:]).all()
     assert [e["layer"] for e in src.mosaic.used_data] == ["Local nr"]
     # a survey that cannot be read (its measurement fails: tnm.SurveyNotRead), the index answering
@@ -441,7 +442,7 @@ def test_opr_not_read_a_search_goes_on(place, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(oprsurveys, "survey_record", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no file")))
     surveyless = _mosaic(stack, grid, str(tmp_path / "surveyless"), str(tmp_path / "surveyless.npy"))
     out = capsys.readouterr().out
-    assert out.count("Test OPR: not read here (survey W_UTM: its record could not be made") == 1
+    assert out.count("Test OPR could not be read (survey W_UTM: its record could not be made") == 1
     assert np.isnan(surveyless[:900]).all() and np.isfinite(surveyless[1850:]).all()
 
 
@@ -457,7 +458,7 @@ def test_one_of_two_index_tiles_failing(place, tmp_path, capsys):
     stack = st.Stack(LocalBlocks([], name="none"), place.layer())
     mosaic = _mosaic(stack, grid, str(tmp_path / "cache"), str(tmp_path / "m.npy"))
     out = capsys.readouterr().out
-    assert out.count("Test OPR: not read here") == 1
+    assert out.count("Test OPR could not be read (") == 1
     truth = _truth(grid)
     north = slice(0, 950)  # y 4401000 and up: blocks j >= 4401, their 5 m reach north of 39.75°
     assert np.abs(mosaic[north] - truth[north]).max() < 0.5
@@ -488,7 +489,7 @@ def test_the_first_members_index_unreachable(place, tmp_path, capsys):
     capsys.readouterr()
     again = _mosaic(stack, grid, cache_dir, str(tmp_path / "again.npy"))
     out = capsys.readouterr().out
-    assert "Local away: index not available" in out and "not read here" not in out
+    assert "Local away: index not available" in out and "could not be read (" not in out
     assert np.array_equal(good[950:], again[950:], equal_nan=True)  # j 4400: the full block and the strip's OPR
     assert np.array_equal(good[:950, :950], again[:950, :950], equal_nan=True)  # the missing block's OPR
     assert np.isnan(again[:950, 950:]).all() and np.isfinite(good[:950, 950:]).all()  # never listed: not wanted
@@ -509,7 +510,7 @@ def test_an_opr_block_that_cannot_be_read(place, tmp_path, capsys):
                        lambda n, rng: True)
     mosaic = _mosaic(stack, grid, cache_dir, str(tmp_path / "m.npy"))
     out = capsys.readouterr().out
-    assert out.count("Test OPR: not read here") == 1 and "of its blocks could not be read" in out
+    assert out.count("Test OPR could not be read (") == 1 and "of its blocks could not be read" in out
     assert np.isnan(mosaic[:900]).all() and np.isfinite(mosaic[1850:]).all()
 
 
@@ -665,7 +666,7 @@ def test_a_download_row_over_a_stack(place, tmp_path, monkeypatch, capsys):
         ("terrain", 3, 3), ("terrain (Test OPR)", 3, 0)]
     assert (state["tiles_done"], state["tiles_total"], state["failed"]) == (6, 6, 0)
     assert not os.path.exists(lower.tile_path(cache_dir, unwanted[0]))  # deleted: under the full 1 m block
-    assert "1 cached blocks of Test OPR the Local row now covers deleted" in capsys.readouterr().out
+    assert "Test OPR: deleted 1 cached block that the Local row now covers" in capsys.readouterr().out
     before = len(place.server.log)
     assert ad.run_pass(area, 2) == ad.EXIT_DONE
     asked = [r for r in place.server.log[before:]]
@@ -687,7 +688,8 @@ def test_a_download_row_with_opr_unavailable(place, tmp_path, monkeypatch, capsy
     place.server.routes.insert(0, ("/api/v1/products", lambda request: Answer(500, b"down", {})))
     assert ad.run_pass(area, 1) == ad.EXIT_FAILED
     state = ad.read_state(area.state_dir, area.name)
-    assert state["message"].startswith("Test OPR: not read here") and state["stage"] != "done"
+    assert state["message"].startswith("Test OPR could not be read: ") and state["stage"] != "done"
+    assert state["not_read"]["layer"] == "Test OPR"
     assert len(upper.files(grid, cache_dir)) == 2 and "NOT READ Test OPR" in capsys.readouterr().out
     place.server.routes.pop(0)
     assert ad.run_pass(area, 2) == ad.EXIT_DONE  # the next pass tries the rest
@@ -757,7 +759,7 @@ def test_a_country_tile_fails_without_opr(place, tmp_path):
     place.server.routes.insert(0, ("/api/v1/products", lambda request: Answer(500, b"down", {})))
     grid = make_grid(GRID, 1.0, ZONE)
     holes = st.Stack(LocalBlocks(_holes(), name="tile"), place.layer())
-    with pytest.raises(src.layer.LowerNotRead, match="Test OPR: not read here"):
+    with pytest.raises(src.layer.LowerNotRead, match="Test OPR could not be read"):
         src.download_layers([(holes, "terrain")], grid, str(tmp_path / "a"), on_lower=src.layer.lower_not_read)
     complete = st.Stack(LocalBlocks(_complete(), name="tile-full"), place.layer())
     src.download_layers([(complete, "terrain")], grid, str(tmp_path / "b"), on_lower=src.layer.lower_not_read)
@@ -1114,7 +1116,7 @@ def test_the_country_tile_plan_fails_and_a_search_goes_on(place, tmp_path, capsy
                 search._download_layers(plan)
         else:
             search._download_layers(plan)
-            assert capsys.readouterr().out.count("Test OPR: not read here") == 1
+            assert capsys.readouterr().out.count("Test OPR could not be read (") == 1
 
 
 def test_f5_bites_without_the_rule(place, tmp_path, monkeypatch):
@@ -1208,8 +1210,8 @@ def test_c2_a_rows_lower_blocks_failing_never_stop_the_pass(place, tmp_path, mon
     assert ad.run_pass(area, 1) == ad.EXIT_FAILED
     out = capsys.readouterr().out
     state = ad.read_state(area.state_dir, area.name)
-    assert len(tried) == 3 and "NOT READ Test OPR" in out and state["message"].startswith("Test OPR: not read here")
-    assert "1 cached blocks of Test OPR the Local inrow now covers deleted" in out
+    assert len(tried) == 3 and "NOT READ Test OPR: " in out and state["message"].startswith("Test OPR could not be read: ")
+    assert "Test OPR: deleted 1 cached block that the Local inrow now covers" in out
     with open(area.file(".failed.json"), encoding="utf-8") as f:
         assert len(json.load(f)) == 3
 
@@ -1233,14 +1235,14 @@ def test_c3_a_neighbours_stack_fails_a_country_tile(place, tmp_path, capsys):
         np.save(path, elevation)
         return path
     for rows in (None, 500):
-        with pytest.raises(src.layer.LowerNotRead, match="Test OPR: not read here"):
+        with pytest.raises(src.layer.LowerNotRead, match="Test OPR could not be read"):
             src.filling.fill_from_neighbours(gap(f"a{rows}"), None, grid, [neighbour], str(tmp_path / f"a{rows}"),
                                              str(tmp_path / f"joined{rows}.npy"), rows=rows,
                                              on_lower=src.layer.lower_not_read)
     capsys.readouterr()
     _, counts = src.filling.fill_from_neighbours(gap("b"), None, grid, [neighbour], str(tmp_path / "b"),
                                                  str(tmp_path / "joined.npy"))
-    assert counts[0][1] > 0 and capsys.readouterr().out.count("Test OPR: not read here") == 1
+    assert counts[0][1] > 0 and capsys.readouterr().out.count("Test OPR could not be read (") == 1
 
 
 def test_c1_nothing_deleted_where_the_first_members_answers_are_not_cached(place, tmp_path):
@@ -1346,7 +1348,7 @@ def test_the_renewal_step_of_country_run_deletes(place, tmp_path, monkeypatch):
     said = []
     plans = {"S": types.SimpleNamespace(layers=[stack], grid=grid, paths=types.SimpleNamespace(cache=cache_dir))}
     country._renew(None, plans, str(tmp_path), {}, said.append)
-    assert "1 cached blocks of Test OPR the Local ren now covers deleted" in said
+    assert "Test OPR: deleted 1 cached block that the Local ren now covers" in said
     assert len(stack.members[1].cached_where(grid, None, cache_dir)) == 3
 
 
@@ -1443,3 +1445,165 @@ def test_only_the_stacks_upper_members_are_counted():
     uppers = {id(m): m for s in src.SOURCES.values() if isinstance(s.nmt, st.Stack) for m in s.nmt.members[:-1]}
     assert set(counted) == set(uppers) == {id(src.USGS_1M)}
     assert src.SOURCES["alaska"].nmt is src.USGS_1M
+
+
+# Fix round 2: the texts (user-inputs.md sections 51 and 52; the design review of wave B-2)
+
+def _cove_masks(tmp_path, own_rows):
+    """A 100 x 100 terrain at nmt.npy, its lower member's mask beside it (nmt.member1.npy: rows own_rows to 48) and a
+    fallback's filled rows 48 to 100 (f.npy): the cove's shape when own_rows is 0 (0 / 0.48 / 0.52)."""
+    np.save(tmp_path / "nmt.npy", np.full((100, 100), 50.0, np.float32))
+    member = np.zeros((100, 100), bool)
+    member[own_rows:48] = True
+    np.save(src.mosaic.member_mask_path(str(tmp_path / "nmt.npy"), 1), member)
+    filled = np.zeros((100, 100), bool)
+    filled[48:] = True
+    np.save(tmp_path / "f.npy", filled)
+    return str(tmp_path / "nmt.npy"), str(tmp_path / "f.npy")
+
+
+def test_r2_the_record_leaves_out_a_first_member_that_gave_no_land(tmp_path):
+    """Section 51, answer 1 (the design review's F1, B): the first member's entry goes when its share is 0 and a lower
+    member gave land, the fallback's regions still pointing at its entry; with a share above 0 it stays first (the
+    test above: 0.7 / 0.2 / 0.1); with no lower land the record is as without a stack (the test above)."""
+    grid = make_grid((X0, Y0, X0 + 100, Y0 + 100), 1.0, ZONE)
+    path, filled = _cove_masks(tmp_path, 0)
+    origins = src.filling.terrain_origins(path, np.ones((100, 100), bool), grid, ("Source", 1.0), None, [], [filled],
+                                          [("Fallback", 10.0)], members=[("Lower", 1.0, src.mosaic.member_mask_path(
+                                              path, 1))])
+    assert [(l["role"], l["name"], l["share"]) for l in origins["layers"]] == [
+        ("source", "Lower", 0.48), ("fallback", "Fallback", 0.52)]
+    assert origins["regions"] and all(origins["layers"][r["layer"]]["name"] == "Fallback" for r in origins["regions"])
+
+
+def _stack_source(name="Upper name"):
+    import types
+    stack = st.Stack(LocalBlocks(_holes(), name="r2"), LocalBlocks(_complete(), name="r2-low", offset=0.0),
+                     names=(None, "Lower name"))
+    return types.SimpleNamespace(name=name, nmt=stack, sea_fill=None)
+
+
+def test_r2_the_terrain_line_and_the_warning_of_a_stack(tmp_path):
+    """The terrain line holds no "0.0%" entry (its values joined by ", " as on main); the warning names the members
+    that could have given the land; the cove (nothing from the first member) and both members with land."""
+    import types
+    import search
+    from messages import Note
+    grid = make_grid((X0, Y0, X0 + 100, Y0 + 100), 1.0, ZONE)
+    fallback = types.SimpleNamespace(name="Fallback 10 m", nmt=types.SimpleNamespace(native_res=10.0))
+    for own_rows, line in ((0, "48.0% Lower name, 52.0% Fallback 10 m"),
+                           (20, "20.0% Upper name, 28.0% Lower name, 52.0% Fallback 10 m")):
+        folder = tmp_path / str(own_rows)
+        folder.mkdir()
+        path, filled = _cove_masks(folder, own_rows)
+        events = []
+        plan = types.SimpleNamespace(source=_stack_source(), grid=grid, emit=lambda kind, text: events.append((kind, text)))
+        search._terrain_sources(plan, path, np.ones((100, 100), bool), None, [], [filled], [(fallback, 5200)],
+                                None, None, None)
+        assert ("info", f"Terrain of the search area's land: {line}") in events
+        notes = [text for kind, text in events if kind == "warning"]
+        assert str(notes[0]).split("\n")[0] == (
+            "52% of the land in the search area has no Upper name or Lower name data; its heights come from Fallback "
+            "10 m, which is coarser.")
+        assert isinstance(notes[0], Note) and notes[0].params["source"] == "Upper name or Lower name"
+
+
+def test_r2_the_refusals_say_at_least(tmp_path):
+    """Section 51, answer 2 (F2): with Estimate.at_least the download limit's refusal and the daily limit's take their
+    twin texts; without it every text is main's."""
+    import types
+    import jobs as jobs_module
+    import search
+    plan = types.SimpleNamespace(limits=types.SimpleNamespace(download_mb_max=300))
+    for at_least, code, line, web in (
+            (True, "download_too_large_at_least", "At least 400 MB to download, at most 300 MB on this site: ",
+             "The search needs at least 400 MB of data, limit 300 MB. Use a smaller area, a larger Grid size, or set "
+             "Trees and buildings to Do not check."),
+            (False, "download_too_large", "About 400 MB to download, at most 300 MB on this site: ",
+             "The search needs about 400 MB of data, limit 300 MB. Use a smaller area, a larger Grid size, or set "
+             "Trees and buildings to Do not check.")):
+        with pytest.raises(search.SearchError) as refused:
+            search.check_estimate(plan, search.Estimate(400.0, 0.1, at_least=at_least))
+        assert refused.value.code == code and str(refused.value).startswith(line) and refused.value.web_text() == web
+    store = jobs_module.Jobs(str(tmp_path))
+    for at_least, code, web in (
+            (True, "quota_use_download_mb_at_least", "This search needs at least 400 MB of data: you used 0 of 300 MB "
+                                                     "in the last 24 hours. Try again later or use a smaller area."),
+            (False, "quota_use_download_mb", "This search needs about 400 MB of data: you used 0 of 300 MB in the "
+                                             "last 24 hours. Try again later or use a smaller area.")):
+        with pytest.raises(jobs_module.QuotaExceeded) as refused:
+            store.use(1, "download_mb", 400.0, 300, at_least=at_least)
+        assert refused.value.code == code and refused.value.web_text() == web
+    with pytest.raises(jobs_module.QuotaExceeded) as refused:
+        store.use(1, "km2", 40.0, 30, at_least=True)  # no twin for another kind
+    assert refused.value.code == "quota_use_km2"
+
+
+def test_r2_the_web_process_imports_no_search_and_no_numba():
+    import subprocess
+    code = "import sys; import web; print(sorted(m for m in ('search', 'numba') if m in sys.modules))"
+    out = subprocess.run([sys.executable, "-c", code], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         capture_output=True, text=True, timeout=300)
+    assert out.stdout.strip().splitlines()[-1] == "[]", out.stderr[-500:]
+
+
+def test_r2_the_estimate_lines_of_a_stack(monkeypatch):
+    """Section 51, answer 3 (F3a): nothing of the lower member's part known: "not known until ..."; something known:
+    its count and "at least"; an area's reason "(at least K min)" beside "at least N MB" (F3b), "(~K min)" else."""
+    import types
+    import search
+    import area as ar
+    from shapely.geometry import box
+    messages = []
+    plan = types.SimpleNamespace(
+        params=types.SimpleNamespace(update=None, water="off", coastline="world", slope_file=None, fill_gaps="off"),
+        layers=[src.USGS_1M], grid=make_grid(GRID, 1.0, ZONE), paths=types.SimpleNamespace(cache="c", work="w"),
+        emit=lambda kind, text: messages.append(text), area=ar.Polygon(box(-105.0, 39.75, -104.98, 39.77)),
+        tiles=None, access_on=False, nmpt=None, obstacles=None,
+        source=types.SimpleNamespace(name="USGS 3DEP (1 m DEM)", fallbacks=[], neighbours=(), fallback=None))
+    first = ("3DEP 1 m DEM (terrain)", 4, 4, 8.0, False)
+    for lower, line, minutes in (
+            (("3DEP source DEMs, OPR (terrain)", 0, 0, 0.0, True),
+             "3DEP source DEMs, OPR (terrain): not known until the 1 m DEM's blocks are read", "(at least "),
+            (("3DEP source DEMs, OPR (terrain)", 3, 2, 4.0, True),
+             "3DEP source DEMs, OPR (terrain): 3 tiles, 2 to download (at least 4 MB)", "(at least "),
+            (("3DEP source DEMs, OPR (terrain)", 3, 2, 4.0, False),
+             "3DEP source DEMs, OPR (terrain): 3 tiles, 2 to download (~4 MB)", "(~")):
+        answer = st.AtLeast((7, 6, 12.0), lower[4], [first, lower], src.SOURCES["usa"].nmt.until)
+        monkeypatch.setattr(src.layer, "estimate_layers", lambda *a, answer=answer, **k: [answer])
+        messages.clear()
+        estimate = search.estimate_search(plan)
+        assert messages[:2] == ["3DEP 1 m DEM (terrain): 4 tiles, 4 to download (~8 MB)", line]
+        assert estimate.at_least == lower[4] and minutes in estimate.reasons[0].split("MB to download ")[1]
+
+
+def test_r2_the_data_line_names_the_members_that_gave_pixels(tmp_path):
+    """Section 52, answer 4: "Elevation data: X% of the search area from ..." names the stack's members that gave the
+    mosaic pixels, by their terrain-line names joined by " and "; none, or a source without a stack: its name."""
+    import types
+    import search
+    source = _stack_source()
+    cache_dir = str(tmp_path / "cache")
+    cases = (((X0 + 50, Y0 + 50, X0 + 950, Y0 + 950), "Upper name"),                # the full first-member block only
+             ((X0 + 50, Y0 + 1050, X0 + 950, Y0 + 1950), "Lower name"),            # the first member's missing block
+             (GRID, "Upper name and Lower name"),
+             ((X0 + 5050, Y0 + 5050, X0 + 5950, Y0 + 5950), "Upper name"))         # no data: the source's name
+    for k, (bounds, named) in enumerate(cases):
+        grid = make_grid(bounds, 1.0, ZONE)
+        path = str(tmp_path / f"nmt{k}.npy")
+        src.prepare_layer(source.nmt, grid, cache_dir, path, "terrain")
+        assert search.data_names(source, path) == named, bounds
+    assert src.mosaic.members_wrote[str(tmp_path / "nmt3.npy")] == ()
+    plain = types.SimpleNamespace(name="Plain", nmt=source.nmt.members[0])
+    assert search.data_names(plain, str(tmp_path / "nmt2.npy")) == "Plain"
+
+
+def test_r2_the_corrected_lines():
+    """Section 51, answer 4: the design review's items 7 and 8 (plurals by the count) and item 9 (usa's
+    description)."""
+    stack = st.Stack(LocalBlocks(_holes(), name="txt"), LocalBlocks(_complete(), name="txt-low", offset=0.0))
+    assert st.deleted_text(stack, 12) == "Local txt-low: deleted 12 cached blocks that the Local txt now covers"
+    assert st.deleted_text(stack, 1) == "Local txt-low: deleted 1 cached block that the Local txt now covers"
+    assert src.SOURCES["usa"].description == (
+        "USGS 3DEP (USA with Hawaii, Puerto Rico, US Virgin Islands): 1 m lidar DEM, newest survey first, in its holes "
+        "the lidar surveys' own DEMs (OPR) of 1 m or finer; NAD83 / UTM, NAVD88; gaps from the 1/3 arc-second DEM")

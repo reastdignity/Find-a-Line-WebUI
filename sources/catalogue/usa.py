@@ -38,7 +38,7 @@ USGS_OPR.credit = USGS_OPR_CREDIT
 OPR_NAME = "USGS 3DEP (lidar source DEMs, OPR)"  # usa_opr's name, and what usa's terrain line calls OPR's share
 # usa's terrain: the 1 m DEM, then OPR only where the 1 m DEM leaves a block empty or partly empty (layers/stack.py:
 # the user's D1 "second member of usa's terrain"); alaska keeps the 1 m DEM alone until wave B-3
-USA_TERRAIN = Stack(USGS_1M, USGS_OPR, names=(None, OPR_NAME))
+USA_TERRAIN = Stack(USGS_1M, USGS_OPR, names=(None, OPR_NAME), until="the 1 m DEM's blocks are read")
 USGS_13 =DegreeBlocks("3DEP 1/3 arc-second DEM (terrain)", "usa/3dep-13/live",
                        lambda name: f"{USGS_3DEP}/13/TIFF/current/{name}/USGS_13_{name}.tif",
                        "EPSG:4269", px_per_degree=10800, native_res=10.0, credit=USGS_13_CREDIT)
@@ -84,7 +84,8 @@ SOURCES: List[Source] = [
     Source(
         id="usa", name="USGS 3DEP (1 m DEM)",
         description="USGS 3DEP (USA with Hawaii, Puerto Rico, US Virgin Islands): 1 m lidar DEM, newest survey "
-                    "first, NAD83 / UTM, NAVD88; gaps from the 1/3 arc-second DEM",
+                    "first, in its holes the lidar surveys' own DEMs (OPR) of 1 m or finer; NAD83 / UTM, NAVD88; gaps "
+                    "from the 1/3 arc-second DEM",
         # 10 km files of 10-450 MB per project: blocks of 1 km read by HTTP range requests
         nmt=USA_TERRAIN, countries=("us", "pr", "vi"), local_crs=nad83_utm_crs, ortho=USGS_ORTHO,
         # OPR's credit too: its blocks fill the 1 m DEM's holes (spec-b2.md A7; a run records it only where OPR wrote)

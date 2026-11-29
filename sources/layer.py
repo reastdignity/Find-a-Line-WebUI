@@ -584,15 +584,15 @@ class LowerNotRead(RuntimeError):
 def lower_not_read(layer: Layer, reasons: Sequence[str]):
     """download_layers' on_lower for the country layer's tiles (search.Plan.lower_fails): the tile fails."""
     more = f" (and {len(reasons) - 1} more)" if len(reasons) > 1 else ""
-    raise LowerNotRead(f"{layer.description}: not read here ({reasons[0]}{more}); the tile fails and a later "
-                       f"`country run --retry-failed` counts it again")
+    raise LowerNotRead(f"{layer.description} could not be read ({reasons[0]}{more}): the tile fails; a later "
+                       f"`country run --retry-failed` counts it again.")
 
 
 def _say_not_read(layer: Layer, reasons: Sequence[str]):
     """download_layers' default on_lower: one line naming the member and why."""
     more = f" (and {len(reasons) - 1} more)" if len(reasons) > 1 else ""
-    print(f"{layer.description}: not read here ({reasons[0]}{more}); its cached blocks are used, the rest is filled "
-          f"as without it", flush=True)
+    print(f"{layer.description} could not be read ({reasons[0]}{more}): its blocks already downloaded are used; the "
+          f"rest of its holes come from the coarser data.", flush=True)
 
 
 def _lower_phase(stack: Layer, label: str, grid: Grid, cache_dir: str, update: Optional[str],
@@ -618,8 +618,8 @@ def _lower_phase(stack: Layer, label: str, grid: Grid, cache_dir: str, update: O
                              member.ttl_days)
         todo = [(member, tile) for tile, d in zip(tiles, due) if d]
         if tiles:
-            print(f"{member.description}: {len(tiles)} tiles ({len(tiles) - len(todo)} cached, {len(todo)} to "
-                  f"download)")
+            print(f"{member.description}: {len(tiles)} tile{'' if len(tiles) == 1 else 's'} "
+                  f"({len(tiles) - len(todo)} cached, {len(todo)} to download)")
         if servicecounts.enabled():
             servicecounts.tiles(member.folder, role, cached=len(tiles) - len(todo))
         if on_listed is not None:  # an area download: its counts and totals grow by this member's tiles

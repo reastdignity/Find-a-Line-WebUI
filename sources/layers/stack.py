@@ -64,15 +64,24 @@ class StackTile(NamedTuple):
 
 class AtLeast(tuple):
     """Layer.estimate's (tiles, to download, MB) of a stack, with `at_least`: the lower members' part is not known
-    (spec-b2.md A9: the estimate's sentence says "at least" then), and `parts`: each member's (description, tiles,
-    to download, MB, at least), for one line per member (search.estimate_search)."""
+    (spec-b2.md A9: the estimate's sentence says "at least" then), `parts`: each member's (description, tiles,
+    to download, MB, at least), for one line per member (search.estimate_search), and `until`: what a lower member's
+    part waits for when nothing of it is known (Stack.until: "...: not known until <until>")."""
     at_least = False
     parts: Tuple = ()
+    until = ""
 
-    def __new__(cls, values, at_least: bool = False, parts: Sequence = ()):
+    def __new__(cls, values, at_least: bool = False, parts: Sequence = (), until: str = ""):
         out = super().__new__(cls, values)
-        out.at_least, out.parts = at_least, tuple(parts)
+        out.at_least, out.parts, out.until = at_least, tuple(parts), until
         return out
+
+
+def deleted_text(stack: "Stack", removed: int) -> str:
+    """The line of W2's delete (a download pass, `country run`'s renewal, `cache update`; the design review's item 7):
+    "3DEP source DEMs, OPR (terrain): deleted 12 cached blocks that the 3DEP 1 m DEM (terrain) now covers"."""
+    return (f"{', '.join(m.description for m in stack.members[1:])}: deleted {removed} cached "
+            f"block{'' if removed == 1 else 's'} that the {stack.members[0].description} now covers")
 
 
 def members_of(layer: Layer) -> List[Layer]:
@@ -330,10 +339,11 @@ def delete_covered_everywhere(stack: "Stack", cache_dir: str,
 class Stack(Layer):
     """Member layers in rank order (the module's docstring): the first as it is, each later one only where the members
     above leave a square wanted. names: what a run's terrain line calls each member (None: the source's name; the
-    first member's is the source's)."""
+    first member's is the source's). until: what a lower member's estimate waits for when nothing of it is known
+    (the command line's "...: not known until <until>"; default the first member's blocks, by its description)."""
     credits_by_pixels = True  # its lower members are recorded by the files that wrote (used_entries)
 
-    def __init__(self, *members: Layer, names: Optional[Sequence[Optional[str]]] = None):
+    def __init__(self, *members: Layer, names: Optional[Sequence[Optional[str]]] = None, until: Optional[str] = None):
         if len(members) < 2:
             raise ValueError("a stack has two members or more")
         first = members[0]
@@ -342,6 +352,7 @@ class Stack(Layer):
                 raise ValueError(f"the members of a stack share their {name} (build_mosaic takes one)")
         self.members = tuple(members)
         self.names = tuple(names) if names is not None else (None,) * len(members)
+        self.until = until or f"the blocks of {first.description} are read"
         self.description, self.folder, self.native_res = first.description, first.folder, first.native_res
         self.shift, self.height_offset = first.shift, first.height_offset
         self._credit: Optional[Credit] = None
@@ -474,7 +485,7 @@ class Stack(Layer):
             n, missing, mb = n + wanted, missing + due, mb + part_mb
             parts.append((member.description, wanted, due, part_mb, unknown or not c.known))
             at_least = at_least or unknown or not c.known
-        return AtLeast((n, missing, mb), at_least, parts)
+        return AtLeast((n, missing, mb), at_least, parts, self.until)
 
     def downloaded(self, grid: Grid, cache_dir: str):
         self.members[0].downloaded(grid, cache_dir)

@@ -344,6 +344,9 @@ class Estimate:
     download_mb: float
     work_gb: float
     reasons: List[str] = field(default_factory=list)  # why the run looks expensive
+    # download_mb a lower bound: a stack's lower member's part not known (sources/layers/stack.py AtLeast); the
+    # refusals then say "at least" (check_estimate, jobs.py's daily limit: the user's answer of 2026-11-29)
+    at_least: bool = False
 
 
 @dataclass
@@ -619,9 +622,11 @@ def check_estimate(plan: Plan, estimate: Estimate):
     """Refuse a search whose download is over the limit of plan.limits."""
     limits = plan.limits
     if limits and limits.download_mb_max and estimate.download_mb > limits.download_mb_max:
-        raise SearchError(f"About {estimate.download_mb:.0f} MB to download, at most {limits.download_mb_max:g} MB "
+        about = "At least" if estimate.at_least else "About"
+        raise SearchError(f"{about} {estimate.download_mb:.0f} MB to download, at most {limits.download_mb_max:g} MB "
                           f"on this site: a smaller area or a coarser --resolution (or --nmpt off)",
-                          "download_too_large", mb=round(estimate.download_mb), max=limits.download_mb_max)
+                          "download_too_large_at_least" if estimate.at_least else "download_too_large",
+                          mb=round(estimate.download_mb), max=limits.download_mb_max)
 
 
 def _area_text(params: SearchParams) -> str:
@@ -887,6 +892,9 @@ def estimate_search(plan: Plan) -> Estimate:
         # a stack: one line per member, each under its own name, as its download prints them
         for name, n_part, missing_part, mb_part, unknown in getattr(counted, "parts", ()) or \
                 [(layer.description, n_tiles, n_missing, mb, False)]:
+            if unknown and not n_part and not missing_part:  # nothing of a lower member's part known yet
+                emit("info", f"{name}: not known until {counted.until}")
+                continue
             amount = f"at least {mb_part:.0f}" if unknown else f"~{mb_part:.0f}"
             emit("info", f"{name}: {n_part} tiles, {missing_part} to download ({amount} MB)")
     about = "at least" if at_least else "about"
@@ -902,11 +910,12 @@ def estimate_search(plan: Plan) -> Estimate:
     if plan.access_on:  # the access grid in blocks at most (_access_grid): its files in the work folder
         work += plan.grid.width * plan.grid.height * ACCESS_DISK_BYTES
     work_gb = work / 1e9
-    estimate = Estimate(download_mb, work_gb)
+    estimate = Estimate(download_mb, work_gb, at_least=at_least)
     if isinstance(plan.area, ar.Polygon):  # areas are always confirmed: they can be large
+        minutes = f"{download_mb / DOWNLOAD_MB_PER_S / 60:.0f} min"
         estimate.reasons.append(
             f"area of {ar.size_km2(plan.area.geometry):.2f} km² in {len(plan.tiles) if plan.tiles else 1} "
-            f"tile(s); {about} {download_mb:.0f} MB to download (~{download_mb / DOWNLOAD_MB_PER_S / 60:.0f} min)")
+            f"tile(s); {about} {download_mb:.0f} MB to download ({'at least ' if at_least else '~'}{minutes})")
     elif download_mb > CONFIRM_DOWNLOAD_MB:
         estimate.reasons.append(f"{about} {download_mb:.0f} MB to download ({plan.source.name})")
     if work_gb > CONFIRM_DISK_GB:
@@ -1072,6 +1081,17 @@ def _share_rows(numerator: Callable[[int, int], np.ndarray], denominator: Callab
     return above / below if below else 0.0
 
 
+def data_names(source, elevation_path: str) -> str:
+    """What the console's line "Elevation data: X% of the search area from ..." names (the user's answer of
+    2026-11-29): for a source whose terrain is a stack, the members whose files gave pixels to the mosaic at
+    elevation_path (mosaic.members_wrote), by their terrain-line names joined by " and "; with no member's pixels, and
+    for every other source, the source's name."""
+    if not isinstance(source.nmt, src.Stack):
+        return source.name
+    gave = src.mosaic.members_wrote.get(elevation_path, ())
+    return " and ".join(source.nmt.name_of(k, source.name) for k in gave) or source.name
+
+
 def _terrain_sources(plan: Plan, elevation_path: str, mask, joined_path: Optional[str], joined: list,
                      steps: List[str], filled: list, wbm, sea_zone, rows: Optional[int]) -> Optional[Dict]:
     """Where the terrain of the search area's land came from after the gap filling
@@ -1096,10 +1116,13 @@ def _terrain_sources(plan: Plan, elevation_path: str, mask, joined_path: Optiona
     share = origins["fallback_share"]
     if share >= FALLBACK_WARN_SHARE:
         names = " and ".join(layer["name"] for layer in origins["layers"] if layer["role"] == "fallback")
+        # a stack: every member that could have given the land (the design review's F1), else the source's name
+        own = " or ".join(source.nmt.name_of(k, source.name) for k in range(len(source.nmt.members))) \
+            if isinstance(source.nmt, src.Stack) else source.name
         plan.emit("warning", messages.Note(
-            f"{100 * share:.0f}% of the land in the search area has no {source.name} data; its heights come from "
+            f"{100 * share:.0f}% of the land in the search area has no {own} data; its heights come from "
             f"{names}, which is coarser.\nLines there are less exact, and some may be missing.",
-            "terrain_fallback", percent=round(100 * share), source=source.name, fallback=names))
+            "terrain_fallback", percent=round(100 * share), source=own, fallback=names))
     return origins
 
 
@@ -1143,7 +1166,8 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
         progress.compute.update(1)
         progress.compute.finish()
         if with_data is not None:
-            emit("info", f"Elevation data: {100 * with_data:.2f}% of the search area from {source.name}")
+            emit("info", f"Elevation data: {100 * with_data:.2f}% of the search area from "
+                         f"{data_names(source, elevation_path)}")
         # The count mode across a border: the zone beyond the outline within reach, its pixels of the source's
         # own data marked before any filling (the neighbours' marked as they fill, resolved after the filling)
         zone = partner = partner_path = None

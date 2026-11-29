@@ -1835,13 +1835,13 @@ def _renew(country: Country, plans: Dict, folder: str, state: Dict, say):
             done.append(renewal.renew(fallbacks, first.grid, first.paths.cache, say, asked))
         # W2 ("Delete at renewal"): a stack's lower blocks (usa's OPR) the member above covers with cached full
         # blocks, on the cache as it is at this step (sources/layers/stack.py delete_covered)
+        from sources.layers.stack import deleted_text
         stacks = {id(layer): (layer, plan) for plan in plans.values() for layer in plan.layers
                   if hasattr(layer, "delete_covered")}
         for layer, plan in stacks.values():
             removed = layer.delete_covered(plan.grid, plan.paths.cache)
             if removed:
-                say(f"{removed} cached blocks of {', '.join(m.description for m in layer.members[1:])} the "
-                    f"{layer.members[0].description} now covers deleted")
+                say(deleted_text(layer, removed))
     except Exception as e:  # noqa: BLE001 (a fault of the renewal never stops the count)
         say(f"WARNING: the index could not be renewed ({type(e).__name__}: {cache.clean_error(e)}): the tiles read "
             f"the answers there are")
@@ -1903,7 +1903,8 @@ def _run(country_id, data_dir, folder, processes, bands, max_tiles, redo, yes, s
             say(f"{stale} tiles of an interrupted run are pending again")
         if retry_failed:  # after first_start: a retry is no first start (the renewal stays before the first tile)
             again = manifest.retry_failed(selected)
-            say(f"--retry-failed: {again} failed tiles of {', '.join(selected)} are pending again")
+            say(f"--retry-failed: {again} failed tile{'' if again == 1 else 's'} of {', '.join(selected)} "
+                f"{'is' if again == 1 else 'are'} pending again")
         _requeue_border_tiles(manifest, country, plans, band_tiles, folder, neighbours_sha, say)
         shutil.rmtree(os.path.join(data_dir, "work", f"country-{country.id}"), ignore_errors=True)
         counts = manifest.counts()

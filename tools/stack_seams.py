@@ -320,8 +320,8 @@ def main(argv=None) -> int:
                     continue
                 print(f"{r['crs']} {r['i']} {r['j']}  {r['kind']:<22} beside {str(r['beside_first']):<5} "
                       f"wrote {r['wrote_px']:>8} px  {r['mb']:>6.2f} MB  slope {r['slope']}")
-            print(f"{sum(r['kind'] != 'answer not cached' for r in rows)} squares the first member leaves to "
-                  f"{stack.members[1].description}")
+            n = sum(r['kind'] != 'answer not cached' for r in rows)
+            print(f"{n} square{'' if n == 1 else 's'} the first member leaves to {stack.members[1].description}")
         return 0
     print(json.dumps(seam(stack, args.crs, args.i, args.j, cache_dir, args.margin, args.slope, args.lines, args.png),
                      indent=1))

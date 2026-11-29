@@ -622,14 +622,18 @@ class Jobs:
         return db.execute("SELECT COALESCE(SUM(amount), 0) FROM usage WHERE user_id = ? AND kind = ? AND at > ?",
                           (user_id, kind, time.time() - DAY)).fetchone()[0]
 
-    def use(self, user_id: int, kind: str, amount: float, limit: Optional[float]):
+    def use(self, user_id: int, kind: str, amount: float, limit: Optional[float], at_least: bool = False):
         """Count what a user uses (USAGE: "km2", "mpx", "nominatim") against its quota of 24 hours; over it,
-        QuotaExceeded and nothing is counted (checked and counted in one write transaction)."""
+        QuotaExceeded and nothing is counted (checked and counted in one write transaction). at_least: the amount
+        is a lower bound (a search's estimate with a stack's part not known: search.Estimate.at_least), so the
+        refusal of "download_mb" takes its twin text, "...needs at least..." (the user's answer of 2026-11-29)."""
         with self._write() as db:
             used = self._used(db, user_id, kind)
             if limit is not None and used + amount > limit:
                 refused = QuotaExceeded(f"{USAGE[kind]}: {used:.0f} of at most {limit:g} in 24 hours used, "
-                                        f"{amount:.1f} more needed: try again later", code=f"quota_use_{kind}",
+                                        f"{amount:.1f} more needed: try again later",
+                                        code="quota_use_download_mb_at_least" if at_least and kind == "download_mb"
+                                        else f"quota_use_{kind}",
                                         used=round(used), max=limit, more=round(amount, 1))
             else:
                 refused = None
@@ -1780,7 +1784,8 @@ def run_phase(data_dir: str, job_id: str, phase: str, limits: Optional[Limits] =
                 estimate = search.estimate_search(plan)
                 search.check_estimate(plan, estimate)
                 if limits.download_mb_day_max and job["user_id"] is not None:  # the estimate, before the download
-                    jobs.use(job["user_id"], "download_mb", estimate.download_mb, limits.download_mb_day_max)
+                    jobs.use(job["user_id"], "download_mb", estimate.download_mb, limits.download_mb_day_max,
+                             at_least=estimate.at_least)
             search.download_data(plan)
             if plan.tile_core:
                 os.makedirs(jobs.folder(job_id), exist_ok=True)

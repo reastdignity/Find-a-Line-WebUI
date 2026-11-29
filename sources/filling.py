@@ -417,7 +417,8 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
     members: a stack's lower members (sources/layers/stack.py) as (name, resolution, the grid of the pixels it wrote
     into the terrain: mosaic.member_mask_path): each that gave land is an entry of role "source" after the source's
     own, its pixels counted on the same land and taken from the source's share (the first member's), so the shares
-    still add up; one that gave none leaves the dict as it is without it.
+    still add up; one that gave none leaves the dict as it is without it. The source's own entry is left out when its
+    share is 0 and a lower member gave land (a region's "layer" still points at its fallback's entry).
     {"land_km2", "fallback_share", "layers": [{"role": "source"|"neighbour"|"fallback", "name",
     "resolution", "share"}], "regions": [{"layer": index in layers, "km2", "rings": [[[lon, lat],
     ...], ...]}] (the outline first, then its holes), "totals": {"fallback_km2", "listed_km2"}}."""
@@ -470,9 +471,13 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
     px_km2 = grid.res ** 2 / 1e6
     share = lambda px: round(px / land_px, 4) if land_px else 0.0
     own_px = land_px - joined_px - sum(fallback_px) - sum(member_px)
-    layers = [{"role": "source", "name": source[0], "resolution": source[1], "share": share(own_px)}]
-    layers += [{"role": "source", "name": name, "resolution": resolution, "share": share(px)}
-               for (name, resolution, _), px in zip(members, member_px) if px]
+    lower = [{"role": "source", "name": name, "resolution": resolution, "share": share(px)}
+             for (name, resolution, _), px in zip(members, member_px) if px]
+    # the source's own entry first, left out only when it gave no land and a lower member did (the user's answer of
+    # 2026-11-29: the result's note then names the member that gave the fine data, not a product with nothing here)
+    layers = [] if lower and share(own_px) == 0 else \
+        [{"role": "source", "name": source[0], "resolution": source[1], "share": share(own_px)}]
+    layers += lower
     if joined_px:
         layers.append({"role": "neighbour", "name": ", ".join(neighbours), "resolution": None, "share": share(joined_px)})
     to_wgs = Transformer.from_crs(grid.crs, "EPSG:4326", always_xy=True).transform

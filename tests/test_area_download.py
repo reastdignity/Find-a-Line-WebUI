@@ -1377,8 +1377,9 @@ def test_supervisor_names_a_lower_member_not_read(tmp_path):
     area = _area(tmp_path)
     failed, state = area.file(".failed.json"), ad.state_file(area.state_dir, area.name, ".state.json")
     command = _pass(tmp_path, f"json.dump({{}}, open({failed!r}, 'w'))\n"
-                              f"json.dump({{'name': 'land', 'message': 'Test OPR: not read here (HTTP 500)'}}, "
+                              f"json.dump({{'name': 'land', 'message': 'Test OPR could not be read: HTTP 500', "
+                              f"'not_read': {{'layer': 'Test OPR', 'why': 'HTTP 500'}}}}, "
                               f"open({state!r}, 'w'))\nsys.exit(3)\n")
     assert ad.supervise(area, command, retry_seconds=0.01) == 2
     message = ad.read_state(area.state_dir, "land")["message"]
-    assert message.startswith("Test OPR: not read here (HTTP 500) (pass 3)") and "the same in 3 passes" in message
+    assert message.startswith("Test OPR could not be read in pass 3: HTTP 500") and "the same in 3 passes" in message

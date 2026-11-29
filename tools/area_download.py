@@ -246,15 +246,16 @@ class Failures:
         self.cache_dir = cache_dir
         self.tiles: Dict[str, str] = {}  # path in the cache: the error
         self.in_a_row = 0
-        self.lower: List[str] = []  # a stack's lower member that could not be read (not_read): the row not finished
+        # a stack's lower member that could not be read (not_read), (its description, why): the row not finished
+        self.lower: List[Tuple[str, str]] = []
 
     def not_read(self, layer, reasons: Sequence[str]):
         """sources.download_layers' on_lower: a stack's lower member (usa's OPR) could not be read (an answer or a
         survey unavailable, blocks that failed): the row goes on with what it can (the user's "Go on with the 1 m
         DEM"), names it, and is not marked finished, so the next pass tries the rest."""
-        text = f"{layer.description}: not read here ({'; '.join(reasons)[:300]})"
-        print(f"NOT READ {text}", flush=True)
-        self.lower.append(text)
+        why = "; ".join(reasons)[:300]
+        print(f"NOT READ {layer.description}: {why}", flush=True)
+        self.lower.append((layer.description, why))
 
     def lower_failed(self, layer, tiles: Sequence, error: Exception):
         """sources.download_layers' on_lower_failed: a stack's lower block that could not be read, recorded (the
@@ -430,7 +431,8 @@ class Reporter:
         first member's download): a row of its own in the state, the pass's totals grow by them, and its bar starts
         from 0 with the tiles so far kept (next_plan)."""
         with self.lock:
-            row = {"label": f"terrain ({layer.description})", "tiles": len(tiles), "to_download": todo, "missing": 0}
+            name = re.sub(r" \((terrain|surface)\)$", "", layer.description)  # "terrain (3DEP source DEMs, OPR)"
+            row = {"label": f"terrain ({name})", "tiles": len(tiles), "to_download": todo, "missing": 0}
             self.state.setdefault("layers", []).append(row)
             self.lower.append((layer, list(tiles), row))
             self.tiles_total += len(tiles)
@@ -737,12 +739,13 @@ def _one_pass(area: Area, number: int) -> int:
                     if hasattr(layer, "delete_covered"):
                         removed = layer.delete_covered(plan.grid, cache_dir)
                         if removed:
-                            print(f"{removed} cached blocks of {', '.join(m.description for m in layer.members[1:])} "
-                                  f"the {layer.members[0].description} now covers deleted", flush=True)
+                            print(src.stack.deleted_text(layer, removed), flush=True)
             if failures.tiles or failures.lower:
                 code = EXIT_FAILED
-                if failures.lower:
-                    reporter.state["message"] = failures.lower[0][:300]
+                if failures.lower:  # the supervisor's attention names the member and the pass (supervise)
+                    layer, why = failures.lower[0]
+                    reporter.state["message"] = f"{layer} could not be read: {why}"[:300]
+                    reporter.state["not_read"] = {"layer": layer, "why": why}
             elif missing == reporter.tiles_total:
                 raise Stop(f"all {missing:,} tiles without data: the source has nothing under the outline",
                            EXIT_NOTHING)
@@ -1001,9 +1004,13 @@ def supervise(area: Area, command: Sequence[str], retry_seconds: float = RETRY_S
                     this = ("failed", now)
                     message = f"{len(now)} tiles failed in pass {number}"
                     if not now:  # no tile failed: a stack's lower member not read (Failures.not_read), named in the state
-                        why = read_state(area.state_dir, area.name).get("message") or ""
-                        message = f"{why} (pass {number})" if why else message
-                        this = ("failed", now, why.split(" (")[0])
+                        after = read_state(area.state_dir, area.name)
+                        lower = after.get("not_read") or {}
+                        if lower.get("layer"):
+                            message = f"{lower['layer']} could not be read in pass {number}: {lower.get('why', '')}"
+                        elif after.get("message"):
+                            message = f"{after['message']} (pass {number})"
+                        this = ("failed", now, lower.get("layer") or (after.get("message") or "").split(" (")[0])
                 elif code == EXIT_STOPPED:
                     this = ("stopped", message.split(", the last:")[0])  # Failures' last error differs by tile
                 else:  # a crash: what the log says last
