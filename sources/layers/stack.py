@@ -234,9 +234,8 @@ def cover(stack: "Stack", k: int, grid: Grid, cache_dir: str, update: Optional[s
                 tiles = member.tiles(grid)
                 if tiles is None:
                     tiles, blind = [], BLIND_ALL
-            paths = [member.tile_path(cache_dir, t) for t in tiles]
-            there = [os.path.exists(p) for p in paths]
-            tiles = [t for t, e in zip(tiles, there) if e]  # listed and not cached: covers nothing for the delete
+            # a listed tile not cached has no count (cache.counts: a listing of its folder, no question per file),
+            # so it is open below: it covers nothing for the delete
         elif cached_only:  # a later member above: its cached tiles alone (a listing of their folders)
             tiles = member.cached_where(grid, None, cache_dir) if hasattr(member, "cached_where") else \
                 member.cached_tiles(grid, cache_dir) if hasattr(member, "cached_tiles") else []
