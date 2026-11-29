@@ -1607,3 +1607,33 @@ def test_r2_the_corrected_lines():
     assert src.SOURCES["usa"].description == (
         "USGS 3DEP (USA with Hawaii, Puerto Rico, US Virgin Islands): 1 m lidar DEM, newest survey first, in its holes "
         "the lidar surveys' own DEMs (OPR) of 1 m or finer; NAD83 / UTM, NAVD88; gaps from the 1/3 arc-second DEM")
+
+
+def test_r2_the_corrected_sentences_whole(place, tmp_path, monkeypatch, capsys):
+    """The design review's items 2 to 6 and 8 as printed, whole: "1 tile (...)", a search's and a tile's "could not be
+    read (...)", the row's NOT READ line, its state message and label, the retry's line for one and for several."""
+    import types
+    import country
+    member = types.SimpleNamespace(description="3DEP source DEMs, OPR (terrain)")
+    src.layer._say_not_read(member, ["TNM API: 504", "a block"])
+    assert capsys.readouterr().out == (
+        "3DEP source DEMs, OPR (terrain) could not be read (TNM API: 504 (and 1 more)): its blocks already downloaded "
+        "are used; the rest of its holes come from the coarser data.\n")
+    with pytest.raises(src.layer.LowerNotRead) as failed:
+        src.layer.lower_not_read(member, ["TNM API: 504"])
+    assert str(failed.value) == ("3DEP source DEMs, OPR (terrain) could not be read (TNM API: 504): the tile fails; a "
+                                 "later `country run --retry-failed` counts it again.")
+    grid = make_grid(GRID, 1.0, ZONE)
+    ad, area, cache_dir = _row(tmp_path, monkeypatch, None, grid)
+    failures = ad.Failures(cache_dir)
+    failures.not_read(member, ["TNM API: 504"])
+    assert capsys.readouterr().out == "NOT READ 3DEP source DEMs, OPR (terrain): TNM API: 504\n"
+    reporter = ad.Reporter(area, 1, [], failures)
+    reporter.lower_listed(member, ["a", "b"], 1)
+    assert reporter.state["layers"][-1]["label"] == "terrain (3DEP source DEMs, OPR)"
+    assert country.retry_text(1, ["S"]) == "--retry-failed: 1 failed tile of S is pending again"
+    assert country.retry_text(3, ["S", "M"]) == "--retry-failed: 3 failed tiles of S, M are pending again"
+    one = make_grid((X0 + 1100, Y0 + 1100, X0 + 1900, Y0 + 1900), 1.0, ZONE)  # one wanted square: (501, 4401)
+    src.download_layers([(st.Stack(LocalBlocks(_holes(), name="one"), place.layer()), "terrain")], one,
+                        str(tmp_path / "one"))
+    assert "Test OPR: 1 tile (0 cached, 1 to download)\n" in capsys.readouterr().out

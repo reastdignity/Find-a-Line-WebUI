@@ -566,6 +566,12 @@ def _write_outline(country: Country, folder: str, data_dir: str, say=print):
     _write_json(os.path.join(folder, "area.geojson"), feature)
 
 
+def retry_text(again: int, bands: Sequence[str]) -> str:
+    """`country run --retry-failed`'s line (the design review's item 8: the plural by the count)."""
+    return (f"--retry-failed: {again} failed tile{'' if again == 1 else 's'} of {', '.join(bands)} "
+            f"{'is' if again == 1 else 'are'} pending again")
+
+
 def _say_overlaps(country: Country, folder: str, data_dir: str, say):
     """`country run`: the other areas this outline overlaps by OVERLAP_KM2 or more. A study area lies
     in its country by design and the layer shows it alone; two countries would count the part twice
@@ -1903,8 +1909,7 @@ def _run(country_id, data_dir, folder, processes, bands, max_tiles, redo, yes, s
             say(f"{stale} tiles of an interrupted run are pending again")
         if retry_failed:  # after first_start: a retry is no first start (the renewal stays before the first tile)
             again = manifest.retry_failed(selected)
-            say(f"--retry-failed: {again} failed tile{'' if again == 1 else 's'} of {', '.join(selected)} "
-                f"{'is' if again == 1 else 'are'} pending again")
+            say(retry_text(again, selected))
         _requeue_border_tiles(manifest, country, plans, band_tiles, folder, neighbours_sha, say)
         shutil.rmtree(os.path.join(data_dir, "work", f"country-{country.id}"), ignore_errors=True)
         counts = manifest.counts()
