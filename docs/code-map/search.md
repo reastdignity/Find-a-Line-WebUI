@@ -75,8 +75,10 @@ the tiles through `dataclasses.replace`); messages via `on_event`, questions via
 (`plan_search(limits=...)`, `Plan.limits`, `check_estimate`, anchors and lines in `_lines`: the lines of the tiles
 done already count too, and lines that would not fit into `Plan.memory` (free at the start, or `plan_search(memory=)`:
 a compute slot's budget, `slot_memory`, for every user, also for the tile size) with the grids are refused:
-`memory_needed`, `PIXEL_BYTES`, `LINE_BYTES`, `PROFILE_POINT_BYTES` for a circle's profiles of every line,
-`WARD_SPOT_BYTES` x min(lines, `mapping.SECTOR_WARD_SPOTS`)² for the sectors' clustering at saving; `lines_fitting`,
+`memory_needed`, `PIXEL_BYTES` (about 50 bytes per pixel), `LINE_BYTES` (about 900 bytes per line),
+`PROFILE_POINT_BYTES` (about 100 bytes per point) for a circle's profiles
+of every line, `WARD_SPOT_BYTES` x min(lines, `mapping.SECTOR_WARD_SPOTS`)² for the sectors' clustering at saving (up
+to about 0.75 GiB for sorting the spots into sectors, all of it from 10 000 lines on); `lines_fitting`,
 its one inversion, names the lines that fit in the refusals and the warning; also the tile size and `memory_warning`
 at the worker's start; `tile_core_size`: a tile's core from `TILE_MEMORY_SHARE` of the budget at `PIXEL_BYTES` per
 pixel, at most `TILE_PX_MAX` pixels whatever the memory), off by default, so the CLI and the regression checksums are
@@ -146,7 +148,9 @@ the square rule anchors, `_pair_search(first=)` with a counting sink, lines x N/
 distinct `samelines.square_keys` seen from their first square x M/k, the lines kept; Horvitz-Thompson variance;
 returns `(lines, variance, k, n)`), and `_estimate_check` decides: over `REFUSE_FACTOR` (1.25) times `lines_max`
 or the lines that fit into `Plan.memory` refused (`too_many_lines_estimate`, `too_many_lines_memory_estimate`,
-with the advice and the page's words, `_lines_text`/`_shown`: two digits, plain under a million, else millions),
+with the advice (`messages.py`: `--same-line-square 5` first while it is off, it kept 1.5 to 4.2 % of the lines
+where measured; then the other changes in their order as measured on 15 refused searches) and the page's words,
+`_lines_text`/`_shown`: two digits, plain under a million, else millions),
 from `ACCEPT_FACTOR` (0.8) the warning `estimate_close`, else the note `estimate_lines`; the funnel's `estimate`
 (a search refused for its lines: `jobs._write_refusal`'s rows); the full search's checks stay; the progress labels
 "Step 3/5: estimating the lines" and "Estimate, tile k/n · ..." are a phase of their own on the job page (`useJobs.ts`
@@ -260,8 +264,9 @@ missing or of other bins); numpy only; `tests/test_hypsometry.py`
 ## `linesearch.py`
 
 The pair search (numba): free directions per anchor (`free_directions`: `_free_rings` on `RING_CHUNK` anchors at a
-time, the sectors of the ring pixels as bit masks (`_sector_masks`) instead of angles, rings up to `largest_need`,
-kept as uint8 rows of the anchors with an open direction only, `slot` their row), bucketed pairs (`pair_arguments`;
+time, the sectors of the ring pixels as bit masks (`_sector_masks`) instead of angles, `SECTORS` = 64 directions,
+rings up to `largest_need`, kept as uint8 rows of the anchors with an open direction only, `slot` their row; anchors
+with no open direction are dropped, usually most of them), bucketed pairs (`pair_arguments`;
 `pair_chunk`: one pass of `_pairs` holding each anchor's first `PAIR_BUFFER` pairs in a buffer, at most
 `PAIR_BUFFER_BYTES` a chunk, then a writing pass for the anchors that found more only; `_pairs` skips the cells and
 partners that would fail the dedup, distance, height or rings test; F8c (2026-11-03): the cells outside the anchor's

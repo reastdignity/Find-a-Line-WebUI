@@ -63,8 +63,8 @@ its user's (`seen_by`); a stream reads by itself only from its start or `Last-Ev
 subscribed, `Jobs.events(until=)`), `/api/estimate`, `/api/profile` (a line's profile computed again; `/api/patch`:
 the 3D view's heights around a line from the quick lane, `patch_body` frames them as uint32 N | N bytes of JSON meta |
 the deflated heights after checking their sha256, rate `patch_rate`, its own nginx route group `patch`; with
-`part=canopy` the block of trees and buildings of the same grid, `search.canopy_of_line`, 400 `patch_no_surface`
-without a surface model; `/api/reach`: the reach of one anchor, `search.reach_of_anchor`, the header
+`part=canopy` the block of trees and buildings of the same grid (up to about 0.2 MB), `search.canopy_of_line`, 400
+`patch_no_surface` without a surface model; `/api/reach`: the reach of one anchor (a few KB), `search.reach_of_anchor`, the header
 `X-Findaline-Reach`, the patch's checks and `reach_anchor`, its own rate `reach_rate`, framed by `patch_body` as the
 patch; share links (`POST /api/runs/<id>/share` makes or renews one, shown once; `DELETE` revokes it): `/s/<token>/<file>`
 is a `RunFiles` over `run_of_link`, `/s/_viewer/` the viewer, `/s/runs.js` the flags without `FINDALINE_RUNS` (the
@@ -78,7 +78,8 @@ link of the query's `run` (`run_of_link`), else 404; without it `current_user` f
 `link_<kind>_rate` on `link:<run id>` (`rate_key_of`), 429 `rate_link_<kind>`; `refused` audits it with no user and
 the run as the target; its quick tasks have `user_id` NULL and `jobs.QUICK_ORDER` claims users' first; the
 answers are counted by caller, `quick_answers[(result, caller)]`); every rate's 429 carries `Retry-After`
-(`retry_after`: past the limiter's window reset; a rate of 0 its window); `/view3d`: the 3D view's page `VIEW3D_HTML`, visitors and accounts
+(`retry_after`: past the limiter's window reset; a rate of 0 its window), and so does a 429 `quick_waiting` (another
+estimate, profile or 3D view of the user's still waiting): 5 s, `QUICK_WAITING_RETRY`; `/view3d`: the 3D view's page `VIEW3D_HTML`, visitors and accounts
 not approved sent to `/`, and `/s/<token>/view3d` (`link_run`: 404 for a dead link) the same page with the user meta
 `{"link": true}` for a share link's visitors; both addresses (`view3d_page`) get its CSP from
 `page_csp` (the ring's origins, `ortho_origins`, only while `settings.ViewSettings.ring` is on), its
@@ -86,8 +87,11 @@ Permissions-Policy from `PAGE_PERMISSIONS` (the phone's motion sensors), `no-sto
 map: `search.profile_of_line`) and `/api/place` (the place box: `osm.places`; with `"areas": true`, a bool or a 400,
 the two area pickers' areas: `osm.areas`, through `jobs.quick_place`; the same rate `place_rate` and quota) answered by
 the worker's quick lane;
-`/api/usage` (the user's use of the quotas and the quotas: `Jobs.usage`; `search`: the limits of one search (area,
-radius, longest line, box), null when unlimited; `area`: the km² of the user's finished searches, `Jobs.area`;
+`/api/usage` (the user's use of the quotas and the quotas: `Jobs.usage`: the Mpx (and km², with that quota),
+downloads and Nominatim requests of the last 24 hours, the searches started in 24 hours and those waiting or running,
+the GB of their runs, each with its quota (`null` without one: users without limits, administrators and the local
+app, whose one user has no quotas); `search`: the limits of one search (area, radius, longest line, box:
+`AREA_KM2_MAX`, `RADIUS_MAX`, `MAX_LENGTH_MAX` and `BBOX_KM_MAX`), null when unlimited; `area`: the km² of the user's finished searches, `Jobs.area`;
 `country`: the account's; read-only, no audit event); `POST /api/me/time-zone` (the browser's IANA zone →
 `users.country` through `accounts.country_of_zone`, audit `country` only when it changed, rate `time_zone_rate`;
 locally nothing stored); the sign-in page's total of everyone's searched km² (`Jobs.area_of_everyone`, kept
@@ -204,7 +208,9 @@ rows as written at "done"); `Limits.download_slots`/`compute_slots` of each at o
 phase; `_occupied`: a compute process whose job is done already, downloading the orthophoto, holds no slot
 (`Jobs.statuses`, one query a tick), keeps its time limit (the kill ends the download only: the job's status is
 guarded by `when`) and is killed by `stop` like the others; it holds its imports only, so `slot_memory` reserves
-nothing for it), several compute slots each with `Scheduler.memory` = `search.slot_memory` passed to `run_phase` and
+nothing for it), several compute slots each with `Scheduler.memory` = `search.slot_memory` (an equal share of the
+memory free at the worker's start, less a grid of 6000 × 6000 pixels for the profiles measured on a map and 0.8 GB
+per download slot) passed to `run_phase` and
 `run_quick` (an estimate's tiles as its job's); `Jobs.claim` takes the oldest waiting job of the user with the fewest
 running jobs (NULL users as one), one `UPDATE` in a write transaction; cancelling through `cancel_requested`,
 `kill_tree`; the quick lane: one long-lived process, `run_quick`, serving estimates and profiles and the 3D view's

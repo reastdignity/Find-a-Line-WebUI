@@ -1,6 +1,6 @@
 """
 The coverage map's animations and images: the videos for Instagram and Facebook (MP4, 4:5 and 9:16), the
-README's GIFs and maps, the carousel, the Stories and the A3 poster.
+README's GIF and docs/data.md's maps, the carousel, the Stories and the A3 poster.
 
 Every picture is drawn by the media page (viewer/src/coverage/media/main.ts, built by
 `node build.mjs --media` into a temporary folder) in headless Chromium: `window.FAL_MEDIA.setup(...)` picks a
@@ -24,7 +24,7 @@ frame rate, size, number of frames, audio), a failure is an error.
 
 `--out` defaults to <data folder>/work/coverage-media/ (`--data-dir`, FINDALINE_DATA, else the repository).
 `all` writes the 96 videos (4 stories x 3 lengths x 2 formats x 2 themes x 2 languages), the GIFs and every
-image, skipping the files that exist unless `--force`. `readme` writes the README's English GIFs and maps into
+image, skipping the files that exist unless `--force`. `readme` writes the English GIFs (the README's) and maps (docs/data.md's) into
 docs/images/. The poster is a PNG of 300 dpi and a PDF of one A3 page made by img2pdf, which holds the PNG's
 compressed data as they are, so nothing is lost.
 """
@@ -68,7 +68,7 @@ POSTER_DPI = 300         # the A3 poster: 3508 x 4961 px are 297 x 420 mm
 # README's assets: the GIF of each theme and the static maps of these views (FAL_MEDIA's `gh-<view>`)
 README_VIEWS = ("world", "europe", "na", "caribbean", "sa", "asia", "oceania", "africa")
 # Views `readme` leaves out: East Asia while Japan's sources are held off the public site (sources.HELD_SOURCES; the
-# user, 2026-11-28: the README shows it again once they are on)
+# user, 2026-11-28: docs/data.md shows it again once they are on)
 README_LEFT_OUT = ("asia",)
 LOAD_SECONDS = 60
 

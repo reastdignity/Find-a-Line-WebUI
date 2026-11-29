@@ -26,8 +26,8 @@ Kinds of layers (sources/layers/, a module each):
 - FileLayer: a local raster file (GeoTIFF, ASC...), e.g. NASADEM from OpenTopography.
 
 To add a national source, add a module with its Source objects to sources/catalogue/ (see
-malta.py) and the module to FAMILIES there, its country code in `countries`; see README,
-"Data sources". The layers of a search are downloaded together (download_layers: one pool
+austria.py) and the module to FAMILIES there, its country code in `countries`; see
+docs/data-sources.md, section 6. The layers of a search are downloaded together (download_layers: one pool
 for all their tiles). Searches of one data folder may download at once: each tile under its
 own lock (tile_lock; the second search waits, then finds it cached) and at most HOST_SLOTS
 tiles from one host at a time across all of them (host_slot), both lock files in cache/locks.

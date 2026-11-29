@@ -2679,7 +2679,7 @@ def privacy_page(contact: str, keep_events_days: Optional[float], ring: bool = F
          "their addresses to protect the site (its operator's configuration); sign-in requests are counted per "
          "address in memory only."),
         # The project's data server (deploy/mirror; docs/mirror-hosting/spec.md, section 7: the user's approved text,
-        # word for word; its log's privacy text is README's and the server's landing page's)
+        # word for word; its log's privacy text is docs/data.md's and the server's landing page's)
         ("Elevation data from the project's data server", "The elevation data of some regions come from a data "
          "server run by the project. This site's server asks it for them; your browser and your address never "
          "reach it."),

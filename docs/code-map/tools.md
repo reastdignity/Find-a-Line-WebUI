@@ -218,8 +218,11 @@ file's nodata tag nor `--nodata`. Bands of rows within `--max-memory-gb` (`rows_
 
 ## `tools/source_docs.py`
 
-Writes README's "Data sources" table and the ids of the `--source` row from `Source.listing` and the catalogue
-(`--check`); `tests/test_catalogue.py::test_docs_list_every_source`
+Writes docs/data.md's "Data sources" table and the ids of docs/command-line.md's `--source` row from `Source.listing` and the catalogue,
+and docs/data.md's credits table ("Credits and licences", `credits-table` markers): every `Credit` of the sources and their `nmt`/`nmpt` layers word
+for word once, in the catalogue's order, with the ids of the sources that carry it, then `WATER_MASK_CREDIT` (`credits()`, the about
+page's reading of web.py; not `OSM_CREDIT`), `sources.YEAR` as `YEAR_TEXT`, the cells escaped by `cell()` (`--check`);
+`tests/test_catalogue.py::test_docs_list_every_source` reads the table back against the catalogue.
 
 ## `tools/coverage_data.py`, `coverage_shapes.py`, `coverage_contrast.py`, `coverage_media.py`
 
@@ -235,6 +238,26 @@ and driven through `window.FAL_MEDIA` in headless Chromium, a page or console er
 imageio-ffmpeg's ffmpeg, nothing stored between: the MP4 stories (H.264 yuv420p BT.709 30 fps CRF 18), the README's
 GIFs (one palette) and images in docs/images/ (`readme`), the carousel, Stories and the A3 poster (PNG of 300 dpi, a
 PDF of img2pdf holding the PNG's IDAT data); every output read back with `ffmpeg -i`; `tests/test_coverage_media.py`)
+
+A source's coverage changed or added: run `coverage_data.py` and `coverage_shapes.py`, then `node build.mjs` in
+`viewer/`.
+
+`coverage_media.py` needs the group `ui`, Chromium for Playwright, and Node with `npm ci` in `viewer/` (to build the
+page). The stories are four (the 30 m against 1 m contrast, the map filling up, how the map grew, a mix), each 10, 18
+or 26 seconds, 4:5 or 9:16, light or dark, English or Polish, written with `+faststart`. `--music` is cut to the video's length
+and faded out over its last second (AAC), without it there is no audio. The output goes to `--out`, by default
+`<data folder>/work/coverage-media/`.
+
+```
+uv sync --group ui
+uv run playwright install chromium
+uv run tools/coverage_media.py video --story contrast|fill|timeline|mix --length short|medium|long \
+    --format 4x5|9x16 --theme light|dark --lang en|pl [--place <id>] [--music <file>] [--out <folder>]
+uv run tools/coverage_media.py gif [--theme light|dark] [--lang en|pl]
+uv run tools/coverage_media.py images [--group readme|carousel|stories|poster] [--theme ...] [--lang ...]
+uv run tools/coverage_media.py all [--music <file>] [--force]    # 96 videos, the GIFs, every image
+uv run tools/coverage_media.py readme                            # docs/images/coverage-*
+```
 
 ## `tools/sk_tiles.py`
 
@@ -268,9 +291,9 @@ A page whose feature the run lacks (`NEEDS`: `c-result-rigging` a no-fall zone o
 an uncertain shore, `c-result-why` the square rule; `run_features` reads run.json before any browser) is left out
 without a load, and a page whose step `need:<expression>` is false once the result is drawn as well. Selection:
 `--only`, `--exclude` (substrings), `--themes light|dark|both` (`--dark` = both), `--list` (the pages and which the run
-leaves out, no browser). `--readme --run <folder> [--line ...]`: the README's pictures of its Żabi Koń example
+leaves out, no browser). `--readme --run <folder> [--line ...]`: the pictures of docs/examples.md's Żabi Koń example
 (`README_SHOTS`: the result view, the line with its profile, over the orthophoto, the 3D view; desktop, light) written
-into docs/images/ under the README's names by `readme_images` (none when a page failed or timed out; the orthophoto
+into docs/images/ under the names it shows by `readme_images` (none when a page failed or timed out; the orthophoto
 and 3D pages wait longer: `SLOW_MARKS`). No fixed sleeps: after a load and after each step `settled` waits for a quiet time with no
 request in flight (Playwright's events, the event stream ignored), no tile loading (a failed one is not waited
 for), map move, CSS animation, busy spinner, animation frame or short timer (`WATCH`, an init script) and the mark of

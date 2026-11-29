@@ -497,7 +497,7 @@ def max_safe_elevation(t: np.ndarray, length: float, elev_a1: float, elev_a2: fl
                        sag_table=None) -> np.ndarray:
     """Highest allowed terrain/obstacle elevation at fractions t of a line.
 
-    Without sag_table: the maximum elevation formula (see README).
+    Without sag_table: the maximum elevation formula (see docs/how-it-works.md).
     With a sag.EnvelopeTable: the chord between the anchors, minus the sag under the
     athlete (envelope from the sag estimator), minus the fall zone.
     """
