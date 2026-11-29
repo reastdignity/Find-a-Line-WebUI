@@ -1663,3 +1663,25 @@ def test_r3_the_first_entry_goes_when_its_share_rounds_to_0(tmp_path):
             assert names[0] == ("Source", 0.0001) and [n for n, _ in names] == ["Source", "Lower", "Fallback"]
         else:
             assert [n for n, _ in names] == ["Lower", "Fallback"]
+
+
+# Fix round 4: the tiles without data, per member
+
+def test_r4_the_tiles_without_data_per_member(tmp_path, capsys):
+    """The line "N of M tiles without data" of a stack's mosaic, per member under its own description with its own
+    tiles (the cove printed the 1 m DEM's name for OPR's): the first member only, the lower only, both, none."""
+    grid = make_grid(GRID, 1.0, ZONE)
+    strip = [_item(500, 4400, "full"), _item(501, 4400, "strip"), _item(500, 4401, "full"), _item(501, 4401, "full")]
+    lower_none = [_item(i, j, "none" if (i, j) in ((501, 4400), (501, 4401)) else "full")
+                  for i in (500, 501) for j in (4400, 4401)]
+    cases = (("first", _holes(), _complete(), ["Local first: 1 of 3 tiles without data (the service has none there)"]),
+             ("lower", strip, lower_none, ["Local lower-low: 1 of 1 tiles without data (the service has none there)"]),
+             ("both", _holes(), lower_none, ["Local both: 1 of 3 tiles without data (the service has none there)",
+                                             "Local both-low: 2 of 3 tiles without data (the service has none there)"]),
+             ("none", _complete(), lower_none, []))
+    for name, upper, lower, lines in cases:
+        stack = st.Stack(LocalBlocks(upper, name=name), LocalBlocks(lower, name=f"{name}-low", offset=0.0))
+        capsys.readouterr()
+        _mosaic(stack, grid, str(tmp_path / name), str(tmp_path / f"{name}.npy"))
+        printed = [l for l in capsys.readouterr().out.splitlines() if "tiles without data" in l]
+        assert printed == lines, name

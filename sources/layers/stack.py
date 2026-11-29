@@ -254,7 +254,7 @@ def cover(stack: "Stack", k: int, grid: Grid, cache_dir: str, update: Optional[s
             if tiles is None:  # the index cannot be reached: what the cache holds, its files and its `missing` rows,
                 # and a square wanted only where one of them is open (spec-b2.md A2, changed after the core review)
                 known, open_only = False, True
-                tiles =(member.cached_tiles(grid, cache_dir) if hasattr(member, "cached_tiles") else []) + \
+                tiles = (member.cached_tiles(grid, cache_dir) if hasattr(member, "cached_tiles") else []) + \
                     (member.missing_tiles(grid, cache_dir) if hasattr(member, "missing_tiles") else [])
         else:
             tiles = member.cached_where(grid, cover(stack, j, grid, cache_dir, update), cache_dir)

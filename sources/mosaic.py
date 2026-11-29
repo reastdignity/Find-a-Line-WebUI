@@ -141,12 +141,14 @@ def _prepare_stack(layer: "Stack", grid: Grid, cache_dir: str, out_path: str, la
     for k in range(1, len(layer.members)):  # a mask of an earlier step 1 in this work folder (a resumed search)
         if os.path.exists(member_mask_path(out_path, k)):
             os.remove(member_mask_path(out_path, k))
-    if not quiet:
+    if not quiet:  # per member, under its own description: the products that have no data there (the user's rule of
+        # 2026-11-29, "Name the products that gave data"; tests/regression.py sums the lines per layer)
         tiles = layer.tiles_over(grid, cache_dir)
-        empty = sum(cache.states(cache_dir, [layer.tile_path(cache_dir, t) for t in tiles if t.member == k],
-                                 member.processing).count("missing") for k, member in enumerate(layer.members))
-        if empty:
-            print(f"{layer.description}: {empty} of {len(tiles)} tiles without data (the service has none there)")
+        for k, member in enumerate(layer.members):
+            own = [member.tile_path(cache_dir, t.tile) for t in tiles if t.member == k]
+            empty = cache.states(cache_dir, own, member.processing).count("missing")
+            if empty:
+                print(f"{member.description}: {empty} of {len(own)} tiles without data (the service has none there)")
     files = list(layer.members[0].files(grid, cache_dir))
     starts = {}
     for k in range(1, len(layer.members)):
