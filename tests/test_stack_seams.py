@@ -55,3 +55,51 @@ def test_one_seam(tmp_path):
     assert out["inner_step_median"] < 2 and out["anchors_within_3"] == {"anchors": 1, "lines": 1}
     assert os.path.getsize(tmp_path / "seam.png") > 10_000
     assert np.isfinite(out["step_p95"])
+
+
+def _snapshot(cache_dir):
+    """Every file of the data folder with its size and mtime, and each index's tables."""
+    import sqlite3
+    from urllib.request import pathname2url
+    files, tables = {}, {}
+    for folder, _, names in os.walk(cache_dir):
+        for name in names:
+            path = os.path.join(folder, name)
+            files[path] = (os.path.getsize(path), os.stat(path).st_mtime_ns)
+    for path in files:
+        if path.endswith("index.sqlite"):
+            db = sqlite3.connect(f"file:{pathname2url(path)}?mode=ro&immutable=1", uri=True)
+            tables[path] = sorted(r[0] for r in db.execute("SELECT name FROM sqlite_master"))
+            db.close()
+    return files, tables
+
+
+def test_it_asks_no_index_and_writes_nothing(tmp_path, monkeypatch):
+    """The code review's C5: squares and seam ask no index and write nothing into the data folder (its files' sizes and
+    times and every index's tables unchanged); a square under a first-member answer that is not cached is left out
+    and named; --fetch-slope downloads into --out only, and needs it."""
+    import pytest
+    stack, grid, cache_dir = _made(tmp_path)
+    upper = stack.members[0]
+    upper.index._listed.clear()
+    before = _snapshot(cache_dir)
+    calls = upper.listing.calls
+    rows = stack_seams.squares(stack, grid, cache_dir, slopes=False)
+    stack_seams.seam(stack, ZONE, 501, 4400, cache_dir, margin=50)
+    assert upper.listing.calls == calls and _snapshot(cache_dir) == before
+    assert len(rows) == 3 and all(r["kind"] != "answer not cached" for r in rows)
+    answers = os.path.join(cache_dir, "usa", "sheet-index", "seam-up")
+    for name in os.listdir(answers):  # the first member's answer not cached
+        os.remove(os.path.join(answers, name))
+    before = _snapshot(cache_dir)
+    rows = stack_seams.squares(stack, grid, cache_dir, slopes=False)
+    assert upper.listing.calls == calls and _snapshot(cache_dir) == before
+    assert sorted((r["i"], r["j"]) for r in rows) == [(500, 4401), (501, 4400), (501, 4401)]  # the lower blocks cached
+    assert all(r["kind"] == "answer not cached" for r in rows)
+    fetched = []
+    monkeypatch.setattr(src.SOURCES["usgs10m"].nmt, "download", lambda g, cache, update, label: fetched.append(cache))
+    out = str(tmp_path / "slopes")
+    stack_seams._mean_slope(cache_dir, ZONE, (X0, Y0, X0 + 1000, Y0 + 1000), out)
+    assert fetched == [out] and _snapshot(cache_dir) == before
+    with pytest.raises(SystemExit):
+        stack_seams.main(["squares", "--lat", "40", "--lon", "-105", "--fetch-slope", "--data-dir", str(tmp_path)])

@@ -1,12 +1,16 @@
 """Gate B-2a of the USA's OPR task (spec-b2.md A12): where a stack's lower member (usa: USGS's OPR DEMs) fills holes
-of its first member (the 1 m DEM), from what a data folder's cache holds; nothing is downloaded, no index asked.
+of its first member (the 1 m DEM), from what a data folder's cache holds. It asks no index and writes nothing into
+the data folder (no count table, no row: its counts are taken in memory, its index rows read read-only); only
+--fetch-slope downloads, into a folder of its own (--out), never into the cache it reads.
 
   uv run tools/stack_seams.py squares --lat 40.5446 --lon -111.7794 --radius 3000 --data-dir <scratch>
-      every square of the grid the first member does not cover (sources/layers/stack.py cover): its kind (no first-member
-      block listed, a block recorded missing, a partly empty block), whether a block of the lower member is cached
-      there, whether it wrote a pixel (a pixel the first member leaves empty and the lower one has), its MB, and the
-      mean slope of the 1/3 arc-second DEM over it (cached; else "-"); the squares beside first-member data first,
-      steepest first; with --json the same as JSON.
+      every square of the grid the first member does not cover (sources/layers/stack.py Cover): its kind (no
+      first-member block listed, a block recorded missing, a partly empty block), whether a block of the lower member
+      is cached there, whether it wrote a pixel (a pixel the first member leaves empty and the lower one has), its MB,
+      and the mean slope of the 1/3 arc-second DEM over it (cached; else "-"); the squares beside first-member data
+      first, steepest first; a cached lower block under an index tile whose first-member answer is not cached is left
+      out and named ("answer not cached"); with --json the same as JSON. --fetch-slope --out <folder>: the 1/3
+      arc-second tiles it lacks downloaded into <folder> (a cache of its own).
   uv run tools/stack_seams.py seam --crs EPSG:26912 --i 434 --j 4488 --data-dir <scratch> [--lines run.csv]
       [--png out.png]: one square grown by --margin metres: the lower member minus the first where both have data
       (median, p5, p95), the seam (pixels the lower member fills next to the first member's data) and its height step
@@ -14,17 +18,19 @@ of its first member (the 1 m DEM), from what a data folder's cache holds; nothin
       (helpers.find_significant_slopes at --slope degrees) within 3 pixels of the seam, a run's line anchors (its
       export, `findaline.py export --format csv`) within 3 pixels of it, and a picture.
 
-The listing is a stack's cover as phase 2 takes it, on the cache as it is (the first member's index answer read from
-its cache: run it after a search or a download there). Heights and slopes are the cached blocks' own, on their own
-lattice; the grid of `seam` is the square's UTM zone at 1 m.
+The listing is a stack's cover as phase 2 takes it, on the cache as it is (the first member's tiles as its cached
+answers list them, IndexedTiles.listed_cached: run it after a search or a download there). Heights and slopes are the
+cached blocks' own, on their own lattice; the grid of `seam` is the square's UTM zone at 1 m.
 """
 
 import argparse
 import json
 import math
 import os
+import sqlite3
 import sys
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Set, Tuple
+from urllib.request import pathname2url
 
 import numpy as np
 
@@ -50,15 +56,17 @@ def _grid(lat: float, lon: float, radius: float, crs: Optional[str] = None):
     return make_grid((x - radius, y - radius, x + radius, y + radius), 1.0, crs)
 
 
-def _mean_slope(cache_dir: str, crs: str, box, fetch: bool = False) -> Optional[float]:
-    """The mean slope (degrees) of the 1/3 arc-second DEM's cached tiles over a box (crs), None without them."""
+def _mean_slope(cache_dir: str, crs: str, box, out: Optional[str] = None) -> Optional[float]:
+    """The mean slope (degrees) of the 1/3 arc-second DEM's tiles over a box (crs), from the cache read and out (a
+    cache of the tool's own, into which --fetch-slope downloads the tiles neither holds), None without them."""
     import sources as src
     from grid import make_grid
     layer = src.SOURCES["usgs10m"].nmt
     grid = make_grid(box, 10.0, crs)
-    if fetch:  # its tile through the app's path (one window of USGS's file)
-        layer.download(grid, cache_dir, None, "slope")
     files = [f for f in layer.files(grid, cache_dir) if os.path.exists(f)]
+    if out is not None and not files:  # its tile through the app's path (one window of USGS's file), into out
+        layer.download(grid, out, None, "slope")
+        files = [f for f in layer.files(grid, out) if os.path.exists(f)]
     if not files:
         return None
     import tempfile
@@ -71,33 +79,75 @@ def _mean_slope(cache_dir: str, crs: str, box, fetch: bool = False) -> Optional[
     return float(np.nanmean(slope))
 
 
-def squares(stack, grid, cache_dir: str, slopes: bool = True, fetch: bool = False) -> List[Dict]:
-    """The squares of the grid the first member does not cover (the module's docstring), as dicts."""
-    import cache
+def _missing_rows(cache_dir: str, folder: str) -> Set[str]:
+    """The paths (relative to the folder's top, with /) its index records "missing", read read-only (the database
+    opened immutable unless a write-ahead log is there, which a read-only connection then reads as it is): nothing
+    is written, no file made beside it."""
+    top, _, inner = folder.partition("/")
+    path = os.path.join(cache_dir, top, "index.sqlite")
+    if not os.path.exists(path):
+        return set()
+    wal = os.path.exists(path + "-wal") and os.path.exists(path + "-shm")
+    db = sqlite3.connect(f"file:{pathname2url(os.path.abspath(path))}?mode=ro{'' if wal else '&immutable=1'}",
+                         uri=True)
+    try:
+        rows = db.execute("SELECT path FROM files WHERE status = 'missing' AND substr(path, 1, ?) = ?",
+                          (len(inner) + 1, inner + "/")).fetchall()
+    finally:
+        db.close()
+    return {os.path.normcase(os.path.join(cache_dir, top, *p.split("/"))) for (p,) in rows}
+
+
+def _first_listed(first, grid, cache_dir: str) -> Tuple[list, list]:
+    """The first member's tiles over the grid as its cached answers list them (no request), and the WGS84 boxes of
+    the index tiles whose answer is not cached."""
+    import osm
+    tiles, unread = first.listed_cached(grid, cache_dir)
+    return tiles, [("EPSG:4326", lon, lat, lon + osm.TILE_DEG, lat + osm.TILE_DEG) for lat, lon in unread]
+
+
+def _first_files(first, grid, cache_dir: str) -> List[str]:
+    """The first member's cached files over a grid, as its cached answers list them (no index asked)."""
+    return [p for p in (first.tile_path(cache_dir, t) for t in _first_listed(first, grid, cache_dir)[0])
+            if os.path.exists(p)]
+
+
+def squares(stack, grid, cache_dir: str, slopes: bool = True, out: Optional[str] = None) -> List[Dict]:
+    """The squares of the grid the first member does not cover (the module's docstring), as dicts: the cover of
+    sources/layers/stack.py made here from the cached answers, the files and the index rows read read-only, the counts
+    taken in memory (cover() would ask the index where an answer is not cached, adopt rows and store counts)."""
+    from sources import layer as layers
     from sources.layers import stack as st
     first, lower = stack.members[0], stack.members[1]
-    c = st.cover(stack, 1, grid, cache_dir)
-    first._use(cache_dir, None)
-    tiles = first.tiles(grid) or first.cached_tiles(grid, cache_dir)
-    kinds = {}
+    tiles, unread = _first_listed(first, grid, cache_dir)
+    missing = _missing_rows(cache_dir, first.folder)
+    kinds, boxes = {}, []
     with_data = set()
     for tile in tiles:
         box = first.tile_box(tile)
         path = first.tile_path(cache_dir, tile)
-        state = cache.state(cache_dir, path, first.processing)
         key = (box[0], round(box[1]), round(box[2]))
-        if state == "missing":
-            kinds[key] = "missing block"
-        elif state == "ok":
-            valid, pixels = cache.counts(cache_dir, [path], __import__("sources").layer.count_file)[0]
+        if os.path.exists(path):
+            valid, pixels = layers.count_file(path)
             if valid:
                 with_data.add(key)
             if st.partly_empty(valid, pixels):
                 kinds[key] = "partly empty block" if valid else "empty block"
+            boxes.append((box, st.COVER_OPEN if st.partly_empty(valid, pixels) else st.COVER_FULL))
+        elif os.path.normcase(path) in missing:
+            kinds[key] = "missing block"
+            boxes.append((box, st.COVER_OPEN))
+        else:
+            boxes.append((box, st.COVER_PENDING))
+    c = st.Cover(grid, boxes, not any(s == st.COVER_PENDING for _, s in boxes), blind=unread)
     size = lower.index.versions.block_m
-    out = []
+    out_rows, left_out = [], []
     for block in lower.cached_where(grid, None, cache_dir):
         crs, left, bottom, right, top = lower.tile_box(block)
+        if c.blind_at(crs, left, bottom, right, top):
+            left_out.append({"crs": crs, "i": block.i, "j": block.j, "kind": "answer not cached",
+                             "beside_first": None, "wrote_px": None, "mb": None, "slope": None})
+            continue
         if not c.wanted(crs, left, bottom, right, top):
             continue
         key = (crs, round(left), round(bottom))
@@ -105,13 +155,13 @@ def squares(stack, grid, cache_dir: str, slopes: bool = True, fetch: bool = Fals
                      for dx in (-1, 0, 1) for dy in (-1, 0, 1))
         path = lower.tile_path(cache_dir, block)
         wrote = _writes(first, lower, block, cache_dir)
-        out.append({"crs": crs, "i": block.i, "j": block.j, "kind": kinds.get(key, "no first-member block"),
-                    "beside_first": beside, "wrote_px": wrote, "mb": round(os.path.getsize(path) / 1e6, 3),
-                    "slope": (round(s, 1) if (s := _mean_slope(cache_dir, crs, (left, bottom, right, top), fetch))
-                              is not None
-                              else None) if slopes else None})
-    out.sort(key=lambda r: (not r["beside_first"], -(r["slope"] or 0)))
-    return out
+        out_rows.append({"crs": crs, "i": block.i, "j": block.j, "kind": kinds.get(key, "no first-member block"),
+                         "beside_first": beside, "wrote_px": wrote, "mb": round(os.path.getsize(path) / 1e6, 3),
+                         "slope": (round(s, 1) if (s := _mean_slope(cache_dir, crs, (left, bottom, right, top), out))
+                                   is not None
+                                   else None) if slopes else None})
+    out_rows.sort(key=lambda r: (not r["beside_first"], -(r["slope"] or 0)))
+    return out_rows + left_out
 
 
 def _writes(first, lower, block, cache_dir: str) -> int:
@@ -122,8 +172,8 @@ def _writes(first, lower, block, cache_dir: str) -> int:
     crs, left, bottom, right, top = lower.tile_box(block)
     grid = make_grid((left, bottom, right, top), 1.0, crs)
     with tempfile.TemporaryDirectory() as folder:
-        upper = np.array(src.build_mosaic([f for f in first.files(grid, cache_dir) if os.path.exists(f)], grid,
-                                          os.path.join(folder, "a.npy"), "first"))
+        upper = np.array(src.build_mosaic(_first_files(first, grid, cache_dir), grid, os.path.join(folder, "a.npy"),
+                                          "first"))
         own = np.array(src.build_mosaic([lower.tile_path(cache_dir, block)], grid, os.path.join(folder, "b.npy"),
                                         "lower"))
     return int((np.isnan(upper) & np.isfinite(own)).sum())
@@ -140,10 +190,9 @@ def seam(stack, crs: str, i: int, j: int, cache_dir: str, margin: float = 100.0,
     size = lower.index.versions.block_m
     grid = make_grid((i * size - margin, j * size - margin, (i + 1) * size + margin, (j + 1) * size + margin), 1.0,
                      crs)
-    first._use(cache_dir, None)
     with tempfile.TemporaryDirectory() as folder:
-        m0 = np.array(src.build_mosaic([f for f in first.files(grid, cache_dir) if os.path.exists(f)], grid,
-                                       os.path.join(folder, "a.npy"), "first"))
+        m0 = np.array(src.build_mosaic(_first_files(first, grid, cache_dir), grid, os.path.join(folder, "a.npy"),
+                                       "first"))
         lower_files = [lower.tile_path(cache_dir, b) for b in lower.cached_where(grid, None, cache_dir)]
         m1 = np.array(src.build_mosaic(lower_files, grid, os.path.join(folder, "b.npy"), "lower"))
     both = np.isfinite(m0) & np.isfinite(m1)
@@ -236,7 +285,9 @@ def main(argv=None) -> int:
     s.add_argument("--lon", type=float, required=True)
     s.add_argument("--radius", type=float, default=1000.0)
     s.add_argument("--no-slope", action="store_true", help="no slope (needs the 1/3 arc-second DEM's cached tiles)")
-    s.add_argument("--fetch-slope", action="store_true", help="download the 1/3 arc-second DEM's tiles it lacks")
+    s.add_argument("--fetch-slope", action="store_true",
+                   help="download the 1/3 arc-second DEM's tiles it lacks, into --out (never the cache it reads)")
+    s.add_argument("--out", help="the folder --fetch-slope downloads into (a cache of its own; required with it)")
     s.add_argument("--json", action="store_true")
     m = sub.add_parser("seam", help="the numbers and a picture of one square's seam")
     m.add_argument("--crs", required=True)
@@ -250,19 +301,27 @@ def main(argv=None) -> int:
         p.add_argument("--source", default="usa")
         p.add_argument("--data-dir", required=True)
     args = parser.parse_args(argv)
+    if args.command == "squares" and args.fetch_slope and not args.out:
+        parser.error("--fetch-slope needs --out: the tool never downloads into the cache it reads")
     import cache
     cache_dir = os.path.join(cache.data_dir(args.data_dir), "cache")
     stack = _stack(args.source)
     if args.command == "squares":
-        rows = squares(stack, _grid(args.lat, args.lon, args.radius), cache_dir, slopes=not args.no_slope,
-                       fetch=args.fetch_slope)
+        out = os.path.abspath(args.out) if args.fetch_slope else None
+        if out is not None and os.path.normcase(out) == os.path.normcase(os.path.abspath(cache_dir)):
+            parser.error("--out is the cache it reads")
+        rows = squares(stack, _grid(args.lat, args.lon, args.radius), cache_dir, slopes=not args.no_slope, out=out)
         if args.json:
             print(json.dumps(rows, indent=1))
         else:
             for r in rows:
+                if r["kind"] == "answer not cached":
+                    print(f"{r['crs']} {r['i']} {r['j']}  left out: the first member's answer is not cached")
+                    continue
                 print(f"{r['crs']} {r['i']} {r['j']}  {r['kind']:<22} beside {str(r['beside_first']):<5} "
                       f"wrote {r['wrote_px']:>8} px  {r['mb']:>6.2f} MB  slope {r['slope']}")
-            print(f"{len(rows)} squares the first member leaves to {stack.members[1].description}")
+            print(f"{sum(r['kind'] != 'answer not cached' for r in rows)} squares the first member leaves to "
+                  f"{stack.members[1].description}")
         return 0
     print(json.dumps(seam(stack, args.crs, args.i, args.j, cache_dir, args.margin, args.slope, args.lines, args.png),
                      indent=1))
