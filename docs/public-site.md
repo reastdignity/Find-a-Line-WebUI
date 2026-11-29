@@ -138,11 +138,11 @@ Each limit is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limit
 | `RESOLUTION_MAX` | 30 | Largest `--resolution` (also the data's own when none is given), m |
 | `END_ZONE_MAX` / `ANCHOR_LIFT_MAX` | 5 / 2 | Largest `--end-zone` / `--anchor-lift`, m |
 | `REGION_KM2_MAX` | 2500 | Largest bounding box of a `--within` box or of a named OpenStreetMap area, km² (checked before OpenStreetMap is asked for the coastline or cliffs in it) |
-| `AREA_KM2_MAX` | 50 | Largest search area (a circle's too: π × radius²), km² |
+| `AREA_KM2_MAX` | 100 | Largest search area (a circle's too: π × radius²; `RADIUS_MAX` keeps a circle at 38.5), km² |
 | `BBOX_KM_MAX` | 75 | Longest side of the bounding box of a search (its area, then its grid with the margin), km; checked before any service is asked for data in it |
 | `GRID_MPX_MAX` | 64 | Most pixels of the grid of a circle, or of a tile of an area with its overlap, in millions (about 50 bytes of memory each; the tiles are made smaller to fit) |
 | `TILES_MAX` | 300 | Most tiles over the bounding box of an area |
-| `ANCHORS_MAX` | 3000000 | Most anchors of a grid or a tile |
+| `ANCHORS_MAX` | 6000000 | Most anchors of a grid or a tile |
 | `LINES_MAX` | 1500000 | Most lines of a search (all its tiles), before their coordinates and profiles; the refusal names what finds fewer, of what applies to the search, the strongest first: `--same-line-square 5` while it is off (it kept 1.5 to 4.2 % of the lines where measured), then (as measured on 15 refused searches) `--end-zone 0` with `--anchor-lift 0`, `--end-zone 0`, `--model formula`, `--max-anchor-diff-m 5` (or half of both height differences), `--anchor-lift 0`, `--slope-threshold` 10° higher, at most four of them, then a smaller area or a lower `--max-length`; a search is also refused when its lines and grids would not fit into the memory free when it started (or its compute slot's share) (about 900 bytes per line, plus about 100 bytes per point of the profile a circle keeps for each line, and 50 bytes per pixel; also up to about 0.75 GiB for sorting the spots into sectors, all of it from 10 000 lines on), and the worker warns at its start when these limits do not fit into its container's memory. With `--same-line-square` both count the lines kept, not the lines found (those are never held) |
 | `LINES_EARLY_STOP` | true (also locally) | A search over `LINES_MAX`, or over the memory without the profiles (the memory also for users without limits), is stopped as soon as the lines checked so far exceed it ("more than N lines"), instead of after all the pairs it found are checked; `false`: refused only then, with the exact number of its lines |
 | `DOWNLOAD_MB_MAX` | 3000 | Largest download of a search (its estimate), MB |

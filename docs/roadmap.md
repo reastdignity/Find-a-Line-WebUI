@@ -504,7 +504,7 @@ next step after this session". Nothing started.
   `estimate_search`): the tiles are sized per pixel of a tile (`PIXEL_BYTES`), the estimate counts the work
   folder's disk. A compute slot of the public site has 4.95 GB, so step 1 alone passes it at a grid of about 0.96 to
   1.18 thousand million pixels, 31 to 34 km a side at 1 m (computed from the two measurements), while the limits
-  allow a box of 75 km a side (`bbox_km_max`); the limit of 50 km² on the area does not help, the array follows the
+  allow a box of 75 km a side (`bbox_km_max`); the limit of 100 km² on the area does not help, the array follows the
   box. Not measured: what such a search does on the server (it takes the other slots' memory, or the worker is
   killed). The disk checks look only at the space free when a job is added and when a phase starts
   (`free_disk_gb_min`), not at the work folder the search will need.
@@ -522,6 +522,14 @@ next step after this session". Nothing started.
     It changes which searches the public site accepts, so the user decides.
 - **First step:** a wide box in the worker's container under a slot's limit, to see what happens today; then the
   choice among the candidates.
+
+### The public site's search limits (the user, 2026-11-28; open)
+The task checks the limits of `settings.PUBLIC` against measurements and looks for what would raise them. Decided
+so far by the user: `anchors_max` 3 → 6 million (2026-11-29) and `area_km2_max` 50 → 100 km² (2026-11-30;
+docs/performance.md, "The public site's `anchors_max`" and "The public site's `area_km2_max`"). Open from both: a
+request for "everything" or for long lines on steep ground is now refused only at the estimate, after minutes of
+a compute slot: **a cheaper estimate** (the 2 % sample computes the free directions twice per anchor; a refusal
+before the sample where the anchors and the goal already tell) is one of the candidates the task evaluates next.
 
 ### Parked ideas of the line-volume task
 Written down, not evaluated: 153 ideas parked at gate 2 (2026-11-13) and the items parked at gate 3 (2026-11-14). Each

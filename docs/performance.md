@@ -528,7 +528,7 @@ after; the line search: its three bars):
 - **Memory**: the rings take 4 B per anchor and 65 B per open anchor instead of 256 B per anchor,
   plus 4 MB for a chunk of `_free_rings`. One `find_valid_lines` call peaks 119 MB lower on
   swiss-long's 522 000 anchors (psutil's peak working set, 960 → 841 MB) and 30 MB lower on the Gozo
-  coast's first tile (142 000); a tile of 3 million anchors, the public site's `anchors_max`, would
+  coast's first tile (142 000); a tile of 3 million anchors, the public site's `anchors_max` then, would
   hold about 700 MB less. The jobs' peak RSS stays within the noise of its sampling (about ±100 MB):
   the rings were never its largest part.
 - **F6**: production's order needs 35 % of the pixel tests of the order before on the Gozo coast,
@@ -4540,3 +4540,120 @@ its four neighbours (354 to 488 MB inside, far from any peak).
   measured: the mask is written and read strip by strip there, as the other masks of step 1.
 - A place where the 1 m DEM and OPR both give land, and a stack of three members (a mask per lower member).
 - Seconds (the walls of these runs, 11.5 to 19.1 s, are not a timing), and Linux.
+
+## The public site's `anchors_max`: 3 to 6 million (2026-11-29, the search limits task)
+
+`anchors_max` (3 000 000 a grid or a tile since 2026-10-28, with no reason written) refused steep ground at 1 m at
+any size, within seconds: a square of 50 km² in the Slovak High Tatras holds 4.32 million anchors, 4.27 million of
+them in one tile of 47.6 Mpx (8.6 % of the area's pixels at the form's slope of 45°); one tile of a square of
+100 km² there holds 9.0 million. The user raised the limit to 6 000 000 on 2026-11-29.
+
+### What was measured with the limit lifted
+
+The square of 50 km², the form's Basic search with the goal "best" (lines of 30 to 300 m, the sag model, the square
+rule 5, the access mark), planned as the worker's compute phase with a compute slot's budget of 5.63 GB, 7 threads,
+`anchors_max` and `lines_max` lifted to 100 million. This PC: an exclusive run on Windows. The server: one run in a
+one-off container of the deployed image beside the idle site, with the worker's memory limit.
+
+| | This PC | The public site's server |
+| --- | ---: | ---: |
+| The search, s | 160.5 | 856.7 |
+| of it step 1, s | 9.3 | 21.8 |
+| of it the estimate's pass over the tiles, s | 31.2 | 186.6 |
+| of it the anchors of both passes, s | 13.4 | 81.5 |
+| of it the access mark, s | 12.0 | 47.0 |
+| of it the pairs (step 3), s | 94.4 | 537.7, on 3.9 of the 7 CPUs |
+| The search's own memory at most | 3.2 GB (working set) | 3.31 GB (anonymous memory) |
+| Kept lines (of 32.7 million found) | 799 408 | 799 408 |
+
+`memory_needed` counts 3.9 GB for this search (its largest tile's pixels, its lines, the sectors' term), so the
+server's measured peak (3.31 GB) is covered with 18 % to spare. Six million is the measured tile with a margin. A
+formula fitted on runs in a Linux container on this PC (0.9 GB fixed, 17 B a pixel, 400 B an anchor, 600 B a
+line, the sectors' term; not built), which counted 1.4 to 2.0 times what the steep runs held, puts the edge of
+such a slot at 5.4 to 6.5 million anchors beside 1.5 to 0.8 million lines: a cautious bound, not a measured edge
+(a tile of 9.03 million finished under a slot's budget on this PC with 2.03 million lines, over `lines_max`: the
+next section).
+
+### What it costs
+
+The anchors' refusal came 12 to 42 s into a search (this PC). Without it, a request on steep ground that keeps too
+many lines is refused only at the estimate: the goal "everything" on the same square after 136 to 184 s (14 to 15
+million lines estimated), lines up to 2000 m after 376 to 523 s (31 to 33 million); the low ends under other slot
+budgets, exclusive, the high ends under the public site's, beside other jobs. On the server the estimate's pass
+took 6.0 times this PC's, so such a request holds a compute slot for up to about 14 to 52 minutes before it is
+refused (computed; an upper estimate). The 2 % sample computes the free directions twice per anchor (`search._open_anchors` and its
+own `find_valid_lines`); a cheaper estimate is the roadmap's open item.
+
+### Not measured
+
+A tile of 5 to 6 million anchors under the public limits on the server (on this PC under a slot's budget: 4.27
+million under the public limits, 9.03 million with `anchors_max` and `lines_max` lifted).
+
+## The public site's `area_km2_max`: 50 to 100 km² (2026-11-30, the search limits task)
+
+`area_km2_max` (50 km² since 2026-10-28, with no reason written) bounds a drawn or named area. The user raised it to
+100 on 2026-11-30. A circle is one grid of at most `grid_mpx_max`, so `radius_max` stays at 3500 m (38.5 km²).
+
+### What was measured
+
+Squares of 99.99 km² at 1 m in Slovakia, the form's Basic search with the goal "best", planned and run as the
+worker's compute phase with a compute slot's budget of 5.63 GB and 7 threads, on this PC (Windows). The grid has
+112.4 Mpx and four tiles, the largest of 47.6 Mpx.
+
+| Ground | Limits | Outcome | Seconds | Anchors, the largest tile | Kept lines | Peak working set |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| High Tatras | `anchors_max` and `lines_max` lifted to 100 million | done | 411.1 (exclusive) | 9.03 million | 2 028 746 | 3.96 GB |
+| High Tatras | the public limits (6 million, 100 km²) | refused: too many anchors | 12.5 | 9.03 million | – | 1.8 GB |
+| Low Tatras | the public limits | done | 169.8 (beside other jobs) | 2.03 million | 145 396 | 3.94 GB (5.06 GB private) |
+
+The Low Tatras square needs no other limit lifted: before the raise the area alone refused it. On the public
+site's server the 50 km² search of the section above ran 5.3 times slower than on this PC (its pairs 5.7, its
+anchors 6.1 times), so the Low Tatras square is about 12 to 15 minutes there (its stages times their factors, or
+the whole times 5.3; its seconds here were beside other jobs) and the High Tatras square, where its lines fit,
+about 36 (411.1 s exclusive times 5.3). Both are computed: no 100 km² search has run on the server.
+
+At the request's level, the worker's plan with the public limits: a drawn square of 99.99 km² is planned, one of
+100.5 km² is refused (`area_too_large`), a circle of 3500 m is planned and one of 3600 m refused, as before.
+
+### What it gives and what it does not
+
+On the steepest ground the other limits stop a search first. In the High Tatras the kept lines of "best" are
+0.80 million at 50 km², 2.03 million at 100 and 2.98 million at 200, so `lines_max` (1.5 million) is reached at
+about 75 to 80 km² (interpolated), and the densest tile there is over `anchors_max`. The gain is for moderately
+steep ground, coasts and sources of 2 m and coarser.
+
+### What it costs
+
+- **Slow refusals grow with the area.** A request that keeps too many lines is refused only after the estimate's
+  pass over every tile. The goal "everything" on the High Tatras square of 100 km², with the anchors' and lines'
+  limits lifted, was refused after 361 s on this PC beside other jobs (26 million lines estimated), against 136 to
+  184 s on the 50 km² square; on the server about 6 times that (computed). Lines up to 2000 m on 100 km² were not
+  measured; on 50 km² the refusal came after 376 to 523 s.
+- **The daily quota** does not bound it: `mpx_day_max` (2500 since 2026-11-30, 250 before) holds 25 searches
+  of 100 km² at 1 m a day.
+- **The download limit.** `download_mb_max` (3000 MB a search, its estimate) refuses a compact 100 km² of some
+  sources while nothing of it is cached. Computed without any request from the catalogue's bytes per tile, for
+  the terrain and the surface layer (typical and worst placement of the square on the tiles; "nominal": the
+  tiles' size taken from the catalogue because the layer's index is a service):
+
+  | Source | MB at 50 km² | MB at 100 km² |
+  | --- | ---: | ---: |
+  | bavaria (nominal) | 3334 to 4220 | 5210 to 6304 |
+  | trento | 3360 to 3584 | 6174 |
+  | shizuoka (nominal; Japan is off the public site) | under 3000 | 5015 to 5369 |
+  | netherlands | under 3000 | 3872 |
+  | swisstopo (nominal) | 2368 to 2997 | 3700 to 4477 |
+  | scotland (nominal) | under 3000 | 3200 to 3872 |
+  | slovenia | under 3000 | 3146 |
+  | schleswig_holstein (nominal) | under 3000 | 2700 to 3267 |
+  | hong_kong | under 3000 | 2923 to 3120 |
+
+  Every other source stays under 3000 MB at 100 km² by that count, and none would take the download phase's hour
+  at the code's 5 MB a second. Not settled without asking the services: Tuscany's sheet size, and whether
+  Poland's index lists its 1:2500 sheets (its 100 km² is 2160 MB at 1:5000 sheets, up to four times that at
+  1:2500).
+
+### Not measured
+
+A 100 km² search on the server; lines over 300 m on 100 km²; the goal "everything" on ground whose tiles stay
+under `anchors_max`.

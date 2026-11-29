@@ -54,7 +54,14 @@ PUBLIC = {
     "not_allowed": ["update", "threads", "tile_size", "source", "water", "shore_buffer", "fill_gaps", "coastline",
                     "ortho", "ortho_detail"],
     "radius_max": 3500, "resolution_max": 30,
-    "region_km2_max": 2500, "area_km2_max": 50, "bbox_km_max": 75, "grid_mpx_max": 64, "tiles_max": 300, "anchors_max": 3_000_000,
+    # area_km2_max: a compact area of 100 km² at 1 m is a compute slot's search (docs/performance.md, "The public
+    # site's `area_km2_max`"); a circle stays one grid of at most grid_mpx_max, so radius_max stays; the user's
+    # choice of 2026-11-30
+    "region_km2_max": 2500, "area_km2_max": 100, "bbox_km_max": 75, "grid_mpx_max": 64, "tiles_max": 300,
+    # steep ground at 1 m holds 4 to 9 million anchors in one tile, which 3 million refused at any size; a tile of
+    # 4.3 million ran with 3.3 GB of its own memory (docs/performance.md, "The public site's `anchors_max`"), the
+    # user's choice of 2026-11-29
+    "anchors_max": 6_000_000,
     "lines_max": 1_500_000, "download_mb_max": 3000, "ortho_minutes": 10,
     # the daily quotas raised on 2026-11-30 (the user's choice): no count of searches a day (job_rate still
     # applies), 2500 Mpx (was 250), 50000 MB (was 10000), 200 Nominatim requests (was 50)
