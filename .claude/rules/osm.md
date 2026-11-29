@@ -11,6 +11,11 @@ What each module holds: docs/code-map/sources.md (`osm.py`, `coast.py`, `osmextr
 
 ## Must stay in sync
 
+- `osm.has_area` is the one test of an area: `search`'s first match and `areas`' list (the pickers list only what the
+  worker's search takes). `areas`' rows are in `places` under `AREAS_KEY` (`"\tareas:"`, a prefix no folded name can
+  spell; `WHOLE_KEY` in `search` has no such guard). `/api/place`'s `areas` (a bool) and `jobs.quick_place`'s dispatch
+  go together; both answer `{"places": [...]}`.
+
 - OSM themes and their two readers: `osm.fetch_tile` (Overpass's "out geom", `osm.THEME_TAGS`) and
   `osmextract._take_features` (the extracts, the themes of `EXTRACT_THEMES` only) write the same GeoJSON features
   through `osm.feature`: a relation's member ways in the same order, their roles in `properties["roles"]` ("" for

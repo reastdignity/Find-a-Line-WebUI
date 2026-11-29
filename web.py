@@ -180,7 +180,7 @@ def schema(limits: Optional[Limits] = None, hidden_sources=()) -> List[Dict]:
     with their label, unit, hint (help) and the labels of their choices from the message catalogue,
     with the bounds of `limits` (min/max, and min_factor: --group-distance's smallest multiple of
     the grid size; fields and choices they do not allow are left out) and
-    without the sources of `hidden_sources` (ADMIN_SOURCES for all but administrators)."""
+    without the sources of `hidden_sources` (admin_sources() for all but administrators)."""
     import typing
 
     import sources as src
@@ -310,8 +310,9 @@ def profile_problem(folder: str, points: List[float], admin: bool = False,
                     patch: bool = False) -> Optional[messages.UserError]:
     """Why a profile of a run may not be computed on the public site (None: it may): both points in
     the box of the run's area grown by its --max-length, and at most --max-length apart (1% and
-    2 m of slack for the projection). A run from a source of ADMIN_SOURCES (a demo run any user may
-    open) only for administrators: its profile may download a tile with the server's key. `patch`:
+    2 m of slack for the projection). A run from a source of admin_sources() (a demo run any user may
+    open) only for administrators: its profile may download a tile with the server's key, or read a source held
+    off the site (sources.HELD_SOURCES). `patch`:
     the same bounds for the terrain of the 3D view (/api/patch), with its codes (a line longer than
     the run's --max-length, or of a run without a box, is no line of the run: patch_line)."""
     import runs as rn
@@ -325,7 +326,7 @@ def profile_problem(folder: str, points: List[float], admin: bool = False,
     E = messages.UserError
     if box is None:
         return E("this run has no profiles", "patch_line" if patch else "no_profiles")
-    if source in ADMIN_SOURCES and not admin:
+    if source in admin_sources() and not admin:
         return E(f"profiles of runs from {source} are computed for administrators only",
                  "patch_admin_only" if patch else "profile_admin_only", source=source)
     lat1, lon1, lat2, lon2 = points
@@ -496,6 +497,14 @@ SHARE_BYTES = 32  # the random part of a share link
 # OpenTopography gives one user for their own use (malta2012 is CC BY 4.0 like malta: open to everyone); usa_opr
 # (USGS's lidar source DEMs, every survey measured on first sight: the user's D6, "Not on the public site")
 ADMIN_SOURCES = ("nasadem", "usa_opr")
+
+
+def admin_sources() -> tuple:
+    """The sources for administrators only on the public site: ADMIN_SOURCES and the sources held off the site until
+    the user's word (sources.HELD_SOURCES: Japan's, the user's choice of 2026-11-28, which the worker's auto never
+    chooses there)."""
+    import sources as src
+    return ADMIN_SOURCES + src.HELD_SOURCES
 SSE_PER_USER = 3  # open event streams of one user (the public mode)
 SESSION_CHECK = 30  # seconds between checks of the session inside an open event stream (the public mode)
 # A refusal by a rate or a quota is one row of the audit log per user and kind in this many seconds;
@@ -506,6 +515,7 @@ RATE_NAMES = {"estimate": "estimates", "profile": "profiles", "patch": "3D views
               "place": "place lookups", "export": "downloads",
               # Limits.<kind>_rate
               "report": "problem reports", "time_zone": "time zones sent", "job": "searches started",
+              "layer": "requests of the highline layer",
               # a share link's (Limits.link_<kind>_rate; LinkVisitor)
               "link_profile": "profiles on this link", "link_patch": "3D views on this link",
               "link_reach": "reach calculations on this link"}
@@ -519,7 +529,7 @@ class LinkVisitor:
     """The caller of a computed route (/api/profile, /api/patch, /api/reach) with a valid share link's header
     (run_or_link): not a user (no id: no quotas of one, no one-waiting rule of the quick lane, whose tasks of a
     link have user_id NULL and wait behind users'), not an administrator (profile_problem refuses
-    ADMIN_SOURCES), limited: the link's rates (Limits.link_<kind>_rate), keyed on its run, so every visitor of
+    admin_sources()), limited: the link's rates (Limits.link_<kind>_rate), keyed on its run, so every visitor of
     a link shares them and renewing the link does not reset them. Its fields are those of accounts.User the
     endpoints read."""
     id = None
@@ -1166,6 +1176,8 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             raise HTTPException(429, "too many sign-in attempts: try again later")
         return client
 
+    layer_open = not public or accounts.layer == "users"  # the highline layer for every approved user (layer_user)
+
     @app.get("/", response_class=HTMLResponse)
     def page(request: Request):
         if not public:
@@ -1173,7 +1185,9 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
                                    keys=key_meta(esri_key))
         found = signed_in(request)
         if found and found[0].approved:
-            return APP_HTML.format(token=found[1], user=html.escape(json.dumps(found[0].public())),
+            # `layer`: whether the account menu offers the highline layer (layer_user lets its user in)
+            user = {**found[0].public(), "layer": layer_open or found[0].admin}
+            return APP_HTML.format(token=found[1], user=html.escape(json.dumps(user)),
                                    contact=html.escape(public.contact), keys=key_meta(esri_key))
         return signin_page(accounts.providers, *(found or (None, None)), demos=runs_of(None), total=everyone(),
                            signup=accounts.signup)
@@ -1398,7 +1412,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
     no_worker_link = NO_WORKER_LINK.detail()  # the text of a share link's visitor (the user's T2 of 2026-11-26)
 
     def hidden_sources(user: ac.User) -> tuple:
-        return ADMIN_SOURCES if public and not user.admin else ()
+        return admin_sources() if public and not user.admin else ()
 
     rates = {}  # kind -> the parsed rates of Limits.<kind>_rate (requests of a user)
     rate_limiter = strategies.SlidingWindowCounterRateLimiter(storage.MemoryStorage())
@@ -1573,14 +1587,18 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
 
     @app.post("/api/place")
     async def place(body: Dict, client: Request, user: ac.User = Depends(current_user)):
-        """The places of a name ({"q"}) for the place box: Nominatim through the quick lane (the
-        worker's network, the shared rate and the user's quota of uncached requests)."""
+        """The places of a name ({"q"}) for the place box, or with "areas": true only the areas of a name for the
+        two area pickers (osm.areas): Nominatim through the quick lane (the worker's network, the shared rate and
+        the user's quota of uncached requests)."""
         q = body.get("q") if isinstance(body, dict) else None
         if not isinstance(q, str) or not q.strip() or len(q) > PLACE_CHARS_MAX:
             raise HTTPException(400, messages.UserError(f"a place name of 1 to {PLACE_CHARS_MAX} characters",
                                                         "place_name", n=PLACE_CHARS_MAX).detail())
+        areas = body.get("areas", False)
+        if not isinstance(areas, bool):
+            raise HTTPException(400, "areas: true or false")
         await run_in_threadpool(within_rate, "place", user)
-        return await quick("place", {"q": q.strip()}, user, client)
+        return await quick("place", {"q": q.strip(), "areas": True} if areas else {"q": q.strip()}, user, client)
 
     @app.post("/api/jobs")
     async def add_job(body: Dict, user: ac.User = Depends(current_user)):
@@ -2212,7 +2230,16 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         request = {"osm": {"action": action, "region": region}}
         return {"id": await run_in_threadpool(queue, request, f"OSM {action}: {region}", user)}
 
-    # --- The highline layer of a country (countcube.py; the local app and administrators) ---
+    # --- The highline layer of a country (countcube.py; locally, and on the public site every approved user, or
+    # the administrators only with FINDALINE_LAYER=admins) ---
+
+    def layer_user(user: ac.User = Depends(current_user)) -> ac.User:
+        """Who may ask the layer: the signed-in, approved user (current_user), an administrator when the site keeps
+        the layer for them (AccountSettings.layer "admins": 403); a user with limits within Limits.layer_rate (429)."""
+        if public and not layer_open and not user.admin:
+            raise HTTPException(403, "administrators only")
+        within_rate("layer", user)
+        return user
 
     countries = Countries(data_dir)
     layer = app.state.layer = LayerSlots()  # the bound on the layer's work in flight
@@ -2243,22 +2270,22 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
                 cube = newer
 
     @app.get("/api/countries")
-    async def country_list(user: ac.User = Depends(require_admin)):
+    async def country_list(user: ac.User = Depends(layer_user)):
         """The countries with a highline layer: their cube.json without "config", "origin" and "arrays"."""
         return {"countries": await run_in_threadpool(countries.listing)}
 
     @app.get("/api/countries/{country}/cells")
-    async def country_cells(country: str, request: Request, user: ac.User = Depends(require_admin)):
+    async def country_cells(country: str, request: Request, user: ac.User = Depends(layer_user)):
         """The cells of the layer in view passing the filters (Countries.cells), with their corners."""
         return await layer_answer(country, request, countries.cells)
 
     @app.get("/api/countries/{country}/histogram")
-    async def country_histogram(country: str, request: Request, user: ac.User = Depends(require_admin)):
+    async def country_histogram(country: str, request: Request, user: ac.User = Depends(layer_user)):
         """The counts of the layer in view per bin of each filter dimension (Countries.histogram)."""
         return await layer_answer(country, request, countries.histogram)
 
     @app.get("/api/countries/{country}/outline")
-    async def country_outline(country: str, user: ac.User = Depends(require_admin)):
+    async def country_outline(country: str, user: ac.User = Depends(layer_user)):
         """The country's outline simplified for the map (Countries.outline)."""
         cube = await country_cube(country)
         try:
@@ -2269,7 +2296,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             raise HTTPException(400, str(e))
 
     @app.get("/api/countries/{country}/request")
-    async def country_request(country: str, request: Request, user: ac.User = Depends(require_admin)):
+    async def country_request(country: str, request: Request, user: ac.User = Depends(layer_user)):
         """The search of one cell of a layer band (a SearchRequest for the app's form)."""
         cube = await country_cube(country)
         try:
@@ -2666,7 +2693,7 @@ def privacy_page(contact: str, keep_events_days: Optional[float], ring: bool = F
          "their addresses to protect the site (its operator's configuration); sign-in requests are counted per "
          "address in memory only."),
         # The project's data server (deploy/mirror; docs/mirror-hosting/spec.md, section 7: the user's approved text,
-        # word for word; its log's privacy text is README's and the server's landing page's)
+        # word for word; its log's privacy text is docs/data.md's and the server's landing page's)
         ("Elevation data from the project's data server", "The elevation data of some regions come from a data "
          "server run by the project. This site's server asks it for them; your browser and your address never "
          "reach it."),

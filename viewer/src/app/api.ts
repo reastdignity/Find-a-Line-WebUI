@@ -181,8 +181,12 @@ export function binsOf(h: CountryHistogram, dimension: string): number[] {
 /** /api/countries/<id>/outline: the country's outline in WGS84 (a Polygon or MultiPolygon), simplified by `tolerance`. */
 export interface CountryOutline { tolerance: number; area_km2: number; geometry: GeoJSON }
 
-/** A match of the place box (/api/place, osm.places): bbox [S, W, N, E] or null for a point. */
-export interface Place { name: string; lat: number; lon: number; bbox: [number, number, number, number] | null; type: string }
+/** A match of the place box (/api/place, osm.places): bbox [S, W, N, E] or null for a point; a match of the two area
+ *  pickers ("areas": true, osm.areas) also has Nominatim's addresstype ("" when not given), OSM type and id. */
+export interface Place {
+  name: string; lat: number; lon: number; bbox: [number, number, number, number] | null; type: string;
+  addresstype?: string; osm_type?: string; osm_id?: number;
+}
 
 export interface SearchRequest {
   params: Record<string, unknown>;
@@ -194,8 +198,10 @@ const token = document.querySelector<HTMLMetaElement>("meta[name=findaline-token
  *  server refuses a change without it). */
 export const canChange = token !== "";
 
-/** The signed-in user of the public site (web.py, accounts.User.public), or {local: true}. */
-export interface PageUser { local?: boolean; name?: string; provider?: string; status?: string; admin?: boolean }
+/** The signed-in user of the public site (web.py, accounts.User.public, with `layer`: may they open the highline
+ *  layer), or {local: true}. */
+export interface PageUser { local?: boolean; name?: string; provider?: string; status?: string; admin?: boolean;
+                            layer?: boolean }
 export const user: PageUser = JSON.parse(
   document.querySelector<HTMLMetaElement>("meta[name=findaline-user]")?.content || "{\"local\": true}");
 
@@ -238,7 +244,8 @@ export const api = {
   timeZone: (time_zone: string) => call<{country: string | null}>("POST", "/api/me/time-zone", {time_zone}),
   /** `signal` aborts the request: the server forgets its waiting task (a newer one replaces it). */
   estimate: (request: SearchRequest, signal?: AbortSignal) => call<Estimate>("POST", "/api/estimate", request, signal),
-  places: (q: string) => call<{places: Place[]}>("POST", "/api/place", {q}),
+  /** The places of a name (the place box), or with `areas` only its areas (the two pickers: osm.areas). */
+  places: (q: string, areas = false) => call<{places: Place[]}>("POST", "/api/place", areas ? {q, areas} : {q}),
   start: (request: SearchRequest) => call<{id: string}>("POST", "/api/jobs", request),
   jobs: () => call<{jobs: Job[]; seq: number; worker: boolean}>("GET", "/api/jobs"),
   jobEvents: (id: string) => call<{events: JobEvent[]}>("GET", `/api/jobs/${encodeURIComponent(id)}/events`),
@@ -288,7 +295,7 @@ export const api = {
     call<{ok: boolean}>("POST", `/api/admin/users/${id}`, change),
   adminRevoke: (id: number) => call<{ok: boolean}>("POST", `/api/admin/users/${id}/revoke`),
   adminRuns: () => call<{runs: AdminRun[]}>("GET", "/api/admin/runs"),
-  /** The highline layer (the local app and administrators): the countries with a cube, their cells, a cell's search. */
+  /** The highline layer (where the page's user has `layer`): the countries with a cube, their cells, a cell's search. */
   countries: () => call<{countries: CountryCube[]}>("GET", "/api/countries"),
   countryCells: (id: string, query: Record<string, string>, signal?: AbortSignal) =>
     call<CountryCells>("GET", `/api/countries/${encodeURIComponent(id)}/cells?${new URLSearchParams(query)}`, undefined, signal),

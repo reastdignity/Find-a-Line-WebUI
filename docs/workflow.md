@@ -7,8 +7,9 @@ Moved out of CLAUDE.md on 2026-11-12; CLAUDE.md is loaded into every session, th
 ## The documents
 
 Finds possible highlines in elevation data: anchors on steep pixels, every pair checked for clearance under the
-webbing, results shown on an interactive Leaflet map. User-facing docs: [README.md](README.md) (reference),
-[setup-for-regular-folk.md](setup-for-regular-folk.md) (step-by-step guide) and
+webbing, results shown on an interactive Leaflet map. User-facing docs: [README.md](README.md) (the landing page; the reference: using-the-app.md, command-line.md, data.md,
+public-site.md, highline-layer.md, how-it-works.md, examples.md),
+[getting-started.md](getting-started.md) (step-by-step guide) and
 [docs/deployment.md](docs/deployment.md) (the public site on a VPS with Ubuntu 26.04, nginx, certbot and fail2ban on
 the host: SSH, firewall, OAuth, backups, checks; keep it in step with `deploy/` (`deploy/vps.sh` runs its commands),
 compose.yaml and `tests/nginx_check.sh`). Plans, decisions already made, their order and open checks:
@@ -40,7 +41,7 @@ monitoring of the VPS and the app (phases 1 to 4 built: `deploy/monitoring/`, `m
   (`tools/test_lock.py run -- <venv python> -m pytest`) a full run gets this by itself: 6 workers in shared mode
   (3 of the 6 shared slots), 8 with `--heavy` or `--exclusive`, 3 threads of numba, OpenMP, BLAS and GDAL each; the
   lock prints a line saying so, `-n 0` asks for a serial full run, an own `-n` is kept, and a pytest of chosen files
-  stays serial. Its kind in the lock's history and the lock monitor is `pytest-all-xdist` (serial full runs stay
+  stays serial (the tests folder itself named, `pytest <worktree>\tests`, is the whole suite, not a choice). Its kind in the lock's history and the lock monitor is `pytest-all-xdist` (serial full runs stay
   `pytest-all`). Measured on 2026-11-13 (24 cores, not exclusive): 4 x 3 about 640 s and 8 GB, 6 x 3 422 s and
   9.1 GB, 8 x 3 304-368 s and 9.4-9.8 GB, against 2870 s serial; at 8 workers and more `tests/test_web.py` alone (250-310 s) sets the floor. CI runs `-n 4` with 2 threads;
   on Windows the 3D page tests (`tests/test_view3d*.py`) run serially in two jobs of their own (ci.yml's comment).

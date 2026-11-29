@@ -110,7 +110,7 @@ doing less (bands, grids, counting), not from the kernels.
 
 ### 1.1 What the sources offer
 
-The terrain models of the catalogue (README, "Data sources") at their native resolution:
+The terrain models of the catalogue (docs/data.md, "Data sources") at their native resolution:
 
 | Resolution | Sources |
 | --- | --- |
@@ -145,7 +145,7 @@ finer run's cells with a spot that the coarser run loses.
   has more spots, because fewer lines break today's greedy groups into more pieces. The shortest
   lines suffer most: 30-60 m keep 43-81 % at 2 m and 8-23 % at 5 m.
 - **The S band at 5 m** keeps 11-30 % of the lines; the cells still rank alike (ρ 0.87-0.96), but
-  lines of 30-60 m are mostly gone, as README warns for Spain's 5 m data.
+  lines of 30-60 m are mostly gone, as docs/data.md warns for Spain's 5 m data.
 - **The M band at 5 m** keeps 4 % of the lines of 2 m and 27 % of the spots, and 15 % of the cells
   with a spot at 2 m have none at 5 m: at 5 m a 60° anchor needs a wall of about 17 m or more (the
   Horn gradient spans 10 m), so many rims of 2 m disappear. 5 m is a different search, not a thinner

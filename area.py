@@ -184,7 +184,9 @@ def region(text: str, cache_dir: str, max_km2: Optional[float] = None, whole: bo
             inputs.nominatim(cache_dir, text[4:].strip(), whole)
         geometry = found and shape(found["geojson"])
         if not geometry or geometry.geom_type not in ("Polygon", "MultiPolygon"):
-            raise UserError(f"{text}: no area of that name in OpenStreetMap", "osm_not_found", name=text[4:].strip())
+            name = text[4:].strip()  # the words of error.osm_not_found (the user's T16 of map-start)
+            raise UserError(f"OpenStreetMap has no area by the name {name}. Check the name or use another one.",
+                            "osm_not_found", name=name)
     else:
         south, west, north, east = box_bounds(text)
         geometry = box(west, south, east, north)

@@ -2975,6 +2975,34 @@ every one of the page's 17 requests answered 200 twice, the 21 one-degree boxes 
 level 1 29-33 s), and the cgroup's own figures were not read (Docker Desktop's VM is cgroup v1 here; two attempts, the
 brief's bound). The runs, scripts and data: `local/explorer-mmap-2026-11-13/`.
 
+### The layer's requests per user (2026-11-29, tag `history/layer-public`)
+
+Before the layer was opened to every user of the public site, the requests one person's page sends were counted
+for its rate (`LAYER_RATE`): the page `#layer` on the sample cube of `tests/test_country_web.py`, driven in
+Playwright's Edge on a desktop (1280 × 900) and a phone (390 × 844, touch), every request to `/api/countries/*`
+counted in the browser, phases started from the opening view (zoom 9). After each settled move the page asks one
+histogram per cube in view, and the cells when the view leaves the box it holds (one view's width and height on
+every side) or a filter or the level changes; moves closer than `DEBOUNCE_MS` (300 ms) send nothing until the map
+stands still. Requests, per step and per minute (desktop / phone):
+
+| Phase | Steps | Requests | Per step | Per minute |
+| --- | --- | --- | --- | --- |
+| Opening the page | 1 | 3 / 3 | | |
+| Browsing: a pan of 40 % every 1.5 s | 20 | 30 / 20 | 1.5 / 1.0 | 57 / 38 |
+| Brisk: a pan of 40 % every 0.4 s | 20 | 30 / 20 | 1.5 / 1.0 | 182 / 122 |
+| A drag: a pan of 5 % every 0.1 s | 40 | 1 / 1 | 0.03 | 10 / 10 |
+| Zoom: 4 steps in, 4 out, every 0.8 s | 16 | 20 / 20 | 1.25 | 82 / 82 |
+| A cell clicked every 1 s | 10 | 5 / 10 | 0.5 / 1.0 | 26 / 51 |
+| A chart's bar clicked every 1 s | 10 | 12 / 12 | 1.2 | 61 / 62 |
+| A chart's bar clicked every 0.4 s | 10 | 16 / 16 | 1.6 | 167 / 166 |
+
+The user's choice (2026-11-29): `240/minute;3000/hour`, above every phase measured; an hour of non-stop brisk use
+(about 180 a minute) would reach the hourly bound after 16 to 17 minutes. The two `COUNTRY_SLOTS` stay the bound on
+the computing in flight. Measured with one cube in view: the page asks each cube in view its own histogram and cells,
+so a view over two countries' cubes sends about twice as many (brisk panning about 360 a minute, over the bound);
+with Slovakia alone on the site nothing changes, a second country's cube is the time to measure again. The script
+and its output: `local/layer-public-2026-11-29/`.
+
 ## The terrain statistics of step 1 (2026-11-03, branch `elevation-filter`)
 
 The viewer's percentile filters need the heights of each search area's land (docs/roadmap.md,
@@ -4002,6 +4030,9 @@ blocks; the mark's files = the work folder's access files at their highest in th
   beforehand); F saved 54 s of the mask loops (96 computed). The stage 249 s against 383 s (225 s computed).
 - The base's own wide-box pass read 100 s in gate 2's evening batch against 126 to 127 s at noon, with about the same
   free memory in the pass (10 to 12 GB): not explained; both sides of each comparison are from one batch.
+- The stage's seconds as docs/command-line.md gave them (moved here on 2026-11-28): about 0.25 to 0.35 s per million
+  pixels at once (the coast of Gozo at 1 m: 31 s at once, or 38 s in a compute slot's blocks, three of its four blocks
+  computed).
 
 #### The rule's constants (the user's choices of 2026-11-26)
 The grid at once when `ACCESS_WINDOW_BYTES` (50) per pixel of the grid fit the budget; else in blocks:

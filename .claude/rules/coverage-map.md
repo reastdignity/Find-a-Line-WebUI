@@ -13,7 +13,7 @@ What each part holds: docs/code-map/viewer.md (`coverage/`) and docs/code-map/to
 
 - The coverage map and the catalogue: a source that colours the map has a `coverage`, a gap filler none, one source
   per area; `viewer/src/coverage/coverage.json` is generated from them (`tools/coverage_data.py`, `--check` in
-  `tests/test_coverage.py`), its schema is `viewer/src/coverage/types.ts` (with the outlines' and contrast.json's:
+  `tests/test_coverage.py`; `sources.HELD_SOURCES` left out, their areas still rows of `tools/area_rows.py`), its schema is `viewer/src/coverage/types.ts` (with the outlines' and contrast.json's:
   change the tools and the types together). A new area needs its outline, its Nominatim name in `sources.AREA_NAMES`
   and a row in `tools/area_rows.py` (a new country's title in `COUNTRIES`, a territory's parent in `PARENTS`, a region
   on another continent in `REGION_CONTINENTS`, a new continent in `CONTINENTS`: `tests/test_area_rows.py::test_every_area_of_the_map_is_a_row`; the counts per continent

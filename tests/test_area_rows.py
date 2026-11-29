@@ -43,10 +43,12 @@ def _row(rows, name):
 
 def test_every_area_of_the_map_is_a_row():
     """A new source's area without a name for Nominatim (sources.AREA_NAMES, which the country layer's territories
-    read too) fails: it would be missing from the window."""
+    read too) fails: it would be missing from the window. The areas of the sources held off the public site
+    (sources.HELD_SOURCES) are rows too, though the map leaves them out."""
     import sources as src
     with open(os.path.join(ar.COVERAGE, "coverage.json"), encoding="utf-8") as f:
-        areas = json.load(f)["areas"]
+        areas = set(json.load(f)["areas"])
+    areas |= {area for sid in src.HELD_SOURCES for area in src.SOURCES[sid].map_areas()}
     rows = ar.catalogue()
     assert set(src.AREA_NAMES) == set(areas)
     assert len(rows) == len(areas)
@@ -134,8 +136,10 @@ def test_a_region_lies_on_its_continent(name, continent):
 
 def test_region_continents_name_regions_of_the_map():
     with open(os.path.join(ar.COVERAGE, "coverage.json"), encoding="utf-8") as f:
-        areas = json.load(f)["areas"]
-    assert set(ar.REGION_CONTINENTS) <= set(areas)
+        areas = set(json.load(f)["areas"])
+    import sources as src
+    areas |= {area for sid in src.HELD_SOURCES for area in src.SOURCES[sid].map_areas()}  # rows, not on the map
+    assert set(ar.REGION_CONTINENTS) <= areas
     assert set(ar.REGION_CONTINENTS.values()) <= set(ar.CONTINENTS)
 
 

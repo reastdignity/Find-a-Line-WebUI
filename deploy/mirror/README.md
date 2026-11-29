@@ -366,6 +366,38 @@ found"). `tests/mirror_check.sh` checks the door (the D lines) on a PC or in CI.
 Edit the digest, then `docker compose build --pull` and `docker compose up -d --wait` in `publish/`. The host key
 and `authorized_keys` stay in `PUBLISH_KEYS`, so the PC's `known_hosts` stays valid.
 
+## Publishing
+
+`python tools/mirror_publish.py` puts a dataset of the master (`FINDALINE_MIRROR`) onto the server, through the door
+above, with rclone 1.76 or newer (on `PATH`, or named by `FINDALINE_RCLONE`). Each command takes `--config <file>`,
+the rclone config file that holds the remote `findaline-mirror` ("The rclone remote on the PC"); `--help` says the
+rest.
+
+| Command | What it does |
+| --- | --- |
+| `verify <folder>` | Checks the master's copy of a dataset |
+| `verify --config <file> findaline-mirror:/mirror/public/v1/tiles/<dataset>` | Checks the published copy, by the server's hashes |
+| `publish <dataset> --config <file> --to findaline-mirror:/mirror` | Publishes a dataset: the master from `FINDALINE_MIRROR`, or `--mirror <folder>` |
+| `unpublish <dataset> --config <file> --to findaline-mirror:/mirror` | A takedown |
+| `clean --config <file> --to findaline-mirror:/mirror` | Empties the trash of replaced datasets (kept 7 days) |
+| `stats --config <file> --from findaline-mirror:/mirror/logs` | Requests, bytes, refusals and client versions per day; never an address |
+
+A publish hashes the whole master first, also when it resumes. It refuses:
+- a dataset without its approved row in `PUBLISHABLE`;
+- one already published, unless `--same-values` (a re-encoding with the same values);
+- a server with less free space than it needs plus 10 GB. rclone reads the free blocks, which on Linux include those
+  reserved for root: a copy can still stop on a nearly full disk, leaving the public folder untouched.
+
+A recut with other values is a new edition under a new folder name. To replace a dataset otherwise, `unpublish` it,
+then `publish` it.
+
+`publish` and `verify` of a master folder print a note when a dataset's own `README.md` is missing or differs from
+the card the tool serves (the server always gets the tool's card). `python tools/mirror_tiles.py cut <dataset>
+--work <folder> --out <mirror>` rewrites it for a finished dataset and cuts nothing. Slovakia's card is written only
+by `tools/sk_tiles.py`'s cut, average and recompress, beside their own work.
+
+`stats` and `clean` are a monthly item (docs/deployment.md, section 17).
+
 ## Settings
 
 | Setting | What it is |

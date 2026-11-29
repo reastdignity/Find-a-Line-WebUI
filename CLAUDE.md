@@ -6,8 +6,9 @@ the webbing, results on an interactive Leaflet map. A command line (`findaline.p
 
 ## Docs
 Read the section you need, not the whole file (several are over 200 KB).
-- [README.md](README.md): the user's reference (options, data sources, limits of the web app);
-  [setup-for-regular-folk.md](setup-for-regular-folk.md): the step-by-step guide.
+- [README.md](README.md): the landing page; [getting-started.md](getting-started.md): the step-by-step guide.
+  The user's reference, in docs/: using-the-app.md, command-line.md (the options table), data.md (the sources
+  table, credits), public-site.md (limits of the web app), highline-layer.md, how-it-works.md, examples.md.
 - [docs/roadmap.md](docs/roadmap.md): plans, decisions already made, their order, open checks. Before
   proposing a design read "Decisions" and the section of your area.
 - [docs/regression-tests.md](docs/regression-tests.md): how a change is verified.
@@ -54,11 +55,11 @@ Read the section you need, not the whole file (several are over 200 KB).
 | The search (steps 1-5), options, areas, grids | `findaline.py`, `params.py`, `search.py`, `area.py`, `grid.py`, `progress.py`, `warmup.py`, `samelines.py` | search-pipeline | search.md |
 | Anchors and the line test (numba kernels) | `helpers.py`, `linesearch.py`, `lineprofiles.py`, `terrain.py`, `obstacles.py`, `sag.py` | line-test | search.md |
 | A run's files, grouping, terrain statistics | `mapping.py`, `grouping.py`, `runs.py`, `linestore.py`, `hypsometry.py` | run-files | search.md |
-| Data sources, cache, mosaic, filling | `sources/`, `cache.py`, `update.py`, `orthophoto.py` | sources, providers | sources.md |
+| Data sources, cache, mosaic, filling | `sources/`, `cache.py`, `update.py`, `orthophoto.py` | sources, providers, providers-japan | sources.md |
 | OSM, coastline | `osm.py`, `osmextract.py`, `coast.py` | osm | sources.md |
 | Web app, job queue, accounts, limits, texts | `web.py`, `jobs.py`, `accounts.py`, `audit.py`, `settings.py`, `messages.py`, `locales/` | web-app | web.md |
 | Metrics, monitoring | `metrics.py`, `servicecounts.py`, `deploy/monitoring/` | metrics | web.md, deploy.md |
-| Viewer (TypeScript, Preact, Leaflet), 3D view | `viewer/src/`, `viewer/dist/` (committed) | viewer, view3d, browser-tests, ui-design | viewer.md |
+| Viewer (TypeScript, Preact, Leaflet), 3D view | `viewer/src/`, `viewer/dist/` (committed) | viewer, view3d, browser-tests, ui-design, place-map | viewer.md |
 | Coverage map | `viewer/src/coverage/`, `tools/coverage_*.py` | coverage-map | viewer.md, tools.md |
 | Country layer | `country.py`, `countcube.py`, `countkernels.py`, `relief.py` | country-layer | country.md |
 | Docker, the VPS, CI | `Dockerfile`, `compose.yaml`, `deploy/`, `.github/workflows/ci.yml` | deploy | deploy.md |

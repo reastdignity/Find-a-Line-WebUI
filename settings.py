@@ -61,6 +61,9 @@ PUBLIC = {
     "estimate_rate": "20/minute;300/hour", "profile_rate": "30/minute;500/hour", "job_rate": "10/minute;60/hour",
     "place_rate": "10/minute;100/hour", "report_rate": "3/minute;20/day", "time_zone_rate": "5/minute;20/day",
     "patch_rate": "10/minute;120/hour", "reach_rate": "12/minute;200/hour", "export_rate": "4/minute;30/hour",
+    # the highline layer's requests: above what a person sends (browsing 38-57 a minute, brisk panning or clicking
+    # bars up to 182: docs/performance.md, "The layer's requests per user"), the user's choice of 2026-11-29
+    "layer_rate": "240/minute;3000/hour",
     # a share link's, all its visitors together: a user's values (the user's choice of 2026-11-26)
     "link_profile_rate": "30/minute;500/hour", "link_patch_rate": "10/minute;120/hour",
     "link_reach_rate": "12/minute;200/hour",
@@ -178,6 +181,9 @@ class Limits(BaseSettings):
         None, description="time zones a user's app may send (the country of the account), the same notation")
     job_rate: Optional[str] = Field(
         None, description="requests to start a search a user may send (refused ones too), the same notation")
+    layer_rate: Optional[str] = Field(
+        None, description="requests of the highline layer (its cells, charts, outlines and the search of a cell) a "
+                          "user may send, the same notation")
     # A share link's rates: every visitor of the link together, whoever is signed in (web.LinkVisitor)
     link_profile_rate: Optional[str] = Field(
         None, description="profiles (and measured lines) the visitors of one share link may ask for together, the "
@@ -195,7 +201,7 @@ class Limits(BaseSettings):
                                 "checked again before a search downloads and before it computes")
 
     @field_validator("estimate_rate", "profile_rate", "patch_rate", "reach_rate", "place_rate", "export_rate",
-                     "report_rate", "time_zone_rate", "job_rate", "link_profile_rate", "link_patch_rate",
+                     "report_rate", "time_zone_rate", "job_rate", "layer_rate", "link_profile_rate", "link_patch_rate",
                      "link_reach_rate")
     @classmethod
     def check_rate(cls, value: Optional[str]) -> Optional[str]:
@@ -387,6 +393,9 @@ class AccountSettings(BaseSettings):
     signup: Literal["approval", "open", "closed"] = Field(
         "approval", description="new accounts: approval (they wait for an administrator), open (approved at "
                                 "once) or closed (only the administrators can sign in)")
+    layer: Literal["users", "admins"] = Field(
+        "users", description="who may open the highline layer: users (every approved user) or admins (the "
+                             "administrators only)")
 
     @field_validator("session_secret")
     @classmethod

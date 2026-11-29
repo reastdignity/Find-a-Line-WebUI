@@ -23,7 +23,8 @@ other things. A command waits in one first-come-first-served queue until it may 
 - --first: waits ahead of every waiting command (never of a running one; several of them in
   their order). Only with the user's permission.
 
-A pytest of the whole suite (kind pytest-all: no test named or selected) runs its files in
+A pytest of the whole suite (kind pytest-all: no test named or selected; the tests folder itself
+named, as `pytest <worktree>\tests`, counts as the whole suite) runs its files in
 parallel processes (pytest-xdist): the lock inserts `-n MODE_WORKERS[mode] --dist loadfile` after
 the word pytest when it queues it (`--dist loadfile`: each file whole on one worker, in its order,
 so module fixtures are built once per file as in a serial run), unless the caller chose (an own
@@ -450,7 +451,8 @@ def command_key(command: Sequence[str]) -> str:
 
 def command_kind(command: Sequence[str]) -> Optional[str]:
     """pytest, pytest-all, regression.py, npm, ...: the program, or the script run by Python or uv;
-    None for `python -c`. A pytest of the whole suite (no test named or selected) is pytest-all:
+    None for `python -c`. A pytest of the whole suite (no test named or selected, or only the
+    tests folder itself: `_whole_suite`) is pytest-all:
     it takes ten minutes where most chosen tests take seconds; with workers (-n other than 0)
     pytest-all-xdist. uv's own options are skipped (`uv run --frozen --project X pytest`): an
     option of it taking a value not in UV_VALUES gives the kind of its value."""
@@ -592,7 +594,8 @@ def program_index(command: Sequence[str]) -> int:
 
 
 def _selects(args: Sequence[str]) -> bool:
-    """Whether pytest's arguments name or select tests (paths, node ids, -k, -m), not only deselect."""
+    """Whether pytest's arguments name or select tests (paths, node ids, -k, -m), not only deselect.
+    The tests folder itself (`_whole_suite`) selects nothing: it is the whole suite, as no path."""
     value = False  # the next one is an option's value
     for arg in args:
         if value:
@@ -601,9 +604,15 @@ def _selects(args: Sequence[str]) -> bool:
             return True
         elif arg in PYTEST_VALUES:
             value = True
-        elif not arg.startswith("-"):
+        elif not arg.startswith("-") and not _whole_suite(arg):
             return True
     return False
+
+
+def _whole_suite(arg: str) -> bool:
+    """A path to a folder named tests itself (`tests`, `./tests/`, `<worktree>\\tests`): pyproject's
+    testpaths, so the whole suite. A file or a subfolder in it is a choice."""
+    return ntpath.basename(arg.rstrip("/\\")) == "tests"
 
 
 def _name(path: str) -> str:

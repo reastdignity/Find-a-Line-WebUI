@@ -48,7 +48,9 @@ partner row's part beyond it within the layer's reach (`Cube.cut_outside`), none
 cells reaching the bbox (`view=`, corners rounded to `COUNTRY_DECIMALS`) with `level` and `cell_deg`: each dimension's
 bins, both modes' `totals` and the lines' `border` split, interior, owned, partner), `/api/countries/<id>/outline`
 (`Cube.outline_simplified`; 404 also without its area.geojson), `/api/countries/<id>/request`
-(`countcube.cell_request`), all `require_admin`, the work in `run_in_threadpool`, cells and histograms through
+(`countcube.cell_request`), all `layer_user` (`current_user`; on the public site the administrators only when
+`AccountSettings.layer` is "admins", the page's user meta `layer` saying whether the menu offers it; a limited user
+within `Limits.layer_rate`), the work in `run_in_threadpool`, cells and histograms through
 `LayerSlots` (at most `COUNTRY_SLOTS` at once, the others waiting without a thread `COUNTRY_WAIT_MAX` at most: 503;
 `COUNTRY_SECONDS_MAX` each: 504; stopped between two chunks of rows when the client goes away, a task awaiting
 `http.disconnect`: the page aborts its fetch on every move; the thread by `anyio.to_thread.run_sync(abandon_on_cancel=True)`,
@@ -63,8 +65,8 @@ its user's (`seen_by`); a stream reads by itself only from its start or `Last-Ev
 subscribed, `Jobs.events(until=)`), `/api/estimate`, `/api/profile` (a line's profile computed again; `/api/patch`:
 the 3D view's heights around a line from the quick lane, `patch_body` frames them as uint32 N | N bytes of JSON meta |
 the deflated heights after checking their sha256, rate `patch_rate`, its own nginx route group `patch`; with
-`part=canopy` the block of trees and buildings of the same grid, `search.canopy_of_line`, 400 `patch_no_surface`
-without a surface model; `/api/reach`: the reach of one anchor, `search.reach_of_anchor`, the header
+`part=canopy` the block of trees and buildings of the same grid (up to about 0.2 MB), `search.canopy_of_line`, 400
+`patch_no_surface` without a surface model; `/api/reach`: the reach of one anchor (a few KB), `search.reach_of_anchor`, the header
 `X-Findaline-Reach`, the patch's checks and `reach_anchor`, its own rate `reach_rate`, framed by `patch_body` as the
 patch; share links (`POST /api/runs/<id>/share` makes or renews one, shown once; `DELETE` revokes it): `/s/<token>/<file>`
 is a `RunFiles` over `run_of_link`, `/s/_viewer/` the viewer, `/s/runs.js` the flags without `FINDALINE_RUNS` (the
@@ -73,18 +75,25 @@ token in `X-Findaline-Share` (`SHARE_HEADER`, never in
 a URL; `run_or_link`, their one access rule: a present header decides whoever is signed in, its token must be the
 link of the query's `run` (`run_of_link`), else 404; without it `current_user` first (its sub-dependency
 `user_unless_link`, so 401/403 come before the run is read, as before), then `run_access`), as a `LinkVisitor`
-(no id, not an administrator: `profile_problem` refuses `ADMIN_SOURCES`; limited: `within_rate` keys the link's rates
+(no id, not an administrator: `profile_problem` refuses `admin_sources()`, `ADMIN_SOURCES` and
+`sources.HELD_SOURCES`, which the public form also offers to administrators only; limited: `within_rate` keys the link's rates
 `link_<kind>_rate` on `link:<run id>` (`rate_key_of`), 429 `rate_link_<kind>`; `refused` audits it with no user and
 the run as the target; its quick tasks have `user_id` NULL and `jobs.QUICK_ORDER` claims users' first; the
 answers are counted by caller, `quick_answers[(result, caller)]`); every rate's 429 carries `Retry-After`
-(`retry_after`: past the limiter's window reset; a rate of 0 its window); `/view3d`: the 3D view's page `VIEW3D_HTML`, visitors and accounts
+(`retry_after`: past the limiter's window reset; a rate of 0 its window), and so does a 429 `quick_waiting` (another
+estimate, profile or 3D view of the user's still waiting): 5 s, `QUICK_WAITING_RETRY`; `/view3d`: the 3D view's page `VIEW3D_HTML`, visitors and accounts
 not approved sent to `/`, and `/s/<token>/view3d` (`link_run`: 404 for a dead link) the same page with the user meta
 `{"link": true}` for a share link's visitors; both addresses (`view3d_page`) get its CSP from
 `page_csp` (the ring's origins, `ortho_origins`, only while `settings.ViewSettings.ring` is on), its
 Permissions-Policy from `PAGE_PERMISSIONS` (the phone's motion sensors), `no-store`, or of two points measured on the
-map: `search.profile_of_line`) and `/api/place` (the place box: `osm.places`) answered by the worker's quick lane;
-`/api/usage` (the user's use of the quotas and the quotas: `Jobs.usage`; `search`: the limits of one search (area,
-radius, longest line, box), null when unlimited; `area`: the km² of the user's finished searches, `Jobs.area`;
+map: `search.profile_of_line`) and `/api/place` (the place box: `osm.places`; with `"areas": true`, a bool or a 400,
+the two area pickers' areas: `osm.areas`, through `jobs.quick_place`; the same rate `place_rate` and quota) answered by
+the worker's quick lane;
+`/api/usage` (the user's use of the quotas and the quotas: `Jobs.usage`: the Mpx (and km², with that quota),
+downloads and Nominatim requests of the last 24 hours, the searches started in 24 hours and those waiting or running,
+the GB of their runs, each with its quota (`null` without one: users without limits, administrators and the local
+app, whose one user has no quotas); `search`: the limits of one search (area, radius, longest line, box:
+`AREA_KM2_MAX`, `RADIUS_MAX`, `MAX_LENGTH_MAX` and `BBOX_KM_MAX`), null when unlimited; `area`: the km² of the user's finished searches, `Jobs.area`;
 `country`: the account's; read-only, no audit event); `POST /api/me/time-zone` (the browser's IANA zone →
 `users.country` through `accounts.country_of_zone`, audit `country` only when it changed, rate `time_zone_rate`;
 locally nothing stored); the sign-in page's total of everyone's searched km² (`Jobs.area_of_everyone`, kept
@@ -201,7 +210,9 @@ rows as written at "done"); `Limits.download_slots`/`compute_slots` of each at o
 phase; `_occupied`: a compute process whose job is done already, downloading the orthophoto, holds no slot
 (`Jobs.statuses`, one query a tick), keeps its time limit (the kill ends the download only: the job's status is
 guarded by `when`) and is killed by `stop` like the others; it holds its imports only, so `slot_memory` reserves
-nothing for it), several compute slots each with `Scheduler.memory` = `search.slot_memory` passed to `run_phase` and
+nothing for it), several compute slots each with `Scheduler.memory` = `search.slot_memory` (an equal share of the
+memory free at the worker's start, less a grid of 6000 × 6000 pixels for the profiles measured on a map and 0.8 GB
+per download slot) passed to `run_phase` and
 `run_quick` (an estimate's tiles as its job's); `Jobs.claim` takes the oldest waiting job of the user with the fewest
 running jobs (NULL users as one), one `UPDATE` in a write transaction; cancelling through `cancel_requested`,
 `kill_tree`; the quick lane: one long-lived process, `run_quick`, serving estimates and profiles and the 3D view's
@@ -265,12 +276,12 @@ resolution too, on the validated `SearchParams`; `bounds`, `not_allowed`; `Limit
 `area_km2_max` also for circles, ...), a user's quotas (`jobs_active_max`, `jobs_day_max`, `mpx_day_max`: km² /
 resolution² (`jobs.plan_mpx`, the page shows it as km² at the search's resolution), `km2_day_max` (off on the public
 site), `download_mb_day_max`, `runs_gb_max`, `nominatim_day_max`) and rates (`estimate_rate`, `profile_rate`,
-`place_rate`, `report_rate`, `time_zone_rate`, `reach_rate`, `export_rate`, `job_rate`: the `limits` library's notation), the
+`place_rate`, `report_rate`, `time_zone_rate`, `patch_rate`, `reach_rate`, `export_rate`, `job_rate`, `layer_rate`: the `limits` library's notation), the
 server's safeguards for everyone (`queue_max`, `free_disk_gb_min`, also checked by the worker before each phase),
 `lines_early_stop` (F7, true unless set: the line search stops as soon as its lines are over `lines_max` or the
 memory; false: refused at the end with their exact number); `PublicSettings` of `--public` (`FINDALINE_PUBLIC_URL`,
 `_TRUSTED_PROXY`, `_CONTACT`, Docker secrets); `AccountSettings` of `web --public` (session secret, OAuth clients,
-administrators, sign-up, `FINDALINE_ACCOUNTS_DIR`: the folder of `accounts.sqlite`, by default the data folder);
+administrators, sign-up, who may open the highline layer (`FINDALINE_LAYER`), `FINDALINE_ACCOUNTS_DIR`: the folder of `accounts.sqlite`, by default the data folder);
 `ServiceKeys` (keys of data services; `ViewSettings` of the 3D view (`FINDALINE_3D_RING`, off, and
 `FINDALINE_3D_RING_URL`: the ring of terrain from Mapterhorn's tiles; the environment only, read once by
 `web.create_app`): `opentopography_api_key` (the default of `--opentopo-key`), `datafordeler_api_key`,

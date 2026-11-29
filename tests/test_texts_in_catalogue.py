@@ -286,7 +286,7 @@ MOVED = {
     "app/ReportDialog.tsx": {},
     "app/BetaNotice.tsx": {"${}=; Max-Age=0; Path=/; Secure; SameSite=Lax": "a cookie's attributes"},
     "app/useJobs.ts": {}, "app/files.ts": {},
-    "search/SearchPanel.tsx": {}, "search/useSearch.ts": {}, "search/PlaceBox.tsx": {},
+    "search/SearchPanel.tsx": {}, "search/useSearch.ts": {}, "search/PlaceBox.tsx": {}, "search/NameBox.tsx": {},
     "ui/components.tsx": {}, "ui/SidePanel.tsx": {},
     "baselayers.ts": {"MARKUP OpenStreetMap": "a name", "MARKUP SRTM": "a name", "MARKUP OpenTopoMap": "a name",
                       "MARKUP CC-BY-SA": "a licence's name"},

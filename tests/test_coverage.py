@@ -59,6 +59,8 @@ def test_every_map_source_has_a_coverage():
 
 
 def test_one_source_per_area():
+    """One source per area, and the map's areas are those of every source but the ones held off the public site
+    (sources.HELD_SOURCES), which keep their own areas."""
     seen = {}
     for source in src.SOURCES.values():
         if source.coverage:
@@ -66,7 +68,9 @@ def test_one_source_per_area():
                 assert area not in seen, (area, seen.get(area), source.id)
                 assert area == area.lower()
                 seen[area] = source.id
-    assert set(seen) == set(_json(COVERAGE)["areas"])
+    shown = set(_json(COVERAGE)["areas"])
+    assert shown == {area for area, sid in seen.items() if sid not in src.HELD_SOURCES}
+    assert not shown & {area for area, sid in seen.items() if sid in src.HELD_SOURCES}
 
 
 def test_areas_as_decided():

@@ -183,8 +183,27 @@ out a field Basic must send), `matchGoal`, `notInBasic`, `openingTab`, `receiptP
 checks with the site's bounds (`rigProblem`, `rigMax`), `whereForGoal`, `findaline.rig` the rig in use per browser),
 tested in Node; Where is one element kept between the tabs' own parts (`BasicTop`/`BasicBottom`, `AdvancedTop`/
 `AdvancedBottom`) in one tab panel (the WAI-ARIA tabs, manual activation); `useRigs.ts` the
-saved rigs, `/api/rigs`; `PlaceBox.tsx` the place-name box; `SearchIntro.tsx` "How a search works" with the user's
-limits from `/api/usage`; demo `?ui=kit-search`), `app/useJobs.ts`, `app/request.ts` (the search's request), `app/areas.ts` and `app/files.ts` (areas
+saved rigs, `/api/rigs`; `NameBox.tsx` the one lookup combobox (Enter looks up, the arrows, Esc, a pick; on the
+phone layout, NewSearch's not wide, the form scrolls its list, which lies under the field on every screen, above
+the on-screen keyboard, never lifting the field's top out of sight: the user's answer of 2026-11-28 in place of
+map-start's P9 c; leaving the field or typing drops a lookup on its way) of `PlaceBox.tsx`, the place-name box ("Go to a place"), and of
+Where's two area pickers, "Named OSM area" and "Limit to" (`/api/place` with `"areas": true`, `osm.areas`; a row's
+second line the kind first, `areaDetail`; Enter in Limit to commits a valid box at once, looks up any other text;
+an edited named limit shows its name without "osm:", `request.ts` `withinText`); the commit rule in `useSearch`: each picker holds a typed and a committed
+text and only the committed one reaches the request (no estimate while typing; a pick, leaving the field, Enter on a
+box, "Use the map view", the "Sea cliffs" goal's limit and Start commit; a commit asks the estimate at once through
+`useEstimate`'s `immediate`, the other changes after `DEBOUNCE_MS`; a state of the request before reads as waiting, so
+an old name's refusal never turns Start off for the new one), while a text is not yet left `held` (the bar's
+`heldLine`, T5/T12/T14 and their touch twins; no outline, no km²; Start uses the typed text), and the fit-once rule
+(`placeKey`: a pick or a typed box moves the map at once, a name left without a pick once when its estimate answers
+with an outline; a refusal, a pause, no answer, the user's own move, "Go to a place" drop the waiting move; an edit of
+a named area or limit fits its first estimate, of a box the box when the form opens); `SearchIntro.tsx` "How a search
+works" with the user's limits from `/api/usage`; demo `?ui=kit-search`), `app/placeMoves.ts` (the pickers' moves on the
+place map's Leaflet map: `fitBox`, `fitArea`, Leaflet's fit up to zoom 15 with 24 px around it on the desktop, 12 on
+a phone, deferred to the end of a zoom animation that runs, which would drop it, and dropped by the user's own move
+meanwhile, `dropWaitingFit`; `watchUserMoves`, the user's own moves:
+a drag, the wheel, the arrow, + and - keys, a zoom button, a double click, a box zoom, a pinch), `app/useJobs.ts`, `app/request.ts`
+(the search's request; `readsAsBox`/`boxOf` Limit to's box), `app/areas.ts` and `app/files.ts` (areas
 of drawn shapes, area files) shared by the shells, `app/BetaNotice.tsx` (the notice after a sign-in: the cookie
 `web.WELCOME_COOKIE`) and `app/ReportDialog.tsx` with `report.ts` (Report a problem, opened by a window event from
 anywhere; both mounted by `app.tsx`), `app/c/` the app's shell (`AppC.tsx`: the header, the pages and the phones'
@@ -194,7 +213,7 @@ opening a panel under the card with `result/view/RunRename.tsx` `RenameForm`; th
 phone's bottom bar); `NewSearch.tsx`
 the search (it waits for the saved rigs: a request to edit opens Basic or Advanced by them), whose panel
 `search/SearchPanel.tsx` has one layout since its variant of B went (the demo `?ui=kit-search` shows it); `AdminC.tsx`, `OsmC.tsx` the admin and OSM pages; `LayerPage.tsx` the highline layer (`#layer`; the local
-app and administrators, from the account menu; `MapPage` with an `aside`: two side panels as the result's
+app, and on the public site whoever the page's user `layer` lets in, from the account menu; `MapPage` with an `aside`: two side panels as the result's
 (`ui/SidePanel.tsx`; `layout.ts` `fitPanels` with `LAYER_LIMITS`: left 320-560 px, right 300-640, the map at least
 360, the defaults 340 and 485; kept under `findaline.layer.layout`, version 2, a version 1 value's old default widths read as the defaults), each one's content in a scroll box, the rails' labels from the page
 (`MapPageExtras`), a panel's change restarting the automatic level; phones one scrolling column, no edges, the map sticky at its top on a screen 600 px high or more; on the left
@@ -236,7 +255,7 @@ run of more than `MAX_LINES` lines its box and count only, a failure the card's 
 and the canvas), `page/` the page /coverage (flat d3 map, Leaflet, globe; card, legend with three scales and drawn stars, list of the
 areas: a table, on a phone one row per area with the card as a sheet over the list, which keeps its place, and a
 header that scrolls away; a row too for a country covered only in some regions), `draw/` and `media/` the canvas of the animations and images (`media/main.ts`: `window.FAL_MEDIA`; built only
-by `node build.mjs --media`, never in dist); `app/coverageLayer.ts` the place map's *Data coverage* (a box of its own with a button on a desktop, a row of the layers' box on a phone: `place`; on while its group is on the map, remembered but for the map's own removal); `app/PlaceMap.ts` the app's place map (the search page, the OSM page, the highline layer's page) with two arrangements of its controls by the media query `PHONE` (a desktop or tablet: zoom, layers and the coverage's box at one corner; a phone: zoom across at the top left, the layers' button at the top right, its box closed, the drawing tools in a row beside the zoom), their look from `result/view/mapbar.css` (`.c-placemap`); tests `tests/test_shell_c_search_page.py`; `translator.ts`
+by `node build.mjs --media`, never in dist); `app/coverageLayer.ts` the place map's *Data coverage* (a box of its own with a button on a desktop, a row of the layers' box on a phone: `place`; on while its group is on the map, remembered but for the map's own removal); `app/PlaceMap.ts` the app's place map (the search page, the OSM page, the highline layer's page) with two arrangements of its controls by the media query `PHONE` (a desktop or tablet: zoom, layers and the coverage's box at one corner; a phone: zoom across at the top left, the layers' button at the top right, its box closed, the drawing tools in a row beside the zoom), their look from `result/view/mapbar.css` (`.c-placemap`); its first view `app/startView.ts` (the view kept in localStorage `findaline.map.view` at the end of every move of every place map, never after its `unload`, else the browser's time zone's city at zoom 6 from `app/zonePlaces.json` (`tools/zone_places.py`), else the world at zoom 2; `worldCopyJump`; `viewBox` within ±180; tests and tools pin the view with `tools/start_view.py`; `tests/test_start_view.py`, `tests/test_zone_places.py`); tests `tests/test_shell_c_search_page.py`; `translator.ts`
 the `translator` of both catalogues (coverage.js carries the app's too: `ui/components.tsx` imports `ui/Hint.tsx`,
 which reads `i18n.ts`); `i18n.ts` the app's `t`, `label` and `parts` (a text with an icon, a link or a value as a part
 of its own; the words of the files `tests/test_texts_in_catalogue.py` names come from `locales/en.json`, the result

@@ -17,8 +17,12 @@
   .ui .s-intro .n-intro-link { position: relative; z-index: var(--z-up); min-height: 44px; margin: -12px 0; }  /* above the heading its target reaches into */
 }
 .ui .s-where { display: flex; flex-direction: column; gap: 12px; }
-/* The place box (PlaceBox) */
-.ui .s-placebox { display: flex; flex-direction: column; gap: 8px; }
+/* The lookup combobox (NameBox): the place box (PlaceBox, its icon) and the two area pickers (no icon: P2 a), one line
+   each (P3 a: a long name cut with "…" while the field is not focused); the row holds a picker's button too */
+.ui .s-placebox, .ui .s-namebox { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ui .s-name-row { display: flex; gap: 8px; align-items: flex-start; }
+.ui .s-name-row > .s-placebox-input, .ui .s-name-row > .s-name-input { flex: 1; min-width: 0; }
+.ui input.s-name { text-overflow: ellipsis; }
 .ui .s-placebox-input { position: relative; }
 .ui .s-placebox-input > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .ui .s-placebox-input .u-input { padding-left: 36px; }
@@ -33,8 +37,6 @@
 .ui .s-point { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
 .ui .s-point .u-ic { width: 16px; height: 16px; color: var(--accent); }
 .ui .s-areas { color: var(--ink-2); font-weight: 500; }
-.ui .s-within { display: flex; gap: 8px; }
-.ui .s-within .u-input { flex: 1; min-width: 0; }
 .ui .s-file { font-size: var(--fs-2); max-width: 100%; }
 /* a link that is a field's whole help line ("Where is the data detailed?"): a control of its own (R2) */
 .ui .s-help-link { display: inline-flex; align-items: center; min-height: 24px; }

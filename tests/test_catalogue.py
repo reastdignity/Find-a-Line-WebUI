@@ -3,6 +3,7 @@ credit, the cache paths of sample tiles and the offline country boxes. Any refac
 must keep these (the cache would be fetched again or not found otherwise)."""
 
 import os
+import re
 import sys
 
 import pytest
@@ -3808,7 +3809,7 @@ def test_country_code_offline(monkeypatch, tmp_path):
 
 
 def test_listing_offline_and_sample():
-    """Every source has its row of README's table; its offline boxes name its own countries (or
+    """Every source has its row of docs/data.md's table; its offline boxes name its own countries (or
     regions, for a source with regions), and its
     sample point (the probe's and tools/check_source.py's) lies where the source is used."""
     assert sorted(src.OFFLINE_BOXES) == sorted(BOXES)
@@ -3898,15 +3899,66 @@ def test_exports_are_the_objects_of_their_modules():
 
 
 def test_docs_list_every_source():
-    """README's "Data sources" table and the ids of --source are generated from the catalogue:
-    run `uv run tools/source_docs.py` after changing a source."""
+    """The "Data sources" table and the credits table of docs/data.md and the ids of --source in
+    docs/command-line.md are generated from the catalogue: run `uv run tools/source_docs.py` after changing a
+    source. The credits table holds every credit of the sources and their layers word for word, once, with the
+    ids of the sources that carry it, and the water body mask's."""
     sys.path.insert(0, os.path.join(REPO, "tools"))
     import source_docs
-    with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
-        text = f.read()
-    assert source_docs.render(text) == text, "README.md is out of date: run `uv run tools/source_docs.py`"
+    texts = {}
+    for name in source_docs.FILES:
+        with open(os.path.join(REPO, *name.split("/")), encoding="utf-8") as f:
+            texts[name] = f.read()
+        assert source_docs.render(name, texts[name]) == texts[name], \
+            f"{name} is out of date: run `uv run tools/source_docs.py`"
+    assert source_docs.FILES == ("docs/data.md", "docs/command-line.md")
     for sid in src.SOURCES:
-        assert f"| `{sid}` |" in text and f"`{sid}`" in source_docs.ids()
+        assert f"| `{sid}` |" in texts["docs/data.md"] and f"`{sid}`" in source_docs.ids()
+        assert f"`{sid}`" in texts["docs/command-line.md"]
+
+    # The credits table, read back from the file: the cells unescaped by Markdown's rules, not by the tool's code
+    start, end = source_docs.CREDITS
+    block = texts["docs/data.md"].split(start, 1)[1].split(end, 1)[0]
+    assert src.YEAR not in block
+    # no HTML tag but the line breaks and the addresses' autolinks: "<year of the run>" unescaped would vanish
+    # from the page
+    autolink = r"(?<!\\)<(https?://[^<>\s]+)>"
+    assert not re.search(r"(?<!\\)<(?!br>)|(?<!\\)(?<!<br)>", re.sub(autolink, "", block))
+    rows = [re.split(r"(?<!\\)\|", line.strip())[1:-1] for line in block.strip().splitlines()[2:]]
+
+    def plain(text):
+        # an autolink shows its address; the address itself holds nothing escaped
+        pieces = re.split(autolink, text.strip().replace("<br>", "\n"))
+        pieces[::2] = [re.sub(r"\\(.)", r"\1", piece).replace("&amp;", "&") for piece in pieces[::2]]
+        return "".join(pieces)
+    # every address of a credit is an autolink that ends where the address ends (a bare one runs on through a
+    # full-width bracket on GitHub), and none is left bare
+    assert not re.search(r"(?<!<)(?<!\]\()https?://", block)
+    assert all(re.fullmatch(r"[!-~]+", url) for url in re.findall(autolink, block))
+    expected = {}
+    for sid, source in src.SOURCES.items():
+        layers = tuple(layer.credit for layer in (source.nmt, source.nmpt) if layer is not None and layer.credit)
+        for credit in source.credits + layers:
+            expected.setdefault(credit, [])
+            if sid not in expected[credit]:
+                expected[credit].append(sid)
+    expected.setdefault(src.WATER_MASK_CREDIT, [])
+    assert len(rows) == len(expected)
+    # the about page (web.about_page) lists one credit per dataset name, this table one per whole credit: the
+    # same list while no two credits share a name
+    assert len({credit.data for credit in expected}) == len(expected)
+    named = set()
+    for cells, (credit, sids) in zip(rows, expected.items()):
+        ids, _, data, notice, licence = cells
+        assert re.findall(r"`([a-z0-9_]+)`", ids) == sids
+        named.update(sids)
+        assert plain(data) == credit.data
+        assert plain(notice) == "\n".join(src.dated(text, src.YEAR_TEXT)
+                                          for text in (credit.attribution, credit.notice) if text)
+        link = re.fullmatch(r"\[(.*)\]\((https://[^)\s]+)\)", licence.strip())
+        assert link and plain(link[1]) == credit.licence and link[2] == credit.url, licence
+    assert named == {sid for sid, source in src.SOURCES.items()
+                     if source.credits or any(layer is not None and layer.credit for layer in (source.nmt, source.nmpt))}
 
 
 # Queensland's 'Copyright Text', verbatim (its service's description, 2026-11-02)

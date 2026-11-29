@@ -97,7 +97,7 @@ doing less (bands, grids, counting), not from the kernels.
 
 ### 1.1 What the sources offer
 
-The terrain models of the catalogue (README, "Data sources") at their native resolution:
+The terrain models of the catalogue (docs/data.md, "Data sources") at their native resolution:
 
 | Resolution | Sources |
 | --- | --- |

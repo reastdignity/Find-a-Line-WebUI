@@ -18,10 +18,10 @@ HTTPS with a certificate made for the run: WebKit, unlike Chromium, sends no Sec
                              [--data-dir <scratch>] [--timings <file>.json] [--strict]
     uv run tools/ui_shots.py --list [--only ...] [--data-dir <scratch>]
 
-`--readme --run <folder>` takes the README's pictures of its worked example (README_SHOTS: the Żabi Koń run of
-README.md's "Examples", its line by `--line`, default the run's first: the result view, the line selected with its
+`--readme --run <folder>` takes the pictures of the docs' worked example (README_SHOTS: the Żabi Koń run of
+docs/examples.md, its line by `--line`, default the run's first: the result view, the line selected with its
 profile, the orthophoto, the 3D view) on the desktop in the light theme and writes them into docs/images/ under the
-names the README shows (`--out`, if given, keeps the screenshots as taken). The run is made as the README says, in a
+names docs/examples.md shows (`--out`, if given, keeps the screenshots as taken). The run is made as that page says, in a
 data folder whose cache holds the place (the 3D view and the orthophoto ask geoportal.gov.pl from the browser).
 
 `--run <folder>` shows a saved run instead of the clip's (copied into the data folder's runs/ unless it is there;
@@ -382,6 +382,8 @@ PAGES = {
     "c-card-rename-refused": ("c", "", CARD_MENU + CARD_RENAME + CARD_RENAME_REFUSED),
     "c-menu": ("c", "", ".c-account-btn"),        # the account menu (desktop: a popover)
     "c-account": ("c", "#account", None),         # the account page (phones)
+    "c-menu-limited": ("c", "", ".c-account-btn", "walker"),  # a user's menu: the highline layer, no Admin or OSM
+    "c-account-limited": ("c", "#account", None, "walker"),  # the same on a phone's account page
     "c-account-end": ("c", "#account", "scroll:.c-main"),
     "c-new": ("c", "#new", None),
     "c-new-hint": ("c", "#new", ".u-hint"),       # the first "?" of the search panel, its bubble open
@@ -462,6 +464,7 @@ PAGES = {
     "c-result-shore-help": ("c", "#run={run}", SHORE_SHOWN + ["js:" + SHORE_UNFOLD,
                                                  "js:document.querySelector('.u-shore-ctl .u-shore-help').click()"]),
     "c-layer": ("c", "#layer", None),             # the highline layer of the sample cube (tests/test_country_web.py)
+    "c-layer-limited": ("c", "#layer", None, "walker"),  # the same for a user with the site's limits
     "c-layer-world": ("c", "#layer&view=49.42,19.66,8", None),  # both sample cubes in view (Slovakia, Testland)
     "c-layer-study": ("c", "#layer&country=sk-part", None),  # the study area, alone
     "c-layer-end": ("c", "#layer", "scroll:.c-mappage-3"),  # phones: the histograms at the end of the column
@@ -1942,15 +1945,17 @@ def pass_context(browser, pw, device: str, theme: str, **extra):
     """A pass's browser context: the device's profile (DESKTOP for the desktop), the theme, HTTPS errors of the run's
     certificate ignored, Chromium's motion sensors as a phone that allows them ("view3d-motion"; WebKit has no such
     permission), and CONTEXT_SCRIPT: the theme, the intros put away (ui/Intro.tsx: the "-intro" pages open them),
-    the coverage page's choices and the place map's coverage layer as on a first visit. `extra` goes on to
-    new_context (a caller's `bypass_csp=True`)."""
+    the coverage page's choices and the place map's coverage layer as on a first visit; then the place map's first
+    view pinned to Żabi Koń at zoom 13 (tools/start_view.py: the same pictures on every machine, whatever its time
+    zone). `extra` goes on to new_context (a caller's `bypass_csp=True`)."""
+    import start_view
     engine, profile = DEVICES[device]
     options = dict(pw.devices[profile]) if profile else dict(DESKTOP)
     options.pop("default_browser_type", None)
     sensors = ["accelerometer", "gyroscope", "magnetometer"] if engine == "chromium" else []
     context = browser.new_context(**options, color_scheme=theme, ignore_https_errors=True, permissions=sensors,
                                   **extra)
-    context.add_init_script(CONTEXT_SCRIPT.format(theme=json.dumps(theme)))
+    context.add_init_script(CONTEXT_SCRIPT.format(theme=json.dumps(theme)) + start_view.SCRIPT)  # one script
     return context
 
 

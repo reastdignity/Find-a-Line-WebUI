@@ -4,7 +4,7 @@ tries them.
 To add a source: a module of its family here (its services, credits and a list SOURCES of
 its Source objects) and the module in FAMILIES, before the sources it should win over."""
 
-from typing import Dict
+from typing import Dict, Tuple
 
 from ..source import Source
 from . import austria, canada, czechia, denmark, finland, france, germany, italy, luxembourg, malta, new_zealand, norway, poland, slovakia, spain, switzerland, uk, usa, world
@@ -47,6 +47,13 @@ from . import belgium
 # offline (Wallonia's own offline boxes keep off France, Flanders, the Netherlands and Germany)
 FAMILIES = (czechia, poland, france, switzerland, slovakia, malta, portugal, spain, mexico, usa, arctic, canada, slovenia, austria, uk, netherlands, germany, italy, luxembourg, denmark, finland, norway, new_zealand, australia, iceland, uruguay, faroe, cyprus, estonia, brazil, japan_forest, japan, hong_kong, belgium, world)
 SOURCES: Dict[str, Source] = {s.id: s for family in FAMILIES for s in family.SOURCES}
+
+# Countries whose sources are held off the public site until the user's word (Japan's, the user, 2026-11-28): auto
+# never chooses them there, the form offers them to administrators only (web.admin_sources), and the coverage map
+# leaves their areas out (tools/coverage_data.py; the local area downloads keep their rows). Locally nothing changes.
+# Turning them on: empty this, run tools/coverage_data.py, `node build.mjs` and tools/coverage_media.py readme
+HELD_COUNTRIES: Tuple[str, ...] = ("jp",)
+HELD_SOURCES: Tuple[str, ...] = tuple(s.id for s in SOURCES.values() if set(s.countries) & set(HELD_COUNTRIES))
 
 # Each area of the coverage map (Source.map_areas: ISO 3166-1 alpha-2 or 3166-2, lower case) by its name for
 # Nominatim (`osm:<name>`), checked against the coverage map's outlines: an area download's outline

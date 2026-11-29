@@ -86,6 +86,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "tools"))
 
+import start_view  # noqa: E402  (the place map's first view pinned)
 import today_page  # noqa: E402
 import ui_shots  # noqa: E402
 
@@ -988,8 +989,9 @@ def _cookies(cookie: str | None, memory: str) -> list:
 
 def _context(pw, browsers: dict, device: str, memory: str, cookie: str | None, site: str, page: str = "today"):
     """A fresh browser context of the device in the light theme, with what the browser remembers (MEMORIES), the
-    result page it opens (RESULT_PAGES) and a guard that refuses the requests of FORBIDDEN (listed in the second
-    value)."""
+    result page it opens (RESULT_PAGES), the place map's first view pinned to Żabi Koń at zoom 13 whatever the
+    memory (tools/start_view.py: the walks press the clip's place, THE_PLACE, on every machine) and a guard that
+    refuses the requests of FORBIDDEN (listed in the second value)."""
     engine, profile = ui_shots.DEVICES[device]
     if engine not in browsers:
         browsers[engine] = getattr(pw, engine).launch()
@@ -997,6 +999,7 @@ def _context(pw, browsers: dict, device: str, memory: str, cookie: str | None, s
     options.pop("default_browser_type", None)
     context = browsers[engine].new_context(**options, color_scheme="light", ignore_https_errors=True)
     context.add_init_script(RESULT_PAGES[page])
+    context.add_init_script(start_view.SCRIPT)
     if memory == "returning":  # the intros put away, as ui_shots does
         context.add_init_script("try { localStorage.setItem('findaline-theme', 'light'); "
                                 + "".join(f"localStorage.setItem('findaline.intro.{intro}', 'seen'); "

@@ -183,7 +183,9 @@ def test_spacing_and_r10_counts(tmp_path):
     many = " ".join(["word"] * 41)
     (tmp_path / "locales" / "en.json").write_text(json.dumps({
         "intro.a": many, "intro.b": "Short.", "field.x.help": many, "ui.y.help": "Two words",
-        "error.e": " ".join(["word"] * 31), "ui.osm.intro": " ".join(["word"] * 31), "ui.search.draw_hint": "Draw."}),
+        "error.e": " ".join(["word"] * 31), "ui.osm.intro": " ".join(["word"] * 31), "ui.search.draw_hint": "Draw.",
+        # a hint.* key R10_BY_ROLE lists as a "?" (40): counted by its role only, so 30 words are not over (not hint's 25)
+        "hint.area_name.help": " ".join(["word"] * 30)}),
         encoding="utf-8")
     (tmp_path / "locales" / "coverage" / "en.json").write_text(json.dumps({"page.lead": many}), encoding="utf-8")
     r = ui_metrics.static(str(tmp_path))

@@ -14,6 +14,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(REPO, "tests", "data")
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "tools"))
+import start_view  # noqa: E402  (the pin of the place map's first view)
 import today_page  # noqa: E402  (the pin of today's page)
 import messages  # noqa: E402
 from jobs import Jobs, Scheduler  # noqa: E402
@@ -1441,8 +1442,9 @@ try { for (const name of ["search", "result"]) localStorage.setItem("findaline.i
 """
 
 # Loaded first on a test page: records every violation of the Content-Security-Policy and
-# writes them into <pre id="csp"> after 30 s (virtual time); the intros put away (INTROS_SEEN)
-CSP_STUB = INTROS_SEEN + """
+# writes them into <pre id="csp"> after 30 s (virtual time); the intros put away (INTROS_SEEN); the place map's
+# first view pinned to Żabi Koń at zoom 13 (tools/start_view.py: before the remembered view its only start)
+CSP_STUB = INTROS_SEEN + start_view.SCRIPT + """
 window.CSP_VIOLATIONS = [];
 document.addEventListener("securitypolicyviolation", (e) => CSP_VIOLATIONS.push(
   e.violatedDirective + " " + e.blockedURI + " " + (e.sample || "")));
@@ -2612,6 +2614,7 @@ wait(() => window.FINDALINE_PLACE && $(".s-panel"), () => {
         const input = $(".s-where input[type=text]");
         input.value = "Gozo";
         input.dispatchEvent(new Event("input", {bubbles: true}));
+        input.dispatchEvent(new FocusEvent("blur"));  // the name reaches the request once its field is left (D12)
         wait(() => last().params.area === "osm:Gozo", () => {
           say("osm", last());
           button("Along cliffs").click();
@@ -3097,12 +3100,12 @@ def test_search_form_words_and_corners_by_device(tmp_path):
                 page.click(".s-where [role=radio]:text-is('Area')")
                 page.click(".s-where [role=radio]:text-is('Named OSM area')")
                 r[f"{kind}_area_empty"] = page.evaluate(FOCUS_JS)[4]
-                page.fill(".s-where input[placeholder='e.g. Gozo']", "Gozo")
+                page.fill(".s-where .s-namebox input", "Gozo")
                 page.wait_for_selector(BUTTON % "Clear the place", timeout=WAIT)
                 page.focus(BUTTON % "Clear the place")
                 page.keyboard.press("Enter")
                 page.wait_for_selector(BUTTON % "Clear the place", state="detached", timeout=WAIT)
-                r[f"{kind}_area"] = [page.input_value(".s-where input[placeholder='e.g. Gozo']"), page.evaluate(FOCUS_JS)]
+                r[f"{kind}_area"] = [page.input_value(".s-where .s-namebox input"), page.evaluate(FOCUS_JS)]
                 page.close()
         finally:
             browser.close()

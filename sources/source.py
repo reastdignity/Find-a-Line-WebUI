@@ -74,7 +74,7 @@ class Coverage:
 
 
 class ReadmeRow(NamedTuple):
-    """The cells of a source's row in README's "Data sources" table (Markdown; tools/source_docs.py)."""
+    """The cells of a source's row in docs/data.md's "Data sources" table (Markdown; tools/source_docs.py)."""
     where: str
     terrain: str
     surface: str = "–"
@@ -118,7 +118,7 @@ class Source:
     # The source --source auto takes instead when the terrain layer has no data near the
     # centre (Alaska: its IfSAR where there is no 1 m lidar)
     instead_without_data: Optional[str] = None
-    # Its row in README's "Data sources" table (tools/source_docs.py)
+    # Its row in docs/data.md's "Data sources" table (tools/source_docs.py)
     listing: Optional[ReadmeRow] = None
     # Rough boxes (country code, (south, north, west, east)) for the country of a point when it
     # cannot be looked up (offline): choose.OFFLINE_BOXES, in the order of SOURCES. A region's

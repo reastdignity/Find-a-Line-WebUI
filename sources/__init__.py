@@ -28,8 +28,8 @@ Kinds of layers (sources/layers/, a module each):
   USGS's OPR DEMs).
 
 To add a national source, add a module with its Source objects to sources/catalogue/ (see
-malta.py) and the module to FAMILIES there, its country code in `countries`; see README,
-"Data sources". The layers of a search are downloaded together (download_layers: one pool
+austria.py) and the module to FAMILIES there, its country code in `countries`; see
+docs/data-sources.md, section 6. The layers of a search are downloaded together (download_layers: one pool
 for all their tiles). Searches of one data folder may download at once: each tile under its
 own lock (tile_lock; the second search waits, then finds it cached) and at most HOST_SLOTS
 tiles from one host at a time across all of them (host_slot), both lock files in cache/locks.
@@ -109,13 +109,13 @@ from .catalogue.poland import GUGIK_CREDIT
 from .catalogue.malta import MALTA_CREDITS
 from .catalogue.usa import USGS_1M
 from .catalogue.world import COPERNICUS_DISCLAIMER, FABDEM_CREDIT, WATER_MASK, WATER_MASK_CREDIT
-from .catalogue import AREA_NAMES, SOURCES
+from .catalogue import AREA_NAMES, HELD_SOURCES, SOURCES
 from .choose import OFFLINE_BOXES, choose_source, source_unavailable
 from .mosaic import build_mosaic, load_slope_file, prepare_layer, used_data
 from .filling import (LAKE, OCEAN, SHORE_BUFFER, fill_gaps, fill_gaps_chain, fill_shore_from_surface, fill_water, near,
                       shore_rows, shore_segments, water_body_mask)
 
-__all__ = ["SOURCES", "AREA_NAMES", "MIN_RESOLUTION", "Source", "Coverage", "OrthoService", "Credit", "CC_BY", "OSM_CREDIT", "Layer",
+__all__ = ["SOURCES", "AREA_NAMES", "HELD_SOURCES", "MIN_RESOLUTION", "Source", "Coverage", "OrthoService", "Credit", "CC_BY", "OSM_CREDIT", "Layer",
            "Fetched", "download_layers", "HOST_SLOTS_OF", "host_slot", "tile_lock", "WcsTiles", "ImageServerTiles", "GridTiles",
            "MIRROR_ENV", "grid_tile_name", "DegreeTiles", "OpenTopographyTiles", "IndexedTiles", "Sheet",
            "SheetTiles", "StacTiles", "DegreeBlocks", "FileBlocks", "Block", "TnmBlocks", "Usgs1mBlocks",

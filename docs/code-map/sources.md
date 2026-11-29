@@ -489,12 +489,32 @@ member; `delete_covered`, `delete_covered_everywhere` (W2). `indexed.py` gives a
 
 ## `sources/catalogue/`
 
-The sources, one module per family (`poland`, `switzerland`, `slovakia` (ÚGKK SR's DMR 5.0 / DMP 1.0 as our own 2 km
-tiles, `GridTiles` with `AVERAGED` = (2, 5): the mirror's `dmr5/2m` and `dmr5/5m` written by
+The sources, one module per family (`poland` (terrain NMT and trees/buildings NMPT as map sheet files, found through
+the sheet indexes (WFS `Skorowidze`) in height system PL-EVRF2007-NH and downloaded from opendata.geoportal.gov.pl
+(ASCII grid or zipped XYZ, PL-1992 or, in some cities, PL-2000); some newer NMT sheets are labelled as made from
+aerial photos, in the sheets compared they held the values of the earlier laser scan; the WCS services are not used:
+they take 30–50 s per tile, their downsampling loses data at coarse resolutions, and the PL-KRON86-NH coverages stop
+at 2019), `switzerland` (found through swisstopo's STAC API (`data.geo.admin.ch/api/stac/v1`, its recommended
+download service) and downloaded as 1 km cloud-optimized GeoTIFFs, LV95 (EPSG:2056) with LN02 heights;
+every tile exists per survey year, the newest is used, and older ones are deleted when
+a newer one is downloaded; orthophoto SWISSIMAGE from the WMTS `wmts.geo.admin.ch` (Web Mercator)), `slovakia`
+(ÚGKK SR's DMR 5.0 / DMP 1.0 as our own 2 km tiles, S-JTSK [JTSK03] (EPSG:8353) with Baltic heights (Bpv); a search
+copies the tiles it needs into `cache/slovakia/`; orthophoto ZBGIS from `zbgisws.skgeodesy.sk` (WMS); `GridTiles`
+with `AVERAGED` = (2, 5): the mirror's `dmr5/2m` and `dmr5/5m` written by
 `tools/sk_tiles.py average`, the block mean of the valid 1 m pixels, read by a grid of its CRS at exactly 2 m or 5 m
 (the country layer's bands M, M2 and L): at 2 m byte for byte the mosaic GDAL averaged from the 1 m tiles, at 5 m one
-float32 ULP apart in 7 ppm of the pixels, measured 2026-11-04), `malta`, `spain`, `usa` (Hawaii's offline box since
-2026-11-08: TNM lists 1 m DEM files over every main island), `austria`, `uk` (England: WCS with `split_on_error`, its
+float32 ULP apart in 7 ppm of the pixels, measured 2026-11-04), `malta` (DTM and DSM from the Planning Authority's
+LiDAR surveys (ERDF156), WCS at `malta.coverage.wetransform.eu`, UTM 33N), `spain` (the data requested as ASCII
+grids, which keep centimetres (the WCS GeoTIFF output is rounded to whole metres); land really at 0.000 m becomes a
+gap too (38 pixels in Melilla)), `usa` (Hawaii's offline box since 2026-11-08: TNM lists 1 m DEM files over every
+main island; the data found through the TNM Access API (`tnmaccess.nationalmap.gov`) and read from the files on
+`prd-tnm.s3.amazonaws.com` by HTTP range requests, so only the blocks over the search area are fetched, never a whole
+file (10–450 MB); the 1 m DEM (lidar, NAD83 / UTM with NAVD88 heights, 10 km tiles) is published per project, and a
+newer project often covers only part of a tile: each 1 km block takes the newest project and fills its holes from
+the older ones, and the working grid is the NAD83 / UTM zone of the centre, so the blocks are used as they are;
+Alaska has the IfSAR DTM (radar, 5 m, Alaska Albers, statewide 2012–2019); orthophoto: USGS Imagery (USDA NAIP)
+tiles from `basemap.nationalmap.gov`, cached up to zoom 16 (the service has none deeper)), `austria`,
+`uk` (England: WCS with `split_on_error`, its
 tiles at the edge of the data answered HTTP 500 whole and asked again in pieces, `zero_is_nodata` False although the
 service answers 0.0 without a nodata tag over Welsh land and open sea where granules hold nothing (docs/roadmap.md,
 "To check"); Wales: one national COG; Scotland: the SRSP's S3 bucket, `S3Blocks`), `germany` (Hesse,
@@ -638,7 +658,9 @@ neighbours `luxembourg`, `north_rhine_westphalia` (whose `border_boxes` hold the
 
 The source of a search (`choose_source`, `country_code` (zoom 3), `region_codes` (zoom `REGION_ZOOM` = 8, asked only
 for a country with a source that has `Source.regions`: every `ISO3166-2-lvl*` code; offline the region boxes),
-`OFFLINE_BOXES` (a region's box, `gb-wls`, gives its country and the region)); layers on the working grid
+`OFFLINE_BOXES` (a region's box, `gb-wls`, gives its country and the region); `PUBLIC_SITE`, set by the public
+worker's `jobs.run_phase` and `run_quick`: auto skips the sources of `catalogue.HELD_SOURCES`, those of
+`HELD_COUNTRIES`, Japan's since 2026-11-28, with "not offered on this site yet", a named one is used); layers on the working grid
 (`prepare_layer`, `build_mosaic`: the cached files opened with `GDAL_NUM_THREADS` = `WARP_THREADS`, so their
 compressed blocks decode in parallel (remote reads keep one thread: `net._gdal_http`), a window read once as float32
 (`_read_band`: a float32 band with NaN as its nodata, every cached tile of ours, without GDAL's mask, which decoded
@@ -691,7 +713,8 @@ outlined as the shore's, holes kept, under `FALLBACK_MIN_M2` and beyond `FALLBAC
 `fill_from_neighbours` before them: `Source.neighbours` where
 `border_gaps` (gaps on land reaching the edge of the search footprint, at least 2500 m²) lie in the neighbour's rough
 boxes (`Source.rough_boxes`: its `offline` boxes, its `bbox` and its `border_boxes`, the border strips its offline
-boxes keep off; `neighbour_window`), fetched on a sub-grid around those gaps, credited only when it filled pixels; the
+boxes keep off; `neighbour_window`), fetched in the compute step, only on a sub-grid around those gaps, credited only
+when it filled pixels; the
 count mode across a border (`search.prepare_data` with `Plan.partners`): `partner_zone` (the pixels beyond the outline
 within reach, `near`'s square), `partner_grid` (`PARTNER_OWN` on the source's own data there before any filling),
 `fill_from_neighbours(partner=)` marking where a neighbour filled terrain, `resolve_partners` after the filling (0
@@ -777,7 +800,12 @@ start with a ZIP's local header) for `S3SheetSets`, first in `STRATEGIES` (as an
 
 ## `cache.py`
 
-Data folder (`cache/`, `runs/`, `work/`), cache layout, `index.sqlite` per top-level folder (`due` of one file on one
+Data folder (`cache/`, `runs/`, `work/`), cache layout (Polish data cached per map sheet (1:5000, about 2.3 × 2.3
+km, one GeoTIFF of about 9 MB each), Swiss data per 1 km tile and survey as published (0.5 m: about 17–20 MB, 2 m:
+about 1.3 MB), Slovak data in our own 2 km tiles, US data in blocks read from the USGS files (1 km of the 1 m DEM,
+about 2 MB; 5 km of Alaska's IfSAR; 0.1° of the 1/3 arc-second DEM), Malta and Spain in WCS tiles of 2000 × 2000
+pixels at native resolution (2 km and 10 km), the 30 m models in 1°×1° tiles; the same files serve every working
+resolution), `index.sqlite` per top-level folder (`due` of one file on one
 connection, `due_many` of a layer's tiles on one per top-level folder: `Layer.missing`; the answers of before,
 `tests/test_units.py::test_cache_due_many_answers_as_due`; its `exists`, how the files are asked about: None,
 `os.path.exists` of each, for every search, or a callable for all of a top-level folder's at once, which
@@ -795,13 +823,18 @@ X-Amz-* and Signature=, also URL-encoded; OpenDataNI's redirects to Cloudflare R
 ## `update.py`
 
 `findaline.py cache status/update`, `cache migrate [folder] [--dry-run]` (every tile still in the older encoding
-written again: `migrate`, `old_tiles`, `rewriting_layer`; exit code 1 when a tile stayed open elsewhere) and
+written again: `migrate`, `old_tiles`, `rewriting_layer`; it prints the tiles and GB per folder and can be
+repeated; exit code 1 when a tile stayed open elsewhere) and
 `osm download/update`: which cached data can change, checks, runs on changed data (`changed_runs`, `RunChange`: a
-run's data record against the index read-only, `_read_only`, one connection per index; runs before the record by
-fetch times, approximate); `status` changes no cached file, index or row and makes no folder (every index through
+run's data record against the index read-only, `_read_only`, one connection per index: for a run made since run.json
+records its data exactly, by each file's checksum against the cache's, the coastline file's date, the OpenStreetMap
+tiles and place names a search area was built from, and the size and time of the user's own files, files written
+again in the newer encoding counted apart (`_exact`); runs before the record by fetch times, approximate); `status`
+changes no cached file, index or row and makes no folder (every index through
 `_query`: `cache.rows`, `cache.info` and `tnmbucket.list_status` with `read=_query`; no LAYOUT for a missing cache,
 `cache.check_layout(mark=False)`; SQLite's reader writes a `-shm` it finds and makes side files in two cases,
-`_read_only`), reads again an immutable read a writer may have torn (`_query`: `_stamp` before and after, a file
+`_read_only`: `-shm` and `-wal`, beside an index), reads
+again an immutable read a writer may have torn (`_query`: `_stamp` before and after, a file
 written within `STAMP_MARGIN_NS` waited out by `_settled`, up to `IMMUTABLE_TURNS` immutable reads, then `mode=ro`),
 names a folder whose index cannot be read now instead of failing (`NOT_NOW`, `_index_rows`' `unread`), and
 names world water polygons without index rows (`_world_without_rows`), which `checks` adopts (`_adopt_world`)
@@ -827,7 +860,11 @@ old code as the reference)
 
 OSM themes in 0.25° tiles (`coastline`, `cliff`) from Overpass or the extracts, cached Nominatim answers
 (`nominatim.sqlite`: `search` areas (`whole=True`: a large outline never simplified, on a row of its own keyed by
-`WHOLE_KEY`: the country layer's), `places` of the place box, `reverse`; schema steps in `MIGRATIONS`); the shared
+`WHOLE_KEY`: the country layer's), `places` of the place box and, under `AREAS_KEY` (a tab and "areas:", a prefix no
+folded name holds), of the web app's
+two area pickers (`areas`: only the matches with an outline, `has_area`, the test `search` keeps; at most
+`PLACES_MAX` with the full name, box, type, addresstype, OSM type and id, never an outline; asked with the coarse
+`AREAS_TOLERANCE`), `reverse`; schema steps in `MIGRATIONS`); the shared
 limits of both services; the theme `landcover` (woods, forests, bare rock and scree as ways and relations: the
 obstacle study's judge, `tools/study_landcover.py`) from Overpass only (`osmextract.EXTRACT_THEMES`); a relation's
 member roles in `properties["roles"]` (`feature`, written by `fetch_tile` and `osmextract._take_features`; tiles of

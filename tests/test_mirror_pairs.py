@@ -182,22 +182,23 @@ def test_one_host_everywhere():
         assert names <= allowed, (rel, names - allowed)
     # A --live target is the data server (or the test stack on the loopback), wherever a doc names one
     for parts in [("deploy", "mirror", "README.md"), ("tests", "mirror_check.sh"), ("docs", "mirror-hosting", "spec.md"),
-                  ("docs", "deployment.md"), ("README.md",)]:
+                  ("docs", "deployment.md"), ("docs", "data.md")]:
         for target in re.findall(r"--live\s+https?://([A-Za-z0-9.-]+)", _read(*parts)):
             assert target.lower() in (HOST, "127.0.0.1", "localhost"), (parts, target)
     for parts in [("deploy", "mirror", "swag", "findaline-mirror.subdomain.conf"), ("deploy", "mirror", "README.md"),
                   ("sources", "net.py"), ("sources", "readers", "tilebases.py"), ("deploy", "monitoring", "telegraf.conf"),
-                  ("README.md",), ("findaline.env.example",), ("docs", "deployment.md"), ("docs", "monitoring.md")]:
+                  ("docs", "data.md"), ("docs", "public-site.md"), ("findaline.env.example",), ("docs", "deployment.md"),
+                  ("docs", "monitoring.md")]:
         names = _hosts(_read(*parts))
         assert HOST in names and names <= {HOST, SITE}, (parts, names)
     assert HOST not in _hosts(_read("deploy", "mirror", "landing", "index.html"))
 
 
 def test_the_readmes_privacy_note():
-    """README's privacy note of the data server, the specification's text (section 7: U13, U22, U46, U47) and the
+    """docs/data.md's privacy note of the data server (the README's, before its split), the specification's text (section 7: U13, U22, U46, U47) and the
     server's landing page carry one text word for word (the landing page against the specification alone:
     tests/test_mirror_deploy.py test_landing_page); it names `off`, the setting's word (U37, U46)."""
-    readme = _read("README.md")
+    readme = _read("docs", "data.md")
     note = re.search(r"^\*\*Privacy\.\*\* (.+)$", readme, re.M)
     assert note
     text = " ".join(note.group(1).replace("`", "").split())

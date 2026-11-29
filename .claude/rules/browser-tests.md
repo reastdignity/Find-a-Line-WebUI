@@ -22,11 +22,15 @@ paths:
   - "tests/test_tiny_run_loading_page.py"
   - "tests/test_home_screen.py"
   - "tests/test_theme_bars.py"
+  - "tests/test_start_view.py"
+  - "tests/test_zone_places.py"
+  - "tests/test_name_pickers.py"
 ---
 # Tests that start a browser
 
 Why browser tests were unstable and how they wait now. Headless Edge prints an empty page when started from Git Bash:
-run them from PowerShell (CLAUDE.md, "This PC").
+run them from PowerShell (CLAUDE.md, "This PC"). A new stub page derives from `tests/test_web.py` `CSP_STUB`, which
+pins the place map's first view (place-map.md), or adds `tools/start_view.py` `SCRIPT` itself.
 
 ## Pitfalls
 

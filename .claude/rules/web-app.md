@@ -44,11 +44,11 @@ tests that start Edge).
   order) and `advice_text` render it as `viewer/src/i18n.ts` `adviceText` does, from the `error.advice.*` texts
   (`tests/test_viewer.py::test_error_texts_match_python`); a new advice needs its key in all three and in
   `messages._ADVICE_CLI`.
-- `settings.Limits` (fields, `PUBLIC`, `BOUNDS`), the table "Limits of the web app" in README.md and the form:
+- `settings.Limits` (fields, `PUBLIC`, `BOUNDS`), the table "Limits of the web app" in docs/public-site.md and the form:
   `web.schema(limits)` gives the form `min`/`max` and leaves out what `not_allowed` forbids, `search/SearchPanel.tsx`
   puts them on its inputs (`Setting`, the ranges of radius, buffer and the key fields). A new limit on a request value
-  is a field plus an entry in `BOUNDS` (or its own check in `check_request`) and a README row; a new quota or rate is
-  a field, a `PUBLIC` default, its check (`Jobs.admission`, `Jobs.use`, `web.within_rate`) and a README row.
+  is a field plus an entry in `BOUNDS` (or its own check in `check_request`) and its row; a new quota or rate is
+  a field, a `PUBLIC` default, its check (`Jobs.admission`, `Jobs.use`, `web.within_rate`) and its row.
 - The tiers of the accounts: `accounts.User.limited` (not an administrator, not `users.unlimited`) decides in one
   place; `web.user_limits` (request values and the form), `jobs.unlimited` / `quick.unlimited` (the worker's search
   limits and quotas: `run_phase`, `run_quick`), `Jobs.admission(limited=)` and `web.within_rate` follow it. The

@@ -218,13 +218,16 @@ file's nodata tag nor `--nodata`. Bands of rows within `--max-memory-gb` (`rows_
 
 ## `tools/source_docs.py`
 
-Writes README's "Data sources" table and the ids of the `--source` row from `Source.listing` and the catalogue
-(`--check`); `tests/test_catalogue.py::test_docs_list_every_source`
+Writes docs/data.md's "Data sources" table and the ids of docs/command-line.md's `--source` row from `Source.listing` and the catalogue,
+and docs/data.md's credits table ("Credits and licences", `credits-table` markers): every `Credit` of the sources and their `nmt`/`nmpt` layers word
+for word once, in the catalogue's order, with the ids of the sources that carry it, then `WATER_MASK_CREDIT` (`credits()`, the about
+page's reading of web.py; not `OSM_CREDIT`), `sources.YEAR` as `YEAR_TEXT`, the cells escaped by `cell()` (`--check`);
+`tests/test_catalogue.py::test_docs_list_every_source` reads the table back against the catalogue.
 
 ## `tools/coverage_data.py`, `coverage_shapes.py`, `coverage_contrast.py`, `coverage_media.py`
 
 The coverage map (/coverage): `coverage_data.py` writes `viewer/src/coverage/coverage.json` from `Source.coverage`
-(`--check`; `tests/test_coverage.py`; no git read: `Coverage.added` holds the dates), `coverage_shapes.py` the
+(without `sources.HELD_SOURCES`, the sources held off the public site; `--check`; `tests/test_coverage.py`; no git read: `Coverage.added` holds the dates), `coverage_shapes.py` the
 outlines `viewer/src/coverage/shapes.json` from Natural Earth 5.1.1 (sha256 pinned, downloads to the temp folder; a
 country split at `Coverage.box` or its source's `bbox` into a `rest` feature at 30 m; a region without an admin-1 unit
 cut from its country by a box, `CUT`: Jan Mayen; `small` under 10 000 km²). Run by hand: `coverage_contrast.py`
@@ -235,6 +238,26 @@ and driven through `window.FAL_MEDIA` in headless Chromium, a page or console er
 imageio-ffmpeg's ffmpeg, nothing stored between: the MP4 stories (H.264 yuv420p BT.709 30 fps CRF 18), the README's
 GIFs (one palette) and images in docs/images/ (`readme`), the carousel, Stories and the A3 poster (PNG of 300 dpi, a
 PDF of img2pdf holding the PNG's IDAT data); every output read back with `ffmpeg -i`; `tests/test_coverage_media.py`)
+
+A source's coverage changed or added: run `coverage_data.py` and `coverage_shapes.py`, then `node build.mjs` in
+`viewer/`.
+
+`coverage_media.py` needs the group `ui`, Chromium for Playwright, and Node with `npm ci` in `viewer/` (to build the
+page). The stories are four (the 30 m against 1 m contrast, the map filling up, how the map grew, a mix), each 10, 18
+or 26 seconds, 4:5 or 9:16, light or dark, English or Polish, written with `+faststart`. `--music` is cut to the video's length
+and faded out over its last second (AAC), without it there is no audio. The output goes to `--out`, by default
+`<data folder>/work/coverage-media/`.
+
+```
+uv sync --group ui
+uv run playwright install chromium
+uv run tools/coverage_media.py video --story contrast|fill|timeline|mix --length short|medium|long \
+    --format 4x5|9x16 --theme light|dark --lang en|pl [--place <id>] [--music <file>] [--out <folder>]
+uv run tools/coverage_media.py gif [--theme light|dark] [--lang en|pl]
+uv run tools/coverage_media.py images [--group readme|carousel|stories|poster] [--theme ...] [--lang ...]
+uv run tools/coverage_media.py all [--music <file>] [--force]    # 96 videos, the GIFs, every image
+uv run tools/coverage_media.py readme                            # docs/images/coverage-*
+```
 
 ## `tools/sk_tiles.py`
 
@@ -268,9 +291,9 @@ A page whose feature the run lacks (`NEEDS`: `c-result-rigging` a no-fall zone o
 an uncertain shore, `c-result-why` the square rule; `run_features` reads run.json before any browser) is left out
 without a load, and a page whose step `need:<expression>` is false once the result is drawn as well. Selection:
 `--only`, `--exclude` (substrings), `--themes light|dark|both` (`--dark` = both), `--list` (the pages and which the run
-leaves out, no browser). `--readme --run <folder> [--line ...]`: the README's pictures of its Żabi Koń example
+leaves out, no browser). `--readme --run <folder> [--line ...]`: the pictures of docs/examples.md's Żabi Koń example
 (`README_SHOTS`: the result view, the line with its profile, over the orthophoto, the 3D view; desktop, light) written
-into docs/images/ under the README's names by `readme_images` (none when a page failed or timed out; the orthophoto
+into docs/images/ under the names it shows by `readme_images` (none when a page failed or timed out; the orthophoto
 and 3D pages wait longer: `SLOW_MARKS`). No fixed sleeps: after a load and after each step `settled` waits for a quiet time with no
 request in flight (Playwright's events, the event stream ignored), no tile loading (a failed one is not waited
 for), map move, CSS animation, busy spinner, animation frame or short timer (`WATCH`, an init script) and the mark of
@@ -283,7 +306,7 @@ gets a quarter of its limit for the rest of the pass, a step that raises fails o
 the first; exit code 1 after a timeout or a failed step (a page whose click finds nothing after a wait timed out is
 "timed out", not "left out"); a whole page too tall at the device's pixel ratio (WebKit's
 32767 px) is taken at one pixel per CSS pixel, a note. For a caller that measures the prepared pages: `shoot_all` (the
-passes' loop, rows kept as made, `on_row` called with each), `pass_context` (a pass's context, the caller's options passed on) and `shoot_page`'s
+passes' loop, rows kept as made, `on_row` called with each), `pass_context` (a pass's context, the caller's options passed on, the place map's first view pinned: `tools/start_view.py`) and `shoot_page`'s
 `act` (in place of the screenshot, its dict in the row). A `--data-dir` used before can be used again: its marker
 `ui-shots.json` (the clip run shown and `data_key`, a sha256 of the root `*.py`, the tool, the cubes' test module, the
 clip's files and the checkout's path, which the clip run's files name) keeps the clip run and the cubes while the key is the same (`--fresh` makes them anew and removes the
@@ -347,6 +370,50 @@ script that leaves "today" in the browser's `findaline.view`, so every load of t
 `VIEW` (the other answer, "b"), `today(url)` (`view=today` in the address's query, for a browser started on an address,
 headless Edge's `--dump-dom`, or a page whose storage is blocked) and `view_default()` (`SpotColumns.tsx`
 `VIEW_DEFAULT` as the source has it). Both answers are the page's own: no new query word or key.
+
+## `tools/start_view.py`
+
+The place map's first view pinned, for the tests and tools that open a page with it (the new search, Edit & run again,
+Search a cell, the OSM page, the highline layer, the kit's search page): `KEY` (`findaline.map.view`, startView.ts
+`VIEW_KEY`), `VIEW` (Żabi Koń at zoom 13, the map's start before the remembered view) and `SCRIPT` (an init script that
+leaves `VIEW` under `KEY`, in try/catch). Unpinned, a fresh profile opens at its time zone's city at zoom 6 (Warsaw on
+this PC) or at the whole world (CI's UTC). It stands in `tests/test_web.py`'s `CSP_STUB` (every stub page of the app
+derives from it), `tools/ui_shots.py`'s `pass_context` (so `ui_metrics.py` too), `tools/ui_walks.py`'s context and
+`tools/android_lists.py`'s `_load`; it
+runs at every load of a document, so a reload opens at Żabi Koń again while a hash change keeps a moved view.
+`tests/test_start_view.py` checks that the page reads its JSON as Żabi Koń at zoom 13; its own page tests open unpinned.
+
+## `tools/android_lists.py`
+
+Run by hand: the new search's lookup lists ("Go to a place", "Named OSM area", "Limit to") with Android's real
+on-screen keyboard. Chrome on an Android emulator is driven over adb: its DevTools through `adb forward` to
+`chrome_devtools_remote` and Playwright's `connect_over_cdp`, the local app through `adb reverse`, and real taps and
+keys through `adb shell input`.
+
+For each field it pins the start view (`_load`, `start_view.SCRIPT`) and scrolls the form so the field's row ends at
+`--at` of the page's height. A calibrating tap lands on a cover over the page, which gives the screen's pixels
+(`device_point`, `screen_size`). Then a real tap on the field, the name typed by Gboard and Enter. It reports the
+viewport's numbers and `LIST_IN_SIGHT`, takes screenshots with `--out`, and exits 1 on `failures` (the keyboard not
+up, the list out of the form's flow, `follows_rule` broken).
+
+`LIST_IN_SIGHT`, `LOOKED_UP` and `follows_rule` are the ones `tests/test_name_pickers.py` imports. The emulator's start
+(under the test lock, 4 GB) is in the docstring. Measured on 2026-11-28 (Pixel 7 AVD, Android 16, Chrome 133):
+Chrome pans the visual viewport for the keyboard as iOS does, and every row was in sight. The offline parts are
+tested by `tests/test_android_lists.py`.
+
+## `tools/zone_places.py`
+
+Run by hand after a tzdata upgrade: the place map's time-zone table, `viewer/src/app/zonePlaces.json` (`{zone: [lat,
+lon]}`, 0.01°, one zone per line in sorted order, LF by `.gitattributes`), read by startView.ts for a first visit (the
+browser's zone at zoom 6). From the installed tzdata package: `zone.tab`'s coordinates (ISO 6709, `±DDMM±DDDMM` or
+`±DDMMSS±DDDMMSS`) and the links of `tzdata.zi` to those zones (tzdata 2026.5: 418 zones and 131 of its 253 links,
+549 names; UTC and the Etc zones have no place), but `OWN_ZONE`'s names at their own zone: CLDR's spellings a browser
+reports (Africa/Asmera, America/Coral_Harbour, Pacific/Truk, Pacific/Ponape; Pacific/Yap) whose tzdata link leads to
+the zone they were merged into, in another country (`accounts._zones` still takes those links). `sources()` names
+each entry's zone.tab zone. Standard library and tzdata only. `tests/test_zone_places.py` compares the committed file
+with a fresh table byte for byte and checks every name Edge reports (`Intl.supportedValuesOf`) against ICU's country
+of it (`Intl.Locale` `getTimeZones`); rebuild `viewer/dist` after it (the table is bundled into
+`app.js`: 17.6 KB raw and 6.7 KB gzipped on its own; with startView.ts app.js grew by 18.7 and 7.4 KB).
 
 ## `tools/view_numbers.py`
 
@@ -443,7 +510,8 @@ favourite is refused (R4 saves a favourite, and Home then counts differently) (`
 `page` names the result page it opens ("today", the default: today's page pinned through `tools/today_page.py`, or
 "view"); `VIEW_WALKS` (`--view`: VR2, VF2, VR3, VR4, VR4 last as R4 is among today's) are today's result walks done in
 the view, each with `mirrors` naming today's walk it counts against; today's and the view's walks never run together,
-each needs a fresh data folder (`tests/test_ui_walks_view.py`)
+each needs a fresh data folder (`tests/test_ui_walks_view.py`). Every context has the place map's first view pinned
+(Żabi Koń, zoom 13: `tools/start_view.py`) whatever the walk's memory: the walks press the clip's place.
 
 ## `tools/perf_*.py`
 
@@ -799,7 +867,7 @@ and counts it apart ("1 downloading, 49 queued").
 
 The window of the area download (`area_download.py tui --settings <file>`, Textual, the group `tui`: not in a plain
 `uv sync` nor in the image; `area_download.py` imports it only for that command): the coverage map's areas
-(`area_rows.catalogue`: `coverage.json`, continents and km² from `shapes.json`, a region takes its country's
+(`area_rows.catalogue`: `coverage.json` and the areas of `sources.HELD_SOURCES`, continents and km² from `shapes.json`, a region takes its country's
 continent; `COUNTRIES` the titles, `sources.AREA_NAMES` each area's Nominatim name (also the country layer's
 territories), each checked once against the outlines: an administrative boundary of the area, larger on a coast by the
 territorial waters), the parts of the country-wide sources (`area_rows.parts`, `PARTS`: the 50 states of `usa`,
@@ -938,7 +1006,8 @@ test lock page" at logon, the main checkout's `.venv` pythonw and its copy of th
 failure, started at once, by PowerShell's `Register-ScheduledTask`; the desktop shortcut `Test lock.lnk` running
 `msedge --app=http://127.0.0.1:8771/`, Edge from the registry's App Paths), `uninstall`, both with `--dry-run` (an
 agent runs neither for real: the user installs it); a full pytest in parallel processes (pytest-xdist): a command
-of kind `pytest-all` gets `-n MODE_WORKERS[mode] --dist loadfile` after the word pytest when it is queued
+of kind `pytest-all` (no test chosen: `_selects`; the tests folder itself named counts as none, `_whole_suite`)
+gets `-n MODE_WORKERS[mode] --dist loadfile` after the word pytest when it is queued
 (`parallel_command`; 6 workers shared, 8 heavy and exclusive), unless it names its own `-n`/`--numprocesses`/
 `--dist`/`--tx`/`--maxprocesses` or `-p no:xdist` (`-n 0`: a serial full run), gives one of `SERIAL_ONLY` (--pdb,
 --trace, -s, --collect-only, --looponfail, --stepwise) or its Python has no xdist (`xdist_available`: a probe import;

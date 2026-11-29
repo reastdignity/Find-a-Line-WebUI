@@ -3,8 +3,9 @@ What the window of the area download shows and does (tools/area_download_tui.py)
 catalogue with their continents and sizes, the settings, where each area's tiles go, the links to a share, starting and
 stopping a download. No textual here: only the window needs the group `tui`.
 
-The rows are the areas of the coverage map (viewer/src/coverage/coverage.json), their continents and sizes from its
-outlines (shapes.json; a region takes its country's continent unless `REGION_CONTINENTS` says where it lies: Guadeloupe
+The rows are the areas of the coverage map (viewer/src/coverage/coverage.json) and those of the sources held off
+the public site, which the map leaves out (sources.HELD_SOURCES: they stay usable here), their continents and sizes
+from its outlines (shapes.json; a region takes its country's continent unless `REGION_CONTINENTS` says where it lies: Guadeloupe
 in North America), plus the settings' `extra`. A row's name is its name in the state folder, so a download started by
 hand with that name is the same row. The window groups the rows by continent and country (`Row.country`, so a country
 may be under two continents): a region and a territory of `PARENTS` (Åland, Puerto Rico, ...) sit under their country,
@@ -229,10 +230,12 @@ def _shapes() -> Tuple[Dict[str, str], Dict[str, float]]:
 
 
 def catalogue() -> List[Row]:
-    """A row for every area of the coverage map, each with its source's default resolution and its name for
-    Nominatim (sources.AREA_NAMES, which the country layer reads too)."""
+    """A row for every area of the coverage map and of the sources held off the public site, each with its source's
+    default resolution and its name for Nominatim (sources.AREA_NAMES, which the country layer reads too)."""
     import sources as src
     areas = _read_json(os.path.join(COVERAGE, "coverage.json"))["areas"]
+    areas.update({area: {"source": source.id} for source in src.SOURCES.values()
+                  if source.id in src.HELD_SOURCES and source.coverage is not None for area in source.map_areas()})
     regions = _read_json(os.path.join(REPO, "locales", "coverage", "en.json"))
     continents, sizes = _shapes()
     rows = []
