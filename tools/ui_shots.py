@@ -382,6 +382,8 @@ PAGES = {
     "c-card-rename-refused": ("c", "", CARD_MENU + CARD_RENAME + CARD_RENAME_REFUSED),
     "c-menu": ("c", "", ".c-account-btn"),        # the account menu (desktop: a popover)
     "c-account": ("c", "#account", None),         # the account page (phones)
+    "c-menu-limited": ("c", "", ".c-account-btn", "walker"),  # a user's menu: the highline layer, no Admin or OSM
+    "c-account-limited": ("c", "#account", None, "walker"),  # the same on a phone's account page
     "c-account-end": ("c", "#account", "scroll:.c-main"),
     "c-new": ("c", "#new", None),
     "c-new-hint": ("c", "#new", ".u-hint"),       # the first "?" of the search panel, its bubble open
@@ -462,6 +464,7 @@ PAGES = {
     "c-result-shore-help": ("c", "#run={run}", SHORE_SHOWN + ["js:" + SHORE_UNFOLD,
                                                  "js:document.querySelector('.u-shore-ctl .u-shore-help').click()"]),
     "c-layer": ("c", "#layer", None),             # the highline layer of the sample cube (tests/test_country_web.py)
+    "c-layer-limited": ("c", "#layer", None, "walker"),  # the same for a user with the site's limits
     "c-layer-world": ("c", "#layer&view=49.42,19.66,8", None),  # both sample cubes in view (Slovakia, Testland)
     "c-layer-study": ("c", "#layer&country=sk-part", None),  # the study area, alone
     "c-layer-end": ("c", "#layer", "scroll:.c-mappage-3"),  # phones: the histograms at the end of the column

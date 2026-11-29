@@ -773,38 +773,90 @@ def test_a_request_in_flight_when_the_cube_is_built_again(tmp_path, monkeypatch)
         assert len(cubes) == 3 and cubes[2] is cubes[1]  # asked once: the same cube after it, no newer one
 
 
-def test_administrators_only(tmp_path, monkeypatch):
-    """On the public site the layer is for administrators: anonymous 401, an approved user 403, an
-    administrator gets the answers; every route keeps its access rule."""
-    from settings import AccountSettings, PublicSettings
-    from test_public import ACCOUNTS, SETTINGS, URL, FakeProviders, _public_app, session_of
-    import accounts as ac
-    for key, value in {**SETTINGS, **ACCOUNTS}.items():
+LAYER_PATHS = ["/api/countries", f"/api/countries/slovakia/cells?bbox={VIEW}&level=2",
+               f"/api/countries/slovakia/histogram?bbox={VIEW}&level=2", "/api/countries/slovakia/outline",
+               "/api/countries/slovakia/request?band=S&level=8&i=0&j=0"]
+
+
+def _layer_site(tmp_path, monkeypatch, **env):
+    """The public site's app with the sample cube, FINDALINE_* of test_public and `env`; (app, accounts settings)."""
+    from settings import AccountSettings, Limits, PublicSettings
+    from test_public import ACCOUNTS, SETTINGS, FakeProviders, _public_app
+    for key, value in {**SETTINGS, **ACCOUNTS, **env}.items():
         monkeypatch.setenv(key, value)
     settings, accounts = PublicSettings.load(), AccountSettings.load()
     sample_cube(tmp_path)
-    paths = ["/api/countries", f"/api/countries/slovakia/cells?bbox={VIEW}&level=2",
-             f"/api/countries/slovakia/histogram?bbox={VIEW}&level=2", "/api/countries/slovakia/outline",
-             "/api/countries/slovakia/request?band=S&level=8&i=0&j=0"]
-    with TestClient(_public_app(tmp_path, settings, accounts, FakeProviders()), base_url=URL) as public:
-        for path in paths:
+    return _public_app(tmp_path, settings, accounts, FakeProviders(), limits=Limits.load(public=True)), accounts
+
+
+def _signed(app, tmp_path, accounts, who):
+    """A TestClient of the app signed in as one of test_public's PEOPLE."""
+    from test_public import URL, session_of
+    import accounts as ac
+    client = TestClient(app, base_url=URL)
+    _, cookie, csrf = session_of(tmp_path, accounts, who)
+    client.cookies.set(ac.SESSION_COOKIE, cookie, domain="lines.example.org")
+    client.headers["x-findaline-token"] = csrf
+    return client
+
+
+def _page_user(client) -> dict:
+    """The page's user (the meta findaline-user of the app's page)."""
+    import html
+    found = re.search(r'<meta name="findaline-user" content="([^"]*)"', client.get("/").text)
+    return json.loads(html.unescape(found.group(1)))
+
+
+@pytest.mark.parametrize("layer", ["users", "admins", None])
+def test_who_may_open_the_layer(tmp_path, monkeypatch, layer):
+    """On the public site the layer is for every approved user (FINDALINE_LAYER=users, the default), or for the
+    administrators only (admins): anonymous 401, a pending or blocked account 403, an approved user 200 (403 under
+    admins), an
+    administrator 200; the page's user says whether the menu offers it (`layer`); every route keeps its access rule."""
+    from test_public import URL
+    app, accounts = _layer_site(tmp_path, monkeypatch, **({"FINDALINE_LAYER": layer} if layer else {}))
+    open_to_users = layer != "admins"
+    with TestClient(app, base_url=URL) as public:
+        for path in LAYER_PATHS:
             assert public.get(path).status_code == 401, path
-        for who, status in (("a", 403), ("pending", 403), ("admin", 200)):
-            client = TestClient(public.app, base_url=URL)
-            _, cookie, csrf = session_of(tmp_path, accounts, who)
-            client.cookies.set(ac.SESSION_COOKIE, cookie, domain="lines.example.org")
-            client.headers["x-findaline-token"] = csrf
-            for path in paths[:4]:
+        for who, status in (("a", 200 if open_to_users else 403), ("pending", 403), ("blocked", 403), ("admin", 200)):
+            client = _signed(public.app, tmp_path, accounts, who)
+            for path in LAYER_PATHS[:4]:
                 assert client.get(path).status_code == status, (who, path)
-            if who == "admin":
-                assert client.get(paths[4]).status_code in (200, 400)  # cell (0, 0): may lie outside
-                assert [c["id"] for c in client.get(paths[0]).json()["countries"]] == ["slovakia"]
+            if status == 200:
+                assert client.get(LAYER_PATHS[4]).status_code in (200, 400)  # cell (0, 0): may lie outside
+                assert [c["id"] for c in client.get(LAYER_PATHS[0]).json()["countries"]] == ["slovakia"]
+            if who not in ("pending", "blocked"):
+                assert _page_user(client)["layer"] is (status == 200), who
             client.close()
         from fastapi.routing import APIRoute
         routes = {r.path: r for r in public.app.routes if isinstance(r, APIRoute)}
         for path in ("/api/countries", "/api/countries/{country}/cells", "/api/countries/{country}/histogram",
                      "/api/countries/{country}/outline", "/api/countries/{country}/request"):
-            assert "require_admin" in {getattr(d.call, "__name__", "") for d in routes[path].dependant.dependencies}
+            assert "layer_user" in {getattr(d.call, "__name__", "") for d in routes[path].dependant.dependencies}
+
+
+def test_layer_rate(tmp_path, monkeypatch):
+    """A user with limits asks the layer within Limits.layer_rate (every route of the layer counts, a refusal is a
+    coded 429 with Retry-After); users without limits and administrators are not counted; the public default is the
+    user's choice of 2026-11-29."""
+    from settings import PUBLIC
+    from test_public import URL, _hold_rate_clock
+    assert PUBLIC["layer_rate"] == "240/minute;3000/hour"
+    _hold_rate_clock(monkeypatch)  # no minute begins between the requests (the counter's previous window)
+    app, accounts = _layer_site(tmp_path, monkeypatch, FINDALINE_LIMIT_LAYER_RATE="4/minute")
+    with TestClient(app, base_url=URL):
+        limited = _signed(app, tmp_path, accounts, "a")
+        assert [limited.get(path).status_code for path in LAYER_PATHS[:4]] == [200] * 4
+        refused = limited.get(LAYER_PATHS[2])
+        assert refused.status_code == 429
+        assert refused.json()["detail"]["code"] == "rate_layer"
+        assert int(refused.headers["retry-after"]) >= 1
+        limited.close()
+        for who in ("unlimited", "admin"):
+            client = _signed(app, tmp_path, accounts, who)
+            assert {client.get(LAYER_PATHS[k % 4]).status_code for k in range(8)} == {200}, who
+            client.close()
 
 
 def test_no_numba_in_the_web_process(sample):

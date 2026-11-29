@@ -1,5 +1,6 @@
 // C's account: the user (the public site: name, privacy and about, sign out; Admin for administrators),
-// the OSM extracts and the highline layer (LayerPage) locally and for administrators, the area searched
+// the OSM extracts locally and for administrators, the highline layer (LayerPage) where the server offers it
+// (locally, and on the public site to every user unless FINDALINE_LAYER=admins: `user.layer`), the area searched
 // (Searched.tsx) and the theme. A menu under the header's account button on desktops, a page (#account) on
 // phones. The Admin page (AdminC) is a
 // page of panels; the OSM page (OsmC) a panel next to the map it needs (the regions around its centre).
@@ -40,7 +41,7 @@ export function AccountBody({theme, setTheme, onPick, usage}:
     <nav class="c-account-links">
       {!user.local && user.admin && <a class="u-item c-menu-item" href="#admin" onClick={pick}><Icon name="user" />{t("ui.app.admin")}</a>}
       {(user.local || user.admin) && <a class="u-item c-menu-item" href="#osm" onClick={pick}><Icon name="layers" />{t("ui.app.osm")}</a>}
-      {(user.local || user.admin) && <a class="u-item c-menu-item" href="#layer" onClick={pick}><Icon name="poly" />{t("ui.layer.title")}</a>}
+      {(user.local || user.layer) && <a class="u-item c-menu-item" href="#layer" onClick={pick}><Icon name="poly" />{t("ui.layer.title")}</a>}
       {canReport() && <button type="button" class="u-item c-menu-item" onClick={() => { pick(); openReport(); }}>
         <Icon name="warn" />{t("ui.account.report")}</button>}
       {!user.local && <a class="u-item c-menu-item" href="/privacy" target="_blank"><Icon name="info" />{t("ui.app.privacy")}</a>}

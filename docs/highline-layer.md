@@ -4,7 +4,7 @@ For whoever counts a whole country for the app's *Highline layer*: the bands, th
 
 ## What the layer shows
 
-A whole country is searched offline, keeping only how many lines and spots each cell of the map holds, for every combination of the filters' values. The app shows the counts as the *Highline layer*, in the account menu of the local app; on the public site it is for administrators only.
+A whole country is searched offline, keeping only how many lines and spots each cell of the map holds, for every combination of the filters' values. The app shows the counts as the *Highline layer*, in the account menu: in the local app, and on the public site for every signed-in user (unless the site keeps it for its administrators: `FINDALINE_LAYER=admins`).
 
 | Part | Good to know |
 | --- | --- |
