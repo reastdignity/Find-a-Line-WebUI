@@ -810,7 +810,8 @@ def _page_user(client) -> dict:
 @pytest.mark.parametrize("layer", ["users", "admins", None])
 def test_who_may_open_the_layer(tmp_path, monkeypatch, layer):
     """On the public site the layer is for every approved user (FINDALINE_LAYER=users, the default), or for the
-    administrators only (admins): anonymous 401, a pending account 403, an approved user 200 (403 under admins), an
+    administrators only (admins): anonymous 401, a pending or blocked account 403, an approved user 200 (403 under
+    admins), an
     administrator 200; the page's user says whether the menu offers it (`layer`); every route keeps its access rule."""
     from test_public import URL
     app, accounts = _layer_site(tmp_path, monkeypatch, **({"FINDALINE_LAYER": layer} if layer else {}))
@@ -818,14 +819,14 @@ def test_who_may_open_the_layer(tmp_path, monkeypatch, layer):
     with TestClient(app, base_url=URL) as public:
         for path in LAYER_PATHS:
             assert public.get(path).status_code == 401, path
-        for who, status in (("a", 200 if open_to_users else 403), ("pending", 403), ("admin", 200)):
+        for who, status in (("a", 200 if open_to_users else 403), ("pending", 403), ("blocked", 403), ("admin", 200)):
             client = _signed(public.app, tmp_path, accounts, who)
             for path in LAYER_PATHS[:4]:
                 assert client.get(path).status_code == status, (who, path)
             if status == 200:
                 assert client.get(LAYER_PATHS[4]).status_code in (200, 400)  # cell (0, 0): may lie outside
                 assert [c["id"] for c in client.get(LAYER_PATHS[0]).json()["countries"]] == ["slovakia"]
-            if who != "pending":
+            if who not in ("pending", "blocked"):
                 assert _page_user(client)["layer"] is (status == 200), who
             client.close()
         from fastapi.routing import APIRoute
@@ -840,8 +841,9 @@ def test_layer_rate(tmp_path, monkeypatch):
     coded 429 with Retry-After); users without limits and administrators are not counted; the public default is the
     user's choice of 2026-11-29."""
     from settings import PUBLIC
-    from test_public import URL
+    from test_public import URL, _hold_rate_clock
     assert PUBLIC["layer_rate"] == "240/minute;3000/hour"
+    _hold_rate_clock(monkeypatch)  # no minute begins between the requests (the counter's previous window)
     app, accounts = _layer_site(tmp_path, monkeypatch, FINDALINE_LIMIT_LAYER_RATE="4/minute")
     with TestClient(app, base_url=URL):
         limited = _signed(app, tmp_path, accounts, "a")

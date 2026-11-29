@@ -86,7 +86,7 @@ tests that start Edge).
 ## Pitfalls
 
 - **Every endpoint checks who asks, through its dependencies**: `current_user` (signed in and approved; locally
-  `accounts.LOCAL`, an administrator), `require_admin`, `run_access`, and those built on them (`layer_user`; `visible_job`: own
+  `accounts.LOCAL`, an administrator), `require_admin`, `run_access`, and those built on them (`visible_job`: own
   jobs, an administrator's all; `own_job`: edit and run again, own only). Never an ad-hoc check inside the endpoint:
   `tests/test_public.py::test_every_route_has_its_access_rule` fails for a route outside `web.PUBLIC_ROUTES` without
   one. Another user's job or run answers 404, not 403. Jobs carry `user_id` (NULL: the local app's or from before the
@@ -164,7 +164,7 @@ tests that start Edge).
   refuses to start without them; `web --public` also needs `settings.AccountSettings` (`FINDALINE_SESSION_SECRET`, at
   least 32 characters; `FINDALINE_<GITHUB|GOOGLE|MICROSOFT>_CLIENT_ID`/`_SECRET`, a provider without both is not
   offered (the providers: `accounts.CLIENTS`, their names `settings.PROVIDERS`); `FINDALINE_ADMINS` as
-  `github:<numeric id>,google:<sub>,microsoft:<sub>`; `FINDALINE_SIGNUP=approval|open|closed`; `FINDALINE_LAYER=users|admins`); `web --public` never
+  `github:<numeric id>,google:<sub>,microsoft:<sub>`; `FINDALINE_SIGNUP=approval|open|closed`); `web --public` never
   runs the worker, and `--host` other than loopback needs `--public`. Tests:
   `PublicSettings(public_url="http://localhost:<port>", ...)` and a `TestClient` with that `base_url`
   (`tests/test_public.py`); sign-in against fake providers: `FakeProviders` there (an `httpx2.MockTransport` passed as

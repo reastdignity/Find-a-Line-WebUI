@@ -94,6 +94,8 @@ Each user sees only their own searches and runs; an administrator sees every sea
 | *Without limits* | An administrator makes a user so. The limits on options, the search limits, the quotas and the rates do not apply to them, and they may set the options of `NOT_ALLOWED`. They still see only their own searches and runs, and have no administrator's rights. |
 | Administrator | Named in `FINDALINE_ADMINS`; without limits too |
 
+Every user opens the [*Highline layer*](highline-layer.md) from the account menu (within `LAYER_RATE`), unless `FINDALINE_LAYER=admins` keeps it for the administrators.
+
 The time limits, `QUEUE_MAX` and `FREE_DISK_GB_MIN` apply to everyone. The source `nasadem` (it uses the server's OpenTopography key) is offered to administrators only.
 
 Japan's sources (every source of Japan in [*Data sources*](data.md#data-sources)) are held off the public site for now: there `--source auto` takes the global 30 m data in Japan, the form offers them to administrators only, only administrators compute profiles and 3D views of their runs, and the coverage map leaves Japan out; the local app and the command line use them as before.
