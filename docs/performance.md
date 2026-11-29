@@ -2975,7 +2975,7 @@ every one of the page's 17 requests answered 200 twice, the 21 one-degree boxes 
 level 1 29-33 s), and the cgroup's own figures were not read (Docker Desktop's VM is cgroup v1 here; two attempts, the
 brief's bound). The runs, scripts and data: `local/explorer-mmap-2026-11-13/`.
 
-### The layer's requests per user (2026-11-29, branch `layer-public`)
+### The layer's requests per user (2026-11-29, tag `history/layer-public`)
 
 Before the layer was opened to every user of the public site, the requests one person's page sends were counted
 for its rate (`LAYER_RATE`): the page `#layer` on the sample cube of `tests/test_country_web.py`, driven in
