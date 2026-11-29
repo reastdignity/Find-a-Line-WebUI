@@ -186,6 +186,31 @@ def test_the_guard_stops_outside_hosts():
     assert asked == ["tnmaccess.nationalmap.gov", "prd-tnm.s3.amazonaws.com"]
 
 
+def test_the_guard_lists_its_own_threads_only():
+    """A thread running before the guard (another test's daemon left behind in the worker) is refused but not
+    listed; a thread begun inside the guard (a download's pool) is refused and listed."""
+    import socket
+    import threading
+    go, refused = threading.Event(), []
+
+    def ask(host):
+        go.wait(10)
+        try:
+            socket.getaddrinfo(host, 443)
+        except OSError as e:
+            refused.append(str(e))
+    earlier = threading.Thread(target=ask, args=("nominatim.openstreetmap.org",), daemon=True)
+    earlier.start()
+    with only_local_hosts() as asked:
+        inside = threading.Thread(target=ask, args=("tnmaccess.nationalmap.gov",), daemon=True)
+        inside.start()
+        go.set()
+        earlier.join(10)
+        inside.join(10)
+    assert len(refused) == 2 and all("the tests' guard" in r for r in refused)
+    assert asked == ["tnmaccess.nationalmap.gov"]
+
+
 @pytest.fixture
 def place(http_server, tmp_path, monkeypatch):
     monkeypatch.setattr(src.net, "_sleep", lambda attempt: None)

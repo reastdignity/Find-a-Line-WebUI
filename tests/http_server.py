@@ -35,24 +35,32 @@ def only_local_hosts():
     through the app's path (sources.net.open_gdal of a /vsicurl/ URL) to another host raises at once, before anything
     leaves the machine, and the host is added to the list yielded, which a fixture asserts empty. Not seen: GDAL
     opened directly (rasterio.open of a /vsicurl/ URL without net.open_gdal; libcurl resolves names itself), and
-    other processes."""
+    other processes. A thread that was running before the guard (another test's daemon left behind in this worker:
+    search.download_data's lookup of a run's name asked Nominatim during a test of tests/test_stack.py in a full
+    pytest of 2026-11-29) is refused the same way but not counted: the list holds the asks of this thread and of the
+    threads begun inside the guard (a download's pools)."""
     import socket
 
     from sources import net
     asked: List[str] = []
     real_getaddrinfo, real_open = socket.getaddrinfo, net.open_gdal
+    earlier = set(threading.enumerate()) - {threading.current_thread()}
+
+    def refused(name: str):
+        if threading.current_thread() not in earlier:
+            asked.append(name)
 
     def getaddrinfo(host, *args, **kwargs):
         name = host.decode() if isinstance(host, bytes) else host
         if name is not None and name not in LOCAL_HOSTS:
-            asked.append(name)
+            refused(name)
             raise OSError(f"the tests' guard: {name} is an outside host; only the test server may be asked")
         return real_getaddrinfo(host, *args, **kwargs)
 
     def open_gdal(path, *args, **kwargs):
         found = re.match(r"/vsi\w+/(?:vsi\w+/)?https?://([^/:\[\]]+)", str(path))
         if found and found.group(1) not in LOCAL_HOSTS:
-            asked.append(found.group(1))
+            refused(found.group(1))
             raise OSError(f"the tests' guard: GDAL asked to read {found.group(1)}, an outside host")
         return real_open(path, *args, **kwargs)
     socket.getaddrinfo, net.open_gdal = getaddrinfo, open_gdal
