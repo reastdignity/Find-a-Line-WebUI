@@ -75,15 +75,18 @@ def flush_grid(grid: np.memmap):
 def prepare_layer(layer: Layer, grid: Grid, cache_dir: str, out_path: str, label: str,
                   update: Optional[str] = None, download: bool = True, quiet: bool = False,
                   rows: Optional[int] = None, resampling: Optional[str] = None,
-                  same_resolution: Optional[str] = None, masks: bool = False) -> str:
+                  same_resolution: Optional[str] = None, masks: bool = False,
+                  on_lower: Optional[Callable] = None) -> str:
     """Download what is missing (unless done already: download False) and bring the layer
     onto the working grid (.npy). quiet: no line about its tiles without data (a neighbour
     filling the gaps at a border has none beyond it). rows: the mosaic in strips (build_mosaic).
     resampling, same_resolution: build_mosaic's. masks: a stack's member masks (member_masks) are written,
-    for a run's terrain sources (search.prepare_data, where it can count them); no effect on any other layer."""
+    for a run's terrain sources (search.prepare_data, where it can count them); no effect on any other layer.
+    on_lower: download_layers' for a stack's download (a neighbour's fill in a country tile: lower_not_read); no
+    effect on any other layer."""
     if isinstance(layer, Stack):
         return _prepare_stack(layer, grid, cache_dir, out_path, label, update, download, quiet, rows, resampling,
-                              same_resolution, masks)
+                              same_resolution, masks, on_lower)
     if download:
         layer.download(grid, cache_dir, update, label)
     tiles = (layer.tiles(grid) or []) if layer.folder and not quiet else []  # local files are not in the cache
@@ -120,13 +123,17 @@ def member_masks(out_path: str, layer: Layer) -> List[Tuple[int, str]]:
 
 def _prepare_stack(layer: "Stack", grid: Grid, cache_dir: str, out_path: str, label: str, update: Optional[str],
                    download: bool, quiet: bool, rows: Optional[int], resampling: Optional[str],
-                   same_resolution: Optional[str], masks: bool = False) -> str:
+                   same_resolution: Optional[str], masks: bool = False, on_lower: Optional[Callable] = None) -> str:
     """prepare_layer of a stack (sources/layers/stack.py): its download in two phases, the first member's files as
     they are today, then each lower member's cached files of the wanted squares only; which files wrote a pixel only
     when a lower member gave files (the run records a lower member by those, the first as today); and with masks, for
     each lower member the pixels it wrote, a mask beside the mosaic (member_mask_path, removed when it wrote none),
-    from which a run's terrain sources count its land (a country tile, a profile, a neighbour's fill write none)."""
-    if download:
+    from which a run's terrain sources count its land (a country tile, a profile, a neighbour's fill write none).
+    on_lower: download_layers' (else its default: one printed line)."""
+    if download and on_lower is not None:
+        from . import layer as layers  # through its module: a test patches download_layers there
+        layers.download_layers([(layer, label)], grid, cache_dir, update, on_lower=on_lower)
+    elif download:
         layer.download(grid, cache_dir, update, label)
     for k in range(1, len(layer.members)):  # a mask of an earlier step 1 in this work folder (a resumed search)
         if os.path.exists(member_mask_path(out_path, k)):

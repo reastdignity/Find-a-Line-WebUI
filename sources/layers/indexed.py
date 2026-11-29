@@ -5,8 +5,33 @@ from typing import Dict, List, Optional, Tuple
 
 from grid import Grid
 
+import requests
+
 from ..composed import ComposedLayer
-from ..indexes.cached import CachedIndex
+from ..indexes.cached import CachedIndex, merge_items
+
+
+class _CachedAnswers:
+    """An index read from its cached answers only (IndexedTiles.listed_cached): answers() as the index's own (its
+    extra versions merged, its items read), an answer that is not cached or cannot be read giving none, its tile
+    noted in `unread`; every other attribute the index's."""
+
+    def __init__(self, index: CachedIndex, unread: List[Tuple[float, float]]):
+        self._index, self._unread = index, unread
+
+    def __getattr__(self, name):
+        return getattr(self._index, name)
+
+    def answers(self, cache_dir: str, lat: float, lon: float, update: Optional[str] = None) -> List[Dict]:
+        index = self._index
+        sheets = index._cached_sheets(index.index_path(cache_dir, lat, lon))
+        if sheets is not None:
+            try:
+                return index.read_items(cache_dir, merge_items(sheets, index.extra(cache_dir, lat, lon)))
+            except requests.RequestException:
+                pass
+        self._unread.append((lat, lon))
+        return []
 
 
 class IndexedTiles(ComposedLayer):
@@ -97,6 +122,14 @@ class IndexedTiles(ComposedLayer):
     def cached_tiles(self, grid: Grid, cache_dir: str) -> list:
         """The cached tiles over a grid, as files() takes them when the index cannot be reached."""
         return self.index.cached(grid, cache_dir)
+
+    def listed_cached(self, grid: Grid, cache_dir: str) -> Tuple[list, List[Tuple[float, float]]]:
+        """The tiles over a grid as the index's cached answers list them, asking nothing (tiles() as a search's
+        listing has them, from the answers there are, whatever their age): (tiles, the index tiles, south-west
+        corners, whose answer is not cached or cannot be read now, taken as listing nothing). A stack's delete
+        (stack.cover(cached_only=True), the code review's C1) and tools/stack_seams.py."""
+        unread: List[Tuple[float, float]] = []
+        return self.index.versions.query(_CachedAnswers(self.index, unread), grid, cache_dir, None), unread
 
     def missing_tiles(self, grid: Grid, cache_dir: str) -> list:
         """The tiles over a grid the cache's index records "missing" (ComposedBlocks.missing_where), [] for a layer

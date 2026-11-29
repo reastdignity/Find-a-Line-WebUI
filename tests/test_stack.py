@@ -724,6 +724,11 @@ def test_the_delete_and_a_usa_opr_search_after_it(place, tmp_path, monkeypatch):
     _mosaic(stack, grid, cache_dir, str(tmp_path / "m.npy"))  # a search: it deletes nothing
     assert len(lower.cached_where(grid, None, cache_dir)) == 4
     monkeypatch.setitem(src.SOURCES, "zz_stack", types_source(stack))
+    update._delete_covered(cache_dir, "usa", None)  # the first member's answers of the folder's grid not all cached
+    assert len(lower.cached_where(grid, None, cache_dir)) == 4  # (the code review's C1): nothing deleted
+    from sources.indexes.cached import index_tiles
+    for lat, lon in index_tiles(make_grid((X0, Y0, X0 + 10000, Y0 + 10000), 1000.0, ZONE)):
+        upper.index.answers(cache_dir, lat, lon)  # every answer of the folder's grid cached (a renewal's)
     update._delete_covered(cache_dir, "usa", None)
     left = sorted((b.i, b.j) for b in lower.cached_where(grid, None, cache_dir))
     assert left == [(500, 4401), (501, 4400), (501, 4401)]  # (500, 4400) under the full block: gone
@@ -1124,3 +1129,148 @@ def test_f5_bites_without_the_rule(place, tmp_path, monkeypatch):
         self.members[k].tile_path(c, b) for b in self.members[k].cached_where(g, None, c)])
     again = _mosaic(stack, grid, warm, str(tmp_path / "warm.npy"))
     assert not np.array_equal(cold, again, equal_nan=True)
+
+
+# Fix round 1 (the code review's C1, C2, C3; 2026-11-29)
+
+def _opr_files(server):
+    return [r.path for r in server.log if "/OPR/" in r.path]
+
+
+def _withdrawn(cache_dir, name):
+    """The first member's block (501, 4401) cached full, then withdrawn by its index (the answer renewed without it:
+    prune never deletes it, its block not being listed): a LocalBlocks of _holes() over that folder."""
+    grid = make_grid(GRID, 1.0, ZONE)
+    LocalBlocks(_holes() + [_item(501, 4401, "full")], name=name).download(grid, cache_dir, None, "terrain")
+    answers = os.path.join(cache_dir, "usa", "sheet-index", name)
+    for entry in os.listdir(answers):
+        os.remove(os.path.join(answers, entry))
+    return LocalBlocks(_holes(), name=name)
+
+
+def test_c1_the_delete_takes_the_first_members_listing(place, tmp_path):
+    """C1: a cached full block of the first member its index no longer lists covers nothing for the delete (the
+    mosaic's cover takes the listing): the OPR block a search placed there stays, and the next search reads no
+    file."""
+    grid = make_grid(GRID, 1.0, ZONE)
+    cache_dir = str(tmp_path / "cache")
+    upper, lower = _withdrawn(cache_dir, "pp"), place.layer()
+    stack = st.Stack(upper, lower)
+    first = _mosaic(stack, grid, cache_dir, str(tmp_path / "a.npy"))
+    assert any("_501_4401_" in os.path.basename(p) for p in stack.lower_files(1, grid, cache_dir))
+    assert st.delete_covered(stack, grid, cache_dir) == 0
+    reads = len(_opr_files(place.server))
+    second = _mosaic(stack, grid, cache_dir, str(tmp_path / "b.npy"))
+    assert len(_opr_files(place.server)) == reads and np.array_equal(first, second, equal_nan=True)
+
+
+def test_c1_a_rows_second_pass_fetches_nothing(place, tmp_path, monkeypatch):
+    """C1 in a download row: the pass's delete keeps the OPR block under the withdrawn first-member block, so the
+    second pass reads no OPR file."""
+    import types
+    grid = make_grid(GRID, 1.0, ZONE)
+    ad, area, cache_dir = _row(tmp_path, monkeypatch, None, grid)
+    stack = st.Stack(_withdrawn(cache_dir, "pr"), place.layer())
+    monkeypatch.setattr(ad, "plan_of", lambda _: types.SimpleNamespace(
+        layers=[stack], grid=grid, paths=types.SimpleNamespace(cache=cache_dir)))
+    assert ad.run_pass(area, 1) == ad.EXIT_DONE
+    reads = len(_opr_files(place.server))
+    assert reads > 0
+    assert ad.run_pass(area, 2) == ad.EXIT_DONE
+    assert len(_opr_files(place.server)) == reads
+
+
+def test_c2_a_rows_lower_blocks_failing_never_stop_the_pass(place, tmp_path, monkeypatch, capsys):
+    """C2: OPR's answers read but every block fails, more than FAILURES_IN_A_ROW of them (2 here, 3 blocks): the pass
+    tries them all, prints its NOT READ line, runs the delete and ends EXIT_FAILED
+    with the blocks in .failed.json; the first member's failures still stop it (test_a_row_stops_when...)."""
+    import types
+    grid = make_grid(GRID, 1.0, ZONE)
+    ad, area, cache_dir = _row(tmp_path, monkeypatch, None, grid)
+    upper, lower = LocalBlocks(_holes(), name="inrow"), place.layer()
+    stack = st.Stack(upper, lower)
+    monkeypatch.setattr(ad, "plan_of", lambda _: types.SimpleNamespace(
+        layers=[stack], grid=grid, paths=types.SimpleNamespace(cache=cache_dir)))
+    monkeypatch.setattr(ad, "FAILURES_IN_A_ROW", 2)
+    place.layer().download(grid, cache_dir, None, "usa_opr")  # (500, 4400) too: deleted at the pass's end
+    for block in lower.cached_where(grid, None, cache_dir):
+        if (block.i, block.j) != (500, 4400):
+            cache.forget(cache_dir, [lower.tile_path(cache_dir, block)])
+    tried = []
+
+    def unreadable(tile, *args, **kwargs):
+        tried.append(tile)
+        raise RuntimeError("Could not read OPR file u0 completely: a read cut short (simulated)")
+    monkeypatch.setattr(lower, "_download_and_record", unreadable)
+    assert ad.run_pass(area, 1) == ad.EXIT_FAILED
+    out = capsys.readouterr().out
+    state = ad.read_state(area.state_dir, area.name)
+    assert len(tried) == 3 and "NOT READ Test OPR" in out and state["message"].startswith("Test OPR: not read here")
+    assert "1 cached blocks of Test OPR the Local inrow now covers deleted" in out
+    with open(area.file(".failed.json"), encoding="utf-8") as f:
+        assert len(json.load(f)) == 3
+
+
+def test_c3_a_neighbours_stack_fails_a_country_tile(place, tmp_path, capsys):
+    """C3: a border gap filled from a neighbour whose terrain is a stack (usa's, at a Canadian or Mexican tile), its
+    OPR index answering HTTP 500: with on_lower=lower_not_read (search.Plan.lower_fails, a country tile) the fill
+    raises LowerNotRead, never swallowed as a neighbour that failed; without it (a search) one line and the fill goes
+    on, in strips too."""
+    from http_server import Answer
+    place.server.routes.insert(0, ("/api/v1/products", lambda request: Answer(500, b"down", {})))
+    grid = make_grid(GRID, 1.0, ZONE)
+    upper, lower = LocalBlocks(_holes(), name="nbx", offset=0.0), place.layer()
+    neighbour = src.Source(id="nbr", name="Neighbour", description="nbr", nmt=st.Stack(upper, lower),
+                           credits=(upper.credit,), offline=(("xx", (39.0, 40.5, -106.0, -104.0)),))
+
+    def gap(name):
+        elevation = np.full((grid.height, grid.width), np.nan, np.float32)
+        elevation[:, 1500:] = _truth(grid)[:, 1500:]
+        path = str(tmp_path / f"{name}.npy")
+        np.save(path, elevation)
+        return path
+    for rows in (None, 500):
+        with pytest.raises(src.layer.LowerNotRead, match="Test OPR: not read here"):
+            src.filling.fill_from_neighbours(gap(f"a{rows}"), None, grid, [neighbour], str(tmp_path / f"a{rows}"),
+                                             str(tmp_path / f"joined{rows}.npy"), rows=rows,
+                                             on_lower=src.layer.lower_not_read)
+    capsys.readouterr()
+    _, counts = src.filling.fill_from_neighbours(gap("b"), None, grid, [neighbour], str(tmp_path / "b"),
+                                                 str(tmp_path / "joined.npy"))
+    assert counts[0][1] > 0 and capsys.readouterr().out.count("Test OPR: not read here") == 1
+
+
+def test_c1_nothing_deleted_where_the_first_members_answers_are_not_cached(place, tmp_path):
+    """C1: where the first member's answers cannot be read (not cached), nothing is deleted under them, though its
+    full block is cached; with its answer there, the block under it goes (the delete's test above)."""
+    grid = make_grid(GRID, 1.0, ZONE)
+    cache_dir = str(tmp_path / "cache")
+    upper, lower = LocalBlocks(_holes(), name="blind"), place.layer()
+    stack = st.Stack(upper, lower)
+    place.layer().download(grid, cache_dir, None, "usa_opr")  # all four OPR blocks
+    _mosaic(stack, grid, cache_dir, str(tmp_path / "m.npy"))
+    answers = os.path.join(cache_dir, "usa", "sheet-index", "blind")
+    kept = {name: open(os.path.join(answers, name), "rb").read() for name in os.listdir(answers)}
+    for name in kept:
+        os.remove(os.path.join(answers, name))
+    assert st.delete_covered(stack, grid, cache_dir) == 0
+    assert len(lower.cached_where(grid, None, cache_dir)) == 4
+    for name, data in kept.items():
+        open(os.path.join(answers, name), "wb").write(data)
+    assert st.delete_covered(stack, grid, cache_dir) == 1
+
+
+def test_m3_the_cover_holds_on_squares_whose_answers_fail(place, tmp_path):
+    """The code review's M3: on a day OPR's answers cannot be read, a square's cached blocks are used only where the
+    cover wants them: the block a usa_opr search cached under the full first-member block is not placed."""
+    from http_server import Answer
+    grid = make_grid(GRID, 1.0, ZONE)
+    cache_dir = str(tmp_path / "cache")
+    upper, lower = LocalBlocks(_holes(), name="m3"), place.layer()
+    stack = st.Stack(upper, lower)
+    place.layer().download(grid, cache_dir, None, "usa_opr")  # (500, 4400) too, which nobody wants
+    _forget_answers(cache_dir)
+    place.server.routes.insert(0, ("/api/v1/products", lambda request: Answer(500, b"down", {})))
+    _mosaic(stack, grid, cache_dir, str(tmp_path / "m.npy"))
+    placed = sorted(os.path.basename(p).split("_")[1:3] for p in stack.lower_files(1, grid, cache_dir))
+    assert placed == [["500", "4401"], ["501", "4400"], ["501", "4401"]]

@@ -32,6 +32,7 @@ import numpy as np
 import rasterio as rio
 
 import cache
+import osm
 from grid import Grid
 
 from ..credit import Credit
@@ -117,6 +118,7 @@ def _header_box(path: str) -> Optional[TileBox]:
 
 
 COVER_FULL, COVER_PENDING, COVER_OPEN = "full", "pending", "open"
+BLIND_ALL: Sequence[TileBox] = (("blind", 0.0, 0.0, 0.0, 0.0),)  # Cover(blind=): the listing above known nowhere
 
 
 class Cover:
@@ -127,10 +129,15 @@ class Cover:
     a square is wanted only where an open tile lies (a cached partly empty block, a `missing` row), never on a guess
     where nothing is known."""
 
-    def __init__(self, grid: Grid, boxes: Sequence[Tuple[TileBox, str]], known: bool, open_only: bool = False):
+    def __init__(self, grid: Grid, boxes: Sequence[Tuple[TileBox, str]], known: bool, open_only: bool = False,
+                 blind: Optional[Sequence[TileBox]] = None):
         from shapely import STRtree
         from shapely.geometry import box
         self.grid, self.known, self.open_only = grid, known, open_only
+        # the delete's (cover(cached_only=True)): where the first member's listing is not known (None: nowhere; an
+        # empty polygon list never; BLIND_ALL everywhere), no square is deletable
+        self.blind_all = blind is BLIND_ALL
+        self.blind = [] if blind is None or self.blind_all else [_box_polygon(*b, grid.crs) for b in blind]
         opened = [_box_polygon(*b, grid.crs) for b, s in boxes if s == COVER_OPEN] if open_only else []
         self.opened, self.open_tree = opened, (STRtree(opened) if opened else None)
         area = box(*grid.bounds)
@@ -180,9 +187,21 @@ class Cover:
             return False
         return self.uncovered(crs, left, bottom, right, top)
 
+    def blind_at(self, crs: str, left: float, bottom: float, right: float, top: float) -> bool:
+        """Whether a box meets a part where the listing above is not known (blind: the delete's cover)."""
+        if self.blind_all:
+            return True
+        if not self.blind:
+            return False
+        poly = _box_polygon(crs, left, bottom, right, top, self.grid.crs)
+        return any(poly.intersection(b).area > COVER_TOLERANCE_M2 for b in self.blind)
+
     def deletable(self, crs: str, left: float, bottom: float, right: float, top: float) -> bool:
         """Whether a lower member's cached square is covered whole by cached, counted, full tiles above (the delete of
-        W2: listed and not cached yet never deletes)."""
+        W2: listed and not cached yet never deletes; nor a square meeting a part where the listing above is not
+        known: blind)."""
+        if self.blind_at(crs, left, bottom, right, top):
+            return False
         if self.keys.get(_square_key(crs, left, bottom, right, top)) == COVER_FULL:
             return True
         return not self._left_over(crs, left, bottom, right, top, (COVER_FULL,), False)
@@ -194,12 +213,31 @@ def cover(stack: "Stack", k: int, grid: Grid, cache_dir: str, update: Optional[s
     member's tiles over the grid (its index's answer, as its download listed them; its cached tiles when the index
     cannot be reached), a later member's cached wanted ones; each tile's state by its index row and its count
     (cache.counts: read from the file once, then stored). The one function phase 2, the mosaic, the estimate and the
-    delete use."""
+    delete use.
+
+    cached_only (the delete, W2; the code review's C1): no index asked, no row read or adopted. The first member's
+    tiles are those its index's cached answers list now (listed_cached: the listing a search's mosaic takes), full
+    only when cached and counted full: a cached block of another key (a file withdrawn, a new key recorded missing)
+    covers nothing; where its answers are not cached or cannot be read, the cover is blind (Cover.deletable: nothing
+    is deleted there); a later member's cached tiles by a listing of its folders."""
     boxes: List[Tuple[TileBox, str]] = []
     known, open_only = True, False
+    blind: Optional[Sequence[TileBox]] = [] if cached_only else None
     for j in range(k):
         member = stack.members[j]
-        if cached_only:  # the delete: the cached tiles alone, no index asked (a listing of their folders)
+        if cached_only and j == 0:  # the first member's listing from its cached answers
+            listed = getattr(member, "listed_cached", None)
+            if listed is not None:
+                tiles, unread = listed(grid, cache_dir)
+                blind = [("EPSG:4326", lon, lat, lon + osm.TILE_DEG, lat + osm.TILE_DEG) for lat, lon in unread]
+            else:  # a layer without an index (sheets on a fixed lattice): its tiles as any search lists them
+                tiles = member.tiles(grid)
+                if tiles is None:
+                    tiles, blind = [], BLIND_ALL
+            paths = [member.tile_path(cache_dir, t) for t in tiles]
+            there = [os.path.exists(p) for p in paths]
+            tiles = [t for t, e in zip(tiles, there) if e]  # listed and not cached: covers nothing for the delete
+        elif cached_only:  # a later member above: its cached tiles alone (a listing of their folders)
             tiles = member.cached_where(grid, None, cache_dir) if hasattr(member, "cached_where") else \
                 member.cached_tiles(grid, cache_dir) if hasattr(member, "cached_tiles") else []
         elif j == 0:
@@ -238,7 +276,7 @@ def cover(stack: "Stack", k: int, grid: Grid, cache_dir: str, update: Optional[s
             box = member.tile_box(tile) or (_header_box(path) if state != COVER_PENDING else None)
             if box is not None:
                 boxes.append((box, state))
-    return Cover(grid, boxes, known, open_only)
+    return Cover(grid, boxes, known, open_only, blind)
 
 
 def delete_covered(stack: "Stack", grid: Grid, cache_dir: str) -> int:

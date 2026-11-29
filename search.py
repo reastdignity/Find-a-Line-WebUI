@@ -1228,7 +1228,7 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
             joined_path, joined = src.filling.fill_from_neighbours(
                 elevation_path, surface_path, grid, [src.SOURCES[n] for n in source.neighbours] if plan.border else [],
                 cache_dir, os.path.join(work, "joined.npy"), p.update, exclude=sea_zone, rows=rows,
-                partner=partner)
+                partner=partner, on_lower=src.layer.lower_not_read if plan.lower_fails else None)
             filled, steps = [], []
             if source.fallback:
                 filled_path, filled = src.fill_gaps_chain(elevation_path, surface_path, grid,

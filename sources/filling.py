@@ -717,7 +717,8 @@ def fill_gaps(elevation_path: str, surface_path: Optional[str], grid: Grid, fall
               exclude: Optional[np.ndarray] = None, name: str = "gap",
               window: Optional[Tuple[slice, slice]] = None, surface_from_terrain: bool = True,
               rows: Optional[int] = None, resampling: Optional[str] = None,
-              same_resolution: Optional[str] = None, surface_with_terrain: bool = False) -> Tuple[str, int, int]:
+              same_resolution: Optional[str] = None, surface_with_terrain: bool = False,
+              on_lower: Optional[Callable] = None) -> Tuple[str, int, int]:
     """Fill the remaining gaps in the data on land from another source.
 
     Each gap gets the other source shifted by the median height difference in a
@@ -742,11 +743,12 @@ def fill_gaps(elevation_path: str, surface_path: Optional[str], grid: Grid, fall
     gaps are filled only on the terrain's gaps as they were when this call started (a pixel whose
     terrain a neighbour or an earlier fallback filled counts as terrain data); False: every gap of
     the surface on land, once the terrain has any.
+    on_lower: prepare_layer's (a neighbour's stack in a country tile: its lower member that cannot be read fails it).
     """
     if rows is not None:
         return _fill_gaps_rows(elevation_path, surface_path, grid, fallback, cache_dir, out_path, update, exclude,
                                name, window, surface_from_terrain, rows, resampling, same_resolution,
-                               surface_with_terrain)
+                               surface_with_terrain, on_lower)
     work = os.path.dirname(out_path)
     elevation = np.load(elevation_path, mmap_mode="r+")
     filled = np.isnan(elevation)
@@ -772,7 +774,8 @@ def fill_gaps(elevation_path: str, surface_path: Optional[str], grid: Grid, fall
         # A neighbour has no data beyond its border: no line about its tiles without data
         first = len(used_data)
         path = prepare_layer(layer, sub, cache_dir, os.path.join(work, name), f"gap fill ({fallback.name})", update,
-                             quiet=window is not None, resampling=resampling, same_resolution=same_resolution)
+                             quiet=window is not None, resampling=resampling, same_resolution=same_resolution,
+                             on_lower=on_lower)
         records = used_data[first:]  # prepare_layer's (Layer.used_entries: one per owner of the files)
         if window is None:
             other = np.asarray(np.load(path, mmap_mode="r"))
@@ -811,7 +814,7 @@ def _fill_gaps_rows(elevation_path: str, surface_path: Optional[str], grid: Grid
                     name: str, window: Optional[Tuple[slice, slice]], surface_from_terrain: bool,
                     rows: int, resampling: Optional[str] = None,
                     same_resolution: Optional[str] = None,
-                    surface_with_terrain: bool = False) -> Tuple[str, int, int]:
+                    surface_with_terrain: bool = False, on_lower: Optional[Callable] = None) -> Tuple[str, int, int]:
     """fill_gaps in strips of rows (its values)."""
     work = os.path.dirname(out_path)
     elevation = np.load(elevation_path, mmap_mode="r+")
@@ -841,7 +844,7 @@ def _fill_gaps_rows(elevation_path: str, surface_path: Optional[str], grid: Grid
         first = len(used_data)
         path = prepare_layer(layer, sub, cache_dir, os.path.join(work, file), f"gap fill ({fallback.name})", update,
                              quiet=window is not None, rows=rows, resampling=resampling,
-                             same_resolution=same_resolution)
+                             same_resolution=same_resolution, on_lower=on_lower)
         records = used_data[first:]  # prepare_layer's (Layer.used_entries: one per owner of the files)
         other = np.load(path, mmap_mode="r")
         count = _fill(target, other, gaps, grid.res, f"gap filling ({fallback.name}): {which}", rows=rows,
@@ -1307,7 +1310,8 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
                          cache_dir: str, out_path: str, update: Optional[str] = None,
                          exclude: Optional[np.ndarray] = None,
                          rows: Optional[int] = None,
-                         partner: Optional[np.ndarray] = None) -> Tuple[Optional[str], List[Tuple[Source, int]]]:
+                         partner: Optional[np.ndarray] = None,
+                         on_lower: Optional[Callable] = None) -> Tuple[Optional[str], List[Tuple[Source, int]]]:
     """Fill the gaps on land at a border from the national data of the neighbours, in turn,
     before the fallbacks (fill_gaps_chain): each only what the ones before it left, the same
     offset per gap as fill_gaps, its surface gaps from its surface model only. A neighbour
@@ -1322,8 +1326,12 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
     reprojected as NEIGHBOUR_SAME_RESOLUTION and NEIGHBOUR_RESAMPLING say.
     partner: a uint8 grid (memory-mapped, or in memory) the index n + 1 of neighbours[n] is written
     into wherever it filled terrain pixels (the count mode across a border: partner_grid): only the mark
-    "a neighbour filled this pixel", whose partner resolve_partners takes from the territory it lies in."""
+    "a neighbour filled this pixel", whose partner resolve_partners takes from the territory it lies in.
+    on_lower: download_layers' for a neighbour whose terrain is a stack (usa's, at a border of Canada or Mexico):
+    search.Plan.lower_fails (a country tile) gives lower_not_read, whose LowerNotRead fails the tile instead of
+    leaving the gaps to the next one (the code review's C3); None: one printed line, the fill goes on."""
     from .choose import source_unavailable
+    from .layer import LowerNotRead
 
     if not neighbours:
         return None, []
@@ -1358,7 +1366,9 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
             _, pixels, written = fill_gaps(elevation_path, surface_path, grid, neighbour, cache_dir, step, update,
                                            exclude=exclude, name=f"border{n}", window=window,
                                            surface_from_terrain=False, rows=rows, resampling=NEIGHBOUR_RESAMPLING,
-                                           same_resolution=NEIGHBOUR_SAME_RESOLUTION)
+                                           same_resolution=NEIGHBOUR_SAME_RESOLUTION, on_lower=on_lower)
+        except LowerNotRead:
+            raise
         except (RuntimeError, requests.RequestException) as e:
             gaps = None  # some of its pixels may have been filled before the failure
             print(f"Gaps at the border not filled from {neighbour.name}: {cache.clean_error(e)}")

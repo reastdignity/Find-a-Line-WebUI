@@ -26,7 +26,8 @@ days or weeks, so it survives what happens in that time, and can be followed.
   (country.PREFETCH_GROUP_M at 1 m, half that for 0.5 m files), and a pass over --max-memory-gb (a quarter of the
   machine's memory unless given) ends with EXIT_RESTART and is started again at once (counted as `restarts`).
 - A tile that fails does not stop the others (sources.download_layers(on_error=)). FAILURES_IN_A_ROW failed tasks with
-  no tile between them end the pass (the service or the disk is away), and so does a disk with less than --min-free-gb.
+  no tile between them end the pass (the service or the disk is away), and so does a disk with less than --min-free-gb;
+  a stack's lower blocks that fail (usa's OPR) are recorded and never counted so (on_lower_failed).
 - "Needs attention" (the supervisor's exit 2): the same tiles failing in ATTENTION_PASSES passes in a row (in
   <name>.failed.json: everything else is downloaded by then), a pass giving up with the same message that often (a
   key missing, an index out of reach), a crash ending on the same last line of the log, or an area without data
@@ -255,11 +256,21 @@ class Failures:
         print(f"NOT READ {text}", flush=True)
         self.lower.append(text)
 
-    def __call__(self, layer, tiles: Sequence, error: Exception):
+    def lower_failed(self, layer, tiles: Sequence, error: Exception):
+        """sources.download_layers' on_lower_failed: a stack's lower block that could not be read, recorded (the
+        pass ends EXIT_FAILED, .failed.json names it) and never counted in a row: the pass tries every wanted block of
+        the lower member, as A4 says (the code review's C2)."""
+        self._record(layer, tiles, error)
+
+    def _record(self, layer, tiles: Sequence, error: Exception) -> str:
         text = cache.clean_error(error)
         print(f"FAILED {len(tiles)} tile(s) of {layer.description}: {text}", flush=True)
         for tile in tiles:
             self.tiles[cache.relative(self.cache_dir, layer.tile_path(self.cache_dir, tile))] = text
+        return text
+
+    def __call__(self, layer, tiles: Sequence, error: Exception):
+        text = self._record(layer, tiles, error)
         self.in_a_row += 1  # a task: a square of blocks fails as one
         if self.in_a_row >= FAILURES_IN_A_ROW:
             raise Stop(f"{self.in_a_row} failures in a row, the last: {text}")
@@ -715,7 +726,7 @@ def _one_pass(area: Area, number: int) -> int:
                 src.download_layers(list(zip(plan.layers, plan_labels)), plan.grid, cache_dir, None,
                                     group_m=_group_m(area, plan), on_error=failures, reencode_cached=False,
                                     listed=asked[k] if k == 0 else None, on_lower=failures.not_read,
-                                    on_listed=reporter.lower_listed)
+                                    on_listed=reporter.lower_listed, on_lower_failed=failures.lower_failed)
                 reporter.next_plan()
             _count_missing(cache_dir, plans, rows, reporter.lower)
             reporter.state["tiles_missing"] = missing = sum(row["missing"] for row in rows)
