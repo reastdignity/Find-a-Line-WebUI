@@ -1,0 +1,13 @@
+Find-a-Line
+Copyright 2026 Krzysztof Łukawski
+
+Licensed under the Apache License, Version 2.0 (the file LICENSE).
+
+This project is based on Find-a-Line by Andrew Purchase (ptarmagain),
+https://github.com/ptarmagain/Find-a-Line, which its author released into
+the public domain (The Unlicense).
+
+The elevation data, aerial photos and map data that Find-a-Line downloads
+are not part of this software and keep their providers' licences
+(docs/data.md). The third-party code bundled in viewer/dist is listed with
+its licences in viewer/dist/THIRD-PARTY-LICENSES.txt.

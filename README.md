@@ -599,6 +599,14 @@ And here is an example of one such location found using it.
 - **NASADEM**: NASA, via the OpenTopography global DEM API.
 - **Wallonia (Belgium)**: Relief de la Wallonie MNT (terrain) and MNS (trees, buildings) 2021-2022, lidar 0.5 m, © Service public de Wallonie (SPW), CC BY 4.0 ("Source : Service public de Wallonie (SPW) - Relief de la Wallonie - Modèle Numérique de Terrain (MNT) 2021-2022 (2024-01-23) https://geodata.wallonie.be/id/a004e570-99d6-4fe5-b83d-49b774409278", and the same for the MNS, https://geodata.wallonie.be/id/5a4c28fe-d30c-493e-861e-a80ebc703b64), cut by the project into its own 2 km tiles at 0.5 m and served from its data server (*The project's data server* above); orthophoto SPW ORTHO_LAST (CC BY 4.0).
 
+## Licence
+
+The code is under the [Apache License 2.0](LICENSE); see also [NOTICE](NOTICE).
+
+It is based on [Find-a-Line](https://github.com/ptarmagain/Find-a-Line) by Andrew Purchase (ptarmagain), who released the original into the public domain.
+
+The data a search downloads are not part of the code and keep their own licences: see *Data* above.
+
 ## Learn More
 - [I'm a non-technical user, how do I run this?](setup-for-regular-folk.md)
 - [ISA calculators](https://www.slackline.app)
