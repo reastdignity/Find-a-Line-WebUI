@@ -1444,3 +1444,24 @@ by the user's answers or as named:
   limit show a blank stage with their texts in sight, as the 3D view's "Only valid lines" entry above.
 - **Unsettled**: whether a spot's first-shown line is always its representative, with a saved profile. The
   measurement read so, the plan said often not. A profile on demand covers either case.
+
+
+## The new-search page counts warnings that cannot be opened
+
+Before a search starts, the new-search page shows its estimate's warnings only as a count, "2 warnings", which
+cannot be opened to read them (`viewer/src/search/SearchPanel.tsx`, the estimate's line; a USA search's "at least" reason is one of
+the two). Found 2026-11-29 by the design review of wave B-2 (its M1, pictures estimate-at-least-*); of `main`, not
+of the branch; no fix here (the search page's next round).
+
+## On the iPhone the scale lies over the "Coarser terrain" chip
+
+With the result view's credits unfolded on the iPhone profile, the map's scale is drawn over the "Coarser terrain"
+chip ("Coa|rser terrain" in c-result-credits-iphone-light and -dark). Found 2026-11-29 by the design review of wave
+B-2 (its M2); of `main`; no fix here.
+
+## A value breaks from its unit at a line's end
+
+On a phone a value and its unit can fall on two lines: "(10 / m)" in the shares line, "(1 / m DEM)" in the coarser
+terrain's note (c-result-more-iphone-*, c-result-iphone-*). The reviewer's hint: a no-break space between value and
+unit in `layerName` (`viewer/src/coarser.ts`) and in the names' "1 m", as `size.ts` does. Found 2026-11-29 by
+the design review of wave B-2 (its M3); of `main`; no fix here.

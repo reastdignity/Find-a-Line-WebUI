@@ -237,13 +237,15 @@ terrain"); `alaska.nmt` stays the 1 m DEM alone until wave B-3, and `usa_opr` re
 
 - **The cover:** an OPR block is wanted over a square where the 1 m DEM lists no block, records one `missing`, or
   holds a cached block whose count of valid pixels is below its pixels (`stack.partly_empty`, the user's "Every partly
-  empty block"); a listed 1 m block not cached yet counts as full. Squares compare on one lattice where the two share
+  empty block"); a listed 1 m block not cached yet counts as full. The user kept it so on 2026-11-29 ("Keep as
+  built"), also where a block's empty pixels lie outside a search's grid, at its measured cost: R94 fetches 3 OPR
+  blocks, 3.9 MB, that write nothing in its grid (the code review's C4). Squares compare on one lattice where the two share
   it, else by their boxes. When the 1 m index cannot be reached a square is wanted only by what is known (a cached
   partly empty block, a `missing` row): no OPR on a guess.
 - **The counts** live in a table `counts` of `usa/index.sqlite` beside `files` (whose 11 columns stay), made on first
   use, stored as they are taken (in batches) and ignored when the file's size or time changed. The table appears in
   that file with the first `usa` run, an `alaska` download of a 1 m block or a `cache update` of 1 m blocks (the 1 m
-  layer is one object for `usa` and `alaska`, and the five US sources share the index: accepted). The first pass over
+  layer is one object for `usa` and `alaska`, and the five US sources share the index: accepted by the task's planner, the core review's F3). The first pass over
   a cache whose 1 m blocks were cached before reads each one once: about 8 ms a block (R22's nine), so Utah's about
   200,000 blocks take about half an hour, once (an estimate); afterwards a cover reads only the table (R22's grid: 74
   ms the first time, 4 ms after).
@@ -254,7 +256,9 @@ terrain"); `alaska.nmt` stays the 1 m DEM alone until wave B-3, and `usa_opr` re
   `missing`) is placed only for a square whose answers cannot be read that day.
 - **When OPR cannot be read** (an answer or a survey unavailable, a block that fails after its retries): a search, a
   job or a profile goes on with one printed line, the cached OPR blocks of those squares and the fallback; a download
-  row downloads the 1 m DEM and what OPR it can, names what failed and is not finished; a country tile fails (its two
+  row downloads the 1 m DEM and what OPR it can, names what failed and is not finished, and after three passes with
+  the same failure (about 30 minutes) it needs attention like any failing tiles (the user's "As built: needs
+  attention" of 2026-11-29; the code review's C6); a country tile fails (its two
   attempts), and `country run --retry-failed` puts the failed tiles back to pending. The 1 m DEM's own failures are
   what they were.
 - **The record:** run.json's data names the 1 m DEM as before and OPR's blocks only where they wrote a pixel;
