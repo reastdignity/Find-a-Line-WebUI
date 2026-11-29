@@ -704,6 +704,35 @@ formula model, 354 with sag); "widened" is GDAL's default, as in every table abo
   other four cells were not searched again.
 - Weak, as before.
 
+### A real seam between two surveys (2026-11-28 to 30)
+
+The first real pair of two surveys side by side in one search: above South Dry Creek in the Wasatch (the
+regression entry R113), three blocks of the 1 m DEM (a survey of 2023) leave their two northern pixel rows empty,
+and `usa`'s stack ([usa-data.md](usa-data.md)) fills them from USGS's OPR DEM of a survey of 2020. Both lie on
+the 1 m lattice of the zone, so nothing is resampled at this seam: OPR's pixels are copied beside the 1 m DEM's.
+The ground falls 31 to 37° there (from the 1/3 arc-second DEM).
+
+| What | Median | p95 | Largest | Over |
+| --- | --- | --- | --- | --- |
+| OPR minus the 1 m DEM where both have data (p5 −0.059 m) | 0.002 m | 0.071 m | – | 1,197,600 px of one square |
+| North–south step across the seam (OPR's row beside the 1 m DEM's) | 0.489 m | 1.424 m | 6.57 m | 4,926 pairs, three squares |
+| North–south step inside the 1 m DEM, within 50 rows of the seam | 0.48 m | 1.38 m | 13.67 m | 301,611 pairs |
+| A step against the local slope (the second difference) at the seam | 0.092 m | 0.494 m | 5.67 m | 9,852 |
+| The same inside the 1 m DEM, within 50 rows | 0.079 m | 0.406 m | 8.1 m | 299,148 |
+
+- The two surveys agree to millimetres at the median, and the steps across the seam are those of the slope
+  itself: 0.49 m against 0.48 m. Against the local slope the seam is 16 % rougher at the median, 22 % at p95.
+- A search over it (R113: 4,746 lines in 112 spots) has 19 distinct line ends in the seam's strip of 8 m; of
+  220 strips of that height over the same columns 13 % hold more, and of the 97 strips with any line end 30 %
+  (their median 9). The seam's strip is busy, not an outlier.
+- How: the first row by `tools/stack_seams.py` (wave B-2's worker), the others by the session from the cold
+  run's cached blocks and the run's stored lines (2026-11-30); not reviewed. An earlier comparison in the task's
+  notes (0.68 m across the seam against 0.45 m inside) set north–south pairs of one square against steps of both
+  directions and is replaced by the rows above.
+- Weak: one place; a strip two pixels thick, so each OPR pixel has 1 m DEM pixels on both sides; both surveys on
+  one lattice (a seam with a resampled OPR survey, 0.75 to 1.0 m off the grid, is not measured); no ground changed
+  much between the two flights here (a slide or an eroding shore would show as a step).
+
 ## Decisions
 
 | Date | Decision | By |
@@ -711,6 +740,7 @@ formula model, 354 with sag); "widened" is GDAL's default, as in every table abo
 | 2026-10-26 | No cache of resampled tiles | the roadmap, "Resampling to the working resolution" |
 | 2026-11-05 | A neighbour's data at the grid's own pixel size (0.75 to 1.1 of it) by nearest; finer averaged, coarser bilinear | the user, from the border study |
 | 2026-11-05 | Slovakia's averaged 2 m and 5 m tiles go only to a grid of their own CRS | the user |
+| 2026-11-22 | Where OPR's pixels meet the 1 m DEM's in `usa` nothing is marked and no height is matched: pixels side by side, as two 1 m projects in one block (built in wave B-2: the stack). One real seam was to be measured before the wave reached `main`: "A real seam between two surveys" above | the user ("Nothing marked, check a real seam in wave B (Recommended)") |
 | 2026-11-24 | The OPR wave reads surveys of 1 m or finer, by the file's own pixel; coarser surveys are not read | the user ("(a) 1 m or finer") |
 | 2026-11-24 | Pixels from data coarser than 1 m are to be shown on the map's "Coarser terrain" layer and in each line's metres, with the pixel size in the legend; built with the 3 m DEM, not with the OPR wave | the user ("On the map and per line") |
 | 2026-11-26 | USGS lidar files of 0.75 to 1.0 m that are not on the 1 m grid come into a search by cubic (built in wave B-1, 2026-11-27: `windows.compose_opr`, the source `usa_opr`) | the user ("Cubic (Recommended)"), after the comparisons of 2026-11-24 to 26 |
