@@ -1465,3 +1465,15 @@ On a phone a value and its unit can fall on two lines: "(10 / m)" in the shares 
 terrain's note (c-result-more-iphone-*, c-result-iphone-*). The reviewer's hint: a no-break space between value and
 unit in `layerName` (`viewer/src/coarser.ts`) and in the names' "1 m", as `size.ts` does. Found 2026-11-29 by
 the design review of wave B-2 (its M3); of `main`; no fix here.
+
+
+## A search whose download fails leaves its name lookup running
+
+`search.download_data` asks Nominatim for the run's name (`_run_name`) in a daemon thread of its own
+(`_Background`) while the tiles download, and waits for it only after the download: when `_download_layers` raises,
+the lookup is never awaited and goes on asking (with its retries) after the call has failed. In the tests,
+`tests/test_mirror_client.py::test_what_the_public_site_shows` (two failing downloads) left two such threads, and one
+of them asked Nominatim under another test's outside-host guard (`tests/http_server.py` `only_local_hosts`) in a full
+pytest; that test now stands in for the lookup (`search.rn.place_name`). Found 2026-11-29 (wave B-2 of the USA's OPR
+task, the second code review's D2); no fix here: on a worker the thread asks one place name more, in a process that
+ends with the phase.

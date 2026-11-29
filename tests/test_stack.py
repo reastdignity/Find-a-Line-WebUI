@@ -1548,7 +1548,7 @@ def test_r2_the_web_process_imports_no_search_and_no_numba():
 
 
 def test_r2_the_estimate_lines_of_a_stack(monkeypatch):
-    """Section 51, answer 3 (F3a): nothing of the lower member's part known: "not known until ..."; something known:
+    """Section 53 (D4): nothing of the lower member's part counted: "not known before the download"; something known:
     its count and "at least"; an area's reason "(at least K min)" beside "at least N MB" (F3b), "(~K min)" else."""
     import types
     import search
@@ -1564,12 +1564,12 @@ def test_r2_the_estimate_lines_of_a_stack(monkeypatch):
     first = ("3DEP 1 m DEM (terrain)", 4, 4, 8.0, False)
     for lower, line, minutes in (
             (("3DEP source DEMs, OPR (terrain)", 0, 0, 0.0, True),
-             "3DEP source DEMs, OPR (terrain): not known until the 1 m DEM's blocks are read", "(at least "),
+             "3DEP source DEMs, OPR (terrain): not known before the download", "(at least "),
             (("3DEP source DEMs, OPR (terrain)", 3, 2, 4.0, True),
              "3DEP source DEMs, OPR (terrain): 3 tiles, 2 to download (at least 4 MB)", "(at least "),
             (("3DEP source DEMs, OPR (terrain)", 3, 2, 4.0, False),
              "3DEP source DEMs, OPR (terrain): 3 tiles, 2 to download (~4 MB)", "(~")):
-        answer = st.AtLeast((7, 6, 12.0), lower[4], [first, lower], src.SOURCES["usa"].nmt.until)
+        answer = st.AtLeast((7, 6, 12.0), lower[4], [first, lower])
         monkeypatch.setattr(src.layer, "estimate_layers", lambda *a, answer=answer, **k: [answer])
         messages.clear()
         estimate = search.estimate_search(plan)
@@ -1637,3 +1637,29 @@ def test_r2_the_corrected_sentences_whole(place, tmp_path, monkeypatch, capsys):
     src.download_layers([(st.Stack(LocalBlocks(_holes(), name="one"), place.layer()), "terrain")], one,
                         str(tmp_path / "one"))
     assert "Test OPR: 1 tile (0 cached, 1 to download)\n" in capsys.readouterr().out
+
+
+# Fix round 3 (the second code review)
+
+def test_r3_the_first_entry_goes_when_its_share_rounds_to_0(tmp_path):
+    """D3: the first member's entry is left out when its stored share rounds to 0 at the record's four decimals (1 px
+    of 100,000 land px) and a lower member gave land; a share that rounds above 0 (10 px: 0.0001) keeps it first."""
+    grid = make_grid((X0, Y0, X0 + 1000, Y0 + 100), 1.0, ZONE)
+    np.save(tmp_path / "z.npy", np.full((100, 1000), 50.0, np.float32))
+    filled = np.zeros((100, 1000), bool)
+    filled[50:] = True
+    np.save(tmp_path / "f.npy", filled)
+    for own, kept in ((1, False), (10, True)):
+        member = np.zeros((100, 1000), bool)
+        member[:50] = True
+        member[0, :own] = False  # the first member's own pixels
+        path = str(tmp_path / f"m{own}.npy")
+        np.save(path, member)
+        origins = src.filling.terrain_origins(str(tmp_path / "z.npy"), np.ones((100, 1000), bool), grid,
+                                              ("Source", 1.0), None, [], [str(tmp_path / "f.npy")],
+                                              [("Fallback", 10.0)], members=[("Lower", 1.0, path)])
+        names = [(l["name"], l["share"]) for l in origins["layers"]]
+        if kept:
+            assert names[0] == ("Source", 0.0001) and [n for n, _ in names] == ["Source", "Lower", "Fallback"]
+        else:
+            assert [n for n, _ in names] == ["Lower", "Fallback"]

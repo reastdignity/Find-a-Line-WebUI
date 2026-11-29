@@ -892,8 +892,10 @@ def estimate_search(plan: Plan) -> Estimate:
         # a stack: one line per member, each under its own name, as its download prints them
         for name, n_part, missing_part, mb_part, unknown in getattr(counted, "parts", ()) or \
                 [(layer.description, n_tiles, n_missing, mb, False)]:
-            if unknown and not n_part and not missing_part:  # nothing of a lower member's part known yet
-                emit("info", f"{name}: not known until {counted.until}")
+            if unknown and not n_part and not missing_part:  # nothing of a lower member's part counted (the user's
+                # answer of 2026-11-29, section 53: one sentence true whether the first member's index, a first-member
+                # block or the lower member's own answer is what is missing)
+                emit("info", f"{name}: not known before the download")
                 continue
             amount = f"at least {mb_part:.0f}" if unknown else f"~{mb_part:.0f}"
             emit("info", f"{name}: {n_part} tiles, {missing_part} to download ({amount} MB)")

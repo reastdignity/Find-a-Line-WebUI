@@ -263,12 +263,18 @@ terrain"); `alaska.nmt` stays the 1 m DEM alone until wave B-3, and `usa_opr` re
   what they were.
 - **The record:** run.json's data names the 1 m DEM as before and OPR's blocks only where they wrote a pixel;
   `terrain_sources` (when a fallback or a neighbour filled land) gives OPR its own share, "USGS 3DEP (lidar source
-  DEMs, OPR)". The estimate counts OPR only over wanted squares whose answers are cached and says "at least" when its
-  part is not known; the download limit is checked on it alone.
+  DEMs, OPR)"; the 1 m DEM's entry is left out when its share rounds to 0 at the record's four decimals and OPR
+  gave land (the user's answer of 2026-11-29: the result's note then names OPR, not a product with nothing there).
+  The estimate counts OPR only over wanted squares whose answers are cached and says "at least" when its part is
+  not known ("3DEP source DEMs, OPR (terrain): not known before the download" when nothing of it is counted); the
+  download limit is checked on it alone.
 - **The delete (W2):** cached OPR blocks under cached, counted, full 1 m blocks that the 1 m index's cached answers
   list now (a cached 1 m block of another key covers nothing; under an index tile whose 1 m answer is not cached
   nothing is deleted) go at the end of a download pass, at the end of `cache update` and at `country run`'s renewal
-  step, never by a search; a `usa_opr` search there fetches them again. The renewal asks the OPR answers already
+  step, never by a search; a `usa_opr` search there fetches them again. The 1 m DEM's key of a block depends on the
+  grid that lists it (a block takes the files that meet it inside the grid, as on `main`), so a row and a search at
+  a state's edge can list one square under two keys, and an OPR block deleted there may be fetched once more: rare,
+  and the 1 m blocks themselves already alternate so (the second code review's D1). The renewal asks the OPR answers already
   cached only (the user's "Only cached answers, as built").
 - **Requests besides the blocks:** a `usa` row's start and `country run`'s renewal fetch WESM once (2.3 MB on an
   empty cache) and then every 28 days with its ETag, also where no OPR block is wanted (the renewal walks the

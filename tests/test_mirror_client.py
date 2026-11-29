@@ -1607,6 +1607,9 @@ def test_what_the_public_site_shows(tmp_path, monkeypatch, offline, mirror, two_
     import re
     import jobs as jb
     import search
+    # The run's name stands in for Nominatim: download_data's lookup of it, in a thread of its own, is never
+    # awaited when the download fails (twice below), and would go on asking after this test (docs/known-bugs.md)
+    monkeypatch.setattr(search.rn, "place_name", lambda lat, lon, cache_dir: "Test place")
     os.makedirs(tmp_path / "jobs")
     public = jb.Jobs(str(tmp_path / "jobs"), public=True)
     params = search.SearchParams(**{**_request()["params"], "source": "test_mirrored"})

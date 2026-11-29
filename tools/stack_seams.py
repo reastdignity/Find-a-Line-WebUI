@@ -1,7 +1,10 @@
 """Gate B-2a of the USA's OPR task (spec-b2.md A12): where a stack's lower member (usa: USGS's OPR DEMs) fills holes
 of its first member (the 1 m DEM), from what a data folder's cache holds. It asks no index and writes nothing into
 the data folder (no count table, no row: its counts are taken in memory, its index rows read read-only); only
---fetch-slope downloads, into a folder of its own (--out), never into the cache it reads.
+--fetch-slope downloads, into a folder of its own (--out), never into the cache it reads. Run it when nothing writes
+the data folder (no search, row or `cache update` there): without a -wal file beside the index it opens the index as
+immutable, which SQLite takes as unchanging (a writer starting meanwhile could show it torn pages), and a -wal left
+without its -shm after a crash is not read.
 
   uv run tools/stack_seams.py squares --lat 40.5446 --lon -111.7794 --radius 3000 --data-dir <scratch>
       every square of the grid the first member does not cover (sources/layers/stack.py Cover): its kind (no
