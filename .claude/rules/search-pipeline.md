@@ -129,7 +129,7 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
 
 ## Running it
 
-- `python findaline.py --lat 50.1559508 --lon 19.7562722` (Żabi Koń, Poland). `--help` lists everything. Other
+- `python findaline.py --lat 50.1559508 --lon 19.7562722` (Żabi Koń, Poland). Other
   commands (first argument): `cache status|update`, `osm download|update`, `sources check [ID ...] [--deep]`
   (update.py; the probe of every source's services: sources/probe.py), `web` (web.py; runs the worker in-process
   unless `--no-worker`), `worker` (jobs.py: the worker as its own process),
@@ -144,7 +144,7 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
 - Data folder (`--data-dir`, `FINDALINE_DATA`, default the repo): `cache/`, `runs/`, `work/`, `countries/<id>/` (the
   country layer: `country.json`, `area.geojson`, `manifest.sqlite`, `run.lock`, `logs/`, `tiles/<band>/<name>.npz`,
   `cube/`, `compare.json`; the tiles' grids in `work/country-<id>/<band>-<name>/`, removed after each tile); a tiled
-  search's work folder holds the area's grids of step 1 (`nmt.npy`, `nmpt.npy`, `obstacles.npy`, `wbm.npy`,
+  search's work folder holds the area's grids of step 1 (`nmt.npy`, `nmt.member<k>.npy`, `nmpt.npy`, `obstacles.npy`, `wbm.npy`,
   `water.npy`, `filled.npy`, `joined.npy`, `gap_*.npy`, `mask.npy`, `access.npy` with `--access`; its temporaries `sea.npy`, `sea_zone.npy`,
   `lake.npy`, `bare.npy`, `border.npy`, `footprint.npy`, `edge.npy`, `*_gaps.npy`, `both.npy` while they are used),
   removed after the last tile, and each tile's copies in `tile<k>/` while it is computed; layout and index in

@@ -872,7 +872,8 @@ height unit and the kind of vertical CRS, the kind and unit of the horizontal CR
 
 ## `tools/stack_seams.py`
 
-Run by hand (gate B-2a of the USA's OPR task, spec-b2.md A12): from a data folder's cache only, `squares` lists the
+Run by hand (gate B-2a of the USA's OPR task, spec-b2.md A12): from a data folder's cache only (no index asked, nothing
+written there: counts in memory, rows read read-only; `--fetch-slope` downloads into `--out`), `squares` lists the
 squares a stack's first member leaves to the lower one over a circle (their kind: no first-member block, a missing
 block, a partly empty block; beside first-member data; the pixels the lower block wrote; its MB; the 1/3″ DEM's mean
 slope), steepest first; `seam` gives one square's numbers (the lower member minus the first where both have data, the

@@ -112,7 +112,7 @@ block or a file is read"). `usa` itself does not read OPR yet (wave B-2).
 
 **WESM** is cached as `usa/sheet-index/wesm/WESM.csv` (fetched once by a search when none is cached; renewed after
 28 days by `cache update usa` and by a renewal over a layer that reads it, asked with its ETag: 0 bytes when
-unchanged). In wave B-1 no download row holds the OPR layer, so a download pass does not renew it yet (wave B-2).
+unchanged). Since wave B-2 a `usa` download row and `country run`'s renewal renew it too (the stack below).
 The layer's cached index answers are asked again by `cache update usa` after 28 days, as the 1 m DEM's (the user's
 D3a, "every month").
 
@@ -261,10 +261,16 @@ terrain"); `alaska.nmt` stays the 1 m DEM alone until wave B-3, and `usa_opr` re
   `terrain_sources` (when a fallback or a neighbour filled land) gives OPR its own share, "USGS 3DEP (lidar source
   DEMs, OPR)". The estimate counts OPR only over wanted squares whose answers are cached and says "at least" when its
   part is not known; the download limit is checked on it alone.
-- **The delete (W2):** cached OPR blocks under cached, counted, full 1 m blocks are deleted at the end of a download
-  pass, at the end of `cache update` and at `country run`'s renewal step, never by a search; a `usa_opr` search there
-  fetches them again. The renewal asks the OPR answers already cached only (the user's "Only cached answers, as
-  built").
+- **The delete (W2):** cached OPR blocks under cached, counted, full 1 m blocks that the 1 m index's cached answers
+  list now (a cached 1 m block of another key covers nothing; under an index tile whose 1 m answer is not cached
+  nothing is deleted) go at the end of a download pass, at the end of `cache update` and at `country run`'s renewal
+  step, never by a search; a `usa_opr` search there fetches them again. The renewal asks the OPR answers already
+  cached only (the user's "Only cached answers, as built").
+- **Requests besides the blocks:** a `usa` row's start and `country run`'s renewal fetch WESM once (2.3 MB on an
+  empty cache) and then every 28 days with its ETag, also where no OPR block is wanted (the renewal walks the
+  stack's members: accepted, the code review's C7). A row on an empty cache first makes wave A's list of the 1 m
+  files the TNM index does not list: a listing of USGS's bucket and the TNM index, about 1,100 requests (989 and at
+  least 118 on 2026-11-28; `FINDALINE_USA_UNLISTED_RENEW=off` skips it, as the tests do).
 
 ## Where the 1 m DEM is missing, and what could fill it
 

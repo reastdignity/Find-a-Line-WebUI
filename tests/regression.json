@@ -3115,7 +3115,7 @@
       "water_spots": 122,
       "coastline": "OpenStreetMap water polygons (world file)"
     },
-    "notes": "added 2026-11-28 (wave B-2 of the USA's OPR task: usa's terrain a stack of the 1 m DEM and OPR), by name only, in no set, until its data are in the real cache on the user's word",
+    "notes": "added 2026-11-28 (wave B-2 of the USA's OPR task: usa's terrain a stack of the 1 m DEM and OPR), by name only, in no set, until its data are in the real cache on the user's word; its coastline is the world file's water polygons where R110 has Overpass or extracts: it was baselined with --cold, whose scratch cache the harness seeds with the world water polygons, which a search takes first (its lines, spots and CSV are R110's)",
     "seconds": 5.5
   },
   "R113": {
