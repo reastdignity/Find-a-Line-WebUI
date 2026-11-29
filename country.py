@@ -829,7 +829,8 @@ class Manifest:
     def retry_failed(self, bands: Sequence[str]) -> int:
         """`country run --retry-failed`: the failed tiles of these bands back to pending with their attempts at 0
         (a tile whose USA OPR could not be read that day, the user's "Fail, and add a retry"); no --redo: the done
-        tiles, the cube's hash and the renewal's "only before the first tile" stay. How many."""
+        tiles, the cube's hash and the renewal's "only before the first tile" stay (their finished_at kept: started()).
+        How many."""
         marks = ",".join("?" * len(bands))
         return self._write(lambda db: db.execute(
             f"UPDATE tiles SET status = 'pending', attempts = 0, worker = NULL, started_at = NULL, error = NULL "
@@ -867,9 +868,11 @@ class Manifest:
 
     def started(self) -> bool:
         """Whether a tile of the cube was ever claimed (any band: done, failed or running, or pending after an
-        attempt): the count of the cube has begun, and a run goes on with the data of its start (_renew)."""
-        return self.db.execute("SELECT 1 FROM tiles WHERE status != 'pending' OR attempts > 0 LIMIT 1").fetchone() \
-            is not None
+        attempt, or after --retry-failed, which keeps a failed tile's finished_at): the count of the cube has begun,
+        and a run goes on with the data of its start (_renew; a retry never opens a second renewal, the scope
+        review's M2-3)."""
+        return self.db.execute("SELECT 1 FROM tiles WHERE status != 'pending' OR attempts > 0 "
+                               "OR finished_at IS NOT NULL LIMIT 1").fetchone() is not None
 
     def counts(self) -> Dict[str, Dict[str, int]]:
         """Tiles per band and status."""
