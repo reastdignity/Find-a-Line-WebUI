@@ -1421,8 +1421,9 @@ def test_share_action_in_the_view(public):
 def test_visitor_and_another_user_in_the_view(public):
     """P2, P3, D17 (today's test_public::test_signed_in_app_and_shared_map_in_edge, the demo run's half; the server:
     test_exports_of_the_public_site) in the view against today's page of the same address: a visitor without a session
-    on the demo run's map.html: the flags {profiles: false, favourites: false}, no Measure, Compare, Share or
-    Download, the way back "Find-a-Line", the run's lines; B signed in on A's demo run in the app: no Share, and the
+    on the demo run's map.html: the flags {profiles: true, favourites: false, view3d: true} (a demo run's visitor
+    computes as a share link's since 2026-11-30), Measure and no Compare, Share or Download, the way back
+    "Find-a-Line", the run's lines; B signed in on A's demo run in the app: no Share, and the
     other actions today's page has (Measure, Compare, Download: a signed-in visitor of a demo may export). Today's
     page is opened by `?view=today`."""
     from playwright.sync_api import sync_playwright
@@ -1446,7 +1447,8 @@ def test_visitor_and_another_user_in_the_view(public):
         for got in (view, today):
             assert got["csp"] == [] and got["errors"] == [], ("X1/X2", name, got["csp"], got["errors"])
     visitor = r[("visitor", True)]
-    assert visitor["app"] == {"profiles": False, "favourites": False} and visitor["actions"] == [], ("P3", visitor)
+    assert visitor["app"] == {"profiles": True, "favourites": False, "view3d": True}, ("P3", visitor)
+    assert visitor["actions"] == [WORDS["ui.actions.measure"]], ("P3", visitor)
     assert visitor["back"] == ["Find-a-Line"], ("P3", visitor["back"])
     other = r[("other", True)]
     assert other["actions"] == ["Measure", "Compare", "Download"], ("P2/D17", other["actions"])

@@ -31,7 +31,8 @@ GitHub, Google or Microsoft (accounts.py, settings.AccountSettings); the token a
 the CSRF token of the user's session, and sign-in requests are limited per IP address
 (the `limits` library, in memory). A share link (/s/<token>/) opens one run's map and its 3D view for anyone
 with the link; their computed requests (/api/profile, /api/patch, /api/reach) carry the token in the header
-X-Findaline-Share (SHARE_HEADER, never in a URL) and use the link's rates (LinkVisitor, run_or_link).
+X-Findaline-Share (SHARE_HEADER, never in a URL) and use the link's rates (LinkVisitor, run_or_link). A demo
+run's visitors (not signed in, or not approved) compute on it as a share link's visitors do, without the header.
 """
 
 import asyncio
@@ -133,8 +134,9 @@ SECURITY_HEADERS = {
 # view turns its walker's gaze with the phone's motion (DeviceOrientationEvent: viewer/src/view3d/views.ts); the
 # readings stay in the page
 PAGE_PERMISSIONS = {"/view3d": permissions_policy(("accelerometer", "gyroscope", "magnetometer"))}
-# The 3D view's page has two addresses: /view3d (users) and /s/<token>/view3d (a share link's visitors); the
-# guard gives both the headers of "/view3d" in PAGE_PERMISSIONS and PAGE_CSP, and cache_control no-store
+# The 3D view's page has two addresses: /view3d (users, a demo run's visitors) and /s/<token>/view3d (a share
+# link's visitors); the guard gives both the headers of "/view3d" in PAGE_PERMISSIONS and PAGE_CSP, and
+# cache_control no-store
 VIEW3D_PATH = "/view3d"
 SHARE_VIEW3D = re.compile(r"/s/[^/]+/view3d")
 
@@ -485,9 +487,9 @@ def title(p: pm.SearchParams) -> str:
 
 
 # The routes anyone may request in the public mode (signing in and out, the page, which shows a
-# sign-in page with the demo runs to visitors, the 3D view's page, which sends them to it, its assets, the list of
-# runs of the maps, which gives a visitor the demo runs only, the privacy and about pages, the coverage map); every
-# other route depends on current_user, require_admin or run_access (tests/test_public.py checks it)
+# sign-in page with the demo runs to visitors, the 3D view's page, a demo run's visitor's too, its assets, the
+# list of runs of the maps, which gives a visitor the demo runs only, the privacy and about pages, the coverage
+# map); every other route depends on current_user, require_admin or run_access (tests/test_public.py checks it)
 PUBLIC_ROUTES = {"/", "/view3d", "/login/{provider}", "/auth/{provider}", "/logout", "/app", "/runs/index.html",
                  "/runs/runs.js", "/s/runs.js", "/s/index.html", "/cache/{path:path}", "/privacy", "/about",
                  "/coverage"}
@@ -526,12 +528,13 @@ QUICK_CALLERS = ("user", "link")  # who waited for the quick lane (metrics.py: t
 
 
 class LinkVisitor:
-    """The caller of a computed route (/api/profile, /api/patch, /api/reach) with a valid share link's header
-    (run_or_link): not a user (no id: no quotas of one, no one-waiting rule of the quick lane, whose tasks of a
-    link have user_id NULL and wait behind users'), not an administrator (profile_problem refuses
-    admin_sources()), limited: the link's rates (Limits.link_<kind>_rate), keyed on its run, so every visitor of
-    a link shares them and renewing the link does not reset them. Its fields are those of accounts.User the
-    endpoints read."""
+    """The caller of a computed route (/api/profile, /api/patch, /api/reach) with a valid share link's header, or
+    a demo run's visitor (not signed in, pending, blocked) on that run without it (run_or_link): not a user (no id:
+    no quotas of one, no one-waiting rule of the quick lane, whose tasks of a link have user_id NULL and wait behind
+    users'), not an administrator (profile_problem refuses admin_sources()), limited: the link's rates
+    (Limits.link_<kind>_rate) and texts, keyed on its run, so every visitor of a link and of the run as a demo
+    shares them (one budget per run) and renewing the link does not reset them. Its fields are those of
+    accounts.User the endpoints read."""
     id = None
     admin = False
     limited = True
@@ -1200,16 +1203,16 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
 
     @app.get("/view3d", response_class=HTMLResponse)
     def view3d(request: Request):
-        """The 3D view of a line (its run and line in the hash, viewer/src/view3d) for the users the
-        app is for; visitors and accounts not approved go to the page, which shows them the sign-in."""
+        """The 3D view of a line (its run and line in the hash, viewer/src/view3d), for everyone: an approved
+        user's meta is theirs (user.public()); a visitor's (not signed in, pending, blocked) {"visitor": true}, the
+        page's visitor mode for a demo run (computed as a share link's visitor, run_or_link), which goes to the
+        sign-in page when the run is none (its patch answers 401 or 403)."""
         if not public:
             return VIEW3D_HTML.format(user=html.escape(json.dumps({"local": True})), keys=key_meta(esri_key),
                                       ring=ring_meta)
-        found = signed_in(request)
-        if found and found[0].approved:
-            return VIEW3D_HTML.format(user=html.escape(json.dumps(found[0].public())), keys=key_meta(esri_key),
-                                      ring=ring_meta)
-        return RedirectResponse("/", 303)
+        found = visitor(request)
+        meta = found.public() if found is not None else {"visitor": True}
+        return VIEW3D_HTML.format(user=html.escape(json.dumps(meta)), keys=key_meta(esri_key), ring=ring_meta)
 
     everyone_cache = {"at": -math.inf, "total": (0.0, 0)}
 
@@ -1341,7 +1344,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
 
     def visitor(request: Request) -> Optional[ac.User]:
         """The approved user of a request, or None (not signed in, pending, blocked): for what anyone
-        may see, demo runs (public routes only)."""
+        may see, demo runs (public routes, and a demo run's visitor of run_or_link)."""
         found = signed_in(request)
         return found[0] if found and found[0].approved else None
 
@@ -1365,17 +1368,27 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             return None
         return run_id
 
-    def user_unless_link(request: Request) -> Optional[ac.User]:
-        """run_or_link's caller before its run is read: None with the header X-Findaline-Share, else
-        current_user (401, 403 as before, also for a request without `run`)."""
-        return None if request.headers.get(SHARE_HEADER) is not None else current_user(request)
+    def user_unless_link(request: Request) -> object:
+        """run_or_link's caller before its run is read: None with the header X-Findaline-Share; else the signed-in,
+        approved user; else, on the public site, a demo run's visitor (not signed in, pending, blocked: may_open's
+        None, the query's `run` a demo run) as a LinkVisitor of that run (the user's D1, D2 of 2026-11-30); else
+        current_user's 401, 403 as before, also for a request without `run` (never a hint that a run exists)."""
+        if request.headers.get(SHARE_HEADER) is not None:
+            return None
+        run = request.query_params.get("run")
+        if public and visitor(request) is None and run is not None and may_open(None, run):
+            return LinkVisitor(run)
+        return current_user(request)
 
-    def run_or_link(request: Request, run: str, user: Optional[ac.User] = Depends(user_unless_link)) -> Tuple[str, object]:
+    def run_or_link(request: Request, run: str, user: object = Depends(user_unless_link)) -> Tuple[str, object]:
         """The run and the caller of a computed route (/api/profile, /api/patch, /api/reach): with the header
         X-Findaline-Share (SHARE_HEADER) present, whoever is signed in, a share link's visitor (LinkVisitor) when
         its token is the link of the query's `run` (run_of_link), else 404 as for another user's run; without
-        it, run_access and current_user as before (401, 403, then 404). Only routes that decided a link's
+        it, a demo run's visitor (LinkVisitor, user_unless_link: the link's rates and texts, the run's one budget),
+        else run_access and current_user as before (401, 403, then 404). Only routes that decided a link's
         visitor may call them take this (.claude/rules/web-app.md)."""
+        if isinstance(user, LinkVisitor):  # a demo run's visitor: the run user_unless_link found a demo
+            return user.run, user
         if user is None:
             if not public or run_of_link(request, request.headers[SHARE_HEADER]) != run:  # locally no share links
                 raise HTTPException(404, "no such run")
@@ -1424,9 +1437,9 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
 
     def within_rate(kind: str, user):
         """429 when a limited user asks for more estimates, profiles or searches than Limits allows (the
-        limits library, in the memory of this process); a share link's visitor (LinkVisitor: profile, patch,
-        reach) against the link's rates (Limits.link_<kind>_rate, keyed on its run). The 429 carries
-        Retry-After: the seconds until the rates it ran out of let one more through."""
+        limits library, in the memory of this process); a share link's or a demo run's visitor (LinkVisitor:
+        profile, patch, reach) against the link's rates (Limits.link_<kind>_rate, keyed on its run: one budget).
+        The 429 carries Retry-After: the seconds until the rates it ran out of let one more through."""
         link = isinstance(user, LinkVisitor)
         rate = f"link_{kind}" if link else kind
         if not user.limited or rate not in rates:
@@ -1530,10 +1543,10 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
     async def quick(kind: str, request: Dict, user, client: Request):
         """The answer of the worker's quick lane (jobs.QUICK) to a task: added to the table `quick`
         and awaited without holding a thread, so the server does no search work itself. On the
-        public site a user has one waiting task at most (429); a share link's visitor (LinkVisitor) none, its
-        task has no user and waits behind users' (jobs.quick_claim). The wait ends (504) after the lane's
-        time limit for each task ahead and this one (QUICK_WAIT_MAX at most), or when the client
-        goes away; the task is deleted then, unless the lane works on it already."""
+        public site a user has one waiting task at most (429); a share link's or a demo run's visitor
+        (LinkVisitor) none, its task has no user and waits behind users' (jobs.quick_claim). The wait ends
+        (504) after the lane's time limit for each task ahead and this one (QUICK_WAIT_MAX at most), or when
+        the client goes away; the task is deleted then, unless the lane works on it already."""
         if not await run_in_threadpool(jobs.worker_alive):
             quick_ended("no_worker", user)
             raise HTTPException(503, no_worker_link if isinstance(user, LinkVisitor) else no_worker)
@@ -2401,12 +2414,13 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         @app.get("/runs/runs.js")
         def runs_js(request: Request):
             """The list of runs of the maps (their "Other runs"): the user's own and the demo runs (a
-            visitor not signed in or not approved: the demo runs), and whether the map may compute
-            profiles and measure, and mark favourite lines (FINDALINE_APP: signed-in, approved users only),
-            with the page's keys (page_keys)."""
+            visitor not signed in or not approved: the demo runs), and the flags of the map (FINDALINE_APP):
+            profiles and measuring for everyone (a visitor's of a demo run computed as a share link's visitor's,
+            run_or_link), favourite lines for signed-in, approved users only, the 3D view's button (view3d: every
+            map of the public site, /view3d), with the page's keys (page_keys)."""
             user = visitor(request)
             listed = [rn._listed(r) for r in runs_of(user)]
-            flags = {"profiles": user is not None, "favourites": user is not None, **page_keys}
+            flags = {"profiles": True, "favourites": user is not None, "view3d": True, **page_keys}
             return Response(f"window.FINDALINE_RUNS = {json.dumps(listed, ensure_ascii=False)};\n"
                             f"window.FINDALINE_APP = {json.dumps(flags)};\n", media_type="text/javascript")
 

@@ -230,8 +230,8 @@ def test_public_guards(public, providers):
     for path in ("/api/schema", "/api/jobs", "/api/events", "/api/runs", "/api/profile?run=x&line=1,2,3,4",
                  "/api/patch?run=x&line=1,2,3,4"):
         assert public.get(path).status_code == 401, path
-    visitor = public.get("/view3d", follow_redirects=False)  # the 3D view: to the sign-in page
-    assert visitor.status_code == 303 and visitor.headers["location"] == "/"
+    visitor = public.get("/view3d", follow_redirects=False)  # the 3D view: visitor mode (a demo run's, 2026-11-30)
+    assert visitor.status_code == 200 and '{&quot;visitor&quot;: true}' in visitor.text
     assert public.get("/docs").status_code == public.get("/nothing").status_code == 404
     headers = {"x-findaline-token": TOKEN, "origin": URL}
     assert public.post("/api/jobs", json={"params": {"lat": 50, "lon": 19}}, headers=headers).status_code == 401
@@ -823,7 +823,7 @@ def test_run_files_behind_access_control(run_people, tmp_path):
     assert listed.status_code == 200 and listed.headers["content-type"].startswith("text/javascript")
     runs = json.loads(listed.text.split("window.FINDALINE_RUNS = ")[1].split(";\n")[0])
     assert [r["id"] for r in runs] == [RUN_A]
-    assert "window.FINDALINE_APP = {\"profiles\": true, \"favourites\": true};" in listed.text
+    assert "window.FINDALINE_APP = {\"profiles\": true, \"favourites\": true, \"view3d\": true};" in listed.text
     assert {r["id"] for r in json.loads(admin.get("/runs/runs.js").text.split(" = ")[1].split(";\n")[0])} == {RUN_OLD}
     assert [r["id"] for r in a.get("/api/runs").json()["runs"]] == [RUN_A]
     assert "FINDALINE_RUNS = [];" in run_people["anonymous"].get("/runs/runs.js").text  # no demo runs yet
@@ -1171,7 +1171,8 @@ def test_share_link_3d_page(run_people, tmp_path):
     """/s/<token>/view3d: the 3D view's page for a share link's visitors, whoever is signed in, with the user meta
     {"link": true} (no session, no CSRF token), the keys and the ring as /view3d; the 3D page's CSP and
     Permissions-Policy, no-store, Referrer-Policy strict-origin; 404 for a dead, revoked, renewed-away or blocked
-    owner's link; /view3d itself unchanged (visitors 303). The route's template, never the token, is counted."""
+    owner's link; /view3d itself a visitor's 3D page (demo runs, 2026-11-30). The route's template, never the token,
+    is counted."""
     a, anonymous = run_people["a"], run_people["anonymous"]
     token = a.post(f"/api/runs/{RUN_A}/share").json()["url"].split("/s/")[1].split("/")[0]
     for who in ("anonymous", "a", "b", "pending"):
@@ -1190,7 +1191,7 @@ def test_share_link_3d_page(run_people, tmp_path):
         assert answer.headers["cache-control"] == "no-store", path
     assert anonymous.get(f"/s/{token}/map.html").headers["cache-control"] == "private, no-cache"
     visitor = anonymous.get("/view3d", follow_redirects=False)
-    assert visitor.status_code == 303 and visitor.headers["location"] == "/"
+    assert visitor.status_code == 200 and '{&quot;visitor&quot;: true}' in visitor.text
     renewed = a.post(f"/api/runs/{RUN_A}/share").json()["url"].split("/s/")[1].split("/")[0]
     assert anonymous.get(f"/s/{token}/view3d").status_code == 404
     assert anonymous.get(f"/s/{renewed}/view3d").status_code == 200
@@ -1206,9 +1207,9 @@ def test_share_link_3d_page(run_people, tmp_path):
 
 def test_demo_runs_and_the_anonymous_page(run_people, tmp_path):
     """An administrator marks a run as a demo (nobody else may); its files (RUN_FILES only) are then
-    open to everyone, also without an account; visitors get the demo runs in runs.js (no profiles)
-    and on a read-only page with the sign-in links; signed-in users see their own runs and the
-    demos, and share only their own."""
+    open to everyone, also without an account; visitors get the demo runs in runs.js (profiles and the 3D view as a
+    share link's visitors since 2026-11-30, no favourites) and on a read-only page with the sign-in links; signed-in
+    users see their own runs and the demos, and share only their own."""
     a, admin, anonymous, pending = run_people["a"], run_people["admin"], run_people["anonymous"], run_people["pending"]
     jobs = run_people["jobs"]
     assert a.post(f"/api/runs/{RUN_B}/demo", json={"demo": True}).status_code == 403
@@ -1229,15 +1230,16 @@ def test_demo_runs_and_the_anonymous_page(run_people, tmp_path):
         text = client.get("/runs/runs.js").text
         runs = json.loads(text.split("window.FINDALINE_RUNS = ")[1].split(";\n")[0])
         return {r["id"] for r in runs}, json.loads(text.split("window.FINDALINE_APP = ")[1].split(";\n")[0])
-    assert listed(anonymous) == ({RUN_B}, {"profiles": False, "favourites": False})
-    assert listed(pending) == ({RUN_B}, {"profiles": False, "favourites": False})
-    assert listed(a) == ({RUN_A, RUN_B}, {"profiles": True, "favourites": True})
+    assert listed(anonymous) == ({RUN_B}, {"profiles": True, "favourites": False, "view3d": True})
+    assert listed(pending) == ({RUN_B}, {"profiles": True, "favourites": False, "view3d": True})
+    assert listed(a) == ({RUN_A, RUN_B}, {"profiles": True, "favourites": True, "view3d": True})
     runs = {r["id"]: r for r in a.get("/api/runs").json()["runs"]}
     assert (runs[RUN_A]["own"], runs[RUN_A]["demo"], runs[RUN_B]["own"], runs[RUN_B]["demo"]) == (True, False, False, True)
     assert a.post(f"/api/runs/{RUN_B}/share").status_code == 404  # a demo of someone else: no share link
     profile = {"x-findaline-profile": "1"}
     assert a.get(f"/api/profile?run={RUN_B}&line=1,2,3,4", headers=profile).status_code == 400  # past access
-    assert anonymous.get(f"/api/profile?run={RUN_B}&line=1,2,3,4", headers=profile).status_code == 401
+    assert anonymous.get(f"/api/profile?run={RUN_B}&line=1,2,3,4", headers=profile).status_code == 400  # a visitor
+    assert anonymous.get(f"/api/profile?run={RUN_A}&line=1,2,3,4", headers=profile).status_code == 401
 
     page = anonymous.get("/").text
     assert f"/runs/{RUN_B}/map.html" in page and "B&#x27;s run" in page and "/login/github" in page
@@ -1246,6 +1248,150 @@ def test_demo_runs_and_the_anonymous_page(run_people, tmp_path):
     assert "waiting for an administrator" in page and f"/runs/{RUN_B}/map.html" in page
     assert admin.post(f"/api/runs/{RUN_B}/demo", json={"demo": False}).status_code == 200
     assert anonymous.get(f"/runs/{RUN_B}/map.html").status_code == 404 and RUN_B not in anonymous.get("/").text
+
+
+def test_demo_run_visitors_compute(run_people, tmp_path, monkeypatch):
+    """A demo run's visitors (not signed in, pending, blocked: the user's words of 2026-11-30, "the same rules as for
+    shared link") ask /api/profile, /api/patch (canopy too) and /api/reach without a header, as a share link's visitor
+    of the run (LinkVisitor): the link's text without a worker, tasks without a user (counted as caller "link"); an
+    approved user on the demo run stays a user. On a private run, an unknown or odd id and without `run` the refusals
+    are those of before (pinned before the change: 401 not signed in, 403 pending or blocked, 404 another user's run;
+    never a hint that a run exists); a run no longer a demo refuses again."""
+    import metrics
+    from prometheus_client import generate_latest
+    from prometheus_client.parser import text_string_to_metric_families
+    clock = _hold_rate_clock(monkeypatch)  # the link's 10 patches a minute: the two parts in two minutes
+    a, anonymous = run_people["a"], run_people["anonymous"]
+    jobs, ids = a.app.state.jobs, run_people["ids"]
+    meta = json.loads((tmp_path / "runs" / RUN_A / "run.json").read_text("utf-8"))
+    lat, lon = meta["area"]["lat"], meta["area"]["lon"]
+    kinds, visitors = ("profile", "patch", "canopy", "reach"), ("anonymous", "pending", "blocked")
+    jobs.set_visibility(RUN_B, "demo")
+    refusals = {"anonymous": 401, "pending": 403, "blocked": 403}
+    for who in visitors + ("b",):  # a private run, a run of no one, an odd id: as before
+        for kind in kinds:
+            for run in (RUN_A, "nothing", "..%2Fx"):
+                expected = refusals.get(who, 404)
+                assert _computed(run_people[who], kind, run, lat, lon).status_code == expected, (who, kind, run)
+    for path in ("/api/profile?line=1,2,3,4", "/api/patch?line=1,2,3,4", "/api/reach?line=1,2,3,4&anchor=1,2&as=1"):
+        for who in visitors:  # the session before the run, as before
+            assert run_people[who].get(path).status_code == refusals[who], (who, path)
+    no_worker_link = {"message": "Profiles and 3D views cannot be computed right now. Try again in a few minutes.",
+                      "code": "no_worker_link", "params": {}}  # the link's text (the user's D1: no new texts)
+    for who in visitors:
+        for kind in kinds:
+            answer = _computed(run_people[who], kind, RUN_B, lat, lon)
+            assert answer.status_code == 503 and answer.json()["detail"] == no_worker_link, (who, kind, answer.text)
+    mine = _computed(a, "profile", RUN_B, lat, lon)  # an approved user on the demo run: a user, the users' text
+    assert mine.status_code == 503 and mine.json()["detail"]["code"] == "no_worker"
+    answers = a.app.state.quick_answers
+    assert answers[("no_worker", "link")] == 12 and answers[("no_worker", "user")] == 1
+    # Past the worker's check (the lane stood in for, as in test_share_link_tasks_in_the_lane): 200, no user
+    clock.now += 120
+    jobs.register("stand-in-worker")
+    rows = []
+    framed = base64.urlsafe_b64encode(b"stand-in").decode().rstrip("=")  # a body web.patch_body accepts
+    body = {"stand_in": True, "meta": {"sha256": hashlib.sha256(b"stand-in").hexdigest()}, "heights": framed,
+            "mask": framed}
+
+    def take(task_id):
+        row = jobs._db().execute("SELECT * FROM quick WHERE id = ?", (task_id,)).fetchone()
+        if row is None:
+            return None
+        rows.append(dict(row))
+        jobs._db().execute("DELETE FROM quick WHERE id = ?", (task_id,)).connection.commit()
+        return {"code": 200, "body": body}
+    monkeypatch.setattr(jobs, "quick_take", take)
+    for who in visitors:
+        for kind in kinds:
+            answer = _computed(run_people[who], kind, RUN_B, lat, lon)
+            assert answer.status_code == 200, (who, kind, answer.text)
+    assert answer.headers["cache-control"] == "no-store"
+    assert [(r["user_id"], r["unlimited"]) for r in rows] == [(None, 0)] * 12
+    assert {json.loads(r["request"])["run"] for r in rows} == {RUN_B}
+    assert {r["kind"] for r in rows} == {"profile", "patch", "reach"}  # the canopy is a patch with its part
+    assert sum(1 for r in rows if json.loads(r["request"]).get("part") == "canopy") == 3
+    assert _computed(a, "patch", RUN_B, lat, lon).status_code == 200 and rows[-1]["user_id"] == ids["a"]
+    exposition = generate_latest(metrics.registry(str(tmp_path), a.app.state.limits, str(tmp_path),
+                                                  a.app.state.quick_answers, a.app.state.route_counts)).decode()
+    counted = {(s.labels["result"], s.labels["caller"]): s.value
+               for family in text_string_to_metric_families(exposition) for s in family.samples
+               if s.name == "findaline_quick_answers_total"}
+    assert counted[("ok", "link")] == 12 and counted[("ok", "user")] == 1
+    # The visitor gets nothing else of the run: the routes of users keep their rules
+    for method, path in (("post", f"/api/runs/{RUN_B}/export"), ("get", f"/api/runs/{RUN_B}/favourites")):
+        kwargs = {"json": {"format": "csv"}} if method == "post" else {}
+        assert getattr(anonymous, method)(path, **kwargs).status_code == 401, path
+    # No longer a demo: as a private run
+    jobs.set_visibility(RUN_B, "private")
+    for who in visitors:
+        for kind in kinds:
+            assert _computed(run_people[who], kind, RUN_B, lat, lon).status_code == refusals[who], (who, kind)
+    jobs.unregister("stand-in-worker")
+    # Locally nothing changes: the one local user (no demo runs, no visitors)
+    local = tmp_path / "local"
+    local.mkdir()
+    with TestClient(web.create_app(str(local), token=TOKEN, start_scheduler=False), base_url=LOCAL) as client:
+        assert _computed(client, "profile", "x", lat, lon).status_code == 404
+
+
+def test_demo_run_rates(tmp_path, clip_run, settings, account_settings, providers, monkeypatch):
+    """One budget per run (the user's D2 of 2026-11-30): a demo run's visitors and its share link's visitors draw on
+    the link's rates keyed `link:<run>`; over them 429 with rate_link_<kind>, its text and Retry-After, from either
+    side; an approved user on the demo run is not counted there (their own rates); a visitor's refusal is audited as a
+    link's (no user, the run as the target)."""
+    import audit
+    from jobs import Jobs
+    from settings import Limits
+    clock = _hold_rate_clock(monkeypatch)
+    clock.now = clock.now // 3600 * 3600 + 10 * 60 + 21  # 21 s into a minute
+    copy_run(clip_run, tmp_path, RUN_A, "A's run")
+    people_ids = {who: session_of(tmp_path, account_settings, who)[0] for who in ("a", "b", "pending")}
+    jobs = Jobs(str(tmp_path))
+    jobs.add_run(RUN_A, people_ids["a"], 100)
+    jobs.set_visibility(RUN_A, "demo")
+    token = "link-a-" + "x" * 40
+    jobs.set_share(RUN_A, ac.digest(token))
+    limits = Limits.load(public=True).model_copy(update={
+        "link_profile_rate": "3/minute", "link_patch_rate": "2/minute", "link_reach_rate": "2/minute",
+        "profile_rate": "2/minute"})
+    app = _public_app(tmp_path, settings, account_settings, providers, limits=limits)
+    people = _clients(app, tmp_path, account_settings, ("a", "b", "pending"))
+    a, b, pending = people["a"], people["b"], people["pending"]
+    anonymous = TestClient(app, base_url=URL)
+    meta = json.loads((tmp_path / "runs" / RUN_A / "run.json").read_text("utf-8"))
+    lat, lon = meta["area"]["lat"], meta["area"]["lon"]
+    status = lambda client, kind, share=None: _computed(client, kind, RUN_A, lat, lon, share).status_code  # noqa: E731
+    # Profiles: a visitor twice, the link once: the run's three are used; then refused on both sides
+    assert [status(anonymous, "profile"), status(pending, "profile"), status(anonymous, "profile", token)] == [503] * 3
+    for client, share in ((anonymous, None), (pending, None), (anonymous, token)):
+        refused = _computed(client, "profile", RUN_A, lat, lon, share)
+        detail = refused.json()["detail"]
+        assert refused.status_code == 429 and detail["code"] == "rate_link_profile", (share, refused.text)
+        assert detail["message"] == "Too many profiles on this link in a short time. Try again in 1 min."
+        assert refused.headers["retry-after"] == "40"
+    # Approved users on the demo run: their own rates, not the run's
+    assert [status(a, "profile"), status(b, "profile"), status(b, "profile")] == [503] * 3
+    assert _computed(b, "profile", RUN_A, lat, lon).json()["detail"]["code"] == "rate_profile"
+    # Patches (the canopy is a patch) and reaches: the link first, then the visitors run out
+    assert [status(anonymous, "patch", token), status(anonymous, "canopy")] == [503, 503]
+    over = _computed(pending, "patch", RUN_A, lat, lon)
+    assert (over.status_code, over.json()["detail"]["code"]) == (429, "rate_link_patch")
+    assert [status(anonymous, "reach"), status(anonymous, "reach", token)] == [503, 503]
+    over = _computed(anonymous, "reach", RUN_A, lat, lon)
+    assert (over.status_code, over.json()["detail"]["code"]) == (429, "rate_link_reach")
+    assert over.headers["retry-after"] == "40"
+    clock.now += 40
+    assert status(anonymous, "profile") == 503 and status(anonymous, "reach") == 503
+    # Refusals: one row per run and kind, no user, the run as the target, never the token
+    rows = [e for e in audit.Audit(str(tmp_path)).entries() if e["action"] == "refused"]
+    assert sorted((e["user_id"], e["target"], e["detail"]["reason"]) for e in rows if e["user_id"] is None) == [
+        (None, RUN_A, "link_patch rate"), (None, RUN_A, "link_profile rate"), (None, RUN_A, "link_reach rate")]
+    assert [(e["user_id"], e["detail"]["reason"]) for e in rows if e["user_id"] is not None] == [
+        (people_ids["b"], "profile rate")]
+    assert token not in json.dumps(rows)
+    for client in (a, b, pending, anonymous):
+        client.close()
 
 
 def _clients(app, data_dir, account_settings, who=("a", "b", "unlimited", "admin")) -> dict:
@@ -1503,7 +1649,8 @@ def test_worker_notes_the_area_and_country(tmp_path, monkeypatch):
 def test_patches_of_the_public_site(run_people, tmp_path, monkeypatch):
     """/api/patch on the public site: another user's run 404, the header, the line, the bounds of the
     profiles with the patch's codes (also for administrators), the rate of a limited user (10 a minute
-    by default); /view3d for approved users only, with its CSP and no-store, the app's keep theirs."""
+    by default); /view3d with its CSP and no-store (an approved user's meta theirs, a visitor's {"visitor": true}),
+    the app's keep theirs."""
     _hold_rate_clock(monkeypatch)
     a, b, admin, pending = run_people["a"], run_people["b"], run_people["admin"], run_people["pending"]
     meta = json.loads((tmp_path / "runs" / RUN_A / "run.json").read_text("utf-8"))
@@ -1555,10 +1702,16 @@ def test_patches_of_the_public_site(run_people, tmp_path, monkeypatch):
     assert page.headers["content-security-policy"] == web.PAGE_CSP["/view3d"]
     assert '<meta name="findaline-3d-ring" content="off">' in page.text and '"local"' not in page.text
     assert a.headers["x-findaline-token"] not in page.text and "findaline-token" not in page.text
-    for client in (pending, run_people["anonymous"]):
+    users = ac.Accounts(str(tmp_path), a.app.state.account_settings)
+    meta = web.html.escape(json.dumps(users.user(run_people["ids"]["a"]).public()))
+    assert f'<meta name="findaline-user" content="{meta}">' in page.text and "visitor" not in page.text
+    for client in (pending, run_people["blocked"], run_people["anonymous"]):
         answer = client.get("/view3d", follow_redirects=False)
-        assert answer.status_code == 303 and answer.headers["location"] == "/"
+        assert answer.status_code == 200 and '<meta name="findaline-user" content="{&quot;visitor&quot;: true}">' in answer.text
         assert answer.headers["cache-control"] == "no-store"
+        assert answer.headers["content-security-policy"] == web.PAGE_CSP["/view3d"]
+        assert answer.headers["permissions-policy"] == web.PAGE_PERMISSIONS["/view3d"]
+        assert "findaline-token" not in answer.text
     for path in ("/", "/api/jobs"):
         assert a.get(path).headers["content-security-policy"] == web.SECURITY_HEADERS["Content-Security-Policy"]
 
@@ -2237,7 +2390,8 @@ def test_signed_in_app_and_shared_map_in_edge(tmp_path, clip_run, account_settin
     """Headless Edge signs in through a fake GitHub (its authorize page is a route of the test app,
     tokens and the user come from FakeProviders), gets the app with its user and no CSP violation;
     a share link opens the map without the list of runs, comparing, a way back or violations, with measuring (the
-    user's D3 of 2026-11-26: profiles computed with the link's header, Measure too)."""
+    user's D3 of 2026-11-26: profiles computed with the link's header, Measure too); a demo run's map for a visitor
+    with measuring too (2026-11-30)."""
     import re
     import socket
     import threading
@@ -2325,8 +2479,9 @@ def test_signed_in_app_and_shared_map_in_edge(tmp_path, clip_run, account_settin
         assert "What this site stores" in dom and _violations(dom) == []
         dom = _edge(f"{site}/runs/{RUN_A}/map.html", tmp_path / "edge-visitor")
         result = json.loads(re.search(r'<pre id="result">(.*?)</pre>', dom, re.S).group(1).replace("&quot;", '"'))
-        assert result["map"] and result["app"] == {"profiles": False, "favourites": False}, result
-        assert not result["measure"] and not result["compare"] and result["back"] == ["Find-a-Line"], result
+        assert result["map"] and result["app"] == {"profiles": True, "favourites": False, "view3d": True}, result
+        # a demo run's visitor measures as a share link's visitor does (2026-11-30)
+        assert result["measure"] and not result["compare"] and result["back"] == ["Find-a-Line"], result
         assert not result["download"], result  # a visitor who is not signed in: no export either
         assert result["lines"] > 0 and _violations(dom) == []
     finally:
@@ -4299,7 +4454,7 @@ def test_satellite_key(tmp_path, clip_run, settings, account_settings, providers
     signed, anonymous = clients()
     with signed, anonymous:
         assert "findaline-esri-key" not in signed.get("/").text
-        assert _app_flags(signed.get("/runs/runs.js").text) == {"profiles": True, "favourites": True}
+        assert _app_flags(signed.get("/runs/runs.js").text) == {"profiles": True, "favourites": True, "view3d": True}
         assert _app_flags(anonymous.get("/s/runs.js").text) == {"profiles": True, "favourites": False}
         about = anonymous.get("/about").text
         # Esri's host (other providers serve their data from ArcGIS servers of their own: Queensland)
@@ -4312,7 +4467,7 @@ def test_satellite_key(tmp_path, clip_run, settings, account_settings, providers
         assert f'<meta name="findaline-esri-key" content="{ESRI_KEY}">' in page.text
         assert page.headers["cache-control"] == "no-store"
         assert _app_flags(signed.get("/runs/runs.js").text) == {"profiles": True, "favourites": True,
-                                                                "esri_key": ESRI_KEY}
+                                                                "view3d": True, "esri_key": ESRI_KEY}
         assert _app_flags(anonymous.get("/runs/runs.js").text)["esri_key"] == ESRI_KEY  # the demo runs' maps
         assert _app_flags(anonymous.get("/s/runs.js").text) == {"profiles": True, "favourites": False,
                                                                 "esri_key": ESRI_KEY}
@@ -4487,7 +4642,7 @@ def test_view3d_permissions_policy(tmp_path, settings, account_settings, provide
         page = signed.get("/view3d")
         assert page.status_code == 200 and page.headers["permissions-policy"] == view3d
         visitor = anonymous.get("/view3d", follow_redirects=False)
-        assert visitor.status_code == 303 and visitor.headers["permissions-policy"] == view3d
+        assert visitor.status_code == 200 and visitor.headers["permissions-policy"] == view3d
         for client, path in ((signed, "/"), (signed, "/api/jobs"), (anonymous, "/privacy"), (signed, "/app/view3d.js")):
             assert client.get(path).headers["permissions-policy"] == every_page, path
     local = tmp_path / "local"
