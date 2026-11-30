@@ -2029,7 +2029,12 @@ def test_shell_c_public_remove_and_delete(tmp_path, clip_run, monkeypatch):
         db.execute("UPDATE jobs SET created = ? WHERE id = ?", (cache.now_iso(ago=2 * 86400), a_old))
 
     settings = PublicSettings(public_url=site, trusted_proxy="127.0.0.1", contact="admin@example.org")
-    app = web.create_app(str(data), public=settings, accounts=account_settings, oauth_transport=providers.transport)
+    # a daily limit of searches set here: the public site's default has none since 35893807, and Remove…'s note is
+    # shown only under one
+    from settings import Limits
+    limits = Limits.load(True).model_copy(update={"jobs_day_max": 10})
+    app = web.create_app(str(data), public=settings, limits=limits, accounts=account_settings,
+                         oauth_transport=providers.transport)
     signing_in = [{"id": 11, "login": "a"}]
 
     @app.get("/test-provider/authorize")
