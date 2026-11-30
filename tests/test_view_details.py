@@ -331,6 +331,34 @@ def test_map_page_keeps_todays_features(site):
             browser.close()
 
 
+# The public site's runs.js (web.runs_js) for every map there since 2026-11-30: computing, and "3D view" to /view3d
+PUBLIC_FLAGS = "window.FINDALINE_APP = {profiles: true, favourites: true, view3d: true};\n"
+
+
+@pytest.mark.parametrize("device", DEVICES, ids=IDS)
+def test_map_page_view3d_on_the_public_site(site, device):
+    """A run's map.html with the public site's flags (FINDALINE_APP.view3d: the owner's map and a demo run's for its
+    visitors, the user's D3 of 2026-11-30): the selected line's "3D view" is the app's /view3d#run=<id>&line=<line>,
+    an absolute path (a share link's map keeps its relative view3d: test_share_page_keeps_todays_features); without
+    the flag none (test_map_page_keeps_todays_features)."""
+    from urllib.parse import quote, urlsplit
+    from playwright.sync_api import sync_playwright
+    base = site.split("/runs/")[0]
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            page = _open(browser, f"{base}/runs/{BIG}/map.html", device, script=PUBLIC_FLAGS + SCRIPT)
+            _select(page)
+            page.wait_for_selector(".r-view3d", state="attached", timeout=WAIT)
+            href = page.evaluate("() => document.querySelector('.r-view3d').getAttribute('href')")
+            line = page.evaluate("() => D.m().lineLink(D.v().selected.line)")
+            assert href.startswith("/view3d#run=" + quote(BIG, safe="") + "&line=" + quote(line, safe="")), href
+            assert urlsplit(page.evaluate("() => document.querySelector('.r-view3d').href")).path == "/view3d"
+            assert page.errors == []
+        finally:
+            browser.close()
+
+
 @pytest.mark.parametrize("device", DEVICES, ids=IDS)
 def test_share_page_keeps_todays_features(share_site, device):
     """A share link's page (no signed-in user: no favourites, no report form): the view draws no star, in the head or

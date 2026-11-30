@@ -222,9 +222,10 @@ declare global {
   interface Window {
     FINDALINE_RUNS?: RunInfo[];
     // Set by the server's runs.js (web.py): whether this map may compute profiles and measure, and mark
-    // favourite lines (the public site; undefined: from disk no, from a local server yes), and the
-    // operator's key of the satellite map (esri_key: settings.WebKeys; none from disk)
-    FINDALINE_APP?: {profiles?: boolean; favourites?: boolean; esri_key?: string};
+    // favourite lines (the public site; undefined: from disk no, from a local server yes), whether its lines get
+    // "3D view" (view3d: every map of the public site, /view3d; undefined: none, a share link's map its own), and
+    // the operator's key of the satellite map (esri_key: settings.WebKeys; none from disk)
+    FINDALINE_APP?: {profiles?: boolean; favourites?: boolean; view3d?: boolean; esri_key?: string};
   }
 }
 
