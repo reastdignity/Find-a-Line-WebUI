@@ -966,10 +966,27 @@ privacy page unchanged (D7, D8).
   navigation is refused again. The found line's refused profile shows its reason over the readout, as a moved line's.
 - **The 2D share page**: `map/main.tsx` gives the result its 3D button only under a link (`view3d/page.ts`
   `view3dLink("view3d")`, relative: `/s/<token>/view3d#run=…&line=…&also=…`); the app's result takes
-  `view3dLink("/view3d")`; a run's own `map.html` has none.
+  `view3dLink("/view3d")`; a run's own `map.html` had none (on the public site `/view3d` since 2026-11-30: "Demo
+  runs" below).
 - Tests: `tests/test_view3d_link.py` (Node units, the link's page in Playwright over stubbed and the app's answers,
   the wait after a 429, and a real link end to end on the public app with its worker),
   `tests/test_view_link.py::test_share_page_profiles_and_3d`, the server's in `tests/test_public.py`.
+
+### Demo runs (2026-11-30)
+The user: "make it also for demo runs", "the same rules as for shared link". A demo run's visitor (not signed in,
+pending, blocked) is a share link's visitor on the server: `run_or_link` (its dependency `user_unless_link`) lets a
+computed request without the header in as `LinkVisitor(run)` when the query's `run` is a demo (`may_open(None, run)`);
+any other run refuses as before (401, 403, 404). The link's texts (D1: no new texts) and rates, keyed `link:<run>`
+(D2: one budget per run with its share links); a signed-in, approved user on a demo run keeps their own. `/view3d` is
+served to everyone on the public site, a visitor's user meta `{"visitor": true}`: the page's **visitor mode**
+(`view3d/page.ts` `PageMode`, `pageMode`): as link mode no Save, no "Saved lines", the link's "Anchors moved" texts;
+Back to the run's own `/runs/<id>/map.html#line=…`; Copy link `/view3d#…`; no header (the server knows the visitor by
+the demo run); a patch refused 401 or 403 (a run that is no demo) sends the page to `/` (`signInInstead`), as the
+redirect did before. `runs.js` gives everyone `profiles: true` and `view3d: true` (D3: every map of the public site gets
+*3D view*, `/view3d`, the owner's too; `map/main.tsx`); `/s/runs.js` unchanged, a link's map keeps its relative link;
+locally and from disk no button on a map. Tests: `tests/test_public.py` (`test_demo_run_visitors_compute`,
+`test_demo_run_rates`), `tests/test_view3d_link.py` (`test_visitor_mode`, `test_demo_run_end_to_end`),
+`tests/test_view_details.py::test_map_page_view3d_on_the_public_site`.
 
 ## How to work
 - Python: the main checkout's venv, `C:\Users\Krzysiek\Documents\Prywata\Find-a-Line\.venv\Scripts\python.exe`, run

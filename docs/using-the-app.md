@@ -23,7 +23,7 @@ In the local app the account menu has *OpenStreetMap extracts*, for downloading 
 
 You sign in with one of the accounts the site offers (GitHub, Google or Microsoft). A new account may have to wait for an administrator's approval. You see only your own searches and runs.
 
-Without an account, and while an account waits, you get a read-only page with the example runs and the sign-in buttons. An example's map is open to everyone.
+Without an account, and while an account waits, you get a read-only page with the example runs and the sign-in buttons. An example's map is open to everyone, with what a share link's visitor gets: every line's profile, *Measure* and the 3D view of a line, within the example's limits (see [Sharing a run](#sharing-a-run)).
 
 Three pages are linked from the sign-in page and from the app:
 
@@ -125,7 +125,7 @@ The mark is read from the terrain alone. The map cannot see paths, fences, priva
 | *Measure*: what it shows | The profile between two points you pick, computed from the run's data like the profile of a found line. It shows why there is no line where you expected one: the sag, the anchors, or the terrain in the way. |
 | *Measure*: the anchors | They are on the ground. In the profile, set how many metres above it each one is (a mast, a tree). |
 | *Measure*: the length | May be outside the search's limits, up to 6000 pixels of the run's grid (6 km at 1 m) |
-| *Measure*: where | In a map opened from the app, or by a share link of the public site |
+| *Measure*: where | In a map opened from the app, by a share link of the public site, or an example run's map there |
 | *Compare*: what it shows | The lines of other saved runs, one line per spot, the runs within 20 km first. They are not counted in the list, and they cannot be selected. |
 | *Compare*: where | Not on a phone, and not in a share link |
 
@@ -151,7 +151,7 @@ The app keeps your favourite lines, not the browser. A spot with a favourite sho
 | --- | --- |
 | The map, every line's profile, *Measure* and the 3D view of a line | The other runs, favourite lines, downloads |
 
-The site computes these within the link's own limits, shared by all visitors of the link: the rows `LINK_PROFILE_RATE`, `LINK_PATCH_RATE` and `LINK_REACH_RATE` in [Running a public site](public-site.md#limits-of-the-web-app).
+The site computes these within the link's own limits, shared by all visitors of the link: the rows `LINK_PROFILE_RATE`, `LINK_PATCH_RATE` and `LINK_REACH_RATE` in [Running a public site](public-site.md#limits-of-the-web-app). An example run's visitors without an account (or whose account waits) get the same, within the same limits: one budget per run, shared with its share link's visitors.
 
 A new link replaces it (the old one stops working) and *Stop sharing* revokes it. The site stores only a hash of the link, so a link is shown once.
 
@@ -163,7 +163,7 @@ A report holds its kind (results, water level, interface, other), the text (at m
 
 ## The 3D view of a line
 
-*3D view*, among a line's actions, opens the line in a page of its own: for signed-in users on the public site, in the local app, and for the visitors of a share link, within the link's limits.
+*3D view*, among a line's actions, opens the line in a page of its own: in the local app, on every map of the public site for signed-in users, and for the visitors of a share link or of an example run, within the link's limits. Their 3D view saves no line; its *Back* returns to the map they came from.
 
 It is a visual preview: the imagery may be off by metres; check every line on the spot.
 

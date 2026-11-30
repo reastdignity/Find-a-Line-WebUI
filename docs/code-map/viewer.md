@@ -9,7 +9,8 @@ and the pitfalls are in `.claude/rules/` (viewer, view3d, browser-tests, coverag
 The result viewer (TypeScript, Preact, Leaflet; `src/`: `map/main.tsx` a run's `map.html` (bundle `viewer.js`: the
 app's result view, `result/view/ResultColumns.tsx`, loading the run's store itself over http(s) (`loadRunFrom("./")`),
 `#line=` in its hash, the way back to the app, none on a share link; on a share link the line's "3D view" button, to
-the link's own 3D view (`view3dOf`: `view3d/page.ts` `view3dLink("view3d")`, 2026-11-26); while the store loads and when it failed (line
+the link's own 3D view (`view3dOf`: `view3d/page.ts` `view3dLink("view3d")`, 2026-11-26), on every map of the public
+site the app's (`FINDALINE_APP.view3d`: `view3dLink("/view3d")`, 2026-11-30); while the store loads and when it failed (line
 volume's round 7, A6) a Back button "Find-a-Line" to "/" (none on a share link) and "Try again" where a new try can
 help (`result/view/RunLoading.tsx`: `onRetry`; `more` a share link's visitor's second sentence; `main` the box as the
 page's main region); the run's name from the page's `<title>` (`titleName`), which a rename rewrites; the disk notice (store wave 4: `runs.MAP_HTML`'s `#disk-notice`, `NOTICE`,
@@ -410,7 +411,9 @@ The 3D view of a line (bundle `view3d.js`, page `web.VIEW3D_HTML`, opened by the
 result: `#run=<id>&line=<lat1,lon1,lat2,lon2>`, `?level=phone|full`; plain DOM and three.js, no Leaflet and no
 data.js; a share link's `/s/<token>/view3d` too, in link mode: docs/3d-view-contract.md, "Share links (2026-11-26)"):
 `main.ts` the page (patch, then profile, then imagery and ring; link mode by the path: no Save, no "Saved lines",
-Back to the link's map), `page.ts` its request and its links (`backUrl`, `viewUrl`, the 2D button's `view3dLink`), `decode.ts` the
+Back to the link's map; visitor mode, a demo run's visitor by the meta `{"visitor": true}`: the same, Back to the run's
+map.html, a patch refused 401/403 to `/`), `page.ts` its request, its mode (`PageMode`, `pageMode`, `currentMode`,
+`signInInstead`) and its links (`backUrl`, `viewUrl`, the 2D button's `view3dLink`), `decode.ts` the
 patch body (`DecompressionStream`, the sha256 checked), `terrain.ts` with `martini.ts` (vendored @mapbox/martini,
 licence in `viewer/licences/`) the chunks' meshes (forced samples at the anchors and the line's footprint, skirts, an
 error raised until the vertex budget fits), `scene.ts`/`scene-api.ts`/`view.ts` the scene and its API for the modules

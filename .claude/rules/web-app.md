@@ -64,9 +64,9 @@ tests that start Edge).
   `work/exports/` as `<run id>-<token>.<ext>` until its one GET deletes it: never in a run folder, `RUN_FILES` or a
   run's `bytes`; `web.EXPORT_NAME` follows `jobs.EXPORT_TOKEN_BYTES`, `EXPORT_EXTENSIONS` (`tests/test_export.py`).
   `window.FINDALINE_APP` (`profiles`: may the map
-  compute profiles and measure; `favourites`: may it mark favourite lines) is written by the dynamic `runs.js` of
-  `web.py` and read by `viewer/src/result/model.ts` (declared in `types.ts`); undefined: yes from a server, no from
-  disk.
+  compute profiles and measure; `favourites`: may it mark favourite lines; `view3d`: "3D view", `map/main.tsx`) is
+  written by the dynamic `runs.js` of `web.py` and read by `viewer/src/result/model.ts` (declared in `types.ts`);
+  undefined: yes from a server, no from disk.
 - The privacy page (`web.privacy_page`) states what is stored and for how long:
   `accounts.SESSION_DAYS`/`IDLE_DAYS`/`OAUTH_SECONDS`, `Limits.keep_events_days`, `jobs.DAY` (usage),
   `audit.KEEP_DAYS`, a search's area and country (`jobs.area_km2`/`country`), the account's country of its time zone
@@ -99,12 +99,12 @@ tests that start Edge).
   the app (the public worker writes no runs.js: `Plan.index_runs`). The owners are the table `runs` of `jobs.sqlite`
   (the worker adds the row when a job saves its run; at the start of `web --public`, `Jobs.adopt_runs` gives runs
   without a row or owner to the first administrator of `FINDALINE_ADMINS`, whose user row is made then if needed).
-  Locally `/runs` is the plain folder (tests put their pages there). Share links: `/s/<token>/<file>`
-  is another `RunFiles` (`Jobs.shared_run` by the token's sha256; none once its owner is blocked), `/s/runs.js`
-  `{profiles: true, favourites: false}`, `/s/<token>/view3d` the 3D page (`link_run`); the map's `../../cache/...` is
-  `/cache/`. The owner makes, renews, revokes it (`/api/runs/<id>/share`); a share page reaches no other run.
-  Its computed fetches send the token in `X-Findaline-Share` only: `run_or_link` on `/api/profile`, `/api/patch`,
-  `/api/reach`; a new computed route decides on links (`test_every_route_has_its_access_rule`).
+  Locally `/runs` is the plain folder (tests' pages). Share links: `/s/<token>/<file>`, another `RunFiles`
+  (`Jobs.shared_run`; none once its owner is blocked), `/s/runs.js` no favourites, `/s/<token>/view3d` the 3D page
+  (`link_run`); the map's `../../cache/...` is `/cache/`. The owner makes, renews, revokes it
+  (`/api/runs/<id>/share`); it opens no other run. Its computed fetches send the token in `X-Findaline-Share` only:
+  `run_or_link` on `/api/profile`, `/api/patch`, `/api/reach`, where a demo run's visitor without it is a
+  `LinkVisitor` too (`user_unless_link`); a new computed route decides on links.
 - **Sign-in** (`accounts.py`): Authlib keeps state, nonce and PKCE verifier in `request.session`, the signed cookie
   `__Host-findaline-oauth` of Starlette's `SessionMiddleware` (10 min); never configure Authlib's cache (it moves the
   state out of the browser's cookie). The callback address comes from `FINDALINE_PUBLIC_URL`, `next` only through
