@@ -64,9 +64,9 @@ tests that start Edge).
   `work/exports/` as `<run id>-<token>.<ext>` until its one GET deletes it: never in a run folder, `RUN_FILES` or a
   run's `bytes`; `web.EXPORT_NAME` follows `jobs.EXPORT_TOKEN_BYTES`, `EXPORT_EXTENSIONS` (`tests/test_export.py`).
   `window.FINDALINE_APP` (`profiles`: may the map
-  compute profiles and measure; `favourites`: may it mark favourite lines; `view3d`: "3D view", `map/main.tsx`) is
-  written by the dynamic `runs.js` of `web.py` and read by `viewer/src/result/model.ts` (declared in `types.ts`);
-  undefined: yes from a server, no from disk.
+  compute profiles and measure; `favourites`: may it mark favourites; undefined: yes from a server, no from disk,
+  `result/model.ts`; `view3d`: "3D view", only the public `runs.js` sets it, `map/main.tsx`) is written by `runs.js`
+  of `web.py` (declared in `types.ts`).
 - The privacy page (`web.privacy_page`) states what is stored and for how long:
   `accounts.SESSION_DAYS`/`IDLE_DAYS`/`OAUTH_SECONDS`, `Limits.keep_events_days`, `jobs.DAY` (usage),
   `audit.KEEP_DAYS`, a search's area and country (`jobs.area_km2`/`country`), the account's country of its time zone
