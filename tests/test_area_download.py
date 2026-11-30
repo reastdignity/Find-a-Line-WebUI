@@ -1368,3 +1368,18 @@ def test_plan_clips_the_outline_to_the_coverage_boxes(tmp_path, monkeypatch, cap
     monkeypatch.setattr(src.SOURCES["usa"], "coverage_boxes", lambda: [(0.0, 1.0, 0.0, 1.0)])
     with pytest.raises(ValueError, match="outside the source's coverage"):
         ad.plan_of(area)
+
+
+def test_supervisor_names_a_lower_member_not_read(tmp_path):
+    """A pass that failed only because a stack's lower member could not be read (usa's OPR: no tile in .failed.json,
+    the reason in the state's message, Failures.not_read): the next passes try again; three such passes in a row make
+    the area need attention, its message naming the member, not "0 tiles failed"."""
+    area = _area(tmp_path)
+    failed, state = area.file(".failed.json"), ad.state_file(area.state_dir, area.name, ".state.json")
+    command = _pass(tmp_path, f"json.dump({{}}, open({failed!r}, 'w'))\n"
+                              f"json.dump({{'name': 'land', 'message': 'Test OPR could not be read: HTTP 500', "
+                              f"'not_read': {{'layer': 'Test OPR', 'why': 'HTTP 500'}}}}, "
+                              f"open({state!r}, 'w'))\nsys.exit(3)\n")
+    assert ad.supervise(area, command, retry_seconds=0.01) == 2
+    message = ad.read_state(area.state_dir, "land")["message"]
+    assert message.startswith("Test OPR could not be read in pass 3: HTTP 500") and "the same in 3 passes" in message

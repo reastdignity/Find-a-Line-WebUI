@@ -473,6 +473,20 @@ each tile's own box: Bremerhaven's DOM1, whose 1001st column lies in the next ki
 `WmsrTiles(nodata_below=)`, which sets `Layer.nodata_below` (heights below it are no data where the tiles are read
 onto the grid, never when one is written: IGN's overseas RGE ALTI 1 m layers).
 
+Wave B-2 (2026-11-28): `stack.py` `Stack` (member layers in rank order, the USA's `USA_TERRAIN` = the 1 m DEM, then
+OPR; names no provider): `members_of`; `partly_empty` (the one rule of a partly empty block); `cover()` / `Cover`
+(the members above a lower member over a grid from the cache: full, pending, open tiles by their boxes, `wanted`,
+`uncovered`, `deletable`; `open_only` when the first index cannot be reached; `cached_only` for the delete: the
+first member's blocks as its cached answers list them, `blind_at` where an answer is not cached); `StackTile`
+(a tile with its member); `AtLeast` (an estimate with `at_least` and one part per member); `lower_part` (phase 2's
+listing per wanted square through the member's `tiles_where`, kept per grid, `PARTS_KEPT`) and `lower_tiles`/
+`lower_files` (the mosaic: the listed blocks that are cached, the folder only for squares not read); `tiles_over`;
+`used_entries` (the first member's entry as alone, a lower one's by the files that wrote); `has_data_near` member by
+member; `delete_covered`, `delete_covered_everywhere` (W2). `indexed.py` gives a member what a stack needs:
+`tile_box`, `cached_tiles`, `missing_tiles`, `listed_cached` (the tiles of the cached answers, no request),
+`tiles_where`, `cached_where`, `estimate_where`, `prune_tiles`, through
+`versions.ComposedBlocks` (`box`, `query_where`, `cached_where`, `missing_where`, `estimate_where`).
+
 ## `sources/catalogue/`
 
 The sources, one module per family (`poland` (terrain NMT and trees/buildings NMPT as map sheet files, found through

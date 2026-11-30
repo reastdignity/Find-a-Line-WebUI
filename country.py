@@ -2,7 +2,7 @@
 The country layer's driver (docs/country-precompute/contract.md, section 3): a whole country
 searched offline in fixed tiles that keep only counts (countcube.py), then summed into its cube.
 
-    findaline.py country run <id> [--processes K] [--bands S,M,L1,L2] [--max-tiles N] [--redo] [--yes]
+    findaline.py country run <id> [--processes K] [--bands S,M,L1,L2] [--max-tiles N] [--redo] [--retry-failed] [--yes]
     findaline.py country status <id>
     findaline.py country profile <id>
     findaline.py country build <id> [--partial]
@@ -566,6 +566,12 @@ def _write_outline(country: Country, folder: str, data_dir: str, say=print):
     _write_json(os.path.join(folder, "area.geojson"), feature)
 
 
+def retry_text(again: int, bands: Sequence[str]) -> str:
+    """`country run --retry-failed`'s line (the design review's item 8: the plural by the count)."""
+    return (f"--retry-failed: {again} failed tile{'' if again == 1 else 's'} of {', '.join(bands)} "
+            f"{'is' if again == 1 else 'are'} pending again")
+
+
 def _say_overlaps(country: Country, folder: str, data_dir: str, say):
     """`country run`: the other areas this outline overlaps by OVERLAP_KM2 or more. A study area lies
     in its country by design and the layer shows it alone; two countries would count the part twice
@@ -826,6 +832,16 @@ class Manifest:
             "UPDATE tiles SET weight = ? WHERE band = ? AND name = ? AND status = 'pending'",
             [(w, band, name) for (band, name), w in weights.items()]))
 
+    def retry_failed(self, bands: Sequence[str]) -> int:
+        """`country run --retry-failed`: the failed tiles of these bands back to pending with their attempts at 0
+        (a tile whose USA OPR could not be read that day, the user's "Fail, and add a retry"); no --redo: the done
+        tiles, the cube's hash and the renewal's "only before the first tile" stay (their finished_at kept: started()).
+        How many."""
+        marks = ",".join("?" * len(bands))
+        return self._write(lambda db: db.execute(
+            f"UPDATE tiles SET status = 'pending', attempts = 0, worker = NULL, started_at = NULL, error = NULL "
+            f"WHERE status = 'failed' AND band IN ({marks})", list(bands)).rowcount) if bands else 0
+
     def requeue(self, band: str, names: Sequence[str]) -> int:
         """Done tiles back to pending, to be counted again (_requeue_border_tiles): no attempt taken; their
         lines and seconds of before stay in the row until the new count replaces them."""
@@ -858,9 +874,11 @@ class Manifest:
 
     def started(self) -> bool:
         """Whether a tile of the cube was ever claimed (any band: done, failed or running, or pending after an
-        attempt): the count of the cube has begun, and a run goes on with the data of its start (_renew)."""
-        return self.db.execute("SELECT 1 FROM tiles WHERE status != 'pending' OR attempts > 0 LIMIT 1").fetchone() \
-            is not None
+        attempt, or after --retry-failed, which keeps a failed tile's finished_at): the count of the cube has begun,
+        and a run goes on with the data of its start (_renew; a retry never opens a second renewal, the scope
+        review's M2-3)."""
+        return self.db.execute("SELECT 1 FROM tiles WHERE status != 'pending' OR attempts > 0 "
+                               "OR finished_at IS NOT NULL LIMIT 1").fetchone() is not None
 
     def counts(self) -> Dict[str, Dict[str, int]]:
         """Tiles per band and status."""
@@ -1141,6 +1159,9 @@ class TileWork:
         tile_plan_ = tile_plan(self.country, plan, core, search.Paths(self.data_dir, work), threads,
                                territories=self.territories, tile_label=f"{band.name} {name} · ", emit=_print_event)
         grid, partners = tile_plan_.grid, tile_plan_.partners
+        # a stack's lower member (usa's OPR) that cannot be read fails the tile (the user's answer of 2026-11-28);
+        # a tile that wants none of it is not affected; `country run --retry-failed` counts it again
+        tile_plan_.lower_fails = True
         print(f"\n--- Band {band.name}, tile {name} ({grid.width} x {grid.height} px, {threads} threads) ---",
               flush=True)
         src.used_data.clear()
@@ -1528,10 +1549,17 @@ def prefetch_bytes(groups: Sequence[Tuple[float, list, object]], cache_dir: str)
         layers = list({id(entry[0]): entry[0] for entry in entries}.values())
         found = src.layer.each_layer(layers, lambda layer: (layer.estimate(grids[id(layer)], cache_dir, None),
                                                             layer.missing(grids[id(layer)], cache_dir, None)))
-        for layer, ((_, todo, mb), missing) in zip(layers, found):
+        for layer, (estimate, missing) in zip(layers, found):
+            # a stack (usa's terrain, also a neighbour's): its first member's tiles (`missing`) by their own share,
+            # each lower member's known part as one sum (its blocks are listed only after the first member's
+            # download: stack.AtLeast.parts; at least that much)
+            parts = getattr(estimate, "parts", ())
+            _, todo, mb = parts[0][1:4] if parts else estimate
             each = mb * 1e6 / todo if todo else 0.0
             for tile in missing:
                 sizes.setdefault(layer.tile_path(cache_dir, tile), each)
+            for k, part in enumerate(parts[1:], 1):
+                sizes.setdefault(f"{id(layer)}:{k}:{grids[id(layer)].bounds}", part[3] * 1e6)
     return int(sum(sizes.values()))
 
 
@@ -1672,7 +1700,7 @@ def _worker_process(country_id: str, data_dir: str, folder: str, slot: int) -> s
 
 
 def run(country_id: str, data_dir: str, processes: Optional[int] = None, bands: Optional[Sequence[str]] = None,
-        max_tiles: Optional[int] = None, redo: bool = False, yes: bool = False) -> int:
+        max_tiles: Optional[int] = None, redo: bool = False, yes: bool = False, retry_failed: bool = False) -> int:
     """`country run`: count the tiles still pending, then build the cube when every layer band is
     done. Returns the exit code (0 done or more to do, 1 failed tiles or refused, 130 interrupted)."""
     from filelock import FileLock, Timeout
@@ -1686,7 +1714,7 @@ def run(country_id: str, data_dir: str, processes: Optional[int] = None, bands: 
         return 1
     say = _Log(folder)
     try:
-        return _run(country_id, data_dir, folder, processes, bands, max_tiles, redo, yes, say)
+        return _run(country_id, data_dir, folder, processes, bands, max_tiles, redo, yes, say, retry_failed)
     except CountryError as e:
         say(str(e))
         return 1
@@ -1811,6 +1839,15 @@ def _renew(country: Country, plans: Dict, folder: str, state: Dict, say):
                 done.append(renewal.renew(plan.layers, plan.grid, plan.paths.cache, say, asked))
         if renewal.renewing(fallbacks):
             done.append(renewal.renew(fallbacks, first.grid, first.paths.cache, say, asked))
+        # W2 ("Delete at renewal"): a stack's lower blocks (usa's OPR) the member above covers with cached full
+        # blocks, on the cache as it is at this step (sources/layers/stack.py delete_covered)
+        from sources.layers.stack import deleted_text
+        stacks = {id(layer): (layer, plan) for plan in plans.values() for layer in plan.layers
+                  if hasattr(layer, "delete_covered")}
+        for layer, plan in stacks.values():
+            removed = layer.delete_covered(plan.grid, plan.paths.cache)
+            if removed:
+                say(deleted_text(layer, removed))
     except Exception as e:  # noqa: BLE001 (a fault of the renewal never stops the count)
         say(f"WARNING: the index could not be renewed ({type(e).__name__}: {cache.clean_error(e)}): the tiles read "
             f"the answers there are")
@@ -1836,7 +1873,7 @@ def _check_reach(country: Country):
         raise CountryError(f"{country.source} cannot be used now: {why}")
 
 
-def _run(country_id, data_dir, folder, processes, bands, max_tiles, redo, yes, say) -> int:
+def _run(country_id, data_dir, folder, processes, bands, max_tiles, redo, yes, say, retry_failed=False) -> int:
     import search
     from progress import progress
     say(f"=== country run {country_id} ({_now()}) ===")
@@ -1870,6 +1907,9 @@ def _run(country_id, data_dir, folder, processes, bands, max_tiles, redo, yes, s
         stale = manifest.release_running()
         if stale:
             say(f"{stale} tiles of an interrupted run are pending again")
+        if retry_failed:  # after first_start: a retry is no first start (the renewal stays before the first tile)
+            again = manifest.retry_failed(selected)
+            say(retry_text(again, selected))
         _requeue_border_tiles(manifest, country, plans, band_tiles, folder, neighbours_sha, say)
         shutil.rmtree(os.path.join(data_dir, "work", f"country-{country.id}"), ignore_errors=True)
         counts = manifest.counts()
@@ -2564,6 +2604,8 @@ def main(argv: List[str]) -> int:
     r.add_argument("--max-tiles", type=int, help="start at most this many tiles in this run")
     r.add_argument("--redo", action="store_true", help="remove the tiles, the cube and the manifest and count "
                                                        "everything again (needed after a change of the configuration)")
+    r.add_argument("--retry-failed", action="store_true", help="put the failed tiles of the selected bands back to "
+                                                               "pending before the run (no --redo: the done tiles stay)")
     r.add_argument("--yes", action="store_true", help="do not ask before starting")
     commands.add_parser("status", help="the tiles of each band by status, lines, spots, seconds, errors")
     commands.add_parser("profile", help="where the time and the memory of the counted tiles went, per band and "
@@ -2587,7 +2629,7 @@ def main(argv: List[str]) -> int:
             if args.processes is not None and args.processes < 0:
                 parser.error("--processes must be 0 or more")
             bands = [s.strip() for s in args.bands.split(",") if s.strip()] if args.bands else None
-            return run(args.id, data_dir, args.processes, bands, args.max_tiles, args.redo, args.yes)
+            return run(args.id, data_dir, args.processes, bands, args.max_tiles, args.redo, args.yes, args.retry_failed)
         if args.command == "status":
             return status(args.id, data_dir)
         if args.command == "profile":

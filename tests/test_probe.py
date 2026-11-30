@@ -140,14 +140,34 @@ def test_wcs(tmp_path, capsys, asked):
     assert coverage["COVERAGEID"] == "dtm" and coverage["SUBSET"].startswith("N(")  # the last SUBSET: northing
 
 
+class Late(Tiles):
+    """A source that answers only after the probe's time: it sleeps, then fails without a request, and says when
+    its thread is done (the probe leaves such a thread running: it once read its file after the test had ended,
+    from the real network, and a later test's guard of outside hosts caught it: test_opr's, 2026-11-28)."""
+
+    def __init__(self, slow: float):
+        super().__init__("late.example", slow)
+        import threading
+        self.done = threading.Event()
+
+    def tiles(self, grid):
+        try:
+            time.sleep(self.slow)
+            raise RuntimeError("too late")
+        finally:
+            self.done.set()
+
+
 def test_timeout(tmp_path, capsys, asked):
     # The slow source sleeps 3 s, so it never answers within the 2 s; the fast one has the 2 s for its thread and
     # its lock file on a loaded machine (0.5 s until 2026-11-23: it missed them in full parallel runs and twice
-    # on CI's runners; the user's choice)
-    sources = {"slow": _source("slow", Tiles(slow=3)), "fast": _source("fast", Tiles("fast.example"))}
+    # on CI's runners; the user's choice). The slow one's thread is waited for before the test ends.
+    late = Late(slow=3)
+    sources = {"slow": _source("slow", late), "fast": _source("fast", Tiles("fast.example"))}
     assert _run(tmp_path, sources, timeout=2) == 1
     out = capsys.readouterr().out
     assert "no answer within 2 s" in out and "2 checked, 1 failed" in out
+    assert late.done.wait(30)
 
 
 def test_every_layer_has_a_probe():

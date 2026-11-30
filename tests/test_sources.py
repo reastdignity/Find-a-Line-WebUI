@@ -1299,6 +1299,9 @@ def test_usa_chosen_by_country_and_data(tmp_path, monkeypatch):
     near = {(58.3, -134.4): False, (61.2, -149.9): True, (37.73, -119.64): True, (18.2, -66.5): True,
             (44.77, -124.07): False}
     monkeypatch.setattr(src.USGS_1M, "has_data_near", lambda lat, lon, cache_dir: near[(lat, lon)])
+    # usa's terrain is a stack since wave B-2: OPR is asked where the 1 m DEM says no (no OPR at these points here;
+    # an OPR-only place: tests/test_stack.py); alaska's terrain is the 1 m DEM alone
+    monkeypatch.setattr(src.catalogue.usa.USGS_OPR, "has_data_near", lambda lat, lon, cache_dir: False)
     assert src.choose_source("auto", 37.73, -119.64, str(tmp_path))[0].id == "usa"
     assert src.choose_source("auto", 18.2, -66.5, str(tmp_path))[0].id == "usa"
     source, reason = src.choose_source("auto", 58.3, -134.4, str(tmp_path))

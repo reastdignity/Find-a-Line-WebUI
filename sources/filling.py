@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass
 import os
 import shutil
-from typing import Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import requests
@@ -401,7 +401,7 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
                     joined_path: Optional[str], neighbours: List[str], fallback_paths: List[str],
                     fallbacks: List[Tuple[str, float]], wbm: Optional[np.ndarray] = None,
                     sea_zone: Optional[np.ndarray] = None, sea_value: Optional[float] = None,
-                    rows: Optional[int] = None) -> Dict:
+                    rows: Optional[int] = None, members: Sequence[Tuple[str, float, str]] = ()) -> Dict:
     """Where the terrain of a search area's land came from, after the neighbours' and the fallbacks'
     filling (fill_from_neighbours, fill_gaps_chain) and before the water's (run.json and data.js
     "terrain_sources"). The land takes the terrain statistics' rule (hypsometry.py) after the filling:
@@ -414,6 +414,11 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
     FALLBACK_SIMPLIFY pixels), with their holes; regions and holes under FALLBACK_MIN_M2 are left
     out, at most FALLBACK_REGIONS_MAX regions (the largest first); the totals count every pixel.
     source, fallbacks: (name, resolution in metres). rows: in strips of that many rows.
+    members: a stack's lower members (sources/layers/stack.py) as (name, resolution, the grid of the pixels it wrote
+    into the terrain: mosaic.member_mask_path): each that gave land is an entry of role "source" after the source's
+    own, its pixels counted on the same land and taken from the source's share (the first member's), so the shares
+    still add up; one that gave none leaves the dict as it is without it. The source's own entry is left out when its
+    share is 0 and a lower member gave land (a region's "layer" still points at its fallback's entry).
     {"land_km2", "fallback_share", "layers": [{"role": "source"|"neighbour"|"fallback", "name",
     "resolution", "share"}], "regions": [{"layer": index in layers, "km2", "rings": [[[lon, lat],
     ...], ...]}] (the outline first, then its holes), "totals": {"fallback_km2", "listed_km2"}}."""
@@ -427,8 +432,10 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
     elevation = np.load(elevation_path, mmap_mode="r")
     joined = np.load(joined_path, mmap_mode="r") if joined_path else None
     masks = [np.load(p, mmap_mode="r") if p and os.path.exists(p) else None for p in fallback_paths]
+    member_masks = [np.load(p, mmap_mode="r") for _, _, p in members]
     height = elevation.shape[0]
     land_px = joined_px = 0
+    member_px = [0] * len(members)
     fallback_px = [0] * len(fallbacks)
     polygons: List[list] = [[] for _ in fallbacks]
     for r0, r1, _, _ in strips(height, rows or height):
@@ -439,6 +446,8 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
         land_px += int(land.sum())
         if joined is not None:
             joined_px += int((joined[r0:r1] & land).sum())
+        for k, mask in enumerate(member_masks):
+            member_px[k] += int((mask[r0:r1] & land).sum())
         later = np.zeros(land.shape, bool)  # the later fallbacks' pixels: the first's are the union less these
         own = []
         for k in range(len(fallbacks) - 1, -1, -1):
@@ -461,8 +470,14 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
                 polygons[k].append(shape(geometry))
     px_km2 = grid.res ** 2 / 1e6
     share = lambda px: round(px / land_px, 4) if land_px else 0.0
-    own_px = land_px - joined_px - sum(fallback_px)
-    layers = [{"role": "source", "name": source[0], "resolution": source[1], "share": share(own_px)}]
+    own_px = land_px - joined_px - sum(fallback_px) - sum(member_px)
+    lower = [{"role": "source", "name": name, "resolution": resolution, "share": share(px)}
+             for (name, resolution, _), px in zip(members, member_px) if px]
+    # the source's own entry first, left out only when it gave no land and a lower member did (the user's answer of
+    # 2026-11-29: the result's note then names the member that gave the fine data, not a product with nothing here)
+    layers = [] if lower and share(own_px) == 0 else \
+        [{"role": "source", "name": source[0], "resolution": source[1], "share": share(own_px)}]
+    layers += lower
     if joined_px:
         layers.append({"role": "neighbour", "name": ", ".join(neighbours), "resolution": None, "share": share(joined_px)})
     to_wgs = Transformer.from_crs(grid.crs, "EPSG:4326", always_xy=True).transform
@@ -707,7 +722,8 @@ def fill_gaps(elevation_path: str, surface_path: Optional[str], grid: Grid, fall
               exclude: Optional[np.ndarray] = None, name: str = "gap",
               window: Optional[Tuple[slice, slice]] = None, surface_from_terrain: bool = True,
               rows: Optional[int] = None, resampling: Optional[str] = None,
-              same_resolution: Optional[str] = None, surface_with_terrain: bool = False) -> Tuple[str, int, int]:
+              same_resolution: Optional[str] = None, surface_with_terrain: bool = False,
+              on_lower: Optional[Callable] = None) -> Tuple[str, int, int]:
     """Fill the remaining gaps in the data on land from another source.
 
     Each gap gets the other source shifted by the median height difference in a
@@ -732,11 +748,12 @@ def fill_gaps(elevation_path: str, surface_path: Optional[str], grid: Grid, fall
     gaps are filled only on the terrain's gaps as they were when this call started (a pixel whose
     terrain a neighbour or an earlier fallback filled counts as terrain data); False: every gap of
     the surface on land, once the terrain has any.
+    on_lower: prepare_layer's (a neighbour's stack in a country tile: its lower member that cannot be read fails it).
     """
     if rows is not None:
         return _fill_gaps_rows(elevation_path, surface_path, grid, fallback, cache_dir, out_path, update, exclude,
                                name, window, surface_from_terrain, rows, resampling, same_resolution,
-                               surface_with_terrain)
+                               surface_with_terrain, on_lower)
     work = os.path.dirname(out_path)
     elevation = np.load(elevation_path, mmap_mode="r+")
     filled = np.isnan(elevation)
@@ -762,7 +779,8 @@ def fill_gaps(elevation_path: str, surface_path: Optional[str], grid: Grid, fall
         # A neighbour has no data beyond its border: no line about its tiles without data
         first = len(used_data)
         path = prepare_layer(layer, sub, cache_dir, os.path.join(work, name), f"gap fill ({fallback.name})", update,
-                             quiet=window is not None, resampling=resampling, same_resolution=same_resolution)
+                             quiet=window is not None, resampling=resampling, same_resolution=same_resolution,
+                             on_lower=on_lower)
         records = used_data[first:]  # prepare_layer's (Layer.used_entries: one per owner of the files)
         if window is None:
             other = np.asarray(np.load(path, mmap_mode="r"))
@@ -801,7 +819,7 @@ def _fill_gaps_rows(elevation_path: str, surface_path: Optional[str], grid: Grid
                     name: str, window: Optional[Tuple[slice, slice]], surface_from_terrain: bool,
                     rows: int, resampling: Optional[str] = None,
                     same_resolution: Optional[str] = None,
-                    surface_with_terrain: bool = False) -> Tuple[str, int, int]:
+                    surface_with_terrain: bool = False, on_lower: Optional[Callable] = None) -> Tuple[str, int, int]:
     """fill_gaps in strips of rows (its values)."""
     work = os.path.dirname(out_path)
     elevation = np.load(elevation_path, mmap_mode="r+")
@@ -831,7 +849,7 @@ def _fill_gaps_rows(elevation_path: str, surface_path: Optional[str], grid: Grid
         first = len(used_data)
         path = prepare_layer(layer, sub, cache_dir, os.path.join(work, file), f"gap fill ({fallback.name})", update,
                              quiet=window is not None, rows=rows, resampling=resampling,
-                             same_resolution=same_resolution)
+                             same_resolution=same_resolution, on_lower=on_lower)
         records = used_data[first:]  # prepare_layer's (Layer.used_entries: one per owner of the files)
         other = np.load(path, mmap_mode="r")
         count = _fill(target, other, gaps, grid.res, f"gap filling ({fallback.name}): {which}", rows=rows,
@@ -1297,7 +1315,8 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
                          cache_dir: str, out_path: str, update: Optional[str] = None,
                          exclude: Optional[np.ndarray] = None,
                          rows: Optional[int] = None,
-                         partner: Optional[np.ndarray] = None) -> Tuple[Optional[str], List[Tuple[Source, int]]]:
+                         partner: Optional[np.ndarray] = None,
+                         on_lower: Optional[Callable] = None) -> Tuple[Optional[str], List[Tuple[Source, int]]]:
     """Fill the gaps on land at a border from the national data of the neighbours, in turn,
     before the fallbacks (fill_gaps_chain): each only what the ones before it left, the same
     offset per gap as fill_gaps, its surface gaps from its surface model only. A neighbour
@@ -1312,8 +1331,12 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
     reprojected as NEIGHBOUR_SAME_RESOLUTION and NEIGHBOUR_RESAMPLING say.
     partner: a uint8 grid (memory-mapped, or in memory) the index n + 1 of neighbours[n] is written
     into wherever it filled terrain pixels (the count mode across a border: partner_grid): only the mark
-    "a neighbour filled this pixel", whose partner resolve_partners takes from the territory it lies in."""
+    "a neighbour filled this pixel", whose partner resolve_partners takes from the territory it lies in.
+    on_lower: download_layers' for a neighbour whose terrain is a stack (usa's, at a border of Canada or Mexico):
+    search.Plan.lower_fails (a country tile) gives lower_not_read, whose LowerNotRead fails the tile instead of
+    leaving the gaps to the next one (the code review's C3); None: one printed line, the fill goes on."""
     from .choose import source_unavailable
+    from .layer import LowerNotRead
 
     if not neighbours:
         return None, []
@@ -1348,7 +1371,9 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
             _, pixels, written = fill_gaps(elevation_path, surface_path, grid, neighbour, cache_dir, step, update,
                                            exclude=exclude, name=f"border{n}", window=window,
                                            surface_from_terrain=False, rows=rows, resampling=NEIGHBOUR_RESAMPLING,
-                                           same_resolution=NEIGHBOUR_SAME_RESOLUTION)
+                                           same_resolution=NEIGHBOUR_SAME_RESOLUTION, on_lower=on_lower)
+        except LowerNotRead:
+            raise
         except (RuntimeError, requests.RequestException) as e:
             gaps = None  # some of its pixels may have been filled before the failure
             print(f"Gaps at the border not filled from {neighbour.name}: {cache.clean_error(e)}")

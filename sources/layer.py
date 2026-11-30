@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Tu
 
 import numpy as np
 import rasterio as rio
+import requests
 
 import cache
 import servicecounts
@@ -188,6 +189,21 @@ def _extent(path: str) -> Tuple[int, float]:
         return 0, 0.0
 
 
+def valid_pixels(band: np.ndarray) -> Tuple[int, int]:
+    """(pixels with data, pixels) of a tile's values as the mosaic reads them (NaN and below VALID_MIN: none)."""
+    return int(np.count_nonzero(np.isfinite(band) & ~(band < VALID_MIN))), int(band.size)
+
+
+def count_file(path: str) -> Optional[Tuple[int, int]]:
+    """valid_pixels of a cached tile, read (float_band) and left as it is; None for no file or one rasterio cannot
+    read."""
+    try:
+        with rio.open(path) as src:
+            return valid_pixels(float_band(src))
+    except Exception:  # noqa: BLE001 (not there, not a raster: no count)
+        return None
+
+
 def _clean(band: np.ndarray, zero_is_nodata: bool = False, copy: bool = True) -> np.ndarray:
     """The band as float32 with NaN below VALID_MIN (and at 0 with zero_is_nodata); copy False:
     in place when it is float32 already (an array of the caller's own)."""
@@ -224,6 +240,10 @@ class Layer:
     # Whether the cached files are ours to write again in the current encoding: they come from _write_tile (or
     # Download's float files); reencode / cache migrate convert those still in the old one
     rewrites = False
+    # Whether a tile's count of valid pixels is stored when it is recorded (cache.store_counts): set by a Stack on its
+    # members above the last (sources/layers/stack.py: the cover of the members below), never otherwise, so the index of
+    # every other source keeps today's schema
+    counted = False
 
     @property
     def ttl_days(self) -> Optional[int]:
@@ -298,6 +318,15 @@ class Layer:
         """Whether the layer has data near a point, when its index can tell (None: unknown)."""
         return None
 
+    def tile_box(self, tile) -> Optional[Tuple[str, float, float, float, float]]:
+        """A tile's box, (crs, left, bottom, right, top) in its CRS, when the layer knows it without its file (a
+        stack's cover of the members below, sources/layers/stack.py); None: not known (its cached file's header
+        tells it)."""
+        return None
+
+    def prune_tiles(self, cache_dir: str, tiles: list):
+        """What downloaded() does, for these tiles only (a stack's lower member, phase 2 of download_layers)."""
+
     def _download_and_record(self, tile, cache_dir: str, update: Optional[str] = None,
                              if_due: bool = False, role: str = "other") -> int:
         """Download a tile under its lock (tile_lock) and a slot of its host (host_slot); with
@@ -317,6 +346,10 @@ class Layer:
             # A tile outside the data (e.g. sea) is remembered as missing
             cache.record(cache_dir, path, "ok" if os.path.exists(path) else "missing", fetched.url,
                          fetched.etag, fetched.last_modified, self.source_date(tile), self.processing)
+            if self.counted and os.path.exists(path):  # a stack's upper member: its count, the file read back
+                counted = count_file(path)
+                if counted is not None:
+                    cache.store_counts(cache_dir, {path: counted})
         if servicecounts.enabled():
             pixels, km2 = _extent(path)
             servicecounts.tiles(self.folder, role, 1, 0, pixels, km2, fetched.received, seconds,
@@ -330,9 +363,10 @@ class Layer:
     def files(self, grid: Grid, cache_dir: str) -> List[str]:
         return [p for p in (self.tile_path(cache_dir, t) for t in self.tiles(grid)) if os.path.exists(p)]
 
-    def used(self, grid: Grid, cache_dir: str) -> Dict:
-        """What a run records about the data it used (see runs.py)."""
-        files, checksums = self.files(grid, cache_dir), {}
+    def used(self, grid: Grid, cache_dir: str, files: Optional[List[str]] = None) -> Dict:
+        """What a run records about the data it used (see runs.py). files: those it read, when not every file of the
+        layer over the grid (a stack's lower member: its files that wrote a pixel, sources/layers/stack.py)."""
+        files, checksums = (self.files(grid, cache_dir) if files is None else files), {}
         info = {"layer": self.description, "folder": self.folder, "files": len(files),
                 "fetched": cache.touch(cache_dir, files, checksums),
                 "paths": sorted(cache.relative(cache_dir, p) for p in files)}
@@ -394,7 +428,10 @@ def squares(layer: Layer, tiles: Sequence, size_m: float) -> List[list]:
 def download_layers(layers: Sequence[Tuple], grid: Grid, cache_dir: str,
                     update: Optional[str] = None, group_m: Optional[float] = None,
                     on_error: Optional[Callable[[Layer, Sequence, Exception], None]] = None,
-                    reencode_cached: bool = True, listed: Optional[Dict[int, Tuple[list, Optional[str]]]] = None):
+                    reencode_cached: bool = True, listed: Optional[Dict[int, Tuple[list, Optional[str]]]] = None,
+                    on_lower: Optional[Callable[[Layer, Sequence[str]], None]] = None,
+                    on_listed: Optional[Callable[[Layer, list, int], None]] = None,
+                    on_lower_failed: Optional[Callable[[Layer, Sequence, Exception], None]] = None):
     """Download what the layers (layer, label) miss over the grid in one pool of DOWNLOAD_THREADS,
     so a slow tile of one layer does not hold the others: one progress bar for all their tiles,
     a line per layer of how many it has. Each tile under its lock and a slot of its host
@@ -426,17 +463,40 @@ def download_layers(layers: Sequence[Tuple], grid: Grid, cache_dir: str,
     listed: what Layer.to_download gave for layers the caller asked just before, by id(layer): those are not asked
     again (tools/area_download.py asks for its counts first; the second question cost a whole area's file checks
     once more before the first tile). A tile downloaded by another process meanwhile is still skipped: each is
-    checked again under its lock."""
+    checked again under its lock.
+
+    A stack (sources/layers/stack.py) never enters the pool as itself: its first member is downloaded as any layer
+    (phase 1: listed= of the stack or of that member holds this phase only), then, after the `downloaded` hooks and
+    unless phase 1 was stopped, each lower member lists its blocks per square the members above leave wanted
+    (Stack.lower_part, the cover from the cache) and downloads them one by one in a second pool (phase 2), its
+    older versions of those blocks pruned. A lower member that cannot be read (an answer or a survey unavailable, a
+    block whose read failed) never fails the call: on_lower(member, reasons) gets it (default: one printed line), and
+    what is cached of it is used. on_listed(member, tiles, to download): a lower member's listing, before its pool
+    (tools/area_download.py: the pass's rows, totals and count of tiles grow by it). A lower member's block that fails
+    never reaches on_error (an area download's failures in a row would stop the pass: the code review's C2) but
+    on_lower_failed(member, tiles, error), which only records it (the area download's .failed.json); every wanted
+    block is tried."""
     # The layers' indexes asked at the same time too (a WFS query of geoportal.gov.pl takes
     # seconds), each layer once; the lines in the order of the layers
+    from .layers.stack import Stack  # here: stack.py builds on this module
     entries = [(entry[0], entry[1], entry[2] if len(entry) > 2 else grid) for entry in layers]
+    known = dict(listed or {})
+    stacks: List[Tuple[Layer, str, Grid]] = []  # each stack once, with its first label and grid
+    expanded = []
+    for layer, label, own in entries:
+        if isinstance(layer, Stack):  # its first member in phase 1, the others in phase 2
+            members = layer.members
+            if not any(s is layer for s, _, _ in stacks):
+                stacks.append((layer, label, own))
+            if id(layer) in known:
+                known.setdefault(id(members[0]), known[id(layer)])
+            layer = members[0]
+        expanded.append((layer, label, own))
     grids = {}
-    for layer, _, own in entries:
+    for layer, _, own in expanded:
         grids.setdefault(id(layer), own)
-    layers = [(layer, label) for layer, label, _ in entries]
+    layers = [(layer, label) for layer, label, _ in expanded]
     distinct = list({id(layer): layer for layer, _ in layers}.values())
-    stopped: Optional[Exception] = None
-    known = listed or {}
     listed = each_layer(distinct, lambda layer: known[id(layer)] if id(layer) in known
                         else layer.to_download(grids[id(layer)], cache_dir, update))
     roles = {id(layer): servicecounts.role_of(label) for layer, label in reversed(layers)}  # the first label's
@@ -448,49 +508,141 @@ def download_layers(layers: Sequence[Tuple], grid: Grid, cache_dir: str,
         if servicecounts.enabled():  # the tiles found in the cache (the index may be unreachable: None)
             servicecounts.tiles(layer.folder, roles[id(layer)],
                                 cached=len(layer.tiles(grids[id(layer)]) or []) - len(tiles))
-    if todo:
-        labels = list(dict.fromkeys(label for layer, label in layers if any(t[0] is layer for t in todo)))
-        progress.download.start(f"{', '.join(labels)} tiles", len(todo), unit="tile")
-        received = 0
-        pool = ThreadPoolExecutor(max_workers=DOWNLOAD_THREADS)
-        download = UnreachableHosts()  # a host not connected to fails its other tiles at once
-        try:
-            futures = {}
-            for layer, tiles, kind in _tasks(todo, group_m):
-                if kind == "group":
-                    future = pool.submit(download.run, layer._download_group, tiles, cache_dir, update,
-                                         roles[id(layer)])
-                else:  # a tile, or a square of a serial layer's: one after another
-                    future = pool.submit(download.run, _download_each, layer, tiles, cache_dir, update,
-                                         roles[id(layer)])
-                futures[future] = (layer, tiles)
-            for future in as_completed(futures):
-                layer, tiles = futures[future]
-                try:
-                    received += future.result()
-                except Exception as e:
-                    if on_error is None:
-                        raise
-                    try:
-                        on_error(layer, tiles, e)
-                    except Exception as stop:  # what on_error raises stops the others, after the prune below
-                        stopped = stop
-                        break
-                    continue
-                progress.download.update(len(tiles), MB=f"{received / 1e6:.0f}")
-        finally:
-            pool.shutdown(cancel_futures=True)  # after an error: the tiles not started yet are not
-        if stopped is None:
-            progress.download.finish(f"{received / 1e6:.0f} MB")
+    stopped = _pool(todo, layers, roles, cache_dir, update, group_m, on_error)
     for layer, _ in layers:
         layer.downloaded(grids[id(layer)], cache_dir)
     if stopped is not None:
         raise stopped
+    lower = []  # (layer, tile) fetched in phase 2
+    for stack, label, own in stacks:
+        lower += _lower_phase(stack, label, own, cache_dir, update, on_lower_failed, on_lower or _say_not_read,
+                              on_listed)
     if reencode_cached:
-        fetched = {layer.tile_path(cache_dir, tile) for layer, tile in todo}  # written in the current encoding
+        fetched = {layer.tile_path(cache_dir, tile) for layer, tile in todo + lower}  # in the current encoding
         paths = [p for layer in distinct if layer.rewrites for p in layer.files(grids[id(layer)], cache_dir)
                  if p not in fetched]
+        paths += [p for stack, _, own in stacks if stack.rewrites for p in stack.files(own, cache_dir)
+                  if p not in fetched]
         reencode_paths(cache_dir, list(dict.fromkeys(paths)))
+
+
+def _pool(todo: Sequence[Tuple[Layer, Any]], layers: Sequence[Tuple[Layer, str]], roles: Dict[int, str],
+          cache_dir: str, update: Optional[str], group_m: Optional[float],
+          on_error: Optional[Callable[[Layer, Sequence, Exception], None]]) -> Optional[Exception]:
+    """The tiles of todo in one pool of DOWNLOAD_THREADS (download_layers' docstring): what on_error raised, or
+    None; without on_error the first failure is raised."""
+    if not todo:
+        return None
+    stopped: Optional[Exception] = None
+    labels = list(dict.fromkeys(label for layer, label in layers if any(t[0] is layer for t in todo)))
+    progress.download.start(f"{', '.join(labels)} tiles", len(todo), unit="tile")
+    received = 0
+    pool = ThreadPoolExecutor(max_workers=DOWNLOAD_THREADS)
+    download = UnreachableHosts()  # a host not connected to fails its other tiles at once
+    try:
+        futures = {}
+        for layer, tiles, kind in _tasks(todo, group_m):
+            if kind == "group":
+                future = pool.submit(download.run, layer._download_group, tiles, cache_dir, update,
+                                     roles[id(layer)])
+            else:  # a tile, or a square of a serial layer's: one after another
+                future = pool.submit(download.run, _download_each, layer, tiles, cache_dir, update,
+                                     roles[id(layer)])
+            futures[future] = (layer, tiles)
+        for future in as_completed(futures):
+            layer, tiles = futures[future]
+            try:
+                received += future.result()
+            except Exception as e:
+                if on_error is None:
+                    raise
+                try:
+                    on_error(layer, tiles, e)
+                except Exception as stop:  # what on_error raises stops the others, after the prune
+                    stopped = stop
+                    break
+                continue
+            progress.download.update(len(tiles), MB=f"{received / 1e6:.0f}")
+    finally:
+        pool.shutdown(cancel_futures=True)  # after an error: the tiles not started yet are not
+    if stopped is None:
+        progress.download.finish(f"{received / 1e6:.0f} MB")
+    return stopped
+
+
+# What a lower member's block read may fail with and count as "cannot be read" (the user's answer of 2026-11-28: a
+# search goes on): a reader's own errors (RuntimeError: windows.py, net.Unreachable) and a request's; anything else
+# (a full disk, a bug) still fails the download
+LOWER_FAILURES = (RuntimeError, requests.RequestException)
+
+
+class LowerNotRead(RuntimeError):
+    """A stack's lower member could not be read where a caller may not go on without it (lower_not_read: the country
+    layer's tile, the user's "The tile fails")."""
+
+
+def lower_not_read(layer: Layer, reasons: Sequence[str]):
+    """download_layers' on_lower for the country layer's tiles (search.Plan.lower_fails): the tile fails."""
+    more = f" (and {len(reasons) - 1} more)" if len(reasons) > 1 else ""
+    raise LowerNotRead(f"{layer.description} could not be read ({reasons[0]}{more}): the tile fails; a later "
+                       f"`country run --retry-failed` counts it again.")
+
+
+def _say_not_read(layer: Layer, reasons: Sequence[str]):
+    """download_layers' default on_lower: one line naming the member and why."""
+    more = f" (and {len(reasons) - 1} more)" if len(reasons) > 1 else ""
+    print(f"{layer.description} could not be read ({reasons[0]}{more}): its blocks already downloaded are used; the "
+          f"rest of its holes come from the coarser data.", flush=True)
+
+
+def _lower_phase(stack: Layer, label: str, grid: Grid, cache_dir: str, update: Optional[str],
+                 on_failed: Optional[Callable[[Layer, Sequence, Exception], None]],
+                 on_lower: Callable[[Layer, Sequence[str]], None],
+                 on_listed: Optional[Callable[[Layer, list, int], None]] = None) -> List[Tuple[Layer, Any]]:
+    """Phase 2 of download_layers for one stack: each lower member in turn lists the blocks the members above leave
+    wanted (Stack.lower_part), downloads the due ones one by one (no group: an OPR group would hold every block's
+    array, spec-b2.md A3) and prunes its older versions of them; what could not be read goes to on_lower. A block
+    that fails (LOWER_FAILURES) goes to on_failed (download_layers' on_lower_failed: recorded, never counted towards
+    a stop) and the others are still tried; anything else (a fault of the code, a full disk) is raised. The (layer,
+    tile) fetched."""
+    role = servicecounts.role_of(label)
+    fetched = []
+    for k, member in enumerate(stack.members[1:], 1):
+        why = member.unavailable()
+        if why:
+            on_lower(member, [why])
+            continue
+        tiles, _, reasons = stack.lower_part(k, grid, cache_dir, update)
+        reasons = list(reasons)
+        due = cache.due_many(cache_dir, [member.tile_path(cache_dir, t) for t in tiles], member.processing, update,
+                             member.ttl_days)
+        todo = [(member, tile) for tile, d in zip(tiles, due) if d]
+        if tiles:
+            print(f"{member.description}: {len(tiles)} tile{'' if len(tiles) == 1 else 's'} "
+                  f"({len(tiles) - len(todo)} cached, {len(todo)} to download)")
+        if servicecounts.enabled():
+            servicecounts.tiles(member.folder, role, cached=len(tiles) - len(todo))
+        if on_listed is not None:  # an area download: its counts and totals grow by this member's tiles
+            on_listed(member, tiles, len(todo))
+        failures: List[Exception] = []
+
+        def failed(layer, tiles_, error):
+            from .readers.windows import NoSurveyRule  # here: the readers build on this module
+            if not isinstance(error, LOWER_FAILURES) or isinstance(error, NoSurveyRule):  # a fault of the code
+                raise error
+            failures.append(error)
+            if on_failed is not None:
+                on_failed(layer, tiles_, error)
+        stopped = _pool(todo, [(member, label)], {id(member): role}, cache_dir, update, None, failed)
+        if stopped is not None:  # a fault of the code (failed() raised it), never a block that could not be read
+            raise stopped
+        member.prune_tiles(cache_dir, tiles)
+        fetched += todo
+        if failures:
+            reasons.append(f"{len(failures)} of its blocks could not be read: {cache.clean_error(failures[0])}")
+        if reasons:
+            on_lower(member, reasons)
+    return fetched
 
 
 def _tasks(todo: Sequence[Tuple[Layer, Any]], group_m: Optional[float]) -> List[Tuple[Layer, list, str]]:

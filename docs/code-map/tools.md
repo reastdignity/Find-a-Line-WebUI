@@ -938,6 +938,16 @@ height unit and the kind of vertical CRS, the kind and unit of the horizontal CR
 `--json` writes the counts and each row's classes. Read-only; made for the plan of OPR DEMs for the USA
 (docs/usa-data.md); `tests/test_wesm_summary.py` (a small CSV fixture)
 
+## `tools/stack_seams.py`
+
+Run by hand (gate B-2a of the USA's OPR task, spec-b2.md A12): from a data folder's cache only (no index asked, nothing
+written there: counts in memory, rows read read-only; `--fetch-slope` downloads into `--out`), `squares` lists the
+squares a stack's first member leaves to the lower one over a circle (their kind: no first-member block, a missing
+block, a partly empty block; beside first-member data; the pixels the lower block wrote; its MB; the 1/3″ DEM's mean
+slope), steepest first; `seam` gives one square's numbers (the lower member minus the first where both have data, the
+step across the seam against the steps inside, the steep pixels and a run's anchors within 3 pixels) and a picture;
+`tests/test_stack_seams.py` (made-up members)
+
 ## `tools/test_lock.py`, `tools/test_lock_page.py`
 
 The test lock of parallel sessions and agents:

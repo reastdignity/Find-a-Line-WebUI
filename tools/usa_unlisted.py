@@ -65,7 +65,7 @@ def _cached(args) -> int:
     import sources as src
     from sources import renewal
     from sources.layers import tnmbucket
-    layer = src.SOURCES["usa"].nmt
+    layer = src.USGS_1M  # the 1 m DEM (usa's terrain is a stack of it and OPR since wave B-2)
     if args.api != layer.index.listing.url or args.bucket != tnmbucket.BUCKET:  # a stand-in: a layer of its own
         layer = src.Usgs1mBlocks(layer.description, layer.dataset, layer.prefix, layer.folder, layer.native_res,
                                  layer.block_m, layer._bytes, api=args.api)

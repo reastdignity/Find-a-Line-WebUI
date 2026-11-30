@@ -3071,7 +3071,8 @@ def test_error_codes_in_catalogue():
     codes = _error_codes()
     assert {"lat_lon_range", "at_most", "too_many_lines", "quota_use_km2", "coast_pieces_left_out", "rate_job",
             "no_worker", "opentopo_key", "not_a_number", "download_failed", "no_source",
-            "overpass_day_max"} <= set(codes), sorted(codes)
+            "overpass_day_max", "download_too_large", "download_too_large_at_least", "quota_use_download_mb",
+            "quota_use_download_mb_at_least"} <= set(codes), sorted(codes)
     missing = [f"{c} ({w})" for c, w in codes.items()
                if not {f"error.{c}", f"error.{c}_one", f"error.{c}_other"} & set(texts)]
     assert not missing, missing

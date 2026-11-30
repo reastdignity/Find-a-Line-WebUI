@@ -375,6 +375,41 @@ def test_a_cube_renews_after_its_start_question(env, monkeypatch):
     assert events[-1] == "prefetch" and set(events[:-1]) == {"renew"}
 
 
+def test_a_lower_member_fails_a_tile_and_a_retry_counts_it(env, full, monkeypatch):
+    """The user's "Fail, and add a retry" (spec-b2.md A4; the scope review's M2-3) through the tile's own path:
+    TileWork.count sets Plan.lower_fails, search hands download_layers lower_not_read, and a stack's lower member
+    that cannot be read (here a stand-in calling it, as _lower_phase does) raises LowerNotRead: every tile of the
+    band fails twice, none done. --retry-failed declined at "Start?" leaves them pending with no attempt and is still
+    no first start: the run that counts them renews nothing (the renewal asked once, at the first start), and the
+    cube is the full run's."""
+    import types
+    import country
+    import sources as src
+    calls = []
+    monkeypatch.setattr(country, "_renew", lambda c, plans, folder, state, say: calls.append(sorted(plans)))
+    real = src.download_layers
+    member = types.SimpleNamespace(description="Test OPR")
+
+    def unreadable(*args, on_lower=None, **kwargs):
+        if on_lower is not None:
+            on_lower(member, ["its index answered HTTP 500 (simulated)"])
+        return real(*args, on_lower=on_lower, **kwargs)
+    monkeypatch.setattr(src, "download_layers", unreadable)
+    data = _data_dir(env, "lower-fails")
+    run = ["run", ID, "--data-dir", data, "--processes", "0", "--bands", "S,M"]
+    assert _country(*run, "--yes") == 1
+    rows = [r for r in _manifest(data) if r[0] in ("S", "M")]
+    assert rows and all(r[2] == "failed" and r[3] == 2 and "Test OPR could not be read (" in r[4] for r in rows)
+    monkeypatch.setattr(src, "download_layers", real)
+    monkeypatch.setattr(country, "_ask", lambda question: False)
+    assert _country(*run, "--retry-failed") == 1  # declined at "Start?"
+    assert all(r[2] == "pending" and r[3] == 0 for r in _manifest(data) if r[0] in ("S", "M"))
+    assert _country(*run, "--retry-failed", "--yes") == 0
+    assert all(r[2] == "done" for r in _manifest(data) if r[0] in ("S", "M"))
+    assert calls == [["C", "M", "S"]]
+    _assert_same_cube(_cube(data), full["reference"])
+
+
 def test_two_processes(env, full):
     """Two worker processes: the same cube, each with its log."""
     data = _data_dir(env, "two")

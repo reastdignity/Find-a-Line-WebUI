@@ -110,12 +110,13 @@ class TnmBlocks(IndexedTiles):
     def has_data_near(self, lat: float, lon: float, cache_dir: str, metres: float = 2000) -> Optional[bool]:
         return self.index.versions.has_data_near(self.index, lat, lon, cache_dir, metres)
 
-    def used(self, grid: Grid, cache_dir: str) -> Dict:
+    def used(self, grid: Grid, cache_dir: str, files: Optional[List[str]] = None) -> Dict:
         """With the files the blocks were read from and the years of their surveys (the
-        newest year of a block's name may come from a file without data in it)."""
-        info = super().used(grid, cache_dir)
+        newest year of a block's name may come from a file without data in it). files: IndexedTiles.used's."""
+        files = self.files(grid, cache_dir) if files is None else files
+        info = super().used(grid, cache_dir, files)
         names, years = set(), set()
-        for path in self.files(grid, cache_dir):
+        for path in files:
             with rio.open(path) as src:
                 tags = src.tags()
             names.update(n for n in tags.get("sources", "").split(",") if n)

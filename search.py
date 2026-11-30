@@ -302,6 +302,10 @@ class Plan:
     # access grid even in its smallest blocks; the run records it (run.json's and the heads' "access_skipped").
     # None: the mark made, or not asked
     access_skipped: Optional[str] = None
+    # A stack's lower member that cannot be read in step 1's download (sources/layers/stack.py; OPR in usa): False
+    # (a search, a job, a profile: the user's "Go on, as today", one printed line), True (the country layer's tile:
+    # "The tile fails", LowerNotRead raised, the count's attempts and `country run --retry-failed`)
+    lower_fails: bool = False
 
     @property
     def access_on(self) -> bool:
@@ -340,6 +344,9 @@ class Estimate:
     download_mb: float
     work_gb: float
     reasons: List[str] = field(default_factory=list)  # why the run looks expensive
+    # download_mb a lower bound: a stack's lower member's part not known (sources/layers/stack.py AtLeast); the
+    # refusals then say "at least" (check_estimate, jobs.py's daily limit: the user's answer of 2026-11-29)
+    at_least: bool = False
 
 
 @dataclass
@@ -615,9 +622,11 @@ def check_estimate(plan: Plan, estimate: Estimate):
     """Refuse a search whose download is over the limit of plan.limits."""
     limits = plan.limits
     if limits and limits.download_mb_max and estimate.download_mb > limits.download_mb_max:
-        raise SearchError(f"About {estimate.download_mb:.0f} MB to download, at most {limits.download_mb_max:g} MB "
+        about = "At least" if estimate.at_least else "About"
+        raise SearchError(f"{about} {estimate.download_mb:.0f} MB to download, at most {limits.download_mb_max:g} MB "
                           f"on this site: a smaller area or a coarser --resolution (or --nmpt off)",
-                          "download_too_large", mb=round(estimate.download_mb), max=limits.download_mb_max)
+                          "download_too_large_at_least" if estimate.at_least else "download_too_large",
+                          mb=round(estimate.download_mb), max=limits.download_mb_max)
 
 
 def _area_text(params: SearchParams) -> str:
@@ -874,9 +883,23 @@ def estimate_search(plan: Plan) -> Estimate:
     # The layers' indexes asked at the same time (as download_layers does: a WFS query of
     # geoportal.gov.pl takes seconds), each layer once; the lines in the order of the layers
     estimated = src.layer.estimate_layers(plan.layers, plan.grid, plan.paths.cache, p.update)
-    for layer, (n_tiles, n_missing, mb) in zip(plan.layers, estimated):
+    # A stack whose lower members' part is not known yet (sources/layers/stack.py, AtLeast): "at least" where the
+    # sentence says "about" (the user's answer of 2026-11-28); no other layer has it
+    at_least = any(getattr(e, "at_least", False) for e in estimated)
+    for layer, counted in zip(plan.layers, estimated):
+        n_tiles, n_missing, mb = counted
         download_mb += mb
-        emit("info", f"{layer.description}: {n_tiles} tiles, {n_missing} to download (~{mb:.0f} MB)")
+        # a stack: one line per member, each under its own name, as its download prints them
+        for name, n_part, missing_part, mb_part, unknown in getattr(counted, "parts", ()) or \
+                [(layer.description, n_tiles, n_missing, mb, False)]:
+            if unknown and not n_part and not missing_part:  # nothing of a lower member's part counted (the user's
+                # answer of 2026-11-29, section 53: one sentence true whether the first member's index, a first-member
+                # block or the lower member's own answer is what is missing)
+                emit("info", f"{name}: not known before the download")
+                continue
+            amount = f"at least {mb_part:.0f}" if unknown else f"~{mb_part:.0f}"
+            emit("info", f"{name}: {n_part} tiles, {missing_part} to download ({amount} MB)")
+    about = "at least" if at_least else "about"
     if p.water == "fill" and p.coastline == "world" and coast.world_file(plan.paths.cache) is None:
         download_mb += coast.WORLD_MB
         emit("info", f"OpenStreetMap water polygons (world): one download of ~{coast.WORLD_MB} MB")
@@ -889,13 +912,14 @@ def estimate_search(plan: Plan) -> Estimate:
     if plan.access_on:  # the access grid in blocks at most (_access_grid): its files in the work folder
         work += plan.grid.width * plan.grid.height * ACCESS_DISK_BYTES
     work_gb = work / 1e9
-    estimate = Estimate(download_mb, work_gb)
+    estimate = Estimate(download_mb, work_gb, at_least=at_least)
     if isinstance(plan.area, ar.Polygon):  # areas are always confirmed: they can be large
+        minutes = f"{download_mb / DOWNLOAD_MB_PER_S / 60:.0f} min"
         estimate.reasons.append(
             f"area of {ar.size_km2(plan.area.geometry):.2f} km² in {len(plan.tiles) if plan.tiles else 1} "
-            f"tile(s); about {download_mb:.0f} MB to download (~{download_mb / DOWNLOAD_MB_PER_S / 60:.0f} min)")
+            f"tile(s); {about} {download_mb:.0f} MB to download ({'at least ' if at_least else '~'}{minutes})")
     elif download_mb > CONFIRM_DOWNLOAD_MB:
-        estimate.reasons.append(f"about {download_mb:.0f} MB to download ({plan.source.name})")
+        estimate.reasons.append(f"{about} {download_mb:.0f} MB to download ({plan.source.name})")
     if work_gb > CONFIRM_DISK_GB:
         estimate.reasons.append(f"working grids take about {work_gb:.1f} GB of disk in {plan.paths.work}")
     return estimate
@@ -917,6 +941,9 @@ def work_bytes(plan: Plan) -> int:
     if _fills_gaps(plan):
         floats += len(source.fallbacks) * (1 + surface)
         masks += len(source.fallbacks) + (len(source.neighbours) + 1 if source.neighbours else 0)
+        # bool: a stack's lower members' pixels in the terrain (nmt.member1.npy ...: sources/mosaic.member_masks)
+        nmt = getattr(source, "nmt", None)
+        masks += len(nmt.members) - 1 if isinstance(nmt, src.Stack) else 0
     return 4 * floats + masks
 
 
@@ -954,7 +981,8 @@ def _download_layers(plan: Plan):
     layers = list(zip(plan.layers, ("terrain", "surface")))
     if _water_mask(plan):
         layers.append((src.WATER_MASK, "water mask"))
-    src.download_layers(layers, plan.grid, plan.paths.cache, plan.params.update)
+    src.download_layers(layers, plan.grid, plan.paths.cache, plan.params.update,
+                        on_lower=src.layer.lower_not_read if plan.lower_fails else None)
 
 
 def download_data(plan: Plan):
@@ -1055,6 +1083,17 @@ def _share_rows(numerator: Callable[[int, int], np.ndarray], denominator: Callab
     return above / below if below else 0.0
 
 
+def data_names(source, elevation_path: str) -> str:
+    """What the console's line "Elevation data: X% of the search area from ..." names (the user's answer of
+    2026-11-29): for a source whose terrain is a stack, the members whose files gave pixels to the mosaic at
+    elevation_path (mosaic.members_wrote), by their terrain-line names joined by " and "; with no member's pixels, and
+    for every other source, the source's name."""
+    if not isinstance(source.nmt, src.Stack):
+        return source.name
+    gave = src.mosaic.members_wrote.get(elevation_path, ())
+    return " and ".join(source.nmt.name_of(k, source.name) for k in gave) or source.name
+
+
 def _terrain_sources(plan: Plan, elevation_path: str, mask, joined_path: Optional[str], joined: list,
                      steps: List[str], filled: list, wbm, sea_zone, rows: Optional[int]) -> Optional[Dict]:
     """Where the terrain of the search area's land came from after the gap filling
@@ -1065,10 +1104,13 @@ def _terrain_sources(plan: Plan, elevation_path: str, mask, joined_path: Optiona
         return None
     source = plan.source
     progress.compute.start("terrain origins", 1, unit="step")
+    # A stack's lower members that wrote pixels (sources/layers/stack.py): each its own share of the land
+    members = [(source.nmt.name_of(k, source.name), source.nmt.members[k].native_res, path)
+               for k, path in src.mosaic.member_masks(elevation_path, source.nmt)]
     origins = src.filling.terrain_origins(
         elevation_path, mask, plan.grid, (source.name, source.nmt.native_res), joined_path,
         [n.name for n, px in joined if px], steps, [(f.name, f.nmt.native_res) for f, _ in filled],
-        wbm=wbm, sea_zone=sea_zone, sea_value=source.sea_fill, rows=rows)
+        wbm=wbm, sea_zone=sea_zone, sea_value=source.sea_fill, rows=rows, members=members)
     progress.compute.update(1)
     progress.compute.finish()
     plan.emit("info", "Terrain of the search area's land: " + ", ".join(
@@ -1076,10 +1118,13 @@ def _terrain_sources(plan: Plan, elevation_path: str, mask, joined_path: Optiona
     share = origins["fallback_share"]
     if share >= FALLBACK_WARN_SHARE:
         names = " and ".join(layer["name"] for layer in origins["layers"] if layer["role"] == "fallback")
+        # a stack: every member that could have given the land (the design review's F1), else the source's name
+        own = " or ".join(source.nmt.name_of(k, source.name) for k in range(len(source.nmt.members))) \
+            if isinstance(source.nmt, src.Stack) else source.name
         plan.emit("warning", messages.Note(
-            f"{100 * share:.0f}% of the land in the search area has no {source.name} data; its heights come from "
+            f"{100 * share:.0f}% of the land in the search area has no {own} data; its heights come from "
             f"{names}, which is coarser.\nLines there are less exact, and some may be missing.",
-            "terrain_fallback", percent=round(100 * share), source=source.name, fallback=names))
+            "terrain_fallback", percent=round(100 * share), source=own, fallback=names))
     return origins
 
 
@@ -1104,8 +1149,10 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
     _step(plan, 1, f"downloading elevation data ({source.name})")
     try:
         _download_layers(plan)
+        # A stack's member masks (sources/layers/stack.py) only where the run's terrain sources are counted
         elevation_path = src.prepare_layer(source.nmt, grid, cache_dir, os.path.join(work, "nmt.npy"), "terrain",
-                                           p.update, download=False, rows=rows)
+                                           p.update, download=False, rows=rows,
+                                           masks=_fills_gaps(plan) and shore == "segments")
         progress.compute.start("area coverage", 1, unit="step")
         if rows is None:
             mask = plan.area.mask(grid)
@@ -1121,7 +1168,8 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
         progress.compute.update(1)
         progress.compute.finish()
         if with_data is not None:
-            emit("info", f"Elevation data: {100 * with_data:.2f}% of the search area from {source.name}")
+            emit("info", f"Elevation data: {100 * with_data:.2f}% of the search area from "
+                         f"{data_names(source, elevation_path)}")
         # The count mode across a border: the zone beyond the outline within reach, its pixels of the source's
         # own data marked before any filling (the neighbours' marked as they fill, resolved after the filling)
         zone = partner = partner_path = None
@@ -1206,7 +1254,7 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
             joined_path, joined = src.filling.fill_from_neighbours(
                 elevation_path, surface_path, grid, [src.SOURCES[n] for n in source.neighbours] if plan.border else [],
                 cache_dir, os.path.join(work, "joined.npy"), p.update, exclude=sea_zone, rows=rows,
-                partner=partner)
+                partner=partner, on_lower=src.layer.lower_not_read if plan.lower_fails else None)
             filled, steps = [], []
             if source.fallback:
                 filled_path, filled = src.fill_gaps_chain(elevation_path, surface_path, grid,

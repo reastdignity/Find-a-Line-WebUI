@@ -351,7 +351,7 @@ def cell_request(cube: Cube, band: str, level: int, i: int, j: int) -> Dict   # 
 ## 3. The country driver (agent D, wave 2): `country.py`
 
 ```
-findaline.py country run <id> [--data-dir D] [--processes K] [--bands S,M,L,M2] [--max-tiles N] [--redo] [--yes]
+findaline.py country run <id> [--data-dir D] [--processes K] [--bands S,M,L,M2] [--max-tiles N] [--redo] [--retry-failed] [--yes]
 findaline.py country status <id> [--data-dir D]
 findaline.py country build <id> [--data-dir D] [--partial]
 findaline.py country compare <id> [--data-dir D] [--control M2] [--against L]
@@ -367,7 +367,9 @@ findaline.py country worker <id> --slot K [--data-dir D]      # started by run, 
   - `Band`: `name`, `lengths`, `resolution`, `model`, `slope_threshold`, `core_m`, `layer`.
 - **`country.json`** holds the config as JSON and its sha256.
   - `run` writes it the first time from `COUNTRIES` and checks it afterwards. A different config is
-    refused unless `--redo`, which deletes `tiles/`, `cube/` and the manifest.
+    refused unless `--redo`, which deletes `tiles/`, `cube/` and the manifest. `--retry-failed` sets the
+    run's bands' failed tiles pending again with no attempt (a tile whose USA OPR could not be read: its
+    lower member fails it), the done tiles, the hash and the start's renewal as they were.
   - Workers and the other commands read only `country.json`. Tests write a `country.json` of their
     own country, whose id is not in `COUNTRIES`.
 - **The outline** comes once from `area.from_spec(country.area, ..., whole=True)` and is saved as

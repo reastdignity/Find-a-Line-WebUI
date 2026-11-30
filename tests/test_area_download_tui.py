@@ -569,12 +569,13 @@ def test_a_row_without_its_stand_ins_link_stays(settings):
         await _tick(pilot, "austria")
         await pilot.click("#start")
         await pilot.pause()
-        assert "2 tile folders linked to the share" in str(app.screen.query_one("#dialog-text").render())
+        # usa's own folders are the 1 m DEM's and OPR's (its terrain a stack since wave B-2), then its stand-in's
+        assert "3 tile folders linked to the share" in str(app.screen.query_one("#dialog-text").render())
         await pilot.click("#yes")
         await pilot.pause()
         await app.workers.wait_for_complete()
     _drive(app, body)
-    assert calls == [["3dep-1m", "live"]]
+    assert calls == [["3dep-1m", "3dep-opr", "live"]]
     assert started == [("austria", "cache")]
 
 

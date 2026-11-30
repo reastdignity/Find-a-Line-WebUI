@@ -86,7 +86,7 @@ def _extension(content_type: str) -> str:
 
 def record(recipe: str, lat: float, lon: float, out: str = OUT) -> str:
     interface, case, sid, kind, _, _ = RECIPES[recipe]
-    layer = getattr(src.SOURCES[sid], kind)
+    layer = src.members_of(getattr(src.SOURCES[sid], kind))[0]  # a stack: its first member (usa: the 1 m DEM)
     folder = os.path.join(out, interface, case)
     answers = []
     original = requests.Session.send  # every request of requests and pystac-client passes it

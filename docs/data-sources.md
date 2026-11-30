@@ -177,8 +177,24 @@ Scripts from the 2026-10-25 research lived in the session scratchpad; the comman
 - New download code that uses GDAL's network access: read one window inside the Docker image too (HTTPS certificates of the slim image), and a job through the web app's queue.
 - The whole regression set: the other countries' checksums must not change.
 
+### A source with two products of the same grade
+When a provider has a second product of the same resolution that fills the first one's holes (the USA: the 1 m DEM,
+then the lidar surveys' own DEMs, OPR, where it is empty or partly empty), it is a **member** of the source's terrain
+(`sources/layers/stack.py` `Stack(first, second)`), not a fallback: its pixels are the source's own land (no "coarser
+terrain" warning, no seam: nothing is marked where the two meet, the user's D5), a download row fetches it over the
+first one's holes, and a run names it in its data and its terrain line only where it wrote. A coarser product (the
+USA's 1/3″ DEM) stays a fallback. A stack's lower member is listed only after the first member's download, per square
+the first one leaves wanted (never its whole index under a grid); what it needs beyond a layer's surface is said in
+stack.py's docstring; each place that reaches inside a layer (the folders of a row, the probe, `cache update`, the
+renewal, the tools) walks `members_of(layer)`. Its blocks' counts of valid pixels live in a table of their own beside
+`files` (older code inserts `files` rows by position).
+
 ## 5. Pitfalls met, in detail
 The rules in `.claude/rules/sources.md` point here for their measurements and examples.
+
+- **Telling surveys apart** (moved from the sources rule, 2026-11-28): two services resample differently, so compare
+  their difference with the difference of the candidate source files; a residual around 0 shows which survey each
+  serves (used for KRON86 vs EVRF2007).
 
 - **British Columbia's DSM and the obstacle rule** (moved from the providers rule, 2026-11-27): on BC's DSM (equal to
   its DTM on bare ground) `obstacles.RULE` misses about half of the lines over a tree at R64 (pines within its 2 px

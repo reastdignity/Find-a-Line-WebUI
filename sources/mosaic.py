@@ -3,7 +3,7 @@
 import math
 import numbers
 import os
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import rasterio as rio
@@ -18,6 +18,7 @@ from grid import Grid
 from progress import progress
 
 from .layer import VALID_MIN, Layer, _clean
+from .layers.stack import Stack
 
 # Threads of GDAL's reprojection of a mosaic (the same values with any number: checked on FABDEM over
 # a 7600 px grid, 2.6 s on one thread, 0.8 s on 4, 0.5 s on 8): the cores numba may use
@@ -38,6 +39,9 @@ WARP_KWARGS = {"num_threads": 1, "NUM_THREADS": WARP_THREADS}
 
 # What the layers prepared in this process came from (Layer.used), saved with the run
 used_data: List[Dict] = []
+# A stack's members whose files gave pixels to a mosaic, by its out_path (_prepare_stack): the console's line
+# "Elevation data: ... from ..." names them (search.data_names)
+members_wrote: Dict[str, Tuple[int, ...]] = {}
 
 # A categorical mosaic (build_mosaic: the water body mask's categories 0-3) is uint8 with this code
 # where no raster has a value (NaN in the float32 mosaics)
@@ -74,11 +78,18 @@ def flush_grid(grid: np.memmap):
 def prepare_layer(layer: Layer, grid: Grid, cache_dir: str, out_path: str, label: str,
                   update: Optional[str] = None, download: bool = True, quiet: bool = False,
                   rows: Optional[int] = None, resampling: Optional[str] = None,
-                  same_resolution: Optional[str] = None) -> str:
+                  same_resolution: Optional[str] = None, masks: bool = False,
+                  on_lower: Optional[Callable] = None) -> str:
     """Download what is missing (unless done already: download False) and bring the layer
     onto the working grid (.npy). quiet: no line about its tiles without data (a neighbour
     filling the gaps at a border has none beyond it). rows: the mosaic in strips (build_mosaic).
-    resampling, same_resolution: build_mosaic's."""
+    resampling, same_resolution: build_mosaic's. masks: a stack's member masks (member_masks) are written,
+    for a run's terrain sources (search.prepare_data, where it can count them); no effect on any other layer.
+    on_lower: download_layers' for a stack's download (a neighbour's fill in a country tile: lower_not_read); no
+    effect on any other layer."""
+    if isinstance(layer, Stack):
+        return _prepare_stack(layer, grid, cache_dir, out_path, label, update, download, quiet, rows, resampling,
+                              same_resolution, masks, on_lower)
     if download:
         layer.download(grid, cache_dir, update, label)
     tiles = (layer.tiles(grid) or []) if layer.folder and not quiet else []  # local files are not in the cache
@@ -99,7 +110,103 @@ def prepare_layer(layer: Layer, grid: Grid, cache_dir: str, out_path: str, label
     return out_path
 
 
-Noted = Tuple[Optional[str], Optional[Tuple[int, int, int]]]  # a file's stored sha256 and its identity on disk
+def member_mask_path(out_path: str, k: int) -> str:
+    """The grid of the pixels a stack's member k (1 or more) wrote into the mosaic at out_path: beside it."""
+    return f"{out_path[:-4] if out_path.endswith('.npy') else out_path}.member{k}.npy"
+
+
+def member_masks(out_path: str, layer: Layer) -> List[Tuple[int, str]]:
+    """(member, its mask's path) of each lower member of a stack that wrote a pixel into the mosaic at out_path
+    (prepare_layer writes them; none for any other layer)."""
+    if not isinstance(layer, Stack):
+        return []
+    return [(k, member_mask_path(out_path, k)) for k in range(1, len(layer.members))
+            if os.path.exists(member_mask_path(out_path, k))]
+
+
+def _prepare_stack(layer: "Stack", grid: Grid, cache_dir: str, out_path: str, label: str, update: Optional[str],
+                   download: bool, quiet: bool, rows: Optional[int], resampling: Optional[str],
+                   same_resolution: Optional[str], masks: bool = False, on_lower: Optional[Callable] = None) -> str:
+    """prepare_layer of a stack (sources/layers/stack.py): its download in two phases, the first member's files as
+    they are today, then each lower member's cached files of the wanted squares only; which files wrote a pixel only
+    when a lower member gave files (the run records a lower member by those, the first as today); and with masks, for
+    each lower member the pixels it wrote, a mask beside the mosaic (member_mask_path, removed when it wrote none),
+    from which a run's terrain sources count its land (a country tile, a profile, a neighbour's fill write none).
+    on_lower: download_layers' (else its default: one printed line)."""
+    if download and on_lower is not None:
+        from . import layer as layers  # through its module: a test patches download_layers there
+        layers.download_layers([(layer, label)], grid, cache_dir, update, on_lower=on_lower)
+    elif download:
+        layer.download(grid, cache_dir, update, label)
+    for k in range(1, len(layer.members)):  # a mask of an earlier step 1 in this work folder (a resumed search)
+        if os.path.exists(member_mask_path(out_path, k)):
+            os.remove(member_mask_path(out_path, k))
+    if not quiet:  # per member, under its own description: the products that have no data there (the user's rule of
+        # 2026-11-29, "Name the products that gave data"; tests/regression.py sums the lines per layer)
+        tiles = layer.tiles_over(grid, cache_dir)
+        for k, member in enumerate(layer.members):
+            own = [member.tile_path(cache_dir, t.tile) for t in tiles if t.member == k]
+            empty = cache.states(cache_dir, own, member.processing).count("missing")
+            if empty:
+                print(f"{member.description}: {empty} of {len(own)} tiles without data (the service has none there)")
+    files = list(layer.members[0].files(grid, cache_dir))
+    starts = {}
+    for k in range(1, len(layer.members)):
+        starts[k] = len(files)
+        files += layer.lower_files(k, grid, cache_dir)
+    before = noted_before(cache_dir, files)
+    lower = len(files) > starts.get(1, len(files))
+    wrote: Optional[List[bool]] = [] if lower else None
+    lower = lower and masks  # from here: the masks
+    marks: Dict[int, object] = {}  # before file i: the pixels still empty then, into member k's mask
+
+    def empty_now(k: int):
+        def mark(mosaic: np.ndarray):
+            mask = np.lib.format.open_memmap(member_mask_path(out_path, k), mode="w+", dtype=bool,
+                                             shape=mosaic.shape)
+            for r0 in range(0, mosaic.shape[0], rows or mosaic.shape[0]):
+                mask[r0:r0 + (rows or mosaic.shape[0])] = np.isnan(mosaic[r0:r0 + (rows or mosaic.shape[0])])
+            mask.flush()
+            del mask
+        return mark
+    if lower:
+        for k, start in starts.items():
+            marks.setdefault(start, []).append(empty_now(k))
+    mosaic = build_mosaic(files, grid, out_path, label, shift=layer.shift, rows=rows, resampling=resampling,
+                          same_resolution=same_resolution, wrote=wrote, below=[layer.floor_of(p) for p in files],
+                          offset=layer.height_offset, before={i: _calls(f) for i, f in marks.items()})
+    if lower:  # member k's pixels: empty before its first file, written before the next member's (or at the end)
+        step = rows or grid.height
+        for k in range(1, len(layer.members)):
+            path = member_mask_path(out_path, k)
+            mask = np.load(path, mmap_mode="r+")
+            nxt = np.load(member_mask_path(out_path, k + 1), mmap_mode="r") if k + 1 < len(layer.members) else None
+            gave = False
+            for r0 in range(0, grid.height, step):
+                later = nxt[r0:r0 + step] if nxt is not None else np.isnan(mosaic[r0:r0 + step])
+                mask[r0:r0 + step] &= ~later
+                gave = gave or bool(mask[r0:r0 + step].any())
+            mask.flush()
+            del mask, nxt
+            if not gave:
+                os.remove(path)
+    del mosaic
+    ends = list(starts.values()) + [len(files)]
+    members_wrote[out_path] = ((0,) if files else ()) if wrote is None else tuple(
+        k for k, (a, b) in enumerate(zip([0] + ends[:-1], ends)) if any(wrote[a:b]))
+    used_data.extend(read_window(layer.used_entries(grid, cache_dir, None if wrote is None else
+                                                    dict(zip(files, wrote))), before, cache_dir))
+    return out_path
+
+
+def _calls(functions):
+    def call(mosaic):
+        for f in functions:
+            f(mosaic)
+    return call
+
+
+Noted =Tuple[Optional[str], Optional[Tuple[int, int, int]]]  # a file's stored sha256 and its identity on disk
 
 
 def _on_disk(path: str) -> Optional[Tuple[int, int, int]]:
@@ -154,7 +261,8 @@ def build_mosaic(files: List[str], grid: Grid, out_path: str, label: str,
                  categorical: bool = False, shift: Tuple[float, float] = (0.0, 0.0),
                  rows: Optional[int] = None, resampling: Optional[str] = None,
                  same_resolution: Optional[str] = None, wrote: Optional[List[bool]] = None,
-                 below: Union[None, float, Sequence[Optional[float]]] = None, offset: float = 0.0) -> np.ndarray:
+                 below: Union[None, float, Sequence[Optional[float]]] = None, offset: float = 0.0,
+                 before: Optional[Dict[int, Callable[[np.ndarray], None]]] = None) -> np.ndarray:
     """Stitch rasters into a memory-mapped array covering the grid.
 
     Tiles already on the grid are copied; others are reprojected, averaging when
@@ -179,6 +287,8 @@ def build_mosaic(files: List[str], grid: Grid, out_path: str, label: str,
     offset: metres added to every height (Layer.height_offset: Hong Kong's datum), after the floor, to each
     raster's values on the grid before they go into the mosaic, so the mosaic is the one without it plus the
     constant in float32 on every path (NaN stays NaN); 0: none. Never for a categorical mosaic.
+    before: {i: call}: call(mosaic) before the i-th file is placed (i = len(files): after the last), the mosaic as the
+    files before it left it (a stack's member masks, _prepare_stack); its values are not changed by it.
     """
     for method in (resampling, same_resolution):
         if method is not None and (categorical or method not in RESAMPLINGS):
@@ -199,7 +309,10 @@ def build_mosaic(files: List[str], grid: Grid, out_path: str, label: str,
             mosaic[r0:r0 + rows] = NODATA if categorical else np.nan
     progress.compute.start(f"stitching {label}", len(files), unit="tile")
     written: List[Tuple[int, int, int, int]] = []  # the parts of the mosaic the rasters wrote into (_first_here)
-    for path, floor in zip(files, floors):
+    before = before or {}
+    for i, (path, floor) in enumerate(zip(files, floors)):
+        if i in before:
+            before[i](mosaic)
         progress.compute.update(1)
         # The cached files' blocks decoded on WARP_THREADS (GDAL reads it when the file is opened;
         # decompression: the same values). Local files only: remote reads keep one thread (net._gdal_http).
@@ -212,6 +325,8 @@ def build_mosaic(files: List[str], grid: Grid, out_path: str, label: str,
                           count=wrote is not None, below=floor, offset=offset)
         if wrote is not None:
             wrote.append(gave)
+    if len(files) in before:
+        before[len(files)](mosaic)
     flush_grid(mosaic)
     progress.compute.finish()
     return mosaic

@@ -1356,9 +1356,11 @@ def test_r17_and_r70_are_the_entries_run_by_name_only():
     2026-11-24, run by name or with --set network after a change of osm.py or osmextract.py. R70's provider
     (basisdata.nl) blocks a development network: by the user's decision of 2026-11-26 it runs by name only and is
     in no set (it was in `sources` and `nl`), so that neither --all nor a set asks that host from here; both are
-    given back when the block is lifted (docs/known-bugs.md)."""
+    given back when the block is lifted (docs/known-bugs.md). R112 and R113 (wave B-2 of the USA's OPR task) run by
+    name only, in no set, until their data are in the real cache (the user's word)."""
     tests = regression.load()
-    assert [t for t, test in tests.items() if test.get("by_name")] == ["R17", "R70"]
+    assert [t for t, test in tests.items() if test.get("by_name")] == ["R17", "R70", "R112", "R113"]
+    assert tests["R112"]["sets"] == tests["R113"]["sets"] == []
     assert tests["R70"]["sets"] == []
 
     def selected(ids=(), sets=(), every=False):
@@ -1366,11 +1368,12 @@ def test_r17_and_r70_are_the_entries_run_by_name_only():
                                                         update=False))
 
     ids, by_name = selected(every=True)
-    assert "R17" not in ids and "R70" not in ids and by_name == ["R17", "R70"] and len(ids) == len(tests) - 2
+    assert "R17" not in ids and "R70" not in ids and by_name == ["R17", "R70", "R112", "R113"]
+    assert len(ids) == len(tests) - 4
     assert "R17" not in selected()[0] and "R70" not in selected()[0]  # the quick set
     for chosen in (selected(ids=["R17"]), selected(sets=["network"]), selected(ids=["R17", "R70"], every=True)):
         assert "R17" in chosen[0] and "R17" not in chosen[1]
-    assert selected(ids=["R17", "R70"], every=True)[1] == []
+    assert selected(ids=["R17", "R70"], every=True)[1] == ["R112", "R113"]
     assert selected(ids=["R70"])[0] == ["R70"]
     every_set = sorted({name for test in tests.values() for name in test["sets"]})
     assert "R70" not in selected(sets=every_set)[0] and "sources" in every_set and "nl" in every_set

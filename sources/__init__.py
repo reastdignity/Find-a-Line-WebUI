@@ -24,6 +24,8 @@ Kinds of layers (sources/layers/, a module each):
 - DegreeTiles: 1°×1° GeoTIFF tiles in WGS84 (Copernicus DEM, FABDEM) and
   OpenTopography's global DEM API (NASADEM).
 - FileLayer: a local raster file (GeoTIFF, ASC...), e.g. NASADEM from OpenTopography.
+- Stack: member layers in rank order, a lower one only where those above are empty (the USA: the 1 m DEM, then
+  USGS's OPR DEMs).
 
 To add a national source, add a module with its Source objects to sources/catalogue/ (see
 austria.py) and the module to FAMILIES there, its country code in `countries`; see
@@ -101,6 +103,8 @@ from .layers.zipsheets import ZipSheetTiles
 from .indexes import packages as packageindex
 from .layers import packages
 from .layers.packages import PackageTiles
+from .layers import stack
+from .layers.stack import Stack, members_of
 from .catalogue.poland import GUGIK_CREDIT
 from .catalogue.malta import MALTA_CREDITS
 from .catalogue.usa import USGS_1M
@@ -122,4 +126,4 @@ __all__ = ["SOURCES", "AREA_NAMES", "HELD_SOURCES", "MIN_RESOLUTION", "Source", 
            "fill_gaps", "fill_gaps_chain", "OCEAN", "LAKE", "SHORE_BUFFER", "_same_crs", "_utm_zone_of",
            "_survey_year", "MetalinkTiles", "S3Blocks", "EGM2008", "Geoid", "GeoidMissing",
            "ZipMemberTiles", "GeoWcsTiles", "GeoSheetTiles", "WfsFeatureTiles", "InegiSheets", "MetricSheetTiles", "CartotecaTiles", "LercTiles", "ZipSheetTiles",
-           "PackageTiles"]
+           "PackageTiles", "Stack", "members_of"]

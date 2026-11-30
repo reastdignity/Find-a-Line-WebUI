@@ -98,6 +98,7 @@ from .indexes.mercator import level_for
 from .readers.lerc import LERC1_MAGIC
 from .layers.cellsheets import CellSheetTiles
 from .layers.s3sheets import S3SheetSets
+from .layers.stack import Stack
 from .catalogue import SOURCES
 from .choose import source_unavailable
 
@@ -123,6 +124,9 @@ STRATEGIES: Sequence[Tuple[type, str]] = (
 # first sheet, never a byte range 0-0. The first class a layer is an instance of decides (strategy), S3SheetSets is an
 # IndexedTiles, whose "index" strategy would read a byte range 0-0 of its ZIP: so it goes first, before IndexedTiles
 STRATEGIES = ((S3SheetSets, "sheetset"),) + STRATEGIES + ((CellSheetTiles, "sheetset"),)
+# A stack (layers/stack.py) is probed by its first member at the source's sample: a lower member fills only where the
+# first is empty, which the sample point is not (usa's OPR member is probed as usa_opr's terrain, at its own sample)
+STRATEGIES = ((Stack, "stack"),) + STRATEGIES
 WINDOW_PX = 16          # the window read of a FileBlocks layer
 OK, FAILED, NONE, SKIPPED = "ok", "FAIL", "-", "skip"
 
@@ -534,6 +538,11 @@ def _remote_grid_tiles(cache_dir: str, source: Source, layer: GridTiles, row: Ro
 
 def probe_layer(source: Source, layer: Layer, what: str, cache_dir: str, folder: str, deep: bool) -> Row:
     """Index and read of one layer; errors go into the notes."""
+    if strategy(layer) == "stack":
+        row = probe_layer(source, layer.members[0], what, cache_dir, folder, deep)
+        row.notes.append(f"the first of a stack of {len(layer.members)} ({', '.join(m.description for m in layer.members[1:])} "
+                         f"below)")
+        return row
     row = Row(source.id, what)
     start = time.monotonic()
     kind = strategy(layer)

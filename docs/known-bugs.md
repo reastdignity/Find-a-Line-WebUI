@@ -1491,3 +1491,50 @@ by the user's answers or as named:
   part of that name (the credits are under *Data credits* at the bottom of the map). Left, because the sentence is
   a licence statement kept word for word.
 
+## The new-search page counts warnings that cannot be opened
+
+Before a search starts, the new-search page shows its estimate's warnings only as a count, "2 warnings", which
+cannot be opened to read them (`viewer/src/search/SearchPanel.tsx`, the estimate's line; a USA search's "at least" reason is one of
+the two). Found 2026-11-29 by the design review of wave B-2 (its M1, pictures estimate-at-least-*); of `main`, not
+of the branch; no fix here (the search page's next round).
+
+## On the iPhone the scale lies over the "Coarser terrain" chip
+
+With the result view's credits unfolded on the iPhone profile, the map's scale is drawn over the "Coarser terrain"
+chip ("Coa|rser terrain" in c-result-credits-iphone-light and -dark). Found 2026-11-29 by the design review of wave
+B-2 (its M2); of `main`; no fix here.
+
+## A value breaks from its unit at a line's end
+
+On a phone a value and its unit can fall on two lines: "(10 / m)" in the shares line, "(1 / m DEM)" in the coarser
+terrain's note (c-result-more-iphone-*, c-result-iphone-*). The reviewer's hint: a no-break space between value and
+unit in `layerName` (`viewer/src/coarser.ts`) and in the names' "1 m", as `size.ts` does. Found 2026-11-29 by
+the design review of wave B-2 (its M3); of `main`; no fix here.
+
+## A search whose download fails leaves its name lookup running
+
+`search.download_data` asks Nominatim for the run's name (`_run_name`) in a daemon thread of its own
+(`_Background`) while the tiles download, and waits for it only after the download: when `_download_layers` raises,
+the lookup is never awaited and goes on asking (with its retries) after the call has failed. In the tests,
+`tests/test_mirror_client.py::test_what_the_public_site_shows` (two failing downloads) left two such threads, and one
+of them asked Nominatim under another test's outside-host guard (`tests/http_server.py` `only_local_hosts`) in a full
+pytest; that test now stands in for the lookup (`search.rn.place_name`). Found 2026-11-29 (wave B-2 of the USA's OPR
+task, the second code review's D2); no fix here: on a worker the thread asks one place name more, in a process that
+ends with the phase.
+
+## A `usa` job's download progress starts again between its two phases
+
+The download of a source whose terrain is a stack (`usa`: the 1 m DEM, then USGS's OPR DEMs in its holes) runs in
+two phases (`sources.layer.download_layers`), and each reports its own count: a job's card shows the download reach
+100 %, then 8 %, 42 %, 58 % and so on again (seen at the Oregon cove of the regression entry R112, where the 1 m DEM
+has no tile, so its phase ends at once). The job and its result are right. Found 2026-11-30 on a running site (wave
+B-2's closing check); the user's word that day: noted here, fixed later. A fix would give both phases one bar and add
+the second phase's blocks to its total when they become known.
+
+## A search refused by the daily download limit still counts its area for the day
+
+On the public site a job that is refused when its download starts (`jobs.use`: the megabytes of the last 24 hours)
+has already been charged its area: after a refused search of 4.52 km² the form showed that area as used of the day's
+250 km². Found 2026-11-30 on a running site with a low limit (wave B-2's closing check); of `main`, not of that wave;
+no fix here. The search limits task found one of the same kind (a refused plan still counts as one of the day's
+searches).

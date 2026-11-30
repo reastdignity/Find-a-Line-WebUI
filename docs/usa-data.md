@@ -112,7 +112,7 @@ block or a file is read"). `usa` itself does not read OPR yet (wave B-2).
 
 **WESM** is cached as `usa/sheet-index/wesm/WESM.csv` (fetched once by a search when none is cached; renewed after
 28 days by `cache update usa` and by a renewal over a layer that reads it, asked with its ETag: 0 bytes when
-unchanged). In wave B-1 no download row holds the OPR layer, so a download pass does not renew it yet (wave B-2).
+unchanged). Since wave B-2 a `usa` download row and `country run`'s renewal renew it too (the stack below).
 The layer's cached index answers are asked again by `cache update usa` after 28 days, as the 1 m DEM's (the user's
 D3a, "every month").
 
@@ -229,6 +229,58 @@ it with its neighbours.
 **Not every OPR survey is in the TNM index.** At `CA_E_SanDiegoCo_2016`'s files (2.5 ft, State Plane) the index's OPR
 answer names three other surveys (`CA_SanDiegoCo_1_D24`, `CA_CaliforniaGaps_4_B23`, `CA_SanDiego_2015_C17_1`) and
 none of this one's 499 files: `usa_opr` does not see such a survey.
+
+## OPR in `usa`'s terrain: the stack (wave B-2, 2026-11-28)
+
+`usa.nmt` is `Stack(USGS_1M, USGS_OPR)` (`sources/layers/stack.py`; the user's D1, "second member of usa's
+terrain"); `alaska.nmt` stays the 1 m DEM alone until wave B-3, and `usa_opr` reads OPR alone as before.
+
+- **The cover:** an OPR block is wanted over a square where the 1 m DEM lists no block, records one `missing`, or
+  holds a cached block whose count of valid pixels is below its pixels (`stack.partly_empty`, the user's "Every partly
+  empty block"); a listed 1 m block not cached yet counts as full. The user kept it so on 2026-11-29 ("Keep as
+  built"), also where a block's empty pixels lie outside a search's grid, at its measured cost: R94 fetches 3 OPR
+  blocks, 3.9 MB, that write nothing in its grid (the code review's C4). Squares compare on one lattice where the two share
+  it, else by their boxes. When the 1 m index cannot be reached a square is wanted only by what is known (a cached
+  partly empty block, a `missing` row): no OPR on a guess.
+- **The counts** live in a table `counts` of `usa/index.sqlite` beside `files` (whose 11 columns stay), made on first
+  use, stored as they are taken (in batches) and ignored when the file's size or time changed. The table appears in
+  that file with the first `usa` run, an `alaska` download of a 1 m block or a `cache update` of 1 m blocks (the 1 m
+  layer is one object for `usa` and `alaska`, and the five US sources share the index: accepted by the task's planner, the core review's F3). The first pass over
+  a cache whose 1 m blocks were cached before reads each one once: about 8 ms a block (R22's nine), so Utah's about
+  200,000 blocks take about half an hour, once (an estimate); afterwards a cover reads only the table (R22's grid: 74
+  ms the first time, 4 ms after).
+- **The download** runs in two phases (`download_layers`): the 1 m DEM as before, then OPR listed per wanted square
+  only (the answers of the index tiles holding an uncovered part of the grid; none over complete 1 m data) and read
+  block by block. The mosaic places the 1 m DEM's files as before, then the OPR blocks the index lists now for the
+  wanted squares; a cached block of another key (a file USGS withdrew, a survey left out, a new key recorded
+  `missing`) is placed only for a square whose answers cannot be read that day.
+- **When OPR cannot be read** (an answer or a survey unavailable, a block that fails after its retries): a search, a
+  job or a profile goes on with one printed line, the cached OPR blocks of those squares and the fallback; a download
+  row downloads the 1 m DEM and what OPR it can, names what failed and is not finished, and after three passes with
+  the same failure (about 30 minutes) it needs attention like any failing tiles (the user's "As built: needs
+  attention" of 2026-11-29; the code review's C6); a country tile fails (its two
+  attempts), and `country run --retry-failed` puts the failed tiles back to pending. The 1 m DEM's own failures are
+  what they were.
+- **The record:** run.json's data names the 1 m DEM as before and OPR's blocks only where they wrote a pixel;
+  `terrain_sources` (when a fallback or a neighbour filled land) gives OPR its own share, "USGS 3DEP (lidar source
+  DEMs, OPR)"; the 1 m DEM's entry is left out when its share rounds to 0 at the record's four decimals and OPR
+  gave land (the user's answer of 2026-11-29: the result's note then names OPR, not a product with nothing there).
+  The estimate counts OPR only over wanted squares whose answers are cached and says "at least" when its part is
+  not known ("3DEP source DEMs, OPR (terrain): not known before the download" when nothing of it is counted); the
+  download limit is checked on it alone.
+- **The delete (W2):** cached OPR blocks under cached, counted, full 1 m blocks that the 1 m index's cached answers
+  list now (a cached 1 m block of another key covers nothing; under an index tile whose 1 m answer is not cached
+  nothing is deleted) go at the end of a download pass, at the end of `cache update` and at `country run`'s renewal
+  step, never by a search; a `usa_opr` search there fetches them again. The 1 m DEM's key of a block depends on the
+  grid that lists it (a block takes the files that meet it inside the grid, as on `main`), so a row and a search at
+  a state's edge can list one square under two keys, and an OPR block deleted there may be fetched once more: rare,
+  and the 1 m blocks themselves already alternate so (the second code review's D1). The renewal asks the OPR answers already
+  cached only (the user's "Only cached answers, as built").
+- **Requests besides the blocks:** a `usa` row's start and `country run`'s renewal fetch WESM once (2.3 MB on an
+  empty cache) and then every 28 days with its ETag, also where no OPR block is wanted (the renewal walks the
+  stack's members: accepted, the code review's C7). A row on an empty cache first makes wave A's list of the 1 m
+  files the TNM index does not list: a listing of USGS's bucket and the TNM index, about 1,100 requests (989 and at
+  least 118 on 2026-11-28; `FINDALINE_USA_UNLISTED_RENEW=off` skips it, as the tests do).
 
 ## Where the 1 m DEM is missing, and what could fill it
 

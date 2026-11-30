@@ -205,6 +205,11 @@ class Incomplete(RuntimeError):
     """A read that GDAL could not complete although it returned values (net.gdal_errors)."""
 
 
+class NoSurveyRule(RuntimeError):
+    """An OPR file read with no survey record of its index answer in this process (compose_opr's guard): a fault of
+    the code, never "the data cannot be read" (a stack's lower member lets it through: sources.layer._lower_phase)."""
+
+
 class WrongCrs(RuntimeError):
     """A listed file in another CRS than its block's (_same_crs): not used for the block. The block's other
     files may still serve it (the USA's 1 m DEM lists a project's files of the neighbouring zone too); a
@@ -850,7 +855,7 @@ def compose_opr(files: Sequence[Tuple[str, str, int]], crs: str, transform: Affi
         for name, url, year in files:
             rule = rule_of(url)
             if rule is None:
-                raise RuntimeError(f"{what}: {name} has no survey record read in this process (its index answer was "
+                raise NoSurveyRule(f"{what}: {name} has no survey record read in this process (its index answer was "
                                    f"not read)")
             part = _opr_file_retried(url, crs, transform, shape, name, year, what, rule)
             if part is None:

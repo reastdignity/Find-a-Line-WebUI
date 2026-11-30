@@ -43,7 +43,7 @@ Every command takes the country's id and `--data-dir`.
 
 | Command | What it does |
 | --- | --- |
-| `python findaline.py country run <id> [--processes K] [--bands S,M,L1,L2] [--max-tiles N] [--redo] [--yes]` | Counts the tiles still pending, then builds the layer's cube when every layer band is done |
+| `python findaline.py country run <id> [--processes K] [--bands S,M,L1,L2] [--max-tiles N] [--redo] [--retry-failed] [--yes]` | Counts the tiles still pending, then builds the layer's cube when every layer band is done |
 | `python findaline.py country status <id>` | The tiles of each band by status, the lines, spots, seconds and errors |
 | `python findaline.py country profile <id>` | Where the time and the memory of the counted tiles went, per band and stage, and the last run's timeline |
 | `python findaline.py country build <id> [--partial]` | Builds the cube of the layer bands' tiles; `--partial` builds it while tiles are missing |
@@ -54,6 +54,8 @@ Every command takes the country's id and `--data-dir`.
 `run` resumes where it stopped. Ctrl+C is safe: the tiles that were being counted are counted again at the next run.
 
 `--redo` counts everything again. It is needed after a change of the country's configuration or outline.
+
+`--retry-failed` puts the selected bands' failed tiles back to pending before the run, for example a tile where the USA's lidar source DEMs could not be read that day. The tiles already counted stay.
 
 ## Where its files go
 

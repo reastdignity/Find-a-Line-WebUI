@@ -681,7 +681,7 @@ def test_merge_when_an_answer_is_read(tmp_path, monkeypatch):
 
     # The IfSAR layer's index is a plain CachedIndex
     assert type(src.SOURCES["alaska_ifsar"].nmt.index) is CachedIndex
-    assert type(src.SOURCES["usa"].nmt.index).__name__ == "UnlistedIndex"
+    assert type(src.USGS_1M.index).__name__ == "UnlistedIndex"
 
 
 def test_update_reads_blocks_of_a_new_unlisted_file(tmp_path, monkeypatch):
@@ -1079,7 +1079,7 @@ def test_web_process_never_imports_the_list(tmp_path):
             f"c = TestClient(web.create_app({str(tmp_path)!r}, token='t', start_scheduler=False), "
             "base_url='http://127.0.0.1:8765')\n"
             "c.get('/?token=t'); import sources\n"
-            "print(type(sources.SOURCES['usa'].nmt.index).__name__, 'sources.layers.tnmbucket' in sys.modules)")
+            "print(type(sources.USGS_1M.index).__name__, 'sources.layers.tnmbucket' in sys.modules)")
     env = {**os.environ, "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": ""}
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, env=env)
     assert result.returncode == 0, result.stderr

@@ -2753,8 +2753,9 @@ def about_page(contact: str, esri: bool = False, ring: bool = False) -> str:
         return f"<a href='{e(url)}'>{e(text)}</a>" if url.startswith("https://") else e(text)
     credits = {}
     for source in src.SOURCES.values():
-        for credit in source.credits + tuple(layer.credit for layer in (source.nmt, source.nmpt)
-                                             if layer is not None and layer.credit is not None):
+        # a stack's members each with its own credit (usa: the 1 m DEM's and OPR's)
+        for credit in source.credits + tuple(member.credit for layer in (source.nmt, source.nmpt) if layer is not None
+                                             for member in src.members_of(layer) if member.credit is not None):
             credits.setdefault(credit.data, credit)
     credits.setdefault(src.WATER_MASK_CREDIT.data, src.WATER_MASK_CREDIT)
     t = page_text

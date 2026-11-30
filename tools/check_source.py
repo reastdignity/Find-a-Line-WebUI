@@ -184,9 +184,27 @@ def _reference(args, kind: str) -> src.Layer:
     return src.FileLayer("Reference file", choice)
 
 
+def _tiles(layer: src.Layer, grid, cache_dir: str) -> Optional[List]:
+    """A layer's tiles over the grid; a stack's (usa: the 1 m DEM's, then OPR's cached blocks of the squares it wants,
+    sources/layers/stack.py) as StackTiles, each read through its own member (_unwrap)."""
+    if isinstance(layer, src.Stack):
+        return layer.tiles_over(grid, cache_dir)
+    return layer.tiles(grid)
+
+
+def _unwrap(layer: src.Layer, tile) -> Tuple[src.Layer, object]:
+    """The member and its own tile of a stack's tile; any other layer's tile as it is."""
+    return layer.of(tile) if isinstance(layer, src.Stack) else (layer, tile)
+
+
+def _state(layer: src.Layer, tile, cache_dir: str) -> Optional[str]:
+    member, own = _unwrap(layer, tile)
+    return cache.state(cache_dir, member.tile_path(cache_dir, own), member.processing)
+
+
 def _cached_tiles(layer: src.Layer, grid, cache_dir: str) -> List:
-    tiles = layer.tiles(grid) or []
-    return [t for t in tiles if cache.state(cache_dir, layer.tile_path(cache_dir, t), layer.processing) == "ok"]
+    tiles = _tiles(layer, grid, cache_dir) or []
+    return [t for t in tiles if _state(layer, t, cache_dir) == "ok"]
 
 
 def _spread(items: List, n: int) -> List:
@@ -610,11 +628,13 @@ def check_files(layer, grid, cache_dir, samples: int) -> Check:
     if isinstance(layer, src.FileLayer):  # not in the cache (it may lie on another drive): nothing to compare
         return Check("files", NA, "a local file")
     tiles = _cached_tiles(layer, grid, cache_dir)
-    if not tiles or _sources_of(layer, tiles[0]) is None:
+    stack = layer
+    if not tiles or _sources_of(*_unwrap(stack, tiles[0])) is None:
         why = "no cached tiles" if not tiles else f"{type(layer).__name__}: no source file to compare with"
         return Check("files", NA, why)
     results, problems = [], []
     for tile in _spread(tiles, samples):
+        layer, tile = _unwrap(stack, tile)  # a stack's tile: its member's own (each member by its own rules)
         path = layer.tile_path(cache_dir, tile)
         with rio.open(path) as cached:
             values = cached.read(1, masked=True).astype(np.float32).filled(np.nan)
@@ -692,7 +712,7 @@ def check_files(layer, grid, cache_dir, samples: int) -> Check:
     status = PASS if worst <= EQUAL_M and same >= 0.999 and not problems else WARN
     text = (f"{len(results)} tiles against their files: max |d| {worst:.4f} m, equal {100 * equal:.2f}%, "
             f"same pixels without data {100 * same:.2f}%")
-    shift = _declared_shift(layer)
+    shift = _declared_shift(stack)
     if shift != (0.0, 0.0):  # taken from the layer's own fix: the check cannot tell a wrong shift
         text += f" (the layer's declared shift of ({shift[0]:g}, {shift[1]:g}) m allowed for)"
     if problems:
@@ -752,11 +772,11 @@ def check_precision(layer, grid, cache_dir) -> Check:
 def check_missing(layer, grid, cache_dir) -> Check:
     if isinstance(layer, src.FileLayer):
         return Check("missing", NA, "a local file")
-    tiles = layer.tiles(grid)
+    tiles = _tiles(layer, grid, cache_dir)
     if tiles is None:
         return Check("missing", NA, "the index could not be reached")
     empty = [cache.relative(cache_dir, layer.tile_path(cache_dir, t)) for t in tiles
-             if cache.state(cache_dir, layer.tile_path(cache_dir, t), layer.processing) == "missing"]
+             if _state(layer, t, cache_dir) == "missing"]
     text = f"{len(empty)} of {len(tiles)} tiles without data"
     if empty:
         text += " (normal over the sea; on land a lost tile): " + ", ".join(empty[:5])

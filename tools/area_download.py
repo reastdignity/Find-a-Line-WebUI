@@ -26,7 +26,8 @@ days or weeks, so it survives what happens in that time, and can be followed.
   (country.PREFETCH_GROUP_M at 1 m, half that for 0.5 m files), and a pass over --max-memory-gb (a quarter of the
   machine's memory unless given) ends with EXIT_RESTART and is started again at once (counted as `restarts`).
 - A tile that fails does not stop the others (sources.download_layers(on_error=)). FAILURES_IN_A_ROW failed tasks with
-  no tile between them end the pass (the service or the disk is away), and so does a disk with less than --min-free-gb.
+  no tile between them end the pass (the service or the disk is away), and so does a disk with less than --min-free-gb;
+  a stack's lower blocks that fail (usa's OPR) are recorded and never counted so (on_lower_failed).
 - "Needs attention" (the supervisor's exit 2): the same tiles failing in ATTENTION_PASSES passes in a row (in
   <name>.failed.json: everything else is downloaded by then), a pass giving up with the same message that often (a
   key missing, an index out of reach), a crash ending on the same last line of the log, or an area without data
@@ -245,12 +246,32 @@ class Failures:
         self.cache_dir = cache_dir
         self.tiles: Dict[str, str] = {}  # path in the cache: the error
         self.in_a_row = 0
+        # a stack's lower member that could not be read (not_read), (its description, why): the row not finished
+        self.lower: List[Tuple[str, str]] = []
 
-    def __call__(self, layer, tiles: Sequence, error: Exception):
+    def not_read(self, layer, reasons: Sequence[str]):
+        """sources.download_layers' on_lower: a stack's lower member (usa's OPR) could not be read (an answer or a
+        survey unavailable, blocks that failed): the row goes on with what it can (the user's "Go on with the 1 m
+        DEM"), names it, and is not marked finished, so the next pass tries the rest."""
+        why = "; ".join(reasons)[:300]
+        print(f"NOT READ {layer.description}: {why}", flush=True)
+        self.lower.append((layer.description, why))
+
+    def lower_failed(self, layer, tiles: Sequence, error: Exception):
+        """sources.download_layers' on_lower_failed: a stack's lower block that could not be read, recorded (the
+        pass ends EXIT_FAILED, .failed.json names it) and never counted in a row: the pass tries every wanted block of
+        the lower member, as A4 says (the code review's C2)."""
+        self._record(layer, tiles, error)
+
+    def _record(self, layer, tiles: Sequence, error: Exception) -> str:
         text = cache.clean_error(error)
         print(f"FAILED {len(tiles)} tile(s) of {layer.description}: {text}", flush=True)
         for tile in tiles:
             self.tiles[cache.relative(self.cache_dir, layer.tile_path(self.cache_dir, tile))] = text
+        return text
+
+    def __call__(self, layer, tiles: Sequence, error: Exception):
+        text = self._record(layer, tiles, error)
         self.in_a_row += 1  # a task: a square of blocks fails as one
         if self.in_a_row >= FAILURES_IN_A_ROW:
             raise Stop(f"{self.in_a_row} failures in a row, the last: {text}")
@@ -283,6 +304,7 @@ class Reporter:
         # row's minute (it was written up to HISTORY_SECONDS after the listing, or never in a short pass)
         self.next_row = 0.0
         self._indexes: Optional[List[Tuple[str, set]]] = None   # _index_folders, once
+        self.lower: List[Tuple[object, list, Dict]] = []  # a stack's lower members' (layer, tiles, row): lower_listed
         self.lock = threading.Lock()  # the thread and the end of the pass both write
         self.quit = threading.Event()
         self.thread = threading.Thread(target=self._beat, daemon=True)
@@ -340,7 +362,8 @@ class Reporter:
             else:
                 tiles = osm.tiles(*transform_bounds(grid.crs, "EPSG:4326", *grid.bounds))
             names = {f"{osm.tile_name(lat, lon)}.json" for lat, lon in tiles}
-            for layer in plan.layers:
+            # a stack: its first member, whose listing this is (a lower member asks only its wanted squares' answers)
+            for layer in (_members(layer)[0] for layer in plan.layers):
                 index = getattr(layer, "index", None)
                 if isinstance(index, cached.CachedIndex) and tiles:
                     found.append((os.path.dirname(index.index_path(plan.paths.cache, *tiles[0])), names))
@@ -402,6 +425,19 @@ class Reporter:
     def next_plan(self):
         """The tiles and MB downloaded so far stay counted while the next plan's bar starts from 0."""
         self.tiles_offset, self.mb_offset = self.tiles_pass, self.mb_pass
+
+    def lower_listed(self, layer, tiles: Sequence, todo: int):
+        """sources.download_layers' on_listed: a stack's lower member listed its wanted blocks (phase 2, after the
+        first member's download): a row of its own in the state, the pass's totals grow by them, and its bar starts
+        from 0 with the tiles so far kept (next_plan)."""
+        with self.lock:
+            name = re.sub(r" \((terrain|surface)\)$", "", layer.description)  # "terrain (3DEP source DEMs, OPR)"
+            row = {"label": f"terrain ({name})", "tiles": len(tiles), "to_download": todo, "missing": 0}
+            self.state.setdefault("layers", []).append(row)
+            self.lower.append((layer, list(tiles), row))
+            self.tiles_total += len(tiles)
+            self.tiles_cached += len(tiles) - todo
+            self.next_plan()
 
     def __call__(self, bar: Dict):
         """A change of a progress bar (progress.subscribe), in the thread downloading."""
@@ -486,12 +522,22 @@ def _set_host_slots(area: Area):
         src.layer.DOWNLOAD_THREADS = min(src.layer.DOWNLOAD_THREADS, *(n for _, n in area.host_slots))
 
 
+def _members(layer) -> list:
+    """A stack's members in rank order (sources/layers/stack.py: usa's 1 m DEM, then OPR), any other layer itself: what
+    reaches inside a layer walks these."""
+    from sources.layers.stack import members_of
+    return members_of(layer)
+
+
 def _remove_parts(plans: Sequence) -> int:
-    """The temporary files of killed passes in the layers' folders."""
+    """The temporary files of killed passes in the layers' folders (a stack's: each member's; a layer without a folder
+    is skipped, never the whole cache walked)."""
     removed = 0
     limit = time.time() - PART_AGE_SECONDS
     for plan in plans:
-        for layer in plan.layers:
+        for layer in (m for layer in plan.layers for m in _members(layer)):
+            if not getattr(layer, "folder", ""):
+                continue
             for folder, _, names in os.walk(os.path.join(plan.paths.cache, layer.folder)):
                 for name in names:
                     path = os.path.join(folder, name)
@@ -509,21 +555,27 @@ def _group_m(area: Area, plan) -> float:
     Luxembourg 11 times, Scotland 7, New Zealand 6, Wales 2; 2026-11-07). So 10 km at 1 m, 5 km at 0.5 m, 20 km at
     2 m, by the finest native resolution of the plan's grouped layers (the area's resolution without one); 100 km
     for the USA's 10 m stand-in, which download_layers lays on that layer's grid of degrees as 0.9 degrees
-    (sources.layer.crs_length)."""
+    (sources.layer.crs_length). A stack's first member only: its lower members are read block by block in phase 2
+    (sources.layer._lower_phase), never in groups."""
     import country
-    native = [getattr(layer, "native_res", None) for layer in plan.layers if getattr(layer, "groups", False)]
+    firsts = [_members(layer)[0] for layer in plan.layers]
+    native = [getattr(layer, "native_res", None) for layer in firsts if getattr(layer, "groups", False)]
     return country.PREFETCH_GROUP_M * min([r for r in native if r] or [area.resolution])
 
 
-def _count_missing(cache_dir: str, plans: Sequence, rows: List[Dict]):
+def _count_missing(cache_dir: str, plans: Sequence, rows: List[Dict], lower: Sequence = ()):
     """How many tiles of each layer the service has no data for (the sea, a Land's edge, a sheet never flown),
-    into the rows of the state: "done" then says what it has."""
+    into the rows of the state: "done" then says what it has. A stack: its first member's tiles in the plan's row,
+    each lower member's listed in phase 2 (lower: Reporter.lower) in its own."""
     k = 0
     for plan in plans:
         for layer in plan.layers:
-            tiles = layer.tiles(plan.grid) or []
-            rows[k]["missing"] = cache.count_missing(cache_dir, (layer.tile_path(cache_dir, t) for t in tiles))
+            first = _members(layer)[0]
+            tiles = first.tiles(plan.grid) or []
+            rows[k]["missing"] = cache.count_missing(cache_dir, (first.tile_path(cache_dir, t) for t in tiles))
             k += 1
+    for layer, tiles, row in lower:
+        row["missing"] = cache.count_missing(cache_dir, (layer.tile_path(cache_dir, t) for t in tiles))
 
 
 def _planned(area: Area) -> List:
@@ -652,11 +704,14 @@ def _one_pass(area: Area, number: int) -> int:
                 # to_download, not Layer.estimate: that opens every cached file of a layer whose index cannot be reached
                 listed = src.layer.each_layer(plan.layers, lambda layer, g=grid: layer.to_download(g, cache_dir, None))
                 asked.append(dict(zip(map(id, plan.layers), listed)))
-                for layer in plan.layers:
+                # a stack (usa): its first member here, as any layer (its index unreachable stops the row, as
+                # ever); its lower members list their wanted blocks only after its download (lower_listed)
+                firsts = [_members(layer)[0] for layer in plan.layers]
+                for layer in firsts:
                     if layer.tiles(grid) is None:
                         raise Stop(f"the index of {layer.description} could not be reached")
                 rows += [{"label": label, "tiles": len(layer.tiles(grid)), "to_download": len(todo), "missing": 0}
-                         for layer, label, (todo, _) in zip(plan.layers, plan_labels, listed)]
+                         for layer, label, (todo, _) in zip(firsts, plan_labels, listed)]
             reporter.state["layers"] = rows
             reporter.tiles_total = sum(row["tiles"] for row in rows)
             reporter.tiles_cached = reporter.tiles_total - sum(row["to_download"] for row in rows)
@@ -672,12 +727,25 @@ def _one_pass(area: Area, number: int) -> int:
                 # before the first plan's whole download (hours), so its layers ask again, as they always did
                 src.download_layers(list(zip(plan.layers, plan_labels)), plan.grid, cache_dir, None,
                                     group_m=_group_m(area, plan), on_error=failures, reencode_cached=False,
-                                    listed=asked[k] if k == 0 else None)
+                                    listed=asked[k] if k == 0 else None, on_lower=failures.not_read,
+                                    on_listed=reporter.lower_listed, on_lower_failed=failures.lower_failed)
                 reporter.next_plan()
-            _count_missing(cache_dir, plans, rows)
+            _count_missing(cache_dir, plans, rows, reporter.lower)
             reporter.state["tiles_missing"] = missing = sum(row["missing"] for row in rows)
-            if failures.tiles:
+            # W2 ("Delete at renewal"): a stack's lower blocks the member above now covers with cached full blocks,
+            # after this pass's downloads (sources/layers/stack.py delete_covered)
+            for plan in plans:
+                for layer in plan.layers:
+                    if hasattr(layer, "delete_covered"):
+                        removed = layer.delete_covered(plan.grid, cache_dir)
+                        if removed:
+                            print(src.stack.deleted_text(layer, removed), flush=True)
+            if failures.tiles or failures.lower:
                 code = EXIT_FAILED
+                if failures.lower:  # the supervisor's attention names the member and the pass (supervise)
+                    layer, why = failures.lower[0]
+                    reporter.state["message"] = f"{layer} could not be read: {why}"[:300]
+                    reporter.state["not_read"] = {"layer": layer, "why": why}
             elif missing == reporter.tiles_total:
                 raise Stop(f"all {missing:,} tiles without data: the source has nothing under the outline",
                            EXIT_NOTHING)
@@ -935,6 +1003,14 @@ def supervise(area: Area, command: Sequence[str], retry_seconds: float = RETRY_S
                         now = frozenset(json.load(f))
                     this = ("failed", now)
                     message = f"{len(now)} tiles failed in pass {number}"
+                    if not now:  # no tile failed: a stack's lower member not read (Failures.not_read), named in the state
+                        after = read_state(area.state_dir, area.name)
+                        lower = after.get("not_read") or {}
+                        if lower.get("layer"):
+                            message = f"{lower['layer']} could not be read in pass {number}: {lower.get('why', '')}"
+                        elif after.get("message"):
+                            message = f"{after['message']} (pass {number})"
+                        this = ("failed", now, lower.get("layer") or (after.get("message") or "").split(" (")[0])
                 elif code == EXIT_STOPPED:
                     this = ("stopped", message.split(", the last:")[0])  # Failures' last error differs by tile
                 else:  # a crash: what the log says last

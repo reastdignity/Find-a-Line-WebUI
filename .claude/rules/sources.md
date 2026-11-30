@@ -52,6 +52,9 @@ changing it, `tools/coverage_data.py`), `search-pipeline.md` (step 1).
 - USGS's OPR DEMs (`usa_opr`): a file's method comes from its own header's pixel in metres (`windows.opr_method`),
   never from WESM; the survey's measured factor and the method's version (`OPR_METHODS`) are in the block's key: a
   changed method takes a new version. WESM and the survey records live in `oprsurveys.py` only.
+- A stack (`layers/stack.py`: usa's 1 m DEM, then OPR): a lower member is listed per wanted square after the cover,
+  the mosaic places only blocks it lists (a folder's where answers fail); counts in a table `counts`, no
+  column; code in a layer walks `members_of`.
 - The cache's tile encoding: `sources.layer._write_tile`'s profile (LERC_ZSTD within `MAX_Z_ERROR`), `old_encoding`
   (what counts as written before it), `Download.fetch` (a provider's one-band float file is written through it after
   its sha256 check; integer files, NASADEM and the water mask, as they came), the mirror's tiles (`tools/sk_tiles.py`
@@ -82,9 +85,6 @@ changing it, `tools/coverage_data.py`), `search-pipeline.md` (step 1).
   download address is read through our own ranges (`Windows(ranged=True)`). A server may answer an error as an HTML
   page with HTTP 206 and the page's own Content-Range (Estonia's): check the TIFF magic (`ranges.NotTiff`,
   `Download(tiff_only=True)`), never cache it.
-- **Telling surveys apart**: two services resample differently, so compare their difference with the difference of the
-  candidate source files; a residual around 0 shows which survey each serves (used for
-  KRON86 vs EVRF2007).
 - **WCS services differ** (axes, multipart parts, formats, size limits, answers beyond the extent: docs/data-sources.md,
   section 5): `WcsTiles` clips a request to the DescribeCoverage extent (Malta's 404); a `missing` tile at the edge of a
   country's data deserves suspicion.

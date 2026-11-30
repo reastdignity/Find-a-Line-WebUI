@@ -679,7 +679,7 @@ def test_other_indexes_write_what_they_get_as_before(tmp_path):
     cache_dir = str(tmp_path)
     assert len(index.answers(cache_dir, 50.0, 10.0)) == 2
     assert index.answers(cache_dir, 50.0, 10.0, "all") == [{"url": "a"}] and Two.asked == 2
-    assert src.SOURCES["usa"].nmt.index.confirms_drops and not src.SOURCES["british_columbia"].nmt.index.confirms_drops
+    assert src.USGS_1M.index.confirms_drops and not src.SOURCES["british_columbia"].nmt.index.confirms_drops
 
 
 def test_a_failed_listing_keeps_the_list_there_is(http_server, tmp_path, monkeypatch, renewing, capsys):
@@ -793,7 +793,7 @@ def test_the_catalogues_layer_lists_usgs_itself(tmp_path, monkeypatch, renewing)
         asked.update(kwargs)
         raise tb.IndexUnavailable("not asked in a test")
     monkeypatch.setattr(tb, "make_unlisted", make)
-    done = renewal.renew_list(src.SOURCES["usa"].nmt, str(tmp_path / "cache"), lambda text: None, force=True)
+    done = renewal.renew_list(src.USGS_1M, str(tmp_path / "cache"), lambda text: None, force=True)
     assert done.list == "failed"
     assert (asked["bucket"], asked["api"], asked["dataset"], asked["regions"]) == (tb.BUCKET, tb.TNM_API, tb.DATASET,
                                                                                    tb.REGIONS)
@@ -1471,7 +1471,7 @@ def _usa_cache(tmp_path, monkeypatch, list_days=None, answer_days=100, ifsar_day
     import update
     cache_dir = str(tmp_path / "data" / "cache")
     cache.check_layout(cache_dir)
-    one_m, ifsar = src.SOURCES["usa"].nmt, src.SOURCES["alaska_ifsar"].nmt
+    one_m, ifsar = src.USGS_1M, src.SOURCES["alaska_ifsar"].nmt
     paths = [one_m.index_path(cache_dir, 40.0, -105.5), ifsar.index_path(cache_dir, 60.0, -150.0)]
     for path, days in zip(paths, (answer_days, ifsar_days)):
         os.makedirs(os.path.dirname(path), exist_ok=True)
