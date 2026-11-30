@@ -149,12 +149,12 @@ Each limit is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limit
 | `ORTHO_MINUTES` | 10 | Orthophoto that would take longer to download is not cached (the map loads it online) |
 | `NOT_ALLOWED` | `["update", "threads", "tile_size", "source", "water", "shore_buffer", "fill_gaps", "coastline", "ortho", "ortho_detail"]` | Options (or values of them) the page may not set, a JSON list |
 | `JOBS_ACTIVE_MAX` | 2 | Searches of a user waiting or running at once |
-| `JOBS_DAY_MAX` | 20 | Searches a user may start in 24 hours (*run again* counts too) |
-| `MPX_DAY_MAX` | 250 | Millions of pixels of the search areas of a user in 24 hours: km² / resolution², so 250 km² at 1 m or 6250 km² at 5 m (counted by the worker once it knows the area and the resolution, circles too); what a search's computing costs follows its pixels |
+| `JOBS_DAY_MAX` | none | Searches a user may start in 24 hours (*run again* counts too); `JOB_RATE` still applies |
+| `MPX_DAY_MAX` | 2500 | Millions of pixels of the search areas of a user in 24 hours: km² / resolution², so 2500 km² at 1 m or 62500 km² at 5 m (counted by the worker once it knows the area and the resolution, circles too); what a search's computing costs follows its pixels |
 | `KM2_DAY_MAX` | none | km² of the search areas of a user in 24 hours, whatever their resolution (counted the same way) |
 | `RUNS_GB_MAX` | 5 | GB of a user's saved runs; no new search above it (*Delete…* in a search's ⋯ menu frees it) |
-| `DOWNLOAD_MB_DAY_MAX` | 10000 | MB a user's searches may download in 24 hours: the estimate of each (the tiles not cached yet), counted when its download starts |
-| `NOMINATIM_DAY_MAX` | 50 | Requests to Nominatim not answered from its cache (`osm:` areas, run names, countries, place lookups) of a user's searches, estimates, profiles and lookups in 24 hours |
+| `DOWNLOAD_MB_DAY_MAX` | 50000 | MB a user's searches may download in 24 hours: the estimate of each (the tiles not cached yet), counted when its download starts |
+| `NOMINATIM_DAY_MAX` | 200 | Requests to Nominatim not answered from its cache (`osm:` areas, run names, countries, place lookups) of a user's searches, estimates, profiles and lookups in 24 hours |
 | `ESTIMATE_RATE` / `PROFILE_RATE` | `20/minute;300/hour` / `30/minute;500/hour` | Estimates / profiles a user may ask for (the notation of the `limits` library); one estimate or profile of a user waits at a time |
 | `PATCH_RATE` | `10/minute;120/hour` | Terrain of the 3D view of a line a user may ask for; it waits in the same queue as estimates and profiles, one of a user at a time |
 | `REACH_RATE` | `12/minute;200/hour` | Reaches of an anchor in the 3D view (where the other anchor of a line may stand: *Only valid lines*, *Lines from a point*) a user may ask for; they wait in the same queue, one of a user at a time |

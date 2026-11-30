@@ -1384,7 +1384,7 @@ def test_tiers_and_quotas(tmp_path, settings, account_settings, providers, monke
     assert refused.status_code == 429 and refused.json()["detail"]["code"] == "quota_runs_gb"
     jobs.delete_run("big-run", str(tmp_path / "runs"))
     assert limits.km2_day_max is None  # the public site counts pixels, not km²
-    jobs.use(b.user_id, "mpx", 250, limits.mpx_day_max)
+    jobs.use(b.user_id, "mpx", limits.mpx_day_max, limits.mpx_day_max)
     refused = b.post("/api/jobs", json=request)
     assert refused.status_code == 429 and refused.json()["detail"]["code"] == "quota_mpx"
     assert "km² at 1 m" in refused.json()["detail"]["message"]

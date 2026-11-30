@@ -56,8 +56,10 @@ PUBLIC = {
     "radius_max": 3500, "resolution_max": 30,
     "region_km2_max": 2500, "area_km2_max": 50, "bbox_km_max": 75, "grid_mpx_max": 64, "tiles_max": 300, "anchors_max": 3_000_000,
     "lines_max": 1_500_000, "download_mb_max": 3000, "ortho_minutes": 10,
-    "jobs_active_max": 2, "jobs_day_max": 20, "mpx_day_max": 250, "runs_gb_max": 5, "nominatim_day_max": 50,
-    "download_mb_day_max": 10000,
+    # the daily quotas raised on 2026-11-30 (the user's choice): no count of searches a day (job_rate still
+    # applies), 2500 Mpx (was 250), 50000 MB (was 10000), 200 Nominatim requests (was 50)
+    "jobs_active_max": 2, "mpx_day_max": 2500, "runs_gb_max": 5, "nominatim_day_max": 200,
+    "download_mb_day_max": 50000,
     "estimate_rate": "20/minute;300/hour", "profile_rate": "30/minute;500/hour", "job_rate": "10/minute;60/hour",
     "place_rate": "10/minute;100/hour", "report_rate": "3/minute;20/day", "time_zone_rate": "5/minute;20/day",
     "patch_rate": "10/minute;120/hour", "reach_rate": "12/minute;200/hour", "export_rate": "4/minute;30/hour",
