@@ -84,14 +84,14 @@ def test_every_head_names_the_manifest_the_icon_and_the_ground():
 
 def test_heads_as_served(public, tmp_path):
     """Every page as the two servers send it holds the lines: the app, the coverage map and the 3D view locally;
-    the sign-in, privacy, about and coverage pages to a visitor of the public site."""
+    the sign-in, privacy, about, coverage and 3D view pages to a visitor of the public site."""
     (tmp_path / "local").mkdir()
     with TestClient(web.create_app(str(tmp_path / "local"), token=TOKEN, start_scheduler=False),
                     base_url=LOCAL) as local:
         for path in ("/", "/coverage", "/view3d"):
             answer = local.get(path)
             assert answer.status_code == 200 and HEAD in _head(answer.text), path
-    for path in ("/", "/privacy", "/about", "/coverage"):
+    for path in ("/", "/privacy", "/about", "/coverage", "/view3d"):
         answer = public.get(path)
         assert answer.status_code == 200 and HEAD in _head(answer.text), path
 

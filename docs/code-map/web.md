@@ -70,19 +70,23 @@ the deflated heights after checking their sha256, rate `patch_rate`, its own ngi
 `X-Findaline-Reach`, the patch's checks and `reach_anchor`, its own rate `reach_rate`, framed by `patch_body` as the
 patch; share links (`POST /api/runs/<id>/share` makes or renews one, shown once; `DELETE` revokes it): `/s/<token>/<file>`
 is a `RunFiles` over `run_of_link`, `/s/_viewer/` the viewer, `/s/runs.js` the flags without `FINDALINE_RUNS` (the
-map shows its own run only), `/s/index.html` redirects to `/`; a share link's visitor asks these three with the link's
+map shows its own run only; `/runs/runs.js`, `runs_js`: `profiles` and `view3d` for everyone, `favourites` for approved
+users), `/s/index.html` redirects to `/`; a share link's visitor asks these three with the link's
 token in `X-Findaline-Share` (`SHARE_HEADER`, never in
 a URL; `run_or_link`, their one access rule: a present header decides whoever is signed in, its token must be the
 link of the query's `run` (`run_of_link`), else 404; without it `current_user` first (its sub-dependency
-`user_unless_link`, so 401/403 come before the run is read, as before), then `run_access`), as a `LinkVisitor`
+`user_unless_link`, so 401/403 come before the run is read, as before), then `run_access`; a demo run's visitor (not
+signed in, pending, blocked; the query's `run` a demo: `may_open(None, run)`, 2026-11-30) without the header is let in
+there too, with the run's same `link:<run id>` budget), as a `LinkVisitor`
 (no id, not an administrator: `profile_problem` refuses `admin_sources()`, `ADMIN_SOURCES` and
 `sources.HELD_SOURCES`, which the public form also offers to administrators only; limited: `within_rate` keys the link's rates
 `link_<kind>_rate` on `link:<run id>` (`rate_key_of`), 429 `rate_link_<kind>`; `refused` audits it with no user and
 the run as the target; its quick tasks have `user_id` NULL and `jobs.QUICK_ORDER` claims users' first; the
 answers are counted by caller, `quick_answers[(result, caller)]`); every rate's 429 carries `Retry-After`
 (`retry_after`: past the limiter's window reset; a rate of 0 its window), and so does a 429 `quick_waiting` (another
-estimate, profile or 3D view of the user's still waiting): 5 s, `QUICK_WAITING_RETRY`; `/view3d`: the 3D view's page `VIEW3D_HTML`, visitors and accounts
-not approved sent to `/`, and `/s/<token>/view3d` (`link_run`: 404 for a dead link) the same page with the user meta
+estimate, profile or 3D view of the user's still waiting): 5 s, `QUICK_WAITING_RETRY`; `/view3d`: the 3D view's page `VIEW3D_HTML`, for everyone on the public
+site (the user meta `user.public()` of an approved user, else `{"visitor": true}`: the page's visitor mode, 2026-11-30),
+and `/s/<token>/view3d` (`link_run`: 404 for a dead link) the same page with the user meta
 `{"link": true}` for a share link's visitors; both addresses (`view3d_page`) get its CSP from
 `page_csp` (the ring's origins, `ortho_origins`, only while `settings.ViewSettings.ring` is on), its
 Permissions-Policy from `PAGE_PERMISSIONS` (the phone's motion sensors), `no-store`, or of two points measured on the

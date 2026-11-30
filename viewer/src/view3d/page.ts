@@ -1,12 +1,14 @@
 // What the 3D view's page is asked for: the run and line of its hash (#run=<id>&line=<lat1>,<lon1>,<lat2>,<lon2>,
 // as /api/profile's line) and the level (?level=phone|full, else a coarse pointer is a phone). Pure but for
-// `currentPage`, so tests can give their own location. The page has two addresses: the app's /view3d and a share
-// link's /s/<token>/view3d (sharelink.ts shareToken: link mode), whose way back is the link's map.html.
+// `currentPage` and `currentMode`, so tests can give their own location. The page has two addresses: the app's
+// /view3d and a share link's /s/<token>/view3d (sharelink.ts shareToken: link mode), whose way back is the link's
+// map.html; on /view3d a demo run's visitor (the server's meta {"visitor": true}) is in visitor mode, whose way back
+// is the run's own map.html.
 
 import type { Line } from "../types";
 import type { ResultModel } from "../result/model";
 import { runHash } from "../app/c/route";
-import { lineHash } from "../sharelink";
+import { lineHash, shareToken } from "../sharelink";
 
 export type Level = "phone" | "full";
 
@@ -66,6 +68,37 @@ export function parsePage(search: string, hash: string, coarse: boolean): PageRe
           also: parseAlso(params.get("also"), valid ? line : null)};
 }
 
+/** Who the page is for: a user of the app ("user": signed in and approved, or the local app), a share link's visitor
+ *  ("link": its address /s/<token>/view3d) or a demo run's visitor on /view3d ("visitor": the server's meta
+ *  findaline-user {"visitor": true}, not signed in or not approved, web.py view3d). "link" and "visitor" have no
+ *  account: no saving, no "Saved lines", the link's texts; their computed requests count as a share link's visitor's
+ *  on the server (web.py run_or_link), a link's with its token in the header, a visitor's by the demo run. */
+export type PageMode = "user" | "link" | "visitor";
+
+/** The mode of a page at `path` whose meta findaline-user holds `userMeta` (JSON; missing or not JSON: a user). */
+export function pageMode(path: string, userMeta: string | null | undefined): PageMode {
+  if (shareToken(path) !== null) return "link";
+  try {
+    const user = JSON.parse(userMeta || "{}");
+    return user && user.visitor === true ? "visitor" : "user";
+  } catch {
+    return "user";
+  }
+}
+
+/** The page's own mode. */
+export function currentMode(): PageMode {
+  const meta = typeof document !== "undefined"
+    ? document.querySelector<HTMLMetaElement>("meta[name=findaline-user]")?.content : null;
+  return pageMode(typeof location !== "undefined" ? location.pathname : "", meta);
+}
+
+/** Whether a refusal of the patch (its HTTP `status`) sends the page to the sign-in page ("/") instead of showing
+ *  it: a visitor's on a run that is no demo (401 not signed in, 403 not approved), as /view3d's redirect did. */
+export function signInInstead(mode: PageMode, status: number): boolean {
+  return mode === "visitor" && (status === 401 || status === 403);
+}
+
 /** The page's own request. */
 export function currentPage(): PageRequest {
   const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -79,10 +112,13 @@ export function patchUrl(p: PageRequest): string {
 }
 
 /** The app's page of the run with the line selected (app/c/route.ts runHash); `line`: the line now shown (a moved
- *  line's key) instead of the page's own. With `link` (a share link's 3D view) the link's own map instead, relative:
- *  map.html with its hash of the line (map/main.tsx, sharelink.ts lineHash). */
-export function backUrl(p: PageRequest, line: string | null = p.line, link = false): string {
-  return link ? "map.html" + lineHash(line) : "/" + runHash(p.run, line);
+ *  line's key) instead of the page's own. A share link's 3D view (`mode` "link") goes to the link's own map instead,
+ *  relative: map.html with its hash of the line (map/main.tsx, sharelink.ts lineHash); a demo run's visitor's
+ *  ("visitor": no app) to the run's own /runs/<id>/map.html with that hash. */
+export function backUrl(p: PageRequest, line: string | null = p.line, mode: PageMode = "user"): string {
+  if (mode === "link") return "map.html" + lineHash(line);
+  if (mode === "visitor") return "/runs/" + encodeURIComponent(p.run) + "/map.html" + lineHash(line);
+  return "/" + runHash(p.run, line);
 }
 
 /** The 3D view's address for the line now shown (the "Copy link" button): this page's path (`path`: the app's

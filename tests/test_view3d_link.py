@@ -4,7 +4,8 @@ a 429; view3d/page.ts: the links of the 3D view and to it in link mode; view3d/r
 the wait) and the link's 3D page in Playwright's Edge (link mode by its address /s/<token>/view3d; every computed
 request with X-Findaline-Share and no token in an /api address; Back to the link's map with the line; Copy link the
 link's own address; no Save, no "Saved lines", no Report; dragging, "Only valid lines" and trees; the wait after a 429).
-Run the browser tests from PowerShell (.claude/rules/browser-tests.md)."""
+A demo run's visitor (2026-11-30) gets the same on /view3d in visitor mode (page.ts PageMode; test_demo_run_end_to_end
+on the public site). Run the browser tests from PowerShell (.claude/rules/browser-tests.md)."""
 
 import json
 import os
@@ -92,7 +93,8 @@ const lines = {{a: {{k: "1.5,2.5,3.5,4.5"}}, b: {{k: "5,6,7,8"}}, c: {{k: "9,10,
 const model = (also) => ({{runOf: () => "run 1", lineLink: (l) => l.k, alsoOf: (l, max) => also.slice(0, max)}});
 const many = Array.from({{length: 25}}, (_, i) => ({{k: i + ",0,0,0"}}));
 console.log(JSON.stringify({{
-  back: [m.backUrl(p, p.line, true), m.backUrl(p, moved, true), m.backUrl(p, null, true), m.backUrl(p), m.backUrl(p, moved, false)],
+  back: [m.backUrl(p, p.line, "link"), m.backUrl(p, moved, "link"), m.backUrl(p, null, "link"), m.backUrl(p),
+         m.backUrl(p, moved, "user")],
   view: [m.viewUrl(p, moved, "?level=phone", p.also, "/s/" + T + "/view3d"), m.viewUrl(p, moved, "", p.also)],
   button: [m.view3dLink("view3d")(model([]), lines.a), m.view3dLink("/view3d")(model([lines.b, lines.c]), lines.a),
            m.view3dLink("view3d")(model(many), lines.a).split("&also=")[1]],
@@ -104,6 +106,36 @@ console.log(JSON.stringify({{
     assert found["button"][0] == "view3d#run=run%201&line=1.5%2C2.5%2C3.5%2C4.5"
     assert found["button"][1] == "/view3d#run=run%201&line=1.5%2C2.5%2C3.5%2C4.5&also=5%2C6%2C7%2C8%3B9%2C10%2C11%2C12"
     assert len(found["button"][2].split("%3B")) == 20  # OTHERS_MAX
+
+
+@node
+def test_visitor_mode(tmp_path):
+    """page.ts, a demo run's visitor on /view3d (2026-11-30): the mode from the path and the server's meta (a link's
+    path wins; {"visitor": true} on /view3d a visitor; a user's meta, the local one, none or junk a user); Back of a
+    visitor goes to the run's own /runs/<id>/map.html with the 2D page's #line=; a patch refused 401 or 403 sends a
+    visitor only to the sign-in page; Copy link stays /view3d."""
+    found = run_ts(tmp_path, "view3d/page", f"""
+const T = {json.dumps(TOKEN)}, visitor = JSON.stringify({{visitor: true}});
+const user = JSON.stringify({{name: "a", provider: "github", status: "approved", admin: false, unlimited: false}});
+const p = m.parsePage("", "#run=" + encodeURIComponent("run 1") + "&line=1.5,2.5,3.5,4.5", false);
+const moved = "50,19.5,50.0002,19.5001";
+console.log(JSON.stringify({{
+  modes: [m.pageMode("/view3d", visitor), m.pageMode("/view3d", user), m.pageMode("/view3d", '{{"local": true}}'),
+          m.pageMode("/view3d", null), m.pageMode("/view3d", "not json"), m.pageMode("/view3d", '{{"visitor": "yes"}}'),
+          m.pageMode("/s/" + T + "/view3d", '{{"link": true}}'), m.pageMode("/s/" + T + "/view3d", visitor)],
+  noDocument: m.currentMode(),
+  back: [m.backUrl(p, p.line, "visitor"), m.backUrl(p, moved, "visitor"), m.backUrl(p, null, "visitor")],
+  signIn: [401, 403, 404, 429, 503].map((s) => m.signInInstead("visitor", s)),
+  others: [m.signInInstead("user", 401), m.signInInstead("user", 403), m.signInInstead("link", 401),
+           m.signInInstead("link", 403)],
+  copy: m.viewUrl(p, moved, ""),
+}}));""")
+    assert found["modes"] == ["visitor", "user", "user", "user", "user", "user", "link", "link"], found["modes"]
+    assert found["noDocument"] == "user"
+    assert found["back"] == ["/runs/run%201/map.html#line=1.5%2C2.5%2C3.5%2C4.5",
+                             "/runs/run%201/map.html#line=50%2C19.5%2C50.0002%2C19.5001", "/runs/run%201/map.html"]
+    assert found["signIn"] == [True, True, False, False, False] and found["others"] == [False] * 4
+    assert found["copy"] == "/view3d#run=run%201&line=50%2C19.5%2C50.0002%2C19.5001"
 
 
 @node
@@ -607,5 +639,89 @@ def test_share_link_end_to_end(link_site):
             assert owners("DELETE") == {"ok": True}
             assert page.goto(url).status == 404
             assert page.goto(href).status == 404
+        finally:
+            browser.close()
+
+
+@edge
+def test_demo_run_end_to_end(link_site):
+    """A demo run on the public site opened by a visitor (a context without cookies; the user's words of 2026-11-30,
+    "the same rules as for shared link"): the map's flags {profiles, view3d} and the selected line's "3D view" to the
+    app's /view3d; the 3D page in visitor mode draws the patch and the profile, takes a drag of an anchor, shows "Only
+    valid lines" and the trees from the server without any header (the server knows the visitor by the demo run), has
+    no Save and no "Saved lines", says "Anchors moved" as a link does, copies its /view3d address and goes Back to the
+    run's own map.html with the moved line; no answer of the site is an error. The run no longer a demo: the 3D page
+    goes to the sign-in page (its patch answers 401)."""
+    from urllib.parse import quote, urlsplit
+    from playwright.sync_api import sync_playwright
+    from test_shell_c_view_map import FLAG
+    from test_web import WAIT
+    site, run, _, jobs = link_site
+    jobs.set_visibility(run, "demo")
+    asked, failed = [], []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            ctx = browser.new_context(viewport={"width": 1280, "height": 820})
+            ctx.add_init_script(FLAG + CLIPBOARD)
+            ctx.on("request", lambda r: asked.append([urlsplit(r.url).path + "?" + urlsplit(r.url).query,
+                                                      r.headers.get("x-findaline-share")])
+                   if urlsplit(r.url).path.startswith("/api/") else None)
+            ctx.on("response", lambda r: failed.append([r.status, r.url]) if r.status >= 400 else None)
+            page = ctx.new_page()
+            page.errors = []
+            page.on("pageerror", lambda e: page.errors.append(str(e)[:300]))
+            page.goto(f"{site}/runs/{quote(run, safe='')}/map.html")
+            page.wait_for_function("() => !!window.FINDALINE_VIEW", timeout=WAIT * 2)
+            assert page.evaluate("() => window.FINDALINE_APP") == {"profiles": True, "favourites": False, "view3d": True}
+            page.evaluate("() => { const v = window.FINDALINE_VIEW.view; v.select(v.spotOf(0), 0); }")
+            page.wait_for_selector(".r-view3d", timeout=WAIT)
+            href = page.evaluate("() => document.querySelector('.r-view3d').href")
+            assert urlsplit(href).path == "/view3d" and f"run={quote(run, safe='')}" in href, href
+            page.goto(href)
+            page.wait_for_function("() => document.getElementById('view3d')?.dataset.ready === '1'", timeout=WAIT * 6)
+            assert page.evaluate("() => document.getElementById('view3d').dataset.profileError ?? null") is None
+            tools = page.evaluate("() => [...document.querySelectorAll('.v3-tool')].map((b) => b.dataset.tool)")
+            assert "save" not in tools and "others" not in tools, tools
+            back = page.evaluate("() => document.querySelector('.v3-back').getAttribute('href')")
+            assert back.startswith(f"/runs/{quote(run, safe='')}/map.html#line="), back
+            page.click(".v3-copy")
+            page.wait_for_function("() => window.COPIED.length === 1", timeout=WAIT)
+            copied = page.evaluate("() => window.COPIED[0]")
+            assert copied.startswith(f"{site}/view3d") and "#run=" in copied, copied
+            page.evaluate(FRAMES)
+            box = page.evaluate("() => { const r = document.querySelectorAll('.v3-handle')[1].getBoundingClientRect();"
+                                " return [r.left + r.width / 2, r.top + r.height / 2]; }")
+            page.mouse.move(box[0], box[1])
+            page.mouse.down()
+            page.mouse.move(box[0] + 25, box[1] + 10, steps=6)
+            page.mouse.up()
+            page.wait_for_function("() => ['checked', 'error'].includes(document.getElementById('view3d').dataset.edit)",
+                                   timeout=WAIT * 4)
+            assert page.evaluate("() => document.getElementById('view3d').dataset.edit") == "checked"
+            said = page.evaluate("() => ['.v3-long', '.v3-short'].map((s) => document.querySelector('.v3-edited ' + s).textContent)")
+            assert said == [WORDS["ui.view3d.edited_link"], WORDS["ui.view3d.edited_short_link"]], said
+            moved = page.evaluate("() => document.querySelector('.v3-back').getAttribute('href')")
+            assert moved.startswith(f"/runs/{quote(run, safe='')}/map.html#line=") and moved != back, moved
+            page.click('.v3-tool[data-tool="valid"]')
+            page.wait_for_function("() => document.getElementById('view3d').dataset.reach === '1' || "
+                                   "!!document.querySelector('.v3-reach-failed:not(.v3-hidden)')", timeout=WAIT * 6)
+            assert page.evaluate("() => document.getElementById('view3d').dataset.reach") == "1"
+            page.click('.v3-tool[data-tool="trees"]')
+            page.wait_for_function("() => ['on', 'failed'].includes(document.getElementById('view3d').dataset.trees)",
+                                   timeout=WAIT * 6)
+            assert page.evaluate("() => document.getElementById('view3d').dataset.trees") == "on"
+            page.click(".v3-back")
+            page.wait_for_function("() => !!window.FINDALINE_VIEW", timeout=WAIT * 2)
+            assert urlsplit(page.url).path == f"/runs/{run}/map.html" and urlsplit(page.url).fragment.startswith("line=")
+            kinds = {a[0].split("?")[0] + ("&part=canopy" if "part=canopy" in a[0] else "") for a in asked}
+            assert {"/api/profile", "/api/patch", "/api/patch&part=canopy", "/api/reach"} <= kinds, kinds
+            assert all(a[1] is None for a in asked), asked
+            assert failed == [] and page.errors == [], (failed, page.errors)
+            # No longer a demo: the 3D page sends its visitor to the sign-in page, as /view3d's redirect did
+            jobs.set_visibility(run, "private")
+            page.goto(href)
+            page.wait_for_url(f"{site}/", timeout=WAIT * 2)
+            assert "/login/" in page.content()
         finally:
             browser.close()

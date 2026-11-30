@@ -115,7 +115,7 @@ Administrators find *Admin* in the account menu.
 
 ### Example runs
 
-A run whose switch *Demo (open to everyone)* is on is an example for the site's users: its map is open to everyone, also without an account. What a visitor and a user see of it is in [Using the app](using-the-app.md#on-the-public-site).
+A run whose switch *Demo (open to everyone)* is on is an example for the site's users: its map is open to everyone, also without an account. Its visitors without an account (or whose account waits or is blocked) compute on it as a share link's visitors do: every line's profile, *Measure* and the 3D view, within the `LINK_*_RATE` limits of the run; a signed-in user keeps their own. What a visitor and a user see of it is in [Using the app](using-the-app.md#on-the-public-site).
 
 ## Limits of the web app
 
@@ -158,7 +158,7 @@ Each limit is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limit
 | `ESTIMATE_RATE` / `PROFILE_RATE` | `20/minute;300/hour` / `30/minute;500/hour` | Estimates / profiles a user may ask for (the notation of the `limits` library); one estimate or profile of a user waits at a time |
 | `PATCH_RATE` | `10/minute;120/hour` | Terrain of the 3D view of a line a user may ask for; it waits in the same queue as estimates and profiles, one of a user at a time |
 | `REACH_RATE` | `12/minute;200/hour` | Reaches of an anchor in the 3D view (where the other anchor of a line may stand: *Only valid lines*, *Lines from a point*) a user may ask for; they wait in the same queue, one of a user at a time |
-| `LINK_PROFILE_RATE` / `LINK_PATCH_RATE` / `LINK_REACH_RATE` | `30/minute;500/hour` / `10/minute;120/hour` / `12/minute;200/hour` | Profiles (*Measure* too) / terrain of the 3D view (its trees too) / reaches the visitors of one share link may ask for, all of them together and whoever is signed in (the link's limit, not theirs; a new link of the run keeps it); they wait in the same queue behind the signed-in users' tasks, without the rule of one at a time |
+| `LINK_PROFILE_RATE` / `LINK_PATCH_RATE` / `LINK_REACH_RATE` | `30/minute;500/hour` / `10/minute;120/hour` / `12/minute;200/hour` | Profiles (*Measure* too) / terrain of the 3D view (its trees too) / reaches the visitors of one share link may ask for, all of them together and whoever is signed in (the link's limit, not theirs; a new link of the run keeps it), and of the run while it is an example (its visitors without an approved account: one budget per run); they wait in the same queue behind the signed-in users' tasks, without the rule of one at a time |
 | `EXPORT_RATE` | `4/minute;30/hour` | Downloads of a run's lines as CSV or GeoJSON a user may ask for (each file is made for its download in the same queue, one of a user at a time, and kept until it is fetched, for one hour at most) |
 | `PLACE_RATE` | `10/minute;100/hour` | Place lookups (the place box and the two area pickers of a new search) a user may ask for; their uncached Nominatim requests count toward `NOMINATIM_DAY_MAX` |
 | `REPORT_RATE` | `3/minute;20/day` | Problem reports a user may send, refused ones too |

@@ -47,9 +47,11 @@ function linkOf(model: ResultModel, l: Line): string {
 /** A share link's page (/s/<token>/map.html): its visitor has no app to go back to. */
 const shared = () => location.pathname.startsWith("/s/");
 
-/** A line's 3D view: on a share link's page only, the link's own (view3d#run=…&line=…, relative: /s/<token>/view3d,
- *  which asks with the link's token); the owner's /runs/<id>/map.html and a map from disk have none. */
-const view3dOf = shareToken() !== null ? view3dLink("view3d") : undefined;
+/** A line's 3D view: on a share link's page the link's own (view3d#run=…&line=…, relative: /s/<token>/view3d,
+ *  which asks with the link's token); on every map of the public site (runs.js' FINDALINE_APP.view3d: the owner's,
+ *  a demo run's for its visitors, 2026-11-30) the app's /view3d; a local server's map and a map from disk none. */
+const view3dOf = shareToken() !== null ? view3dLink("view3d")
+  : window.FINDALINE_APP?.view3d ? view3dLink("/view3d") : undefined;
 
 /** The way back: the app on its server, none on a share link. */
 function backOf(runId: string): BackAction | undefined {

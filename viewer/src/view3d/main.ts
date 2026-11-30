@@ -1,5 +1,6 @@
 // The 3D view of a line (GET /view3d#run=<id>&line=<lat1>,<lon1>,<lat2>,<lon2>, web.VIEW3D_HTML; a share link's
-// /s/<token>/view3d#… in link mode, sharelink.ts and `start`): the patch of
+// /s/<token>/view3d#… in link mode, sharelink.ts and `start`; a demo run's visitor on /view3d in visitor mode,
+// page.ts PageMode): the patch of
 // the run's elevation model around the line from /api/patch, decoded (decode.ts, its sha256 checked) and meshed
 // into the scene (scene.ts, terrain.ts); then the imagery (imagery.ts) and the found line's profile from
 // /api/profile (one request after the other) for the webbing's colour and the readout (line.ts); the walker's
@@ -18,7 +19,7 @@ import { detailMessage, t } from "../i18n";
 import { esriKey } from "../layers";
 import { nextPaint } from "../paint";
 import { measure, timed } from "../perf";
-import { BACKOFF, checkBackoff, computedHeaders, noteRefusal, shareToken } from "../sharelink";
+import { BACKOFF, checkBackoff, computedHeaders, noteRefusal } from "../sharelink";
 import type { Profile } from "../types";
 import { decodeValues, inflate, splitAnswer, toHeights, type Patch } from "./decode";
 import { createCanopy } from "./canopy";
@@ -30,7 +31,8 @@ import { createLine } from "./line";
 import { createOthers } from "./otherlines";
 import { createPin } from "./pin";
 import { createPoint } from "./point";
-import { backUrl, currentPage, patchUrl, viewUrl, type PageRequest } from "./page";
+import { backUrl, currentMode, currentPage, patchUrl, signInInstead, viewUrl, type PageMode,
+         type PageRequest } from "./page";
 import { createProfileCard } from "./profilecard";
 import { createRing, ringUrl, type Ring } from "./ring";
 import { createSave, currentOf } from "./save";
@@ -48,11 +50,11 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 /** The page's frame: the top bar with the way back, the stage of the canvas with its status and credits, the
  *  bar below with the toolbar's row, the readout and the preview's note. Landmarks: the top bar is the banner, the
  *  stage the main part, the bar a region named by `ui.view3d.bar`. */
-function frame(root: HTMLElement, page: PageRequest, link: boolean) {
+function frame(root: HTMLElement, page: PageRequest, mode: PageMode) {
   document.title = t("ui.view3d.title");
   const top = el("header", "v3-top");
   const back = el("a", "u-btn v3-back", t("ui.view3d.back"));
-  back.href = backUrl(page, page.line, link);
+  back.href = backUrl(page, page.line, mode);
   const copy = el("button", "u-btn v3-copy", t("ui.view3d.copy_link"));
   copy.type = "button";
   top.append(back, el("h1", "v3-title", t("ui.view3d.title")), copy);
@@ -134,7 +136,10 @@ function frame(root: HTMLElement, page: PageRequest, link: boolean) {
   };
 }
 
-class PageError extends Error {}
+/** A failure the page shows as it is; `status`: the HTTP status of a refused patch (0: none). */
+class PageError extends Error {
+  constructor(message: string, readonly status = 0) { super(message); }
+}
 
 /** The link on the clipboard (inside the click: the browser asks for a gesture), the button saying so for a moment;
  *  a refusal (no permission, an insecure page) leaves it as it was. */
@@ -185,7 +190,7 @@ async function fetchPatch(page: PageRequest, onStage: OnStage): Promise<Patch> {
     try { data = JSON.parse(new TextDecoder().decode(answer.body)); } catch { /* not JSON */ }
     const text = detailMessage(data.detail, String(answer.status));
     noteRefusal("patch", answer.status, answer.header("Retry-After"), text);
-    throw new PageError(text);
+    throw new PageError(text, answer.status);
   }
   measure("fal:3d:body", answered, {bytes: answer.bytes});
   onStage("unpacking", t("ui.view3d.unpacking"), null);
@@ -239,9 +244,11 @@ async function start() {
   if (!root) return;
   // Link mode: the page under a share link (/s/<token>/view3d, sharelink.ts): Back to the link's map, Copy link the
   // link's own address, no saving and no "Saved lines" (a link has no account); every computed request carries the
-  // token (computedHeaders)
-  const link = shareToken() !== null;
-  const page = currentPage(), ui = frame(root, page, link);
+  // token (computedHeaders). Visitor mode (a demo run's visitor on /view3d, page.ts PageMode): no account either,
+  // Back to the run's own map, Copy link /view3d; the server knows the visitor by the demo run (no header), and a run
+  // that is no demo (the patch refused 401 or 403) sends the page to the sign-in page
+  const mode = currentMode(), link = mode === "link";
+  const page = currentPage(), ui = frame(root, page, mode);
   if (!page.run || !page.line) { ui.say(t("error.patch_line"), true); return; }
   let scene: SceneCore | null = null, imagery: Imagery | null = null, ring: Ring | null = null;
   const lost = () => ui.say(t("ui.view3d.context_lost"), true);
@@ -257,6 +264,10 @@ async function start() {
   try {
     patch = await fetchPatch(page, ui.progress);
   } catch (e) {
+    if (e instanceof PageError && signInInstead(mode, e.status)) {
+      location.replace("/");
+      return;
+    }
     ui.say(e instanceof PageError ? e.message : t("error.patch_damaged"), true);
     console.error(e);
     return;
@@ -289,11 +300,11 @@ async function start() {
     if (typeof patch.meta.slope === "number" && typeof patch.meta.leash_fall === "number") {
       createProfileCard(scene, line, current, patch.meta);
     }
-    const save = link ? null : createSave(scene, line, page.run, current, ui.readout);
+    const save = mode === "user" ? createSave(scene, line, page.run, current, ui.readout) : null;
     // The other lines of the view (round 2, point 7): the address's and the user's other saved lines of the run
     const others = createOthers(scene, line, edit, root, {page, current, favourites: save,
                                                           notes: {parent: ui.bar, before: ui.note.nextElementSibling}});
-    line.onAnchors(() => { ui.back.href = backUrl(page, current.key(), link); });
+    line.onAnchors(() => { ui.back.href = backUrl(page, current.key(), mode); });
     const path = link ? location.pathname : "/view3d";
     ui.copy.addEventListener("click", () => copyLink(ui.copy, new URL(
       viewUrl(page, current.key(), location.search, others.also(), path), location.origin).href));
