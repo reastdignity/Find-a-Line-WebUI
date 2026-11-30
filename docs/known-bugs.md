@@ -1521,3 +1521,20 @@ of them asked Nominatim under another test's outside-host guard (`tests/http_ser
 pytest; that test now stands in for the lookup (`search.rn.place_name`). Found 2026-11-29 (wave B-2 of the USA's OPR
 task, the second code review's D2); no fix here: on a worker the thread asks one place name more, in a process that
 ends with the phase.
+
+## A `usa` job's download progress starts again between its two phases
+
+The download of a source whose terrain is a stack (`usa`: the 1 m DEM, then USGS's OPR DEMs in its holes) runs in
+two phases (`sources.layer.download_layers`), and each reports its own count: a job's card shows the download reach
+100 %, then 8 %, 42 %, 58 % and so on again (seen at the Oregon cove of the regression entry R112, where the 1 m DEM
+has no tile, so its phase ends at once). The job and its result are right. Found 2026-11-30 on a running site (wave
+B-2's closing check); the user's word that day: noted here, fixed later. A fix would give both phases one bar and add
+the second phase's blocks to its total when they become known.
+
+## A search refused by the daily download limit still counts its area for the day
+
+On the public site a job that is refused when its download starts (`jobs.use`: the megabytes of the last 24 hours)
+has already been charged its area: after a refused search of 4.52 km² the form showed that area as used of the day's
+250 km². Found 2026-11-30 on a running site with a low limit (wave B-2's closing check); of `main`, not of that wave;
+no fix here. The search limits task found one of the same kind (a refused plan still counts as one of the day's
+searches).
