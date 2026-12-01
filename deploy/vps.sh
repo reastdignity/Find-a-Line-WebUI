@@ -311,9 +311,10 @@ image_without_direct_io() {
 # by hand). setup's disk_image and update write it, enable it and start it (a mounted device takes it live, without a
 # reboot or a stop of the site). A device that refuses it (an older kernel, a file system without direct I/O under the
 # image) fails the unit alone: Docker is only ordered after it and starts all the same, setup and update go on, check
-# says FAIL. TimeoutStartSec: a losetup that hangs at a boot holds Docker 2 minutes at most, then the unit fails and
-# Docker starts; the switch first writes the device's unwritten pages (under a second on the public server's busy
-# disk), so 2 minutes leave room for a slow disk. A unit the operator masked is left alone.
+# says FAIL. TimeoutStartSec (a oneshot unit has no start timeout of its own): a losetup that hangs at a boot does not
+# hold Docker for ever; after 2 minutes systemd ends it (SIGTERM, then SIGKILL after TimeoutStopSec: systemd.service(5)),
+# the unit fails and Docker starts. The switch first writes the device's unwritten pages, which a boot has few of;
+# 2 minutes leave room for a slow disk. A unit the operator masked is left alone.
 DIRECT_IO=findaline-disk-direct-io
 disk_direct_io() {
     local unit=$DIRECT_IO.service mount
@@ -1412,7 +1413,7 @@ update() {
         fi
     fi
 
-    step "The files of deploy/ (sections 1, 2, 4, 5, 11)"
+    step "The files of deploy/ (sections 2, 4, 5, 11)"
     CHANGED=0
     nginx_files
     if [ "$CHANGED" = 1 ]; then nginx_reload; note "nginx reloaded"; fi

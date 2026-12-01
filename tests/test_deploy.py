@@ -801,8 +801,8 @@ EXEC_START = ("/bin/sh -c 'devices=$$(losetup -n -O NAME -j /srv/findaline-docke
 def test_disk_direct_io_unit(tmp_path):
     """findaline-disk-direct-io.service: a oneshot unit (it stays active, so Docker's start finds it done) after the
     mount unit of DATA_ROOT, which it requires, and before Docker, which neither requires nor wants it (a device that
-    refuses direct I/O fails this unit alone), bounded by TimeoutStartSec (a hung losetup holds Docker's start 2 minutes
-    at most); wanted by multi-user.target. Written, enabled and restarted when a device lacks direct I/O; a second run
+    refuses direct I/O fails this unit alone), bounded by TimeoutStartSec (a oneshot unit has none by default: a hung
+    losetup would hold Docker's start for ever); wanted by multi-user.target. Written, enabled and restarted when a device lacks direct I/O; a second run
     changes nothing; a device switched off by hand is switched on again; a device switched on by hand before the unit
     existed: the unit written, enabled and started; a refusal is a warning, never the script's end; a masked unit is
     left alone."""
