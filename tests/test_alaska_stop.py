@@ -187,6 +187,17 @@ def test_an_answer_not_fetched_stops_auto(ak, monkeypatch, kind):
     assert _choose(ak) == (src.SOURCES["alaska"], "the centre is in US")
 
 
+def test_a_place_whose_answers_are_cached_asks_nothing(ak, monkeypatch):
+    """The user's "cached places not affected": once the place's answers (the 1 m DEM's, OPR's, WESM, the survey's
+    record) are cached, the index failing changes nothing: alaska, no request, no stop."""
+    assert _choose(ak) == (src.SOURCES["alaska"], "the centre is in US")
+    asked, calls = len(ak.place.server.log), ak.listing.calls
+    for kind in ("1m", "opr", "wesm"):
+        _fail(kind, ak, monkeypatch)
+    assert _choose(ak) == (src.SOURCES["alaska"], "the centre is in US")
+    assert len(ak.place.server.log) == asked and ak.listing.calls == calls
+
+
 # A8 point 2b: a survey that cannot be measured today: no stop, the radar model, the survey named
 
 def test_a_survey_not_measured_today_goes_on_without_it(ak, monkeypatch, capsys):

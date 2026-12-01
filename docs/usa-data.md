@@ -322,7 +322,8 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
   pass (about 180 to 250 MB), about 48,000 to 55,000 blocks of 1 km, 19 to 70 GB in the cache, 0.5 to 1 TB read from
   USGS, 10 to 28 hours.
 - **The regression places**: R24 (Mount Juneau) is all OPR (the 2023 survey at 0.5 m) and finds no line there, where
-  the radar model gave 80 in 12 spots; R114 (the head of Gold Creek) is half OPR and half IfSAR, 1,682 lines in 55
+  the radar model gave 80 in 12 spots (its entry is not baselined again: the harness stores no search that ends
+  without lines); R114 (the head of Gold Creek) is half OPR and half IfSAR, 1,682 lines in 55
   spots (2,429 in 118 as `alaska_ifsar` at 5 m before); R115 (east of lower Glacier Bay) has no readable lidar within
   2 km and runs on the radar model as before, 917 lines in 25 spots.
 - **Seen and left** (known, not changed in wave B-3):
