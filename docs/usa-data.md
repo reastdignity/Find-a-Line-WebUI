@@ -328,6 +328,13 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
   switch. R24 (Mount Juneau) was removed on 2026-12-01 (the user's "Remove R24"): its circle is all OPR (the 2023
   survey at 0.5 m) and holds no line there (lengths 15 to 400 m too), where the radar model gave 80 in 12 spots, and
   the regression harness stores no run that ends without lines; no entry pins a circle that is all lidar in Alaska.
+- **Canada's and British Columbia's results** (both name `alaska` as a neighbour: `filling.fill_from_neighbours` reads
+  its terrain, now the stack): where Alaska's lidar reaches the border, a search centred in Canada fills its gaps from
+  it. Checked on 2026-12-01 (TNM's OPR answers of the border's index tiles, 9 requests): no OPR product at White Pass,
+  the Chilkoot Pass, the Haines road, Hyder and Stewart, or at 141° W near Kaktovik; at 141° W by the Taylor Highway
+  `AK_EMRI_3_D24` (read) reaches the border. There a search 0.7 km inside Yukon (64.08, -140.985, radius 1 km, cold,
+  `canada`) took 100 % of its land from that survey instead of NRCan's MRDEM-30 on `main` (HRDEM has nothing there):
+  17,202 anchors instead of 0, no line either way, and USGS asked 140 times instead of 8.
 - **Seen and left** (known, not changed in wave B-3):
   - A run's data list holds the 1 m DEM with 0 files when only OPR wrote, as `usa`'s does at the Oregon cove (R112's
     record): as built in wave B-2.
