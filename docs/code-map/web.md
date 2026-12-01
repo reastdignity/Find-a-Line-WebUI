@@ -2,7 +2,7 @@
 
 What the modules of this area hold, in detail: the web app, metrics. Moved out of CLAUDE.md on 2026-11-12; nothing
 loads this file by itself, so read the entry of a module before a large change to it. What must stay in sync and the
-pitfalls are in `.claude/rules/` (web-app, metrics).
+pitfalls are in `.claude/rules/` (web-app, job-queue, metrics).
 
 ## `web.py`
 
@@ -223,10 +223,14 @@ running jobs (NULL users as one, `_HEAD`), one `UPDATE` in a write transaction; 
 compute slots and `Limits.memory_fixed_gb`/`memory_pixel_bytes`: `Limits.reservation`, `Scheduler.budget`, a `Budget`
 of `search.compute_room`, the room `slot_memory` divides, from the same one reading at the start): `claim(budget=)`
 takes that head only when its reservation (`_RESERVES`: fixed + per pixel × `jobs.box_mpx`, migration 20, set by
-`set_search` in the download phase; NULL the whole room) fits beside those of the jobs this worker computes, or when it
-computes none (`_FITS`, in the same statement; nothing behind the head starts first), and clears `held_at`; else `_check` calls `hold`,
-which marks that head `held_at` with a status event carrying `HELD` (`error.memory_wait`), listed by `all` as `held`
-while the job is ready; without a budget the statement is the one of before, word for word; `_publish_budget` writes
+`set_search` in the download phase; NULL the whole room) fits beside those of the jobs this worker computes
+(`_RESERVED`, their sum, which `reserved_bytes` also gives the metrics), or when it computes none (`_FITS`, in the
+same statement; nothing behind the head starts first; the head is the order above, taken anew at every claim, so a
+held job is passed only by one ranking ahead of it then: a user with fewer jobs downloading or computing, or an
+older job), and clears `held_at`; else `_check` calls `hold`, which reads its condition first (`_HELD_HEAD`: the head,
+ready, unmarked, not fitting) and only then marks that head `held_at` with a status event carrying `HELD`
+(`error.memory_wait`), listed by `all` as `held` while the job is ready; the card's line of a waiting job:
+`viewer/src/app/useJobs.ts` `waitingLine`; without a budget the statement is the one of before, word for word; `_publish_budget` writes
 `work/compute-budget.json` (`BUDGET_FILE`) for the metrics; cancelling through `cancel_requested`,
 `kill_tree`; the quick lane: one long-lived process, `run_quick`, serving estimates and profiles and the 3D view's
 patches (`quick_patch`; `Redact.RAW` keeps its base64url `heights` out of the key masking) from the table `quick`
@@ -267,8 +271,10 @@ The application's metrics for the monitoring (docs/monitoring.md F1-F19): `Metri
 with its own registry (`registry`), reading `jobs.sqlite` (also `service_requests`), `accounts.sqlite` and
 `audit.sqlite` through read-only connections at each scrape (aggregates only, totals counted from the rows),
 `work/cache-sizes.json`, `work/housekeeping.json` and `work/coverage.json` (written by `Scheduler.housekeeping`; their
-metrics absent before its first round), `work/compute-budget.json` (the worker's shared memory budget: `_budget`,
-`findaline_jobs_held` always, `findaline_compute_room_bytes` and `_reserved_bytes` with the file), the free disk and the web app's own counts: the quick lane
+metrics absent before its first round), `work/compute-budget.json` (the worker's shared memory budget:
+`findaline_jobs_held` always, from `_budget` inside `_jobs`; `findaline_compute_room_bytes` and `_reserved_bytes` with
+the file, from `_compute_budget`, a part of its own, the bytes by `jobs.reserved_bytes`: a file it cannot read leaves
+out those two only), the free disk and the web app's own counts: the quick lane
 (`app.state.quick_answers` by result and caller, `web.QUICK_RESULTS`, `QUICK_CALLERS`: `user`, or `link` for a share
 link's visitor), the requests per route template, method and status class
 (`web.RouteCounts` in the `guard` middleware, `web.route_template`; `unmatched` without a route, methods outside

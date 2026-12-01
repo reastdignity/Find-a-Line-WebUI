@@ -927,7 +927,7 @@ def test_held_job_note(tmp_path):
     assert events[-1] == {"status": "ready", "held": note}
     import messages
     assert messages.text("error.memory_wait") == \
-        "Waiting for memory: larger searches are computing. It starts by itself."
+        "Waiting for other searches to finish. It starts by itself."
     jobs.set(big, "done")
     assert jobs.claim("ready", "computing", "w", budget=budget)["id"] == other
     assert jobs.get(other)["held_at"] is None

@@ -2158,7 +2158,7 @@ def test_waiting_line_of_a_held_search(tmp_path):
                       f"console.log(JSON.stringify({json.dumps(jobs)}.map(m.waitingLine)));", encoding="utf-8")
     result = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", check=True)
     note, ready, queued = catalogue["error.memory_wait"], catalogue["ui.jobs.ready"], catalogue["ui.card.queued"]
-    assert note == "Waiting for memory: larger searches are computing. It starts by itself."
+    assert note == "Waiting for other searches to finish. It starts by itself."
     assert json.loads(result.stdout) == [note, note, ready, ready, ready, queued, queued]
 
 

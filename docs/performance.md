@@ -4692,12 +4692,13 @@ starts computing only when that fits beside what the searches this worker comput
 slots divide (`search.compute_room`: the memory free at the worker's start, or the container's limit, less the quick
 lane's grid and the download slots' processes, taken once with the slots' shares). A search alone always starts
 (the box limit bounds what one search may be), a job stored before migration 20 reserves the whole room, and the
-head of the queue (in the claim's order: the user with the fewest searches running, then the oldest) waits while
-it does not fit, with nothing behind it started ("They wait too", the user's choice of 2026-12-01). A small search
-can then wait behind a large one for up to that one's computing time. The order itself is the claim's of before:
-a later search of a user with fewer searches running comes ahead of a held one whose owner has one computing (as
-it would for a free slot), and is started if it fits; the held one is the head again once its owner's other search
-ends.
+head of the queue waits while it does not fit, with nothing behind it started ("They wait too", the user's choice
+of 2026-12-01). A small search can then wait behind a large one for up to that one's computing time. The head is
+the claim's order of before, taken anew at every start (the user with the fewest searches downloading or computing,
+then the oldest; the user's answer "As built" of 2026-12-01): a held search is passed only by one that ranks ahead
+of it at that start, a search of a user with fewer active searches (so only while the held one's user has another
+search downloading or computing) or an older one, which starts if it fits; so a held search is never starved by
+small searches of other users, and theirs keep starting while it can be passed.
 
 The public values, 1.0 GB and 125 bytes a pixel, were sized from the worker's memory measured on the public site's
 server (the numbers stay with the task's notes). They are

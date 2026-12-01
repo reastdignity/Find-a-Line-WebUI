@@ -541,7 +541,8 @@ The user's choice of 2026-12-01, "Two slots now, budget next": the public worker
 **the worker's shared memory budget** is in (`Limits.memory_fixed_gb`, `memory_pixel_bytes`; docs/performance.md,
 "The worker's shared memory budget"): a computing search starts only when what it reserves (a fixed part and a
 part per pixel of its whole grid) fits beside the searches computing, the head of the queue waits for room and
-nothing behind it starts first ("They wait too"), and three slots return with it. Its first values (1.0 GB, 125 bytes a pixel) are
+nothing behind it starts first ("They wait too"; the head by today's order at every start, "As built"), and three
+slots return with it. Its first values (1.0 GB, 125 bytes a pixel) are
 asked again once the storage question (direct I/O) is settled ("Set them after direct I/O").
 
 ### Parked ideas of the line-volume task

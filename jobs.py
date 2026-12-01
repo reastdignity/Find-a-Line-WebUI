@@ -12,7 +12,9 @@ The job queue of the web application and its worker.
   memory_pixel_bytes set, the slots also share one memory budget (Scheduler.budget): the next
   job starts computing only when what it reserves fits beside the jobs computing (or when none
   computes), and waits "ready" with a note (Jobs.hold) until then; nothing behind it in the
-  claim's order starts first. It holds a
+  claim's order starts first. That order is taken anew at every claim: a held job is passed
+  only by one that ranks ahead of it then (a user with fewer jobs downloading or computing, or
+  an older job), which starts if it fits. It holds a
   lease in the table `workers` and renews it every HEARTBEAT seconds; the running jobs
   of a worker whose lease expired are failed by the next worker that looks (so a
   restart of the web server does not touch the jobs of a separate worker).
@@ -500,7 +502,7 @@ def reserved_bytes(db: sqlite3.Connection, worker_id: Optional[str], budget: Bud
 
 
 # The note of a ready job held for memory (Jobs.hold; the page shows it while the job is ready)
-HELD = messages.Note("waiting for memory: larger searches are computing; it starts by itself", "memory_wait")
+HELD = messages.Note("waiting for other searches to finish; it starts by itself", "memory_wait")
 
 
 FACTS_TRIES = 3  # copies of jobs.sqlite run_facts reads at most before it gives up
@@ -899,9 +901,11 @@ class Jobs:
         is taken only if what it reserves fits beside what the jobs this worker computes reserve
         (_FITS), or if this worker computes none (a search alone always starts); otherwise nothing is
         taken: the head of the queue waits for room and nothing behind it starts first (the user's choice
-        of 2026-12-01). The order stays this one: a later job of a user with fewer jobs running comes ahead
-        of a held one whose owner has one computing, as it would for a free slot. Its "held" note
-        (Jobs.hold) goes with the claim.
+        of 2026-12-01). The order is this one, taken anew at every claim (the user's answer "As built" of
+        2026-12-01): a held job is passed only by a job that ranks ahead of it then, one of a user with
+        fewer jobs downloading or computing (so only while the held job's user has another one active) or
+        an older one, as for a free slot, and that job starts if it fits. Its "held" note (Jobs.hold) goes
+        with the claim.
 
         One statement in one write transaction, so two workers never take the same job.
         """
