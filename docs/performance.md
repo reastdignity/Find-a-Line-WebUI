@@ -4490,3 +4490,53 @@ its main thread; a layer of the scroller's own (`will-change: transform`) puts i
 hidden names hanging off the resizing sheet body cost every frame of a sheet's move (headless WebKit with the
 iPhone's profile, a frame with a new sheet height: 76-77 ms against 62-66 ms with the names on their rows or
 hidden). The sheet's move with a long list stays jerky: docs/known-bugs.md.
+
+## A stack's member masks in step 1 (2026-11-30 and 12-01, tag `history/usa-opr-stack`)
+
+Since wave B-2 of the OPR task `usa`'s terrain is a stack of two members (sources/layers/stack.py), and step 1 of a
+run's search writes one grid more per lower member that gave pixels: `nmt.member<k>.npy`, bool, 1 byte per pixel,
+memory-mapped, written with the mosaic and read by `sources.filling.terrain_origins`. The disk's budget counts it
+(`search.work_bytes`). What it costs in memory was measured after the squash (the user: "Measure it after main").
+
+### How it was measured
+
+`tools/perf_slot_memory.py --cores 7 --uss --remove-run`, one search at a time under the exclusive lock, on cached
+data: the Oregon cove (`--lat 44.767488 --lon -124.070346 --radius 3000`, a single grid of 43.6 Mpx at 1 m, not in
+strips), twice as `usa_opr` (the OPR layer alone: no stack, no mask) and twice as `usa` (the stack: the 1 m DEM has
+no tile there, OPR gives 16.3 % of the land and the mask is written, the 1/3" DEM fills the rest). Three runs on
+7ad0c694, the second `usa` run a day later on 94ccb1a4 (between them only the web app and its settings changed).
+All four found 25 309 lines in 202 spots with the same terrain shares. The tool's MB is 2^20 bytes. Two samplers,
+neither a true peak: the tool's, from outside, of the process tree every 0.2 s (working set, unique set, private
+bytes: "outside"), and a thread of the search's own process every 0.1 s (its working set per stage, `<name>-stages.csv`:
+"inside"), which gets no turn while a call holds the interpreter's lock (at step 2's peak it reads 810 to 813 MB
+where the outside sampler sees 1 335 to 1 419 MB). The comparison is not pure: `usa` also looks for border gaps of
+its four neighbours (354 to 488 MB inside, far from any peak).
+
+### Step by step
+
+| Stage | Measure | `usa_opr`, runs 1 and 2 | `usa`, runs 1 and 2 | What it says |
+| --- | --- | --- | --- | --- |
+| Terrain origins (the mask read whole) | working set, inside | 769, 769 MB | 812, 812 MB | **+43 MB: the mask's resident pages, 1.0 B per pixel**, the same to the MB in both runs and from outside (774, 774 against 816, 817 MB); file-backed (the unique set there: 457, 457 against 457, 458 MB) |
+| Stitching terrain (the mask written) | working set, inside | 318, 321 MB | 360, 360 MB | +40 MB, the same pages |
+| Area coverage (the stage after the mosaic) | working set, inside | 319, 197 MB | 501, 528 MB | higher as `usa`, not attributed (from outside none: 378, 202 against 363, 202 MB); under half of step 1's peak |
+| Gap filling of the terrain (step 1's peak; 1.3 s) | working set, the higher of the two samplers | 1 312, 1 470 MB | 1 464, 1 384 MB | no surplus: `usa`'s two runs lie under `usa_opr`'s run 2. From outside alone `usa` reads higher in both runs (1 181, 1 260 against 1 464, 1 384 MB), from inside alone it does not (1 312, 1 470 against 1 339, 1 335 MB): a peak of 0.4 s that a sampler meets or misses |
+| The same stage | private bytes, outside | 2 561, 2 394 MB | 2 562, 2 512 MB | no surplus |
+| Anchor prominence and drop (the search's peak, step 2) | unique set, outside | 1 089, 1 051 MB | 1 093, 1 134 MB | the mask is closed by then; the variants differ by 44 MB in the mean, a variant's own two runs by 38 and 41 MB |
+| The same stage | private bytes, outside | 2 658, 2 660 MB | 2 662, 2 661 MB | the stack adds no private memory |
+
+### What it means
+
+- A member mask costs what it is: 1 byte per pixel of resident file pages while it is mapped (a 43.6 Mpx grid: 43 MB),
+  in two stages that stand at 360 and 812 MB when step 1's highest sample is 1 312 to 1 470 MB and the search peaks
+  in its step 2. It never sets a peak, so `search.PIXEL_BYTES` (50) stays: the highest sampled working set of step 1
+  less the start's is 32 B per pixel in both variants (1 470 MB inside less 139 MB as `usa_opr`, 1 464 MB outside
+  less 142 MB as `usa`).
+- The 44 MB between the variants' unique sets at step 2 is not the mask's cost (the mask is file-backed and closed
+  there; `usa`'s own two readings of step 1's unique set differ by 147 MB): it is the size of the measurement's noise.
+
+### Not measured
+
+- Step 1 in strips (`prepare_data(strips=True)`: a tiled area, which the public site runs). Read from the code, not
+  measured: the mask is written and read strip by strip there, as the other masks of step 1.
+- A place where the 1 m DEM and OPR both give land, and a stack of three members (a mask per lower member).
+- Seconds (the walls of these runs, 11.5 to 19.1 s, are not a timing), and Linux.
