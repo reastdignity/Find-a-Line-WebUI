@@ -3,7 +3,8 @@ the host (deploy/nginx, deploy/fail2ban, deploy/firewall, deploy/monitoring): th
 and the masking of the access log, with Python's re (fail2ban's own engine; nginx's PCRE patterns
 differ only in the spelling of named groups), the metrics log without addresses and its route
 groups, the monitoring's bridge in the firewall, the monitoring's systemd units, the SSH login
-notice (pam_exec) and the monthly renewal of the USA's index (its units, run in bash). nginx itself runs in tests/nginx_check.sh (CI, the docker job)."""
+notice (pam_exec), the monthly renewal of the USA's index (its units, run in bash) and the disk image's direct I/O
+(its unit and check line, run in bash with stand-ins). nginx itself runs in tests/nginx_check.sh (CI, the docker job)."""
 
 import configparser
 import glob
@@ -711,6 +712,150 @@ def test_check_usa_renewal(tmp_path):
         assert name != "service masked" or "not active" not in out, out
         if name != "failed run":
             assert "last run failed" not in out, (name, out)
+
+
+def test_disk_direct_io_step():
+    """The disk image's direct I/O (docs/deployment.md, section 1, Disk): disk_image runs disk_direct_io on both of its
+    paths (the image in /etc/fstab already, before its return; a new image, after its mount), setup runs disk_image
+    before Docker is installed or restarted, and check runs check_direct_io beside the image's holes."""
+    vps = _read("vps.sh")
+    body = vps[vps.index("\ndisk_image() {"):]
+    body = body[:body.index("\n}")]
+    fstab, new = body.split("\n        return 0\n    fi\n", 1)
+    assert fstab.count("disk_direct_io\n") == 1 and new.rstrip().endswith("disk_direct_io")
+    assert new.index('mount "$DATA_ROOT"') < new.index("disk_direct_io")
+    steps = vps[vps.index("\nsetup() {"):]
+    steps = steps[:steps.index("\n}")]
+    assert steps.index("disk_image\n") < steps.index("install_docker\n")
+    check = vps[vps.index("\ncheck() {"):]
+    check = check[:check.index("\n}")]
+    image = check[check.index('if [ -f "$IMAGE_FILE" ]; then'):]
+    assert image.index("image_holes") < image.index("check_direct_io") < image.index("\n    fi\n")
+
+
+def _direct_io(tmp_path, runs, call="disk_direct_io"):
+    """`call` run once per item of `runs` (shell lines run before it) with the real put and the units in tmp_path/units.
+    Stand-ins: systemd-escape (a path's mount unit, without escapes), losetup -j (the image's devices from
+    tmp_path/loops, "NAME DIO" lines), systemctl (logs its calls; enable makes the file "enabled"; restart runs the
+    unit as the stand-in losetup would: the device gets DIO 1 unless tmp_path/refuse exists). Returns the folder of the
+    units and, per run, its output and systemctl's calls."""
+    units = tmp_path / "units"
+    units.mkdir(parents=True, exist_ok=True)
+    standin = '''
+LOG=$3
+STATE=$4
+systemd-escape() { local path=${*: -1}; path=${path#/}; echo "${path//\\//-}.mount"; }
+losetup() { [ "$*" = "-n -O NAME,DIO -j $IMAGE_FILE" ] || return 9; [ ! -f "$STATE/loops" ] || cat "$STATE/loops"; }
+systemctl() {
+    echo "$*" >> "$LOG"
+    case $1 in
+        is-enabled) [ -f "$STATE/enabled" ] ;;
+        enable) touch "$STATE/enabled" ;;
+        restart) [ ! -f "$STATE/refuse" ] && [ -f "$STATE/loops" ] && sed -i 's/ 0$/ 1/' "$STATE/loops" ;;
+        *) return 0 ;;
+    esac
+}
+'''
+    results = []
+    for k, before in enumerate(runs):
+        log = tmp_path / f"systemctl.{k}"
+        script = tmp_path / "run.sh"
+        script.write_text('source "$1"\nUNITS=$2\nDATA_ROOT=/srv/docker\nIMAGE_FILE=/srv/findaline-docker.img\n'
+                          + standin + before + f"\n{call}\necho done\n", newline="\n")
+        result = subprocess.run([_bash(), script.as_posix(), os.path.join(DEPLOY, "vps.sh").replace("\\", "/"),
+                                 units.as_posix(), log.as_posix(), tmp_path.as_posix()],
+                                capture_output=True, text=True, timeout=60)
+        assert result.returncode == 0 and result.stdout.endswith("done\n"), result.stdout + result.stderr
+        results.append((result.stdout + result.stderr, log.read_text().splitlines() if log.exists() else []))
+    return units, results
+
+
+@pytest.mark.skipif(_bash() is None, reason="no bash")
+def test_disk_direct_io_unit(tmp_path):
+    """findaline-disk-direct-io.service: a oneshot unit (it stays active, so Docker's start finds it done) after the
+    mount unit of DATA_ROOT, which it requires, and before Docker, which neither requires nor wants it (a device that
+    refuses direct I/O fails this unit alone); wanted by multi-user.target. Written, enabled and started when the device
+    lacks direct I/O; a second run changes nothing; a device switched off by hand is switched on again; a refusal is a
+    warning of setup, never its end; a masked unit is left alone."""
+    loops = tmp_path / "loops"
+    loops.write_text("/dev/loop0 0\n")
+    units, results = _direct_io(tmp_path, ["", "", f"echo '/dev/loop0 0' > {loops.as_posix()}"])
+    (first, calls1), (second, calls2), (third, calls3) = results
+    assert "wrote" in first and calls1 == ["daemon-reload", "is-enabled -q findaline-disk-direct-io.service",
+                                           "enable -q findaline-disk-direct-io.service",
+                                           "restart findaline-disk-direct-io.service"], calls1
+    assert "/srv/findaline-docker.img: direct I/O switched on (findaline-disk-direct-io.service)" in first
+    assert "wrote" not in second and calls2 == ["is-enabled -q findaline-disk-direct-io.service"], calls2
+    assert "/srv/findaline-docker.img: its loop device with direct I/O" in second
+    assert calls3[-1] == "restart findaline-disk-direct-io.service" and "switched on" in third
+    path = units / "findaline-disk-direct-io.service"
+    unit = _unit_file(path)
+    assert dict(unit["Unit"]) == {
+        "Description": "Find-a-Line: direct I/O on the loop device of /srv/findaline-docker.img (docs/deployment.md, section 1)",
+        "Requires": "srv-docker.mount", "After": "srv-docker.mount", "Before": "docker.service"}
+    assert sorted(unit["Service"]) == ["ExecStart", "RemainAfterExit", "Type"]
+    assert (unit["Service"]["Type"], unit["Service"]["RemainAfterExit"]) == ("oneshot", "yes")
+    assert dict(unit["Install"]) == {"WantedBy": "multi-user.target"}
+    # "$$" is systemd's "$" (systemd.service(5), "Command lines"): the shell gets $(...) and "$dev", never a value of
+    # the script's own shell
+    start = unit["Service"]["ExecStart"]
+    assert start == ("/bin/sh -c 'dev=$$(losetup -n -O NAME -j /srv/findaline-docker.img); [ -n \"$$dev\" ] || "
+                     "{ echo \"no loop device of /srv/findaline-docker.img\" >&2; exit 1; }; "
+                     "exec losetup --direct-io=on \"$$dev\"'"), start
+    assert path.read_text().count("docker.service") == 1   # ordered before Docker, nothing more
+    # The command as sh gets it, with a stand-in losetup: the image's device switched on; none: the unit fails
+    inner = start.replace("$$", "$")[len("/bin/sh -c '"):-1]
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "losetup").write_text('#!/bin/sh\necho "losetup $*" >> "$LOSETUP_LOG"\n'
+                                  'case "$*" in "-n -O NAME -j "*) cat "$LOSETUP_DEVICES" ;; esac\n', newline="\n")
+    os.chmod(bin_ / "losetup", 0o755)
+    devices = tmp_path / "devices"
+    env = {**os.environ, "PATH": str(bin_) + os.pathsep + os.environ.get("PATH", ""),
+           "LOSETUP_LOG": str(tmp_path / "losetup.log"), "LOSETUP_DEVICES": str(devices)}
+    devices.write_text("/dev/loop0\n")
+    on = subprocess.run([_bash(), "-c", inner], capture_output=True, text=True, timeout=30, env=env)
+    assert on.returncode == 0, on.stderr
+    assert (tmp_path / "losetup.log").read_text().splitlines()[-1] == "losetup --direct-io=on /dev/loop0"
+    devices.write_text("")
+    none = subprocess.run([_bash(), "-c", inner], capture_output=True, text=True, timeout=30, env=env)
+    assert none.returncode == 1 and none.stderr == "no loop device of /srv/findaline-docker.img\n"
+    # Refused (an older kernel, a file system without direct I/O): a warning, the script goes on
+    refuse = tmp_path / "b"
+    refuse.mkdir()
+    (refuse / "loops").write_text("/dev/loop0 0\n")
+    (refuse / "refuse").touch()
+    _, results = _direct_io(refuse, [""])
+    assert "WARNING: /srv/findaline-docker.img: its loop device without direct I/O" in results[0][0]
+    # Masked: a note, nothing written or started
+    masked = tmp_path / "c"
+    masked.mkdir()
+    _, results = _direct_io(masked, ['is_masked() { [ "$1" = "$UNITS/findaline-disk-direct-io.service" ]; }'])
+    assert "findaline-disk-direct-io.service is masked: left alone" in results[0][0] and not results[0][1]
+    assert not (masked / "units" / "findaline-disk-direct-io.service").exists()
+
+
+@pytest.mark.skipif(_bash() is None, reason="no bash")
+def test_check_direct_io(tmp_path):
+    """check's line for the disk image's direct I/O: ok with DIO 1; FAIL with the one line that switches it on when the
+    device has DIO 0; FAIL when the image has no loop device (not mounted); a note when the operator masked the unit."""
+    cases = {
+        "on": ("/dev/loop0 1", "", "ok: /srv/findaline-docker.img: its loop device with direct I/O", 0),
+        "off": ("/dev/loop0 0", "", "FAIL: the loop device of /srv/findaline-docker.img without direct I/O: "
+                                    "sudo losetup --direct-io=on /dev/loop0 (section 1, Disk)", 1),
+        "not mounted": ("", "", "FAIL: /srv/findaline-docker.img has no loop device: not mounted (section 1, Disk)", 1),
+        "masked": ("/dev/loop0 0", 'is_masked() { true; }',
+                   "/srv/findaline-docker.img: its loop device without direct I/O, findaline-disk-direct-io.service "
+                   "masked by the operator (section 1, Disk)", 0),
+    }
+    for k, (name, (loops, before, text, failed)) in enumerate(cases.items()):
+        folder = tmp_path / str(k)
+        folder.mkdir()
+        if loops:
+            (folder / "loops").write_text(loops + "\n")
+        _, results = _direct_io(folder, [before], call='check_direct_io; echo "FAILED=$FAILED"')
+        out = results[0][0]
+        assert text in out and f"FAILED={failed}" in out, (name, out)
 
 
 def _unit_file(path):

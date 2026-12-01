@@ -252,9 +252,12 @@ disk_image() {
     if awk -v dir="$DATA_ROOT" '$1 !~ /^#/ && $2 == dir { found = 1 } END { exit !found }' /etc/fstab; then
         mountpoint -q "$DATA_ROOT" || mount "$DATA_ROOT"
         note "$DATA_ROOT: $(df -h --output=size "$DATA_ROOT" | tail -n 1 | tr -d ' ') (in /etc/fstab already)"
-        if [ -f "$IMAGE_FILE" ] && [ "$(image_holes)" -gt 0 ]; then
-            note "$IMAGE_FILE: $(numfmt --to=iec "$(image_holes)") of holes filled again"
-            fallocate -l "$(stat -c %s "$IMAGE_FILE")" "$IMAGE_FILE"
+        if [ -f "$IMAGE_FILE" ]; then
+            if [ "$(image_holes)" -gt 0 ]; then
+                note "$IMAGE_FILE: $(numfmt --to=iec "$(image_holes)") of holes filled again"
+                fallocate -l "$(stat -c %s "$IMAGE_FILE")" "$IMAGE_FILE"
+            fi
+            disk_direct_io
         fi
         return 0
     fi
@@ -286,6 +289,61 @@ disk_image() {
     systemctl daemon-reload
     mount "$DATA_ROOT"
     note "$DATA_ROOT mounted from $IMAGE_FILE (added to /etc/fstab)"
+    disk_direct_io
+}
+
+# The disk image's loop devices without direct I/O, one a line; "none" when it has no loop device (not mounted)
+image_without_direct_io() {
+    local loops
+    loops=$(losetup -n -O NAME,DIO -j "$IMAGE_FILE" 2>/dev/null) || true
+    if [ -z "$loops" ]; then
+        echo none
+    else
+        echo "$loops" | awk '$2 != 1 { print $1 }'
+    fi
+}
+
+# Direct I/O on the disk image's loop device (section 1, Disk): without it the loop device keeps a second copy of every
+# page it reads or writes in the page cache (the image file's, beside the page of the file system in the image). No
+# option of /etc/fstab's `loop` asks for it, and every mount makes a new device without it, so a oneshot unit switches
+# it on after the mount of $DATA_ROOT and before Docker starts; it is started now too (a mounted device takes it
+# live, so a server set up before gets it by running setup again, the site running). A device that refuses it (an
+# older kernel, a file system without direct I/O under the image) fails the unit alone: Docker is only ordered after it
+# and starts all the same, setup goes on, and check says FAIL. A unit the operator masked is left alone.
+DIRECT_IO=findaline-disk-direct-io
+disk_direct_io() {
+    local unit=$DIRECT_IO.service mount
+    if is_masked "$UNITS/$unit"; then
+        note "$unit is masked: left alone"
+        return 0
+    fi
+    mount=$(systemd-escape -p --suffix=mount "$DATA_ROOT")
+    CHANGED=0
+    put "$UNITS/$unit" 644 <<EOF
+[Unit]
+Description=Find-a-Line: direct I/O on the loop device of $IMAGE_FILE (docs/deployment.md, section 1)
+Requires=$mount
+After=$mount
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'dev=\$\$(losetup -n -O NAME -j $IMAGE_FILE); [ -n "\$\$dev" ] || { echo "no loop device of $IMAGE_FILE" >&2; exit 1; }; exec losetup --direct-io=on "\$\$dev"'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    if [ "$CHANGED" = 1 ]; then systemctl daemon-reload; fi
+    systemctl is-enabled -q "$unit" || systemctl enable -q "$unit" \
+        || todo "$unit could not be enabled: direct I/O is lost at the next reboot (journalctl -u $unit)"
+    if [ -z "$(image_without_direct_io)" ]; then
+        note "$IMAGE_FILE: its loop device with direct I/O ($unit)"
+    elif systemctl restart "$unit" && [ -z "$(image_without_direct_io)" ]; then
+        note "$IMAGE_FILE: direct I/O switched on ($unit)"
+    else
+        todo "$IMAGE_FILE: its loop device without direct I/O (journalctl -u $unit; section 1, Disk)"
+    fi
 }
 
 # --- Section 2 ---------------------------------------------------------------------------------
@@ -1195,9 +1253,26 @@ except OSError as e:
         else
             bad "$IMAGE_FILE has $(numfmt --to=iec "$holes") of holes: sudo fallocate -l $(stat -c %s "$IMAGE_FILE") $IMAGE_FILE (section 1, Disk)"
         fi
+        check_direct_io
     fi
     check_monitoring
     return "$FAILED"
+}
+
+# check's line for the disk image's direct I/O (section 1, Disk): its loop device must report it (DIO 1); the line that
+# switches it on until the next reboot otherwise (the unit of disk_direct_io keeps it over a reboot)
+check_direct_io() {
+    local off
+    off=$(image_without_direct_io)
+    if [ -z "$off" ]; then
+        ok "$IMAGE_FILE: its loop device with direct I/O"
+    elif is_masked "$UNITS/$DIRECT_IO.service"; then
+        note "$IMAGE_FILE: its loop device without direct I/O, $DIRECT_IO.service masked by the operator (section 1, Disk)"
+    elif [ "$off" = none ]; then
+        bad "$IMAGE_FILE has no loop device: not mounted (section 1, Disk)"
+    else
+        bad "the loop device of $IMAGE_FILE without direct I/O: sudo losetup --direct-io=on $(echo "$off" | tr '\n' ' ')(section 1, Disk)"
+    fi
 }
 
 # The monitoring (section 15): its containers answer, the timers run, the facts are fresh, the

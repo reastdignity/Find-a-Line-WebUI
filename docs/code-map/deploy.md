@@ -17,7 +17,10 @@ commands of docs/deployment.md, each step idempotent; sourced, it only defines i
 `usa_renewal`: `findaline-usa-renewal.service` and `.timer`, `cache update usa` in the worker's container every week
 under `timeout` (what is older than 28 days), the interval `USA_RENEWAL_CALENDAR`, enabled at the first install
 (the marker `usa-renewal.enabled`), a masked unit left alone; `check_usa_renewal`: the timer's state and a failed
-last run; docs/deployment.md section 13),
+last run; docs/deployment.md section 13; `disk_direct_io`, from both paths of `disk_image`:
+`findaline-disk-direct-io.service`, a oneshot unit after the image's mount and before Docker that runs `losetup
+--direct-io=on` on its loop device, started at once when the device lacks it, a masked unit left alone; `check_direct_io`:
+the device's `DIO`; docs/deployment.md section 1, Disk),
 `nginx/findaline-http.conf` (`conf.d/`: the upstream, zones, the masked log format, the metrics log format
 `findaline_metrics` and its route groups `$findaline_group`, slow-client timeouts, `stub_status` on `127.0.0.1:8081`),
 `nginx/findaline-tls.conf` (`snippets/`: Mozilla intermediate), `nginx/findaline-acme.conf` (port 80: certbot's

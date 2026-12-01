@@ -125,6 +125,22 @@ timer, SSH, the free disk, the monitoring; a timer runs it daily, section 15).
     them again, safely while it is mounted. To grow it later, online: `sudo fallocate -l 300G /srv/findaline-docker.img`,
     then with `D=$(findmnt -no SOURCE /srv/docker)`: `sudo losetup -c $D && sudo resize2fs $D`.
 
+    The image's loop device gets **direct I/O**: without it, the loop device keeps a second copy of
+    every page it reads or writes in the page cache (the image file's, beside the file system's
+    own), and the containers' memory is charged for both. No option of `/etc/fstab` asks for it and
+    every mount makes a new device without it, so `findaline-disk-direct-io.service` switches it on
+    after the mount and before Docker starts. Measured on the public server: the page cache of a
+    search's disk work, smaller with it; its seconds were not compared like for like, so whether it
+    costs time is not known. `setup` writes the unit, enables and starts it (a mounted device takes it live, with
+    the site running; a server set up before gets it from `setup` again with its `--disk-image`), and
+    `deploy/vps.sh check` says whether the device has it. If the device refuses it (an older kernel,
+    a file system without direct I/O under the image), the unit fails alone and Docker starts all
+    the same. By hand: a oneshot service (`RemainAfterExit=yes`) with `Requires=` and `After=` of
+    `srv-docker.mount` (`systemd-escape -p --suffix=mount /srv/docker`), `Before=docker.service`
+    and `WantedBy=multi-user.target`, whose `ExecStart` runs `losetup --direct-io=on` on the device
+    of `losetup -n -O NAME -j /srv/findaline-docker.img`; then
+    `sudo systemctl daemon-reload && sudo systemctl enable --now findaline-disk-direct-io.service`.
+
   With `nofail` the server boots without the file system, so Docker must wait for it, or it would
   start on the empty folder below it with no volumes:
   `/etc/systemd/system/docker.service.d/findaline-data-root.conf` with `[Unit]` and
@@ -1034,6 +1050,15 @@ depend on the folder's name.
 - **Searches fail with DNS or connection errors**: the firewall (section 2): DNS to the provider's
   resolver while `CONTAINER_DNS_1` is that resolver, or a public resolver blocked by the provider.
   `docker compose exec worker python -c "import socket; print(socket.gethostbyname('nominatim.openstreetmap.org'))"`.
+- **`deploy/vps.sh check`: the loop device of the disk image without direct I/O** (section 1, Disk):
+  `losetup -l -O NAME,BACK-FILE,DIO` lists the image's device with `DIO` 0. Switch it on, live:
+  `sudo losetup --direct-io=on "$(losetup -n -O NAME -j /srv/findaline-docker.img)"` (it writes the
+  device's unwritten pages first: best while no search runs), then `systemctl status
+  findaline-disk-direct-io.service` (missing: `setup` again with its `--disk-image`; failed:
+  `journalctl -u findaline-disk-direct-io.service`). To undo: the same `losetup` line with
+  `--direct-io=off`, and `sudo systemctl disable findaline-disk-direct-io.service` (a later `setup`
+  enables it again; to keep it off, remove the unit's file and `sudo systemctl mask
+  findaline-disk-direct-io.service`).
 - **A search ends as killed, `OOMKilled` true**: raise `WORKER_MEMORY` in `.env` (and
   `docker compose up -d`), lower `WORKER_COMPUTE_SLOTS`, or lower the limits of searches.
 - **You banned yourself**: over SSH, `sudo fail2ban-client set findaline unbanip <address>`; then
