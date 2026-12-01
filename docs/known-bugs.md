@@ -48,6 +48,24 @@ A new entry in `tests/regression.json` without an `"expected"` object crashes `-
 (`compare(test["expected"], found)` runs before the update), so a new entry needs `"expected": {}` by hand; and a
 search that finds no lines stops with `SearchError` "no_lines" (no map, an exit code or problems), so `--update`
 stores nothing for it and says nothing about it beyond the comparison's output. Found 2026-11-15 by agent CE (batch 5 wave 2, R78 and R79); not changed.
+Seen again on 2026-12-01 (wave B-3): R24 on Alaska's lidar ends "No lines found"; the skip (`elif not
+found.get("exit") and not found.get("problems")`, about line 1752) prints no "not stored" line, does not count the
+entry as refused, and the run ends 0 with `--update`. The user removed R24 rather than change the tool.
+
+## A cold Alaska entry that ends in the stop's sentence counts as DIFFERENT, not unverified
+
+Since wave B-3 an Alaska `--source auto` search stops with "USGS's index did not answer, so it is not known whether
+this place has lidar data. Try again later." when USGS's index does not answer (its 504s in the European evening).
+`tests/regression.py` takes a search's end as "did not answer" (unverified) only after the prefixes "Download
+failed: " or "Area: " (`FAILED_PREFIXES`, `unanswered`), so a cold R114 or R115 that meets it is DIFFERENT, and the
+rule "run it once more after midnight" does not reach it. Found 2026-12-01; not changed.
+
+## `tools/truth_study.py`'s sources step stops at an Alaskan cluster when USGS's index does not answer
+
+`truth_study.py` calls `choose_source("auto")` per cluster (about line 490) and does not catch the new stop of wave
+B-3 (`messages.UserError`, code `lidar_not_known`): a cold Alaskan cluster with USGS's index not answering, or the
+tool's offline mode, ends the whole sources step; before the wave it kept `alaska`. Found 2026-12-01 by the code
+review; not changed.
 
 ## The test lock fails with a relative path to the program
 

@@ -99,7 +99,7 @@ USGS keeps one table of every lidar and IfSAR survey of 3DEP, the "Work unit Ext
 
 **How the OPR DEMs are delivered** (one bucket listing per survey, all 357): 192 come as one or two files; 154 have a file over 1 GB, 62 over 4 GB, the largest 29.6 GB; 3 have no `.tif` under their link. They are tiled, so a window can still be read.
 
-**Alaska's lidar** covers 3.4 to 3.7 % of the state's land (55 216 km² by the boxes of its files, 2026-11-22), and the circle of the regression case at Mount Juneau lies wholly inside a survey of 2023 at 0.5 m. It is published as OPR only: 53 lidar rows with an OPR link, flown 2013 to 2025, at 0.5 m (22), 1 m (13), 3 feet (9) and 1.5 feet (7), two without a pixel size, QL 1 or QL 2 but for three. They cover Anchorage, the Fairbanks borough, the Matanuska-Susitna borough, Juneau and the south-east (Glacier Bay, Prince of Wales Island, the Tongass landslide surveys), blocks of the North Slope, the Yukon-Kuskokwim delta, Lake Peninsula, the west coast after typhoon Merbok, and native villages. Eleven older surveys (2007 to 2012) have no OPR link.
+**Alaska's lidar** covers 3.4 to 3.7 % of the state's land (55 216 km² by the boxes of its files, 2026-11-22), and the circle of the regression case at Mount Juneau (R24, removed 2026-12-01) lies wholly inside a survey of 2023 at 0.5 m. It is published as OPR only: 53 lidar rows with an OPR link, flown 2013 to 2025, at 0.5 m (22), 1 m (13), 3 feet (9) and 1.5 feet (7), two without a pixel size, QL 1 or QL 2 but for three. They cover Anchorage, the Fairbanks borough, the Matanuska-Susitna borough, Juneau and the south-east (Glacier Bay, Prince of Wales Island, the Tongass landslide surveys), blocks of the North Slope, the Yukon-Kuskokwim delta, Lake Peninsula, the west coast after typhoon Merbok, and native villages. Eleven older surveys (2007 to 2012) have no OPR link.
 
 ## OPR read by the app (wave B-1, 2026-11-27)
 
@@ -322,11 +322,12 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
   every square, as no 1 m block exists. The gate's estimates, not measured as a row: 5,181 more OPR answers on a first
   pass (about 180 to 250 MB), about 48,000 to 55,000 blocks of 1 km, 19 to 70 GB in the cache, 0.5 to 1 TB read from
   USGS, 10 to 28 hours.
-- **The regression places**: R24 (Mount Juneau) is all OPR (the 2023 survey at 0.5 m) and finds no line there, where
-  the radar model gave 80 in 12 spots (its entry is not baselined again: the harness stores no search that ends
-  without lines); R114 (the head of Gold Creek) is half OPR and half IfSAR, 1,682 lines in 55
-  spots (2,429 in 118 as `alaska_ifsar` at 5 m before); R115 (east of lower Glacier Bay) has no readable lidar within
-  2 km and runs on the radar model as before, 917 lines in 25 spots.
+- **The regression places**: R114 (the head of Gold Creek) is half OPR and half IfSAR, 1,682 lines in 55 spots
+  (2,429 in 118 as `alaska_ifsar` at 5 m before): it pins that `auto` takes the lidar; R115 (east of lower Glacier
+  Bay) has no readable lidar within 2 km and runs on the radar model as before, 917 lines in 25 spots: it pins the
+  switch. R24 (Mount Juneau) was removed on 2026-12-01 (the user's "Remove R24"): its circle is all OPR (the 2023
+  survey at 0.5 m) and holds no line there (lengths 15 to 400 m too), where the radar model gave 80 in 12 spots, and
+  the regression harness stores no run that ends without lines; no entry pins a circle that is all lidar in Alaska.
 - **Seen and left** (known, not changed in wave B-3):
   - A run's data list holds the 1 m DEM with 0 files when only OPR wrote, as `usa`'s does at the Oregon cove (R112's
     record): as built in wave B-2.

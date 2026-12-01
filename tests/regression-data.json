@@ -1158,42 +1158,6 @@
    "rasterio": "1.5.2"
   }
  },
- "R24": {
-  "access_skipped": null,
-  "area": {
-   "inputs": null,
-   "shape": "2a5c81d6a86cbc859b87169ad4aed133d61f4d74cd2a47f70b9795d4f19e8c85",
-   "type": "circle"
-  },
-  "coastline": null,
-  "folders": {
-   "copernicus30/2021/wbm": {
-    "files": {
-     "copernicus30/2021/wbm/N58W135.tif": "4f0cfb1e0b8c3dc321e5e439b3f4e62deff1efeb49fd9c9441d881a76f7b1ba2"
-    },
-    "layers": [
-     "Copernicus water body mask"
-    ]
-   },
-   "usa/ifsar-5m": {
-    "files": {
-     "usa/ifsar-5m/epsg3338/22_21/2012_225_218_c92fe1a1.tif": "9d0cfd4b807c91a81e740450f1e1d5a99728d954731c341de0b4d2ef44cd1622",
-     "usa/ifsar-5m/epsg3338/22_21/2012_226_218_c92fe1a1.tif": "593e403094fd5cc9dd78f382a82cbdb4071bff3c3a9e21db3976e5d89f8dab1a"
-    },
-    "layers": [
-     "3DEP Alaska IfSAR 5 m DTM (terrain)"
-    ]
-   }
-  },
-  "left_out": [],
-  "mixed": false,
-  "source": "alaska_ifsar",
-  "versions": {
-   "gdal": "3.12.2",
-   "proj": "9.7.1",
-   "rasterio": "1.5.2"
-  }
- },
  "R25": {
   "access_skipped": null,
   "area": {

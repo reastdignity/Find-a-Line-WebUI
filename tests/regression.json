@@ -646,33 +646,6 @@
     "notes": "run.json lists both files read (source_files) and the survey years 2018-2020",
     "seconds": 11.7
   },
-  "R24": {
-    "place": "Mount Juneau, Alaska, USA: no 1 m lidar near the centre, so --source auto takes Alaska's IfSAR DTM (5 m, cells in Alaska Albers)",
-    "args": "--lat 58.3093 --lon -134.3890 --radius 600 --min-length 60 --max-length 400",
-    "sets": [
-      "sources",
-      "us"
-    ],
-    "expected": {
-      "anchors": 6797,
-      "open": 5078,
-      "checked": 5494,
-      "lines": 80,
-      "spots": 12,
-      "csv_sha256": "5e7bb1857f2b9a95d95b1707df10f5e00870c92311e8d0e9622f17b1359d4f81",
-      "length_km": 18.346,
-      "clearance_min": 0.01,
-      "clearance_mean": 0.583,
-      "clearance_max": 2.0,
-      "over_trees": 0,
-      "coverage": 100.0,
-      "empty_tiles": 0,
-      "source": "USGS 3DEP (Alaska IfSAR 5 m)",
-      "coastline": "no sea in the area"
-    },
-    "notes": "the reason printed: alaska has no terrain data near it; 5 m by default; first run on an empty cache: 11 s, 2 blocks of 5 km, 4 MB",
-    "seconds": 9.8
-  },
   "R25": {
     "place": "Martinswand near Innsbruck, Austria: BEV's ALS DTM and DSM, 1 m blocks read by HTTP range requests from the 50 km COGs of the 2025 edition, on a working grid in EPSG:3035",
     "args": "--lat 47.2740 --lon 11.3120 --radius 400 --min-length 50 --max-length 400",
@@ -3162,6 +3135,7 @@
       "over_trees": 0,
       "coverage": 53.57,
       "empty_tiles": 1,
+      "source": "USGS 3DEP (lidar, Alaska)",
       "filled_km2": 2.7,
       "filled_from": "USGS 3DEP (Alaska IfSAR 5 m)",
       "coastline": "no sea in the area"
@@ -3190,9 +3164,10 @@
       "over_trees": 0,
       "coverage": 100.0,
       "empty_tiles": 0,
+      "source": "USGS 3DEP (Alaska IfSAR 5 m)",
       "coastline": "no sea in the area"
     },
-    "notes": "added 2026-12-01 (wave B-3), the radar model's entry in place of R24; the reason printed: alaska has no terrain data near it; 5 m by default; the same lines as on main's code (c0fb498f); a cold source choice reads OPR's answer, WESM and the measurements of the surveys its index tile lists",
+    "notes": "added 2026-12-01 (wave B-3), the radar model's entry since R24 was removed the same day (on lidar R24's circle at Mount Juneau holds no line, and the harness stores no run that ends without lines); the reason printed: alaska has no terrain data near it; 5 m by default; the same lines as on main's code (c0fb498f); a cold source choice reads OPR's answer, WESM and the measurements of the surveys its index tile lists",
     "seconds": 2.5
   }
 }
