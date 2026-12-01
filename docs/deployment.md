@@ -487,8 +487,8 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))" > secrets/findalin
   (`FINDALINE_LIMIT_DOWNLOAD_SECONDS=3600`, `..._COMPUTE_SECONDS=7200`, `..._OSM_SECONDS=7200`,
   `..._QUICK_SECONDS=120`); set one in `findaline.env` only to change it (`none` removes it).
   The size of a search and each user's quotas have public values the same way: the largest
-  radius, resolution, area and bounding box (`..._RADIUS_MAX=3500`, `..._RESOLUTION_MAX=30`,
-  `..._AREA_KM2_MAX=100`, `..._BBOX_KM_MAX=75`), searches, km² and MB a day per user
+  radius, resolution, area, bounding box and grid over that box (`..._RADIUS_MAX=3500`, `..._RESOLUTION_MAX=30`,
+  `..._AREA_KM2_MAX=100`, `..._BBOX_KM_MAX=75`, `..._BOX_MPX_MAX=190`), searches, km² and MB a day per user
   (`..._DOWNLOAD_MB_DAY_MAX=50000`) and the request rates (`..._JOB_RATE=10/minute;60/hour`), also those of
   a share link's visitors, all of a link together (`..._LINK_PROFILE_RATE=30/minute;500/hour`,
   `..._LINK_PATCH_RATE=10/minute;120/hour`, `..._LINK_REACH_RATE=12/minute;200/hour`: a user's values, settings

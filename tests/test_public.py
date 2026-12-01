@@ -3871,6 +3871,60 @@ def test_search_limits_before_requests(tmp_path, monkeypatch):
     search.check_estimate(plan, search.Estimate(download_mb=5000, work_gb=1))
 
 
+def test_box_grid_limit(tmp_path, monkeypatch):
+    """box_mpx_max counts the whole grid of an area (its bounding box with the margin: 1090 x 984 pixels
+    for SQUARE at the clip's 1 m): a grid just under it is planned, one just over refused with its code
+    and both values; it comes after the area, the bounding box and the resolution, before the tiles' pixels and count;
+    without limits (or without this one) the same area is planned. Its public value, the environment
+    line over it, and the form's estimate, which words the refusal with its text."""
+    import jobs as jb
+    import messages
+    import search
+    from settings import PUBLIC, Limits
+    pixels = 1090 * 984
+    plan = _plan(tmp_path, Limits(box_mpx_max=1.08), geometry=SQUARE)
+    assert plan.grid.width * plan.grid.height == pixels
+    with pytest.raises(search.SearchError) as error:
+        _plan(tmp_path, Limits(box_mpx_max=1.07), geometry=SQUARE)
+    assert error.value.code == "box_grid_too_large" and error.value.params == {"mpx": 1, "max": 1.07}, error.value
+    assert "1 million pixels" in str(error.value) and "--resolution" in str(error.value), error.value
+    for limits in (None, Limits(), Limits(grid_mpx_max=3, tiles_max=300)):
+        grid = _plan(tmp_path, limits, geometry=SQUARE).grid
+        assert grid.width * grid.height == pixels, limits
+    # the order: the area, its bounding box and the resolution first, then this one, then the tiles' pixels and
+    # their count
+    for limits, values, code in (
+            (Limits(box_mpx_max=1.07, area_km2_max=0.1), {}, "area_too_large"),
+            (Limits(box_mpx_max=1.07, bbox_km_max=0.3), {}, "box_too_large"),
+            (Limits(box_mpx_max=1.07, resolution_max=0.5), {}, "at_most"),  # the clip's 1 m over 0.5
+            (Limits(box_mpx_max=1.07, grid_mpx_max=0.5), {"max_length": 1000}, "box_grid_too_large"),
+            (Limits(grid_mpx_max=0.5), {"max_length": 1000}, "grid_too_large"),
+            (Limits(box_mpx_max=1.07, tiles_max=2), {"max_length": 150, "tile_size": 150}, "box_grid_too_large"),
+            (Limits(tiles_max=2), {"max_length": 150, "tile_size": 150}, "too_many_tiles")):
+        with pytest.raises(search.SearchError) as error:
+            _plan(tmp_path, limits, geometry=SQUARE, **values)
+        assert error.value.code == code, (limits, error.value)
+
+    assert PUBLIC["box_mpx_max"] == 190 and Limits.load(public=True).box_mpx_max == 190
+    assert Limits.load().box_mpx_max is None  # locally: no limit unless set
+    monkeypatch.setenv("FINDALINE_LIMIT_BOX_MPX_MAX", "250")
+    assert Limits.load(public=True).box_mpx_max == 250
+    monkeypatch.setenv("FINDALINE_LIMIT_BOX_MPX_MAX", "none")
+    assert Limits.load(public=True).box_mpx_max is None
+    monkeypatch.setenv("FINDALINE_LIMIT_BOX_MPX_MAX", "0")
+    with pytest.raises(ValueError):
+        Limits.load(public=True)
+
+    request = {"params": {**CLIP}, "geometry": SQUARE}
+    with pytest.raises(search.SearchError) as error:
+        jb.quick_estimate(str(tmp_path), request, Limits(box_mpx_max=1.07))
+    detail = messages.user_error(error.value).detail(public=True)
+    assert detail["code"] == "box_grid_too_large" and detail["params"] == {"mpx": 1, "max": 1.07}, detail
+    assert detail["message"] == ("The rectangle around the search area is too large at this Grid size (1 million "
+                                 "cells, limit 1.07). Search the area in parts, or use a larger Grid size."), detail
+    assert jb.quick_estimate(str(tmp_path), request, None)["tiles"] == 1
+
+
 def _square(lon, lat, d=0.01):
     return [[lon, lat], [lon + d, lat], [lon + d, lat + d], [lon, lat + d], [lon, lat]]
 

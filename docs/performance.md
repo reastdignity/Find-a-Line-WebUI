@@ -4657,3 +4657,22 @@ steep ground, coasts and sources of 2 m and coarser.
 
 A 100 km² search on the server; lines over 300 m on 100 km²; the goal "everything" on ground whose tiles stay
 under `anchors_max`.
+
+## The public site's `box_mpx_max`: 190 Mpx (2026-12-01, the search limits task)
+
+`box_mpx_max` counts the whole grid of an area's search: the area's bounding box at the search's resolution, with
+its margin, empty parts included. Step 1 of a tiled search runs once on that grid, whatever its tiles, and writes
+its arrays into the work folder (about 23 B a pixel, 4 more of temporaries at the peak: "Done, wave 4", *Step 1
+once per area*); `bbox_km_max`, `region_km2_max` and `tiles_max` guard other costs. The user chose 190 Mpx on
+2026-12-01 as a limit of the public tier (users without limits and administrators are not checked, nor is the
+command line). The value was sized from the worker's memory measured on the public site's server on 2026-11-29
+with one search computing.
+
+What it refuses, at the request's level (`search.plan_search`, before the tiles and before any data is asked for:
+`box_grid_too_large`): at 1 m a grid of 190 Mpx is a square of about 13.8 km a side, or a band of 5 km over 38 km;
+at 2 m four times that area (a square of 27.6 km). The limit counts the rectangle, not the area: a thin coast in a
+wide box is refused where a compact area of the same km² is planned (a square of 99.99 km² at 1 m is a grid of
+112 Mpx). A circle stays one grid of at most `grid_mpx_max` and is not checked.
+
+Lifting it for such searches needs a step 1 that follows the area instead of its box: the roadmap's open item
+(docs/roadmap.md, "The public site's search limits").

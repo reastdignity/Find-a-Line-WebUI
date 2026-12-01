@@ -504,6 +504,8 @@ def plan_search(params: SearchParams, paths: Paths, on_event: Optional[OnEvent] 
     if isinstance(area, ar.Polygon):
         grid.area_shape = ar.project(area.geometry, "EPSG:4326", crs)
         if tiled:
+            if limits:  # the whole grid first: its advice fits a wide box, the tiles' does not
+                _check_box_grid(grid, limits)
             core = tile_core_size(params, resolution, max_px, memory)
             if limits:
                 _check_tiles(grid, params, resolution, core, limits)
@@ -597,6 +599,18 @@ def _check_box(limits: Optional[Limits], west: float, south: float, east: float,
                           f"{limits.bbox_km_max:g} km on a side on this site: a smaller area, or areas far apart "
                           f"as separate searches", "box_too_large", width=round(width), height=round(height),
                           max=limits.bbox_km_max)
+
+
+def _check_box_grid(grid: gd.Grid, limits: Limits):
+    """Refuse an area whose whole grid (its bounding box at the resolution, with the margin) has more
+    pixels than Limits.box_mpx_max: step 1 of a tiled search holds and writes that grid, its empty
+    parts too, whatever the tiles."""
+    pixels = grid.width * grid.height
+    if limits.box_mpx_max and pixels > limits.box_mpx_max * 1e6:
+        raise SearchError(f"The grid over the bounding box of the area would have {pixels / 1e6:.0f} million pixels, "
+                          f"at most {limits.box_mpx_max:g} million on this site: search parts of the area one by "
+                          f"one, or a coarser --resolution", "box_grid_too_large", mpx=round(pixels / 1e6),
+                          max=limits.box_mpx_max)
 
 
 def _check_tiles(grid: gd.Grid, params: SearchParams, res: float, core: float, limits: Limits):

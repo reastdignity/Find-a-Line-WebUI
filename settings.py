@@ -58,6 +58,9 @@ PUBLIC = {
     # site's `area_km2_max`"); a circle stays one grid of at most grid_mpx_max, so radius_max stays; the user's
     # choice of 2026-11-30
     "region_km2_max": 2500, "area_km2_max": 100, "bbox_km_max": 75, "grid_mpx_max": 64, "tiles_max": 300,
+    # box_mpx_max: step 1 of a tiled search holds and writes the whole box (docs/performance.md, "The public site's
+    # `box_mpx_max`"), the user's choice of 2026-12-01
+    "box_mpx_max": 190,
     # steep ground at 1 m holds 4 to 9 million anchors in one tile, which 3 million refused at any size; a tile of
     # 4.3 million ran with 3.3 GB of its own memory (docs/performance.md, "The public site's `anchors_max`"), the
     # user's choice of 2026-11-29
@@ -142,6 +145,10 @@ class Limits(BaseSettings):
         None, gt=0, description="most pixels of a grid (a circle) or of a tile of an area with its overlap, millions "
                                 "(about 50 bytes of memory each); tiles are made smaller to fit")
     tiles_max: Optional[int] = Field(None, gt=0, description="most tiles over the bounding box of an area")
+    box_mpx_max: Optional[float] = Field(
+        None, gt=0, description="most pixels of the whole grid of an area's search with its margin, millions: the "
+                                "area's bounding box at the search's resolution, empty parts too (step 1 of a tiled "
+                                "search holds and writes that grid); checked before the tiles")
     anchors_max: Optional[int] = Field(None, gt=0, description="most anchors of a grid or a tile")
     lines_max: Optional[int] = Field(None, gt=0, description="most lines of a search (all its tiles)")
     lines_early_stop: bool = Field(
