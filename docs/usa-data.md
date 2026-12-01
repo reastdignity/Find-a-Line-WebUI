@@ -233,7 +233,8 @@ none of this one's 499 files: `usa_opr` does not see such a survey.
 ## OPR in `usa`'s terrain: the stack (wave B-2, 2026-11-28)
 
 `usa.nmt` is `Stack(USGS_1M, USGS_OPR)` (`sources/layers/stack.py`; the user's D1, "second member of usa's
-terrain"); `alaska.nmt` stays the 1 m DEM alone until wave B-3, and `usa_opr` reads OPR alone as before.
+terrain"); `alaska.nmt` is the same object since wave B-3 ([below](#alaska-on-the-stack-wave-b-3-2026-12-01)),
+and `usa_opr` reads OPR alone as before.
 
 - **The cover:** an OPR block is wanted over a square where the 1 m DEM lists no block, records one `missing`, or
   holds a cached block whose count of valid pixels is below its pixels (`stack.partly_empty`, the user's "Every partly
@@ -281,6 +282,60 @@ terrain"); `alaska.nmt` stays the 1 m DEM alone until wave B-3, and `usa_opr` re
   stack's members: accepted, the code review's C7). A row on an empty cache first makes wave A's list of the 1 m
   files the TNM index does not list: a listing of USGS's bucket and the TNM index, about 1,100 requests (989 and at
   least 118 on 2026-11-28; `FINDALINE_USA_UNLISTED_RENEW=off` skips it, as the tests do).
+
+## Alaska on the stack (wave B-3, 2026-12-01)
+
+`alaska.nmt` is `usa`'s stack, the same object (the user's D7). USGS publishes no 1 m DEM in Alaska, so its lidar
+comes from OPR; the day a 1 m DEM appears there it wins as the stack's first member. The source is named "USGS 3DEP
+(lidar, Alaska)", its row "Alaska, where it has lidar | USGS 3DEP lidar DEMs, 1 m or finer", and it credits OPR beside
+the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% USGS 3DEP (lidar source DEMs, OPR),
+46.4% USGS 3DEP (Alaska IfSAR 5 m)"): the user's answers of 2026-12-01.
+
+- **What is read** (gate B-3a, 2026-12-01, one sampled answer per survey): 48 of Alaska's 53 lidar surveys with an OPR
+  link, 53,478 of their 65,609 files. Units: metres 30, US survey feet 18. Pixels: 0.46 to 0.5 m 28 (averaged), 0.91 m
+  10 (cubic), 1 m 10 (copied). CRS: UTM zones 2 to 8 or Alaska's State Plane zones; none west of 180°. Five are not
+  read, each "its height unit could not be told": four on the flat west coast (`AK_Yukon_Kuskokwim_2016`,
+  `AK_TyphoonMerbokNV5_1_F23` and `_2_F23`, `AK_NativeAKVillages_1_D22`), where the ground is so low that the reading
+  in feet differs from the one in metres by only 1.5 to 2.9 m, under the 3 m the rule asks; and `AK_JUNEAU_2013_2014`,
+  two mosaic files whose measured windows hold no data. A survey's verdict comes from the first answer that names it
+  and is kept: `AK_NativeAKVillages_1_D22` was read ("metre") from another index tile's files.
+- **`--source auto`** takes `alaska` where the stack has data within 2 km of the centre (the 1 m DEM's answer, then
+  OPR's answers, WESM and the surveys' records), `alaska_ifsar` where it has none (most of the State). Two kinds of
+  "not known" have two outcomes (the user's answers 2, 5 and 6 of 2026-12-01):
+  - An answer not had (the 1 m DEM's or OPR's index answer; WESM not cached and not fetched, or its lock not got, or a
+    failure of the table that is no request error): the search stops before any download with the user's sentence,
+    the same on the command line, in the form's estimate and as a job's failure: "USGS's index did not answer, so it
+    is not known whether this place has lidar data. Try again later." (`Source.stop_when_not_known`, the text
+    `error.lidar_not_known`). A machine without a network and without the place's cached answers gets it too; a place
+    whose answers are cached asks nothing.
+  - A survey near the place whose measurement failed today (`tnm.SurveyNotRead`, remembered for a day): no stop, the
+    place takes `alaska_ifsar` and the reason names the survey ("alaska's lidar survey <work unit> could not be read
+    today"); after its third failed day the survey is skipped for 28 days as any survey not read. Other readable lidar
+    within 2 km does not keep `alaska` on such a day: a failed measurement fails the whole answer of its index tile
+    (wave B-1's rule, kept), so the download could not list the other survey either.
+  - `usa` keeps its source when it is not known, as before; `--source alaska` given by hand never asks.
+- **A cold source choice** (the gate): 12 to 27 s where the place's index tile lists OPR (WESM, 2.3 MB, and 9 to 75
+  measurement requests), 2 s where it lists none, 0.3 s warm. The public site's quick lane, which runs it for the
+  form's estimate, allows 120 s (`settings.PUBLIC`); not measured on the server.
+- **The download row** of Alaska fetches the lidar too (the user's "Yes, as usa's rows do"): phase 2 lists OPR over
+  every square, as no 1 m block exists. The gate's estimates, not measured as a row: 5,181 more OPR answers on a first
+  pass (about 180 to 250 MB), about 48,000 to 55,000 blocks of 1 km, 19 to 70 GB in the cache, 0.5 to 1 TB read from
+  USGS, 10 to 28 hours.
+- **The regression places**: R24 (Mount Juneau) is all OPR (the 2023 survey at 0.5 m) and finds no line there, where
+  the radar model gave 80 in 12 spots; R114 (the head of Gold Creek) is half OPR and half IfSAR, 1,682 lines in 55
+  spots (2,429 in 118 as `alaska_ifsar` at 5 m before); R115 (east of lower Glacier Bay) has no readable lidar within
+  2 km and runs on the radar model as before, 917 lines in 25 spots.
+- **Seen and left** (known, not changed in wave B-3):
+  - A run's data list holds the 1 m DEM with 0 files when only OPR wrote, as `usa`'s does at the Oregon cove (R112's
+    record): as built in wave B-2.
+  - "survey … left out: its height unit could not be told" is printed by the source choice, also before a run that
+    then uses the radar model.
+  - Near Canada the neighbour fill asks NRCan's HRDEM and LidarBC's index before the radar model fills (R114: 9 HRDEM
+    tiles and 2 LidarBC requests, nothing filled).
+  - The part of a run that the radar model fills on the 1 m grid gave no line in both of the gate's observations
+    (R114's radar half; a whole circle filled so), where the radar source at its own 5 m finds lines; the cause was
+    not established.
+  - The cold source choice's seconds in the public site's quick lane (above).
 
 ## Where the 1 m DEM is missing, and what could fill it
 

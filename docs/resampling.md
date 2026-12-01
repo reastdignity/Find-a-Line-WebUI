@@ -33,7 +33,10 @@ Before it, on 2026-11-27, the user decided where the USA's lidar files are resam
 the comparison, cubic chosen for the USA's lidar files of 0.75 to 1.0 m that are not on the grid, GDAL's
 widening kept, a point in the roadmap for the general rule. The method question of this task is closed
 ([Decisions](#decisions)); the reader's rule is built in wave B-1 (the source `usa_opr`, on its branch; `usa`
-does not use it before wave B-2). No measurement is running.
+does not use it before wave B-2). Alaska's lidar surveys (wave B-3, 2026-12-01: `alaska` on `usa`'s stack) take
+the same rule, no new one: of the 48 surveys read, 28 are averaged (0.46 to 0.5 m), 10 cubic (0.91 m, State Plane
+feet) and 10 copied (1 m in their item's own UTM zone) (gate B-3a: usa-data.md, "Alaska on the stack"). No
+measurement is running.
 
 ## Summary
 

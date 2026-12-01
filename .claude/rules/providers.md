@@ -64,8 +64,9 @@ What each catalogue module holds: docs/code-map/sources.md. The general rules of
   the key in a block's name stands for its set of files (a new project changes it). All 3DEP files are tiled, so GDAL
   `/vsicurl/` reads windows (`_gdal_http` sets our User-Agent); never download a whole file. Old 1 m names have no
   zone (`USGS_one_meter_x..y..`, `USGS_1m_x..`): `_utm_zone_of`. Alaska's IfSAR files name only the GRS80 ellipsoid of
-  Alaska Albers (`_same_crs` takes it as EPSG:3338); there is no 1 m DEM in Alaska (2026-10), so `alaska` switches to
-  `alaska_ifsar` (`Source.instead_without_data`). The bucket holds 1 m files the TNM index does not list (1,410 on
+  Alaska Albers (`_same_crs` takes it as EPSG:3338); there is no 1 m DEM in Alaska (2026-12): `alaska` is usa's stack, so
+  its lidar is OPR's, `alaska_ifsar` where none is within 2 km (`Source.instead_without_data`), and auto stops when
+  USGS's index cannot say (`stop_when_not_known`: the user's sentence, never reworded). The bucket holds 1 m files the TNM index does not list (1,410 on
   2026-11-22): `sources/layers/tnmbucket.py` lists them (`<cache>/usa/sheet-index/bucket1m/unlisted.json`, the names
   without a zone placed by their project's one zone or the file's header) and `tnm.UnlistedIndex` adds them when an
   answer is read (the cached answer never rewritten; a file in both once, by its name; both through `tnm.tile_item`,

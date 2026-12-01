@@ -375,7 +375,9 @@ centre (box projected, rounded outward; IfSAR, Guam and Samoa left out), `Compos
 record made when missing (`opr_items`), only readable surveys kept, with WESM's year, collect_end as `published`,
 `survey` and the key's token `opr` (`x<factor>:<methods with versions>:<collect_end>:u<units>`), the file's
 (factor, methods, survey, units) kept in `rules`; `_methods`: `methods_for` once per survey, zone and record; a
-survey left out named once; one whose record cannot be made now raises `SurveyNotRead`, an `IndexUnavailable`),
+survey left out named once; one whose record cannot be made now raises `SurveyNotRead`, an `IndexUnavailable`,
+the survey noted in the index's thread-local `not_read`; `OprBlocks.has_data_near_why`: has_data_near and that survey
+beside a None, a failure of WESM's table that is no request error as (None, None): wave B-3's source choice),
 `oprsurveys.py` (USGS's table of surveys and the survey records:
 `fetch_wesm` (the app's path, an ETag's 304, `parse_wesm`, the row guard `WESM_MAX_DROP` with `wesm_refused.json`),
 `renew_wesm` (28 days, a lock, `wesm_failed.json` for a day), `ensure_wesm` (a search: only without a table),
@@ -482,7 +484,8 @@ first member's blocks as its cached answers list them, `blind_at` where an answe
 listing per wanted square through the member's `tiles_where`, kept per grid, `PARTS_KEPT`) and `lower_tiles`/
 `lower_files` (the mosaic: the listed blocks that are cached, the folder only for squares not read); `tiles_over`;
 `used_entries` (the first member's entry as alone, a lower one's by the files that wrote); `has_data_near` member by
-member; `delete_covered`, `delete_covered_everywhere` (W2). `indexed.py` gives a member what a stack needs:
+member, `has_data_near_why` (its answer and, beside a None, what a member could not read today);
+`delete_covered`, `delete_covered_everywhere` (W2). `indexed.py` gives a member what a stack needs:
 `tile_box`, `cached_tiles`, `missing_tiles`, `listed_cached` (the tiles of the cached answers, no request),
 `tiles_where`, `cached_where`, `estimate_where`, `prune_tiles`, through
 `versions.ComposedBlocks` (`box`, `query_where`, `cached_where`, `missing_where`, `estimate_where`).
@@ -660,7 +663,10 @@ The source of a search (`choose_source`, `country_code` (zoom 3), `region_codes`
 for a country with a source that has `Source.regions`: every `ISO3166-2-lvl*` code; offline the region boxes),
 `OFFLINE_BOXES` (a region's box, `gb-wls`, gives its country and the region); `PUBLIC_SITE`, set by the public
 worker's `jobs.run_phase` and `run_quick`: auto skips the sources of `catalogue.HELD_SOURCES`, those of
-`HELD_COUNTRIES`, Japan's since 2026-11-28, with "not offered on this site yet", a named one is used); layers on the working grid
+`HELD_COUNTRIES`, Japan's since 2026-11-28, with "not offered on this site yet", a named one is used;
+`instead_without_data` where the terrain has no data near the centre, and for a source with `stop_when_not_known`
+(`alaska`, wave B-3: `_near` asks the layer's `has_data_near_why`) a part not read today takes it too, the reason
+naming it, while an answer not had stops with the field's coded text, `messages.UserError`); layers on the working grid
 (`prepare_layer`, `build_mosaic`: the cached files opened with `GDAL_NUM_THREADS` = `WARP_THREADS`, so their
 compressed blocks decode in parallel (remote reads keep one thread: `net._gdal_http`), a window read once as float32
 (`_read_band`: a float32 band with NaN as its nodata, every cached tile of ours, without GDAL's mask, which decoded

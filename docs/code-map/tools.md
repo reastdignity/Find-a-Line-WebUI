@@ -796,7 +796,8 @@ a supervisor (one per area, a `FileLock`) starting passes, each a process of its
 `GDAL_CACHEMAX` 512 MB unless the environment sets it (`CachedIndex.tiles` remembers an index out of reach as None for
 the process, which would skip the whole layer: a pass names that a failure). A pass plans the source (`plans_of`:
 `plan_of`, and the stand-in's plan where `Source.instead_without_data` names one (alaska → alaska_ifsar, which
-`choose_source` never applies to a source given by name), its layers labelled "terrain (alaska_ifsar)", the totals
+`choose_source` never applies to a source given by name; alaska's own plan holds `usa`'s stack, so its row lists
+OPR over every square without a 1 m block), its layers labelled "terrain (alaska_ifsar)", the totals
 over both: `Reporter.next_plan`; a pass asks each layer's `to_download` for its counts and hands the first plan's
 answers to `download_layers(listed=)`, so the source's own layers are asked once (a stand-in's ask again before
 their download, hours later), and asks about the files by folder, `run_pass` setting `sources.layer.EXISTING` for
