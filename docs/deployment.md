@@ -65,7 +65,8 @@ secret, a reboot). Options:
 
 Later: `sudo deploy/vps.sh update` (section 13) and `sudo deploy/vps.sh check` (sections 2, 12,
 13 and 15: the answers of nginx, the firewall from inside the containers, the jail, the certificate's
-timer, SSH, the free disk, the monitoring; a timer runs it daily, section 15).
+timer, SSH, the free disk, the disk image's holes and direct I/O, the monitoring; a timer runs it
+daily, section 15).
 
 ## 1. Prerequisites
 - A VPS with Ubuntu 26.04 LTS and a public IPv4 address, with Docker Engine and the Compose plugin
@@ -124,6 +125,17 @@ timer, SSH, the free disk, the monitoring; a timer runs it daily, section 15).
     `sudo fallocate -l 200G /srv/findaline-docker.img` (the image's size; `setup` does it too) fills
     them again, safely while it is mounted. To grow it later, online: `sudo fallocate -l 300G /srv/findaline-docker.img`,
     then with `D=$(findmnt -no SOURCE /srv/docker)`: `sudo losetup -c $D && sudo resize2fs $D`.
+
+    The image's loop device gets **direct I/O** from `findaline-disk-direct-io.service`, a unit
+    that switches it on after the mount and before Docker starts: without it, the loop device keeps
+    a second copy of every page it reads or writes in the page cache (the image file's, beside the
+    file system's own), and the containers' memory is charged for both. No option of `/etc/fstab`
+    asks for it, and every mount makes a new device without it. `setup` installs the unit, and on a
+    server set up before `sudo deploy/vps.sh update` does (a mounted device takes it live, without a
+    reboot or a stop of the site); `deploy/vps.sh check` says whether the device has it and whether
+    the unit keeps it. Measured on the public server: the page cache of a search's disk work,
+    smaller with it; its seconds were not compared like for like, so whether it costs time is not
+    known.
 
   With `nofail` the server boots without the file system, so Docker must wait for it, or it would
   start on the empty folder below it with no volumes:
@@ -861,7 +873,8 @@ so (section 5).
 check runs of the newest one; a private repository's are not readable without a token, so it
 asks, and `--skip-ci` leaves the check out), pulls them, installs the files of `deploy/` again
 where they changed (nginx reloaded, fail2ban restarted, the blocks of `ufw`'s files replaced and
-`ufw` reloaded), makes the file of every secret added since (empty, so its service or source is off; owned by its container's uid, mode 0400: secrets/README.md), builds the image, restarts the services, downloads the OpenStreetMap data not there yet
+`ufw` reloaded), installs the disk image's direct I/O unit when the server has the image (section
+1, Disk), makes the file of every secret added since (empty, so its service or source is off; owned by its container's uid, mode 0400: secrets/README.md), builds the image, restarts the services, downloads the OpenStreetMap data not there yet
 (section 9), converts the cached elevation tiles still in an older encoding (`cache_migrate`:
 `findaline.py cache migrate` in the worker, see below), installs the weekly renewal of the USA's 1 m
 index (below; the first `update` after it reached `main` installs and enables its timer), installs the
@@ -1034,6 +1047,18 @@ depend on the folder's name.
 - **Searches fail with DNS or connection errors**: the firewall (section 2): DNS to the provider's
   resolver while `CONTAINER_DNS_1` is that resolver, or a public resolver blocked by the provider.
   `docker compose exec worker python -c "import socket; print(socket.gethostbyname('nominatim.openstreetmap.org'))"`.
+- **`deploy/vps.sh check`: the loop device of the disk image without direct I/O, or its unit
+  missing** (section 1, Disk): `losetup -l -O NAME,BACK-FILE,DIO` lists the image's devices with
+  `DIO`, `systemctl status findaline-disk-direct-io.service` the unit (failed: `journalctl -u
+  findaline-disk-direct-io.service`). The FAIL names the line that fixes it: `sudo deploy/vps.sh
+  update` when the unit is missing or not enabled, else `sudo systemctl restart
+  findaline-disk-direct-io.service`; that also covers a unit still active after the file system
+  was unmounted and mounted again by hand, whose new device has no direct I/O (`systemctl start`
+  does nothing then). By hand, until the next reboot: `sudo losetup --direct-io=on /dev/loopN`
+  for each device (it writes the device's unwritten pages first: best while no search runs). To
+  undo: the same with `--direct-io=off`, and `sudo systemctl disable
+  findaline-disk-direct-io.service` (a later `update` enables it again; to keep it off, remove
+  the unit's file and `sudo systemctl mask findaline-disk-direct-io.service`).
 - **A search ends as killed, `OOMKilled` true**: raise `WORKER_MEMORY` in `.env` (and
   `docker compose up -d`), lower `WORKER_COMPUTE_SLOTS`, or lower the limits of searches.
 - **You banned yourself**: over SSH, `sudo fail2ban-client set findaline unbanip <address>`; then

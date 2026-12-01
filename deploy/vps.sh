@@ -15,7 +15,8 @@
 # step looks at what is there first, so setup can run again: after a stop (it says what is missing,
 # e.g. DNS not pointing here yet), or to apply changed options.
 # update: the CI of the new commits (GitHub's check runs), git pull, the files of deploy/ again
-# where they changed (nginx reloaded, fail2ban restarted, ufw reloaded), the image built again and
+# where they changed (nginx reloaded, fail2ban restarted, ufw reloaded), the disk image's direct I/O unit
+# (section 1, when the server has the image), the image built again and
 # the services restarted (section 13), the OpenStreetMap data not there yet (9), the cached tiles in the
 # current encoding and the weekly renewal of the USA's 1 m index (13), then the monitoring's timers and
 # containers (15).
@@ -252,9 +253,12 @@ disk_image() {
     if awk -v dir="$DATA_ROOT" '$1 !~ /^#/ && $2 == dir { found = 1 } END { exit !found }' /etc/fstab; then
         mountpoint -q "$DATA_ROOT" || mount "$DATA_ROOT"
         note "$DATA_ROOT: $(df -h --output=size "$DATA_ROOT" | tail -n 1 | tr -d ' ') (in /etc/fstab already)"
-        if [ -f "$IMAGE_FILE" ] && [ "$(image_holes)" -gt 0 ]; then
-            note "$IMAGE_FILE: $(numfmt --to=iec "$(image_holes)") of holes filled again"
-            fallocate -l "$(stat -c %s "$IMAGE_FILE")" "$IMAGE_FILE"
+        if [ -f "$IMAGE_FILE" ]; then
+            if [ "$(image_holes)" -gt 0 ]; then
+                note "$IMAGE_FILE: $(numfmt --to=iec "$(image_holes)") of holes filled again"
+                fallocate -l "$(stat -c %s "$IMAGE_FILE")" "$IMAGE_FILE"
+            fi
+            disk_direct_io
         fi
         return 0
     fi
@@ -286,6 +290,90 @@ disk_image() {
     systemctl daemon-reload
     mount "$DATA_ROOT"
     note "$DATA_ROOT mounted from $IMAGE_FILE (added to /etc/fstab)"
+    disk_direct_io
+}
+
+# The disk image's loop devices without direct I/O, one a line; "none" when it has no loop device (not mounted)
+image_without_direct_io() {
+    local loops
+    loops=$(losetup -n -O NAME,DIO -j "$IMAGE_FILE" 2>/dev/null) || true
+    if [ -z "$loops" ]; then
+        echo none
+    else
+        echo "$loops" | awk '$2 != 1 { print $1 }'
+    fi
+}
+
+# Direct I/O on the disk image's loop device (section 1, Disk): without it the loop device keeps a second copy of every
+# page it reads or writes in the page cache (the image file's, beside the page of the file system in the image). No
+# option of /etc/fstab's `loop` asks for it, and every mount makes a new device without it, so a oneshot unit switches
+# it on after the mount of $DATA_ROOT and before Docker starts, on every device of the image (a second one: attached
+# by hand). setup's disk_image and update write it, enable it and start it (a mounted device takes it live, without a
+# reboot or a stop of the site). A device that refuses it (an older kernel, a file system without direct I/O under the
+# image) fails the unit alone: Docker is only ordered after it and starts all the same, setup and update go on, check
+# says FAIL. TimeoutStartSec (a oneshot unit has no start timeout of its own): a losetup that hangs at a boot does not
+# hold Docker for ever; after 2 minutes systemd ends it (SIGTERM, then SIGKILL after TimeoutStopSec: systemd.service(5)),
+# the unit fails and Docker starts. The switch first writes the device's unwritten pages, which a boot has few of;
+# 2 minutes leave room for a slow disk. A unit the operator masked is left alone.
+DIRECT_IO=findaline-disk-direct-io
+disk_direct_io() {
+    local unit=$DIRECT_IO.service mount
+    if is_masked "$UNITS/$unit"; then
+        note "$unit is masked: left alone"
+        return 0
+    fi
+    mount=$(systemd-escape -p --suffix=mount "$DATA_ROOT")
+    CHANGED=0
+    put "$UNITS/$unit" 644 <<EOF
+[Unit]
+Description=Find-a-Line: direct I/O on the loop device of $IMAGE_FILE (docs/deployment.md, section 1)
+Requires=$mount
+After=$mount
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=2min
+ExecStart=/bin/sh -c 'devices=\$\$(losetup -n -O NAME -j $IMAGE_FILE); [ -n "\$\$devices" ] || { echo "no loop device of $IMAGE_FILE" >&2; exit 1; }; failed=0; for dev in \$\$devices; do losetup --direct-io=on "\$\$dev" || failed=1; done; exit \$\$failed'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    if [ "$CHANGED" = 1 ]; then systemctl daemon-reload; fi
+    systemctl is-enabled -q "$unit" || systemctl enable -q "$unit" \
+        || todo "$unit could not be enabled: direct I/O is lost at the next reboot (journalctl -u $unit)"
+    if [ -n "$(image_without_direct_io)" ]; then
+        # restart: an active oneshot unit (a mount made again by hand) runs its command again only so
+        if systemctl restart "$unit" && [ -z "$(image_without_direct_io)" ]; then
+            note "$IMAGE_FILE: direct I/O switched on ($unit)"
+        else
+            todo "$IMAGE_FILE: its loop device without direct I/O (journalctl -u $unit; section 1, Disk)"
+        fi
+    elif systemctl is-active -q "$unit"; then
+        note "$IMAGE_FILE: its loop device with direct I/O ($unit)"
+    else
+        # Switched on by hand before the unit existed: the unit is started too (the device keeps direct I/O), so that
+        # its state says what the device has
+        if systemctl start "$unit"; then
+            note "$IMAGE_FILE: its loop device with direct I/O ($unit started)"
+        else
+            todo "$unit could not be started (journalctl -u $unit; section 1, Disk)"
+        fi
+    fi
+}
+
+# update's part of the disk image (section 1, Disk): a server set up before with --disk-image gets the unit of
+# disk_direct_io from update, its mount point read from the image's line in /etc/fstab (update has no --data-root).
+# Without the image (a block volume, or no volume of its own) nothing runs and nothing is printed.
+FSTAB=/etc/fstab
+disk_direct_io_update() {
+    [ -f "$IMAGE_FILE" ] || return 0
+    local root
+    root=$(awk -v image="$IMAGE_FILE" '$1 !~ /^#/ && $1 == image { print $2; exit }' "$FSTAB")
+    [ -n "$root" ] || return 0
+    DATA_ROOT=$root
+    disk_direct_io
 }
 
 # --- Section 2 ---------------------------------------------------------------------------------
@@ -1195,9 +1283,38 @@ except OSError as e:
         else
             bad "$IMAGE_FILE has $(numfmt --to=iec "$holes") of holes: sudo fallocate -l $(stat -c %s "$IMAGE_FILE") $IMAGE_FILE (section 1, Disk)"
         fi
+        check_direct_io
     fi
     check_monitoring
     return "$FAILED"
+}
+
+# check's line for the disk image's direct I/O (section 1, Disk): every loop device of the image must report it (DIO 1)
+# and the unit of disk_direct_io must be enabled, or a reboot loses it (a switch by hand); otherwise the one line that
+# fixes it: update when the unit is missing or not enabled, else the unit's restart (it switches every device, also a
+# new one after a mount made again by hand, where the active unit would not run again). A masked unit: a note.
+check_direct_io() {
+    local off unit=$DIRECT_IO.service
+    off=$(image_without_direct_io)
+    if is_masked "$UNITS/$unit"; then
+        if [ -z "$off" ]; then
+            ok "$IMAGE_FILE: its loop device with direct I/O"
+        else
+            note "$IMAGE_FILE: its loop device without direct I/O, $unit masked by the operator (section 1, Disk)"
+        fi
+    elif [ "$off" = none ]; then
+        bad "$IMAGE_FILE has no loop device: not mounted (section 1, Disk)"
+    elif ! systemctl is-enabled -q "$unit" 2>/dev/null; then
+        if [ -z "$off" ]; then
+            bad "$IMAGE_FILE: its loop device with direct I/O, but $unit is missing or not enabled: a reboot loses it (sudo deploy/vps.sh update; section 1, Disk)"
+        else
+            bad "the loop device of $IMAGE_FILE without direct I/O, $unit missing or not enabled: sudo deploy/vps.sh update (section 1, Disk)"
+        fi
+    elif [ -z "$off" ]; then
+        ok "$IMAGE_FILE: its loop device with direct I/O"
+    else
+        bad "the loop device of $IMAGE_FILE without direct I/O: sudo systemctl restart $unit (section 1, Disk)"
+    fi
 }
 
 # The monitoring (section 15): its containers answer, the timers run, the facts are fresh, the
@@ -1307,6 +1424,7 @@ update() {
     ufw_files
     if [ "$CHANGED" = 1 ]; then ufw reload >/dev/null; note "ufw reloaded"; fi
     [ -f /etc/systemd/system/findaline-backup.service ] && backups
+    disk_direct_io_update
     # A secret added since (a sign-in provider, a key of a data service, Grafana's): compose needs its
     # file before the services start, an empty one is not used
     secret_files
