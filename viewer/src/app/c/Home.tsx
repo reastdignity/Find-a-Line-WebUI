@@ -13,7 +13,7 @@ import { canReport, openReport } from "../../report";
 import { UsageMeters, type UsageState } from "../../search";
 import { api, jobError, user, type Job, type RunListed, type Usage } from "../api";
 import { errorText, parts, t } from "../../i18n";
-import { beingSaved, jobProgress, type JobsState, type JobView } from "../useJobs";
+import { beingSaved, jobProgress, waitingLine, type JobsState, type JobView } from "../useJobs";
 import { editHash, runHash } from "./route";
 import { Thumb, ThumbCredit, type ThumbSource } from "./Thumb";
 import { Trip } from "./Trip";
@@ -82,8 +82,7 @@ function stateOf(card: Card): CardState {
     return {status: p.state === "running" ? "running" : "waiting", unfinished: true,
             chip: p.state === "running" ? t("ui.kit.status.running") + pct : t("ui.kit.status.waiting"),
             // a ready job held for memory (the worker's shared budget) says so instead of "data ready"
-            meta: p.state === "running" ? p.label
-              : job.status === "ready" ? (job.held ? errorText(job.held) : p.label) : t("ui.card.queued"),
+            meta: p.state === "running" ? p.label : waitingLine(job),
             fraction: p.fraction, step: p.step};
   }
   if (run) {

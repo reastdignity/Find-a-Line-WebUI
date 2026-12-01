@@ -182,7 +182,7 @@ class Metrics(Collector):
     def collect(self) -> Iterator[Metric]:
         yield gauge("findaline_build_info", "The version of the application", {cache.VERSION: 1}, "version")
         for part in (self._jobs, self._services, self._layers, self._accounts, self._audit, self._disk, self._housekeeping,
-                     self._coverage):
+                     self._coverage, self._compute_budget):
             try:
                 yield from part()
             except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as e:  # this scrape goes on without them
@@ -389,27 +389,35 @@ class Metrics(Collector):
         yield from metrics
 
     def _budget(self, db: sqlite3.Connection) -> List[Metric]:
-        """The worker's shared memory budget (jobs.Scheduler.budget): the ready jobs held for memory (0 too), and
-        with a budget published by the running worker (jobs.BUDGET_FILE) its room and what the jobs it computes
-        reserve (a job without a box the whole room, as Jobs.claim counts it). Nothing on a database from before
-        migration 20 (the web process migrates it)."""
+        """The ready jobs held for memory by the worker's shared memory budget (jobs.Jobs.hold; 0 too). Nothing on
+        a database from before migration 20 (the web process migrates it)."""
         try:
             held = db.execute("SELECT COUNT(*) FROM jobs WHERE status = 'ready' AND held_at IS NOT NULL").fetchone()[0]
         except sqlite3.OperationalError:
             return []
-        metrics = [gauge("findaline_jobs_held", "Ready jobs waiting for room in the worker's shared memory budget",
-                         held)]
-        budget = self._work_file(jb.BUDGET_FILE)
-        if budget is not None:
-            room, fixed, per_pixel = (float(budget[k]) for k in ("room", "fixed", "per_pixel"))
-            reserved = db.execute("SELECT COALESCE(SUM(CASE WHEN box_mpx IS NULL THEN ? ELSE ? + ? * box_mpx * 1e6 "
-                                  "END), 0) FROM jobs WHERE status = 'computing' AND worker_id IS ?",
-                                  (room, fixed, per_pixel, budget.get("worker_id"))).fetchone()[0]
-            metrics.append(gauge("findaline_compute_room_bytes", "The memory the worker's compute slots share (its "
-                                 "shared budget's room, measured at its start)", room))
-            metrics.append(gauge("findaline_compute_reserved_bytes", "The memory the searches the worker computes "
-                                 "reserve of its shared budget", float(reserved)))
-        return metrics
+        return [gauge("findaline_jobs_held", "Ready jobs waiting for room in the worker's shared memory budget", held)]
+
+    def _compute_budget(self) -> Iterator[Metric]:
+        """With a budget the running worker published (jobs.BUDGET_FILE: none without one), its room and what the
+        jobs it computes reserve, counted as its claim counts them (jobs.reserved_bytes). A part of its own: a file
+        it cannot read leaves out these two gauges only."""
+        found = self._work_file(jb.BUDGET_FILE)
+        if found is None:
+            return
+        budget = jb.Budget(*(float(found[k]) for k in jb.Budget._fields))  # KeyError, TypeError, ValueError
+        db = _read(self.jobs)
+        if db is None:
+            return
+        try:
+            reserved = jb.reserved_bytes(db, found.get("worker_id"), budget)
+        except sqlite3.OperationalError:  # a database from before migration 20
+            return
+        finally:
+            db.close()
+        yield gauge("findaline_compute_room_bytes", "The memory the worker's compute slots share (its shared "
+                    "budget's room, measured at its start)", budget.room)
+        yield gauge("findaline_compute_reserved_bytes", "The memory the searches the worker computes reserve of its "
+                    "shared budget", reserved)
 
     def _accounts(self) -> Iterator[Metric]:
         db = _read(self.accounts)

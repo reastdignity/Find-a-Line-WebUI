@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { api, subscribe, type Job, type JobEvent } from "./api";
 import { beingSaved, FINISHED } from "./jobStatus";
-import { t } from "../i18n";
+import { errorText, t } from "../i18n";
 
 export interface Bar {
   bar: string;
@@ -123,6 +123,15 @@ export interface JobProgress {
   step: string;            // the current step ("Step 3/5: evaluating anchor pairs", "Tile 2/4 · ..."), or ""
   fraction: number | null; // 0..1 of the whole job; null while unknown
   finished: boolean;
+}
+
+/** The line under a waiting search's name on its card (Home's stateOf): a ready one held for memory says why (its
+ *  note, jobs.Jobs.hold; a code this catalogue lacks reads as any ready one), a ready one "data ready, waiting to
+ *  compute", a queued one "waiting in the queue". */
+export function waitingLine(job: Job): string {
+  if (job.status !== "ready") return t("ui.card.queued");
+  const ready = t("ui.jobs.ready");
+  return job.held ? errorText(job.held, ready) : ready;
 }
 
 const share = (bar: Bar | undefined) => !bar ? 0 : bar.total ? Math.min(1, bar.count / bar.total) : bar.done ? 1 : 0;

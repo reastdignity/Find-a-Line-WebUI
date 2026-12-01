@@ -440,6 +440,14 @@ def test_held_job_computes_as_alone(tmp_path, monkeypatch):
     assert {"status": "ready", "held": {"code": "memory_wait", "params": {}}} in [d for _, d in status], status
     done = next(e["seq"] for e in jobs.events(0, first) if e["kind"] == "status" and e["data"]["status"] == "done")
     assert next(s for s, d in status if d["status"] == "computing") > done  # it waited for the first
+    # The box the download phase stored (run_phase: set_search) is the whole grid's pixels in millions, the plan's
+    # grid with its margin (the clip's circle: 901 x 901 at 1 m)
+    from params import SearchParams
+    plan = search.plan_search(SearchParams(**params), search.Paths(str(tmp_path), str(tmp_path / "plan")),
+                              lambda kind, text: None)
+    expected = plan.grid.width * plan.grid.height / 1e6
+    assert (plan.grid.width, plan.grid.height) == (901, 901)
+    assert [jobs.get(job)["box_mpx"] for job in (first, second)] == [expected, expected]
 
 
 class _Ended:
@@ -932,6 +940,42 @@ def test_held_job_note(tmp_path):
     jobs.set(third, "cancelled")
     assert jobs.get(third)["held_at"] and {j["id"]: j["held"] for j in jobs.all()}[third] is None
     assert jobs.hold("w", budget) is None  # no head
+
+
+def test_hold_writes_only_to_mark(tmp_path):
+    """Jobs.hold, called every tick while a job computes and a slot is free, opens a write transaction only when it
+    marks a head: none over 20 ticks with the head marked and an unmarked job behind it, none with the head alone
+    marked, none with nothing waiting, none when the head fits; one when there is a head to mark."""
+    import jobs as jb
+    jobs = Jobs(str(tmp_path))
+    traced = []
+    connect = jobs._db
+
+    def traced_db():
+        db = connect()
+        db.set_trace_callback(traced.append)
+        return db
+    jobs._db = traced_db
+    writes = lambda: sum(1 for s in traced if s.strip().upper().startswith("BEGIN IMMEDIATE"))  # noqa: E731
+    budget = jb.Budget(room=10e9, fixed=1e9, per_pixel=100.0)  # 50 Mpx: 6 GB, two do not fit
+
+    def ticks(n=20):
+        traced.clear()
+        marked = [jobs.hold("w", budget) for _ in range(n)]
+        return writes(), [m for m in marked if m]
+    first = _boxed(jobs, "first", 50)
+    assert ticks() == (0, [])  # nothing computes, the head fits
+    assert jobs.claim("ready", "computing", "w", budget=budget)["id"] == first
+    assert ticks() == (0, [])  # nothing waits
+    head = _boxed(jobs, "head", 50)
+    assert ticks(1) == (1, [head])  # one write: the mark
+    assert ticks() == (0, [])  # the head marked alone
+    _boxed(jobs, "behind", 50)
+    assert ticks() == (0, [])  # the head marked, an unmarked job behind it (code review N1: 20 writes before)
+    small = jobs.add({"params": {}, "geometry": None}, "small", user_id=7)  # another user's, ahead by the order
+    jobs.set(small, "ready")
+    jobs.set_search(small, "test", 1.0, 1)
+    assert ticks() == (0, [])  # it is the head now and fits: the claim's to take, nothing to mark
 
 
 def test_migration_20_box_and_held(tmp_path):

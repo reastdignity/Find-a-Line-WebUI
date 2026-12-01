@@ -2135,6 +2135,33 @@ console.log(JSON.stringify([...{json.dumps([usage, without, null, fractional])}.
     assert (small, wide, exact) == ("2", "27.6", "14.2")  # 200.5: the square root of the exact cells
 
 
+def test_waiting_line_of_a_held_search(tmp_path):
+    """The line under a waiting search's name on Home's card (app/c/Home.tsx stateOf takes it from app/useJobs.ts
+    waitingLine): a ready job held for memory reads its note (the coded `held` of jobs.Jobs.all and of Jobs.hold's
+    status event, jobs.HELD), a ready one without a note "data ready, waiting to compute", one whose note has a code
+    this catalogue lacks reads as any ready one (never the bare key), a queued one "waiting in the queue"."""
+    import jobs as jb
+    with open(os.path.join(REPO, "locales", "en.json"), encoding="utf-8") as f:
+        catalogue = json.load(f)
+    with open(os.path.join(VIEWER, "src", "app", "c", "Home.tsx"), encoding="utf-8") as f:
+        assert 'p.state === "running" ? p.label : waitingLine(job)' in f.read()  # stateOf's line of a waiting card
+    bundle, script = tmp_path / "useJobs.cjs", tmp_path / "useJobs-test.cjs"
+    subprocess.run(["node", "-e", "require('esbuild').buildSync({entryPoints: ['src/app/useJobs.ts'], bundle: true, "
+                                  f"format: 'cjs', platform: 'node', outfile: {json.dumps(str(bundle))}}})"],
+                   cwd=VIEWER, check=True)
+    cases = [("ready", jb.HELD.info(public=True)), ("ready", jb.HELD.info()), ("ready", None), ("ready", "absent"),
+             ("ready", {"code": "no_such_note", "params": {}}), ("queued", None), ("queued", jb.HELD.info())]
+    jobs = [{"id": "j", "created": "", "status": status, "title": "t", "run_id": None, "error": None, "finished": None,
+             **({} if held == "absent" else {"held": held})} for status, held in cases]
+    script.write_text("globalThis.document = {querySelector: () => null};\n"  # api.ts reads the page's meta tags
+                      f"const m = require({json.dumps(str(bundle))});\n"
+                      f"console.log(JSON.stringify({json.dumps(jobs)}.map(m.waitingLine)));", encoding="utf-8")
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", check=True)
+    note, ready, queued = catalogue["error.memory_wait"], catalogue["ui.jobs.ready"], catalogue["ui.card.queued"]
+    assert note == "Waiting for memory: larger searches are computing. It starts by itself."
+    assert json.loads(result.stdout) == [note, note, ready, ready, ready, queued, queued]
+
+
 def test_public_readings_take_no_params():
     """A public reading of a coded text ("error.<code>_public" in the catalogue) has no placeholder: the server
     sends its info without params (messages.Coded.info(public=True)), so a "{{…}}" in it would reach the page

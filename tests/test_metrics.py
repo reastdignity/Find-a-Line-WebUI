@@ -384,6 +384,20 @@ def test_memory_budget_metrics(tmp_path):
     assert value(found, "findaline_compute_room_bytes") == 10e9
     assert value(found, "findaline_compute_reserved_bytes") == 3e9 + 10e9
     assert value(found, "findaline_jobs_held") == 1
+    with jobs._db() as db:  # the gauge counts as the claim does (one SQL of both: jobs.reserved_bytes)
+        assert jb.reserved_bytes(db, "w", budget) == 13e9 and jb.reserved_bytes(db, "w-before", budget) == 6e9
+
+    # A file it cannot read (half written, another shape, a value missing) leaves out the budget's two gauges only
+    whole = samples(scrape(tmp_path))
+    path = tmp_path / "work" / jb.BUDGET_FILE
+    for broken in ('{"worker_id": "w", "room": 1', "", "{}", "[]", '"room"', "7", '{"worker_id": "w", "room": null, '
+                   '"fixed": 1e9, "per_pixel": 100}', '{"worker_id": "w", "room": "x", "fixed": 1, "per_pixel": 1}'):
+        path.write_text(broken, encoding="utf-8")
+        found = samples(scrape(tmp_path))
+        budget_names = {"findaline_compute_room_bytes", "findaline_compute_reserved_bytes"}
+        assert {name for name, _ in found} == {name for name, _ in whole} - budget_names, broken
+        assert value(found, "findaline_jobs_held") == 1 and value(found, "findaline_workers_alive") == 0, broken
+        assert value(found, "findaline_jobs", status="computing") == 3, broken
 
 
 def test_parts_that_are_missing(tmp_path):

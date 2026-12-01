@@ -468,19 +468,35 @@ class Budget(NamedTuple):
 
 # What a job reserves of a Budget (its parameters: room, fixed, per pixel; `t` the job's table alias)
 _RESERVES = "CASE WHEN {t}.box_mpx IS NULL THEN ? ELSE ? + ? * {t}.box_mpx * 1e6 END"
-# Whether the head job (the row of the UPDATE, `jobs`) fits beside the jobs this worker computes (worker_id IS ?,
-# so a worker without an id counts its own too): it computes none, or their reservations and the head's are within
-# the room. A worker's jobs only: a job computing under another worker's id (one of before a restart, failed once
-# its lease expires) holds no room here. Parameters: _fits_values
+# What the jobs a worker computes reserve together (worker_id IS ?, so a worker without an id counts its own too):
+# a worker's jobs only, so a job computing under another worker's id (one of before a restart, failed once its
+# lease expires) holds no room here. Parameters: room, fixed, per pixel, worker (_reserved_values). The claim's
+# condition (_FITS) and the metrics (reserved_bytes) both count with it
+_RESERVED = (f"(SELECT COALESCE(SUM({_RESERVES.format(t='c')}), 0) FROM jobs c WHERE c.status = 'computing' AND "
+             "c.worker_id IS ?)")
+# Whether the head job (the row of the UPDATE, `jobs`) fits beside the jobs this worker computes: it computes none,
+# or their reservations and the head's are within the room. Parameters: _fits_values
 _FITS = ("(NOT EXISTS (SELECT 1 FROM jobs c WHERE c.status = 'computing' AND c.worker_id IS ?) OR "
-         f"(SELECT COALESCE(SUM({_RESERVES.format(t='c')}), 0) FROM jobs c WHERE c.status = 'computing' AND "
-         f"c.worker_id IS ?) + {_RESERVES.format(t='jobs')} <= ?)")
+         f"{_RESERVED} + {_RESERVES.format(t='jobs')} <= ?)")
+# The head a worker holds for memory (Jobs.hold): the computing queue's head, ready, not marked yet, not fitting.
+# Parameters: ("ready", *ACTIVE, *_fits_values)
+_HELD_HEAD = f"id = {_HEAD} AND status = 'ready' AND held_at IS NULL AND NOT {_FITS}"
+
+
+def _reserved_values(worker_id: Optional[str], budget: Budget) -> Tuple:
+    """The parameters of _RESERVED for a worker and its budget."""
+    return budget.room, budget.fixed, budget.per_pixel, worker_id
 
 
 def _fits_values(worker_id: Optional[str], budget: Budget) -> Tuple:
     """The parameters of _FITS for a worker and its budget."""
-    reserves = (budget.room, budget.fixed, budget.per_pixel)
-    return (worker_id, *reserves, worker_id, *reserves, budget.room)
+    return (worker_id, *_reserved_values(worker_id, budget), budget.room, budget.fixed, budget.per_pixel, budget.room)
+
+
+def reserved_bytes(db: sqlite3.Connection, worker_id: Optional[str], budget: Budget) -> float:
+    """The bytes the jobs a worker computes reserve of its budget, as the claim counts them (metrics.py, on its
+    read-only connection)."""
+    return float(db.execute(f"SELECT {_RESERVED}", _reserved_values(worker_id, budget)).fetchone()[0])
 
 
 # The note of a ready job held for memory (Jobs.hold; the page shows it while the job is ready)
@@ -910,20 +926,19 @@ class Jobs:
         """Mark the head of the computing queue (claim's, with the same budget) as held for memory when it does not
         fit beside what this worker computes: its "held" note (HELD) for the page while it is ready, in the same
         transaction as its status event ("ready" again, with the note). One statement; nothing when the head is
-        marked already, fits, or there is none. The id of the job marked. A read first: with no ready job left
-        unmarked (the queue empty, its head marked alone) it opens no write transaction (the worker asks every
-        tick while a slot is free)."""
+        marked already, fits, or there is none. The id of the job marked. A read of the same condition first
+        (_HELD_HEAD): the worker asks every tick while a slot is free, and opens a write transaction only when the
+        read finds a head to mark (the write checks again, as things may change between the two)."""
+        values = ("ready", *ACTIVE, *_fits_values(worker_id, budget))
         db = self._db()
         try:
-            if not db.execute("SELECT 1 FROM jobs WHERE status = 'ready' AND held_at IS NULL AND cancel_requested = 0 "
-                              "LIMIT 1").fetchone():
+            if not db.execute(f"SELECT 1 FROM jobs WHERE {_HELD_HEAD}", values).fetchone():
                 return None
         finally:
             db.close()
-        values = ("ready", *ACTIVE, *_fits_values(worker_id, budget))
         with self._write() as db:
-            rows = db.execute(f"UPDATE jobs SET held_at = ? WHERE id = {_HEAD} AND status = 'ready' AND held_at IS "
-                              f"NULL AND NOT {_FITS} RETURNING id", (cache.now_iso(), *values)).fetchall()
+            rows = db.execute(f"UPDATE jobs SET held_at = ? WHERE {_HELD_HEAD} RETURNING id",
+                              (cache.now_iso(), *values)).fetchall()
             if rows:
                 self._insert_event(db, rows[0]["id"], "status", {"status": "ready", "held": HELD.info(self.public)})
         return rows[0]["id"] if rows else None
