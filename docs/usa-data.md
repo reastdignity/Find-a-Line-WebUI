@@ -302,12 +302,13 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
 - **`--source auto`** takes `alaska` where the stack has data within 2 km of the centre (the 1 m DEM's answer, then
   OPR's answers, WESM and the surveys' records), `alaska_ifsar` where it has none (most of the State). Two kinds of
   "not known" have two outcomes (the user's answers 2, 5 and 6 of 2026-12-01):
-  - An answer not had (the 1 m DEM's or OPR's index answer; WESM not cached and not fetched, or its lock not got, or a
-    failure of the table that is no request error): the search stops before any download with the user's sentence,
+  - An answer not had (the 1 m DEM's or OPR's index answer; WESM not cached and not fetched, or its lock not got: the
+    request errors that end as None): the search stops before any download with the user's sentence,
     the same on the command line, in the form's estimate and as a job's failure: "USGS's index did not answer, so it
     is not known whether this place has lidar data. Try again later." (`Source.stop_when_not_known`, the text
     `error.lidar_not_known`). A machine without a network and without the place's cached answers gets it too; a place
-    whose answers are cached asks nothing.
+    whose answers are cached asks nothing. A fault of this machine (the disk, the cache index) is no "not known": it
+    fails the search as it does for every other source.
   - A survey near the place whose measurement failed today (`tnm.SurveyNotRead`, remembered for a day): no stop, the
     place takes `alaska_ifsar` and the reason names the survey ("alaska's lidar survey <work unit> could not be read
     today"); after its third failed day the survey is skipped for 28 days as any survey not read. Other readable lidar

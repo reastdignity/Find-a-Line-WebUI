@@ -120,7 +120,10 @@ def _fail(kind, p, monkeypatch):
         monkeypatch.setattr(ops, "table", broken)
 
 
-FAILURES = ["1m", "opr", "wesm", "wesm-lock", "wesm-oserror", "wesm-sqlite", "wesm-csv"]
+# The request errors versions.has_data_near turns into None (IndexUnavailable is a requests.RequestException): the stop
+FAILURES = ["1m", "opr", "wesm", "wesm-lock"]
+# Local faults (no request error): they raise as before, for alaska as for usa (the planner's decision, fix round 1)
+LOCAL_FAULTS = {"wesm-oserror": PermissionError, "wesm-sqlite": sqlite3.OperationalError, "wesm-csv": csv.Error}
 
 
 # A8 point 1
@@ -162,8 +165,8 @@ def test_the_stop_is_alaskas_own_text():
 
 @pytest.mark.parametrize("kind", FAILURES)
 def test_an_answer_not_fetched_stops_auto(ak, monkeypatch, kind):
-    """The 1 m DEM's answer, OPR's, WESM (not fetched, its lock not got, or a failure of its own that is no request
-    error) not had: --source auto stops with the user's sentence (the code lidar_not_known, the same text on the page),
+    """The 1 m DEM's answer, OPR's, WESM (not fetched, or its lock not got) not had, each a request error that
+    versions.has_data_near turns into None: --source auto stops with the user's sentence (the code lidar_not_known, the same text on the page),
     before any data is downloaded; plan_search turns it into a SearchError of that code; with the index answering
     again the same place takes alaska (OPR's survey within 2 km)."""
     with monkeypatch.context() as failing:
@@ -196,6 +199,18 @@ def test_a_place_whose_answers_are_cached_asks_nothing(ak, monkeypatch):
         _fail(kind, ak, monkeypatch)
     assert _choose(ak) == (src.SOURCES["alaska"], "the centre is in US")
     assert len(ak.place.server.log) == asked and ak.listing.calls == calls
+
+
+@pytest.mark.parametrize("kind", sorted(LOCAL_FAULTS))
+@pytest.mark.parametrize("where", ["ak", "conus"])
+def test_a_local_fault_raises_as_before(http_server, tmp_path, monkeypatch, kind, where):
+    """A fault of this machine while the table of surveys is read (the lock file, the cache index, the table) is no
+    "not known": it raises the same exception from the source choice for alaska (auto) and for usa, as before the
+    wave; never the user's sentence."""
+    p = _setup(http_server, tmp_path, monkeypatch, alaska=where == "ak")
+    _fail(kind, p, monkeypatch)
+    with pytest.raises(LOCAL_FAULTS[kind]):
+        _choose(p)
 
 
 # A8 point 2b: a survey that cannot be measured today: no stop, the radar model, the survey named

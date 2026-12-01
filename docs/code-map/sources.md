@@ -377,7 +377,7 @@ record made when missing (`opr_items`), only readable surveys kept, with WESM's 
 (factor, methods, survey, units) kept in `rules`; `_methods`: `methods_for` once per survey, zone and record; a
 survey left out named once; one whose record cannot be made now raises `SurveyNotRead`, an `IndexUnavailable`,
 the survey noted in the index's thread-local `not_read`; `OprBlocks.has_data_near_why`: has_data_near and that survey
-beside a None, a failure of WESM's table that is no request error as (None, None): wave B-3's source choice),
+beside a None, a local fault raising as from has_data_near: wave B-3's source choice),
 `oprsurveys.py` (USGS's table of surveys and the survey records:
 `fetch_wesm` (the app's path, an ETag's 304, `parse_wesm`, the row guard `WESM_MAX_DROP` with `wesm_refused.json`),
 `renew_wesm` (28 days, a lock, `wesm_failed.json` for a day), `ensure_wesm` (a search: only without a table),

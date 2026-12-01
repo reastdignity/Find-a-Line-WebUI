@@ -1,11 +1,9 @@
 """TnmBlocks: blocks of the files of The National Map (USGS 3DEP), found through its API and composed newest
 survey first."""
 
-import csv
 import json
 import math
 import re
-import sqlite3
 import threading
 from typing import Dict, List, Optional, Tuple
 
@@ -347,15 +345,12 @@ class OprBlocks(TnmBlocks):
     def has_data_near_why(self, lat: float, lon: float, cache_dir: str) -> Tuple[Optional[bool], Optional[str]]:
         """has_data_near's answer and, when it is None because a survey of the answers near the point could not be
         measured today (SurveyNotRead: its measurement failed, remembered for the day), that survey ("lidar survey
-        <work unit>"); None beside a None: an answer was not had (OPR's index, USGS's table of surveys). A failure of
-        the table that is no request error (the lock file's or the table's OSError, the cache index's sqlite3.Error,
-        csv.Error), which has_data_near lets through, gives (None, None) here: the source choice of a source that
-        stops when it is not known (choose.choose_source, wave B-3) asks this, every other caller has_data_near."""
+        <work unit>"); None beside a None: an answer was not had (OPR's index, USGS's table of surveys: the request
+        errors versions.has_data_near turns into None). Any other failure (a local fault: the disk, the cache index)
+        raises as from has_data_near, for alaska as for usa. The source choice of a source that stops when it is not
+        known (choose.choose_source, wave B-3) asks this, every other caller has_data_near."""
         self.index.not_read.workunit = None
-        try:
-            near = self.has_data_near(lat, lon, cache_dir)  # within its 2 km
-        except (OSError, sqlite3.Error, csv.Error):  # OSError holds requests' errors too
-            return None, None
+        near = self.has_data_near(lat, lon, cache_dir)  # within its 2 km
         workunit = getattr(self.index.not_read, "workunit", None) if near is None else None
         return near, f"lidar survey {workunit}" if workunit else None
 
