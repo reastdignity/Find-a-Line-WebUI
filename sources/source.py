@@ -116,7 +116,7 @@ class Source:
     # The working CRS of a centre when crs is None (the USA: NAD83 / UTM, the CRS of the 1 m tiles)
     local_crs: Callable[[float, float], str] = utm_crs
     # The source --source auto takes instead when the terrain layer has no data near the
-    # centre (Alaska: its IfSAR where there is no 1 m lidar)
+    # centre (Alaska: its IfSAR where there is no lidar within 2 km)
     instead_without_data: Optional[str] = None
     # Its row in docs/data.md's "Data sources" table (tools/source_docs.py)
     listing: Optional[ReadmeRow] = None
@@ -133,7 +133,8 @@ class Source:
     # source. tools/border_study.py boxes measures every declared pair
     border_boxes: Tuple[Tuple[float, float, float, float], ...] = ()
     # (lat, lon) of a point with data in every layer, for the source probe (sources/probe.py) and
-    # tools/check_source.py; None: no such point (Alaska's 1 m DEM has no data yet)
+    # tools/check_source.py; None: no such point (alaska: the probe would try its stack's 1 m DEM, which has no data
+    # there, and usa's row, the same layer object, would repeat the failure)
     sample: Optional[Tuple[float, float]] = None
     # How the coverage map shows it; None: not on the map (a source only used to fill gaps)
     coverage: Optional[Coverage] = None

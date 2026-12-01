@@ -709,17 +709,38 @@ DECLARED = {'czechia': {'crs': 'EPSG:5514',
                        'instead_without_data': 'alaska_ifsar',
                        'local_crs': 'nad83_utm_crs',
                        'ortho': None,
-                       'credits': ['3DEP 1 m DEM (USGS)'],
-                       'nmt': {'class': 'Usgs1mBlocks',
+                       'credits': ['3DEP 1 m DEM (USGS)', 'USGS 3DEP source DEMs (OPR)'],
+                       # usa's stack since wave B-3 (the same object): the 1 m DEM, then OPR in its holes
+                       'nmt': {'class': 'Stack',
                                'description': '3DEP 1 m DEM (terrain)',
                                'folder': 'usa/3dep-1m',
-                               'prefix': 'dem1m',
+                               'prefix': None,
                                'native_res': 1.0,
                                'processing': 1,
                                'ttl_days': None,
                                'credit': '3DEP 1 m DEM (USGS)',
                                'shift': (0.0, 0.0),
-                               'index_url': 'https://tnmaccess.nationalmap.gov/api/v1/products'},
+                               'members': [{'class': 'Usgs1mBlocks',
+                                            'description': '3DEP 1 m DEM (terrain)',
+                                            'folder': 'usa/3dep-1m',
+                                            'prefix': 'dem1m',
+                                            'native_res': 1.0,
+                                            'processing': 1,
+                                            'ttl_days': None,
+                                            'credit': '3DEP 1 m DEM (USGS)',
+                                            'shift': (0.0, 0.0),
+                                            'index_url': 'https://tnmaccess.nationalmap.gov/api/v1/products'},
+                                           {'class': 'OprBlocks',
+                                            'description': '3DEP source DEMs, OPR (terrain)',
+                                            'folder': 'usa/3dep-opr',
+                                            'prefix': 'opr',
+                                            'native_res': 1.0,
+                                            'processing': 1,
+                                            'ttl_days': None,
+                                            'credit': 'USGS 3DEP source DEMs (OPR)',
+                                            'shift': (0.0, 0.0),
+                                            'index_url': 'https://tnmaccess.nationalmap.gov/api/v1/products'}],
+                               'names': (None, 'USGS 3DEP (lidar source DEMs, OPR)')},
                        'nmpt': None},
             'alaska_ifsar': {'crs': None,
                              'countries': (),
@@ -3348,11 +3369,13 @@ def test_layer_surface():
             assert isinstance(layer.index_url, str) and isinstance(layer.prefix, str)
             assert callable(layer.index_path) and callable(layer.update_index_tile)
     # The relations search.py (WcsTiles, OpenTopographyTiles) and update.py (IndexedTiles) rely on
-    # A stack (sources/layers/stack.py): usa's terrain since wave B-2, its members the 1 m DEM and OPR, both indexed
+    # A stack (sources/layers/stack.py): usa's terrain since wave B-2, alaska's since B-3 (one object), its members
+    # the 1 m DEM and OPR, both indexed
     stacks = {sid for sid, s in src.SOURCES.items() if isinstance(s.nmt, src.Stack)}
-    assert stacks == {"usa"} and all(isinstance(m, src.IndexedTiles) for m in src.SOURCES["usa"].nmt.members)
+    assert stacks == {"alaska", "usa"} and src.SOURCES["alaska"].nmt is src.SOURCES["usa"].nmt
+    assert all(isinstance(m, src.IndexedTiles) for m in src.SOURCES["usa"].nmt.members)
     indexed = {sid for sid, s in src.SOURCES.items() if isinstance(s.nmt, src.IndexedTiles)}
-    assert indexed == {"geoportal", "swisstopo", "alaska", "alaska_ifsar", "usa_opr", "lower_saxony", "bavaria",
+    assert indexed == {"geoportal", "swisstopo", "alaska_ifsar", "usa_opr", "lower_saxony", "bavaria",
                        "rhineland_palatinate", "scotland", "schleswig_holstein", "saarland", "british_columbia",
                        "sardinia", "tuscany", "hamburg", "ontario", "bremen", "bremerhaven", "shizuoka", "yamanashi", "kanagawa"}
     wcs = {sid for sid, s in src.SOURCES.items() if isinstance(s.nmt, src.WcsTiles)}

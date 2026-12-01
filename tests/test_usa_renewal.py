@@ -1533,8 +1533,8 @@ def test_cache_status_line_of_a_made_list(tmp_path):
 # 6. The country count (the call; the resume: tests/test_country.py)
 
 def test_country_renews_its_layers_and_fallbacks(tmp_path, monkeypatch):
-    """country._renew: the bands' layers and the source's fall-backs that renew (alaska: its 1 m DEM and Alaska's
-    IfSAR), the note in country.json; the config hash untouched."""
+    """country._renew: the bands' layers and the source's fall-backs that renew (alaska: its stack's members, the 1 m
+    DEM and OPR, since wave B-3, and Alaska's IfSAR), the note in country.json; the config hash untouched."""
     import country
     asked = []
     monkeypatch.setattr(renewal, "renew", lambda layers, grid, cache_dir, say, done: asked.append(
@@ -1543,7 +1543,8 @@ def test_country_renews_its_layers_and_fallbacks(tmp_path, monkeypatch):
     state = {"hash": "h", "config": {"id": "x"}}
     folder = str(tmp_path)
     country._renew(SimpleNamespace(source="alaska"), {"S": plan, "M": plan}, folder, state, print)
-    assert asked == [["3DEP 1 m DEM (terrain)"], ["3DEP 1 m DEM (terrain)"], ["3DEP Alaska IfSAR 5 m DTM (terrain)"]]
+    stack = ["3DEP 1 m DEM (terrain)", "3DEP source DEMs, OPR (terrain)"]
+    assert asked == [stack, stack, ["3DEP Alaska IfSAR 5 m DTM (terrain)"]]
     with open(os.path.join(folder, "country.json"), encoding="utf-8") as f:
         written = json.load(f)
     assert written["hash"] == "h" and [r["asked"] for r in written["index_renewed"]["renewals"]] == [3, 3, 3]
