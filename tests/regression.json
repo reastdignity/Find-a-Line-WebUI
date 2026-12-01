@@ -3141,5 +3141,58 @@
     },
     "notes": "added 2026-11-28 (wave B-2 of the USA's OPR task), by name only, in no set, until its data are in the real cache on the user's word",
     "seconds": 4.8
+  },
+  "R114": {
+    "place": "The head of Gold Creek north-east of Mount Juneau, Alaska, USA: --source auto takes alaska (readable lidar within 2 km); about half the land from the lidar survey's own DEM (OPR, AK_SELandslides_2_D22, 2023, 0.5 m averaged to 1 m), the rest filled from Alaska's IfSAR DTM (5 m), with the warning",
+    "args": "--lat 58.35194 --lon -134.34241 --radius 800",
+    "sets": [
+      "us"
+    ],
+    "expected": {
+      "anchors": 336480,
+      "open": 4288,
+      "checked": 161411,
+      "lines": 1682,
+      "spots": 55,
+      "csv_sha256": "ccbbaf65b529147d376ddba4a953ab645d56abfc6ec4fe7cbd721abb38466b2e",
+      "length_km": 1089.728,
+      "clearance_min": 0.0,
+      "clearance_mean": 0.791,
+      "clearance_max": 4.33,
+      "over_trees": 0,
+      "coverage": 53.57,
+      "empty_tiles": 1,
+      "filled_km2": 2.7,
+      "filled_from": "USGS 3DEP (Alaska IfSAR 5 m)",
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-12-01 (wave B-3); OPR 53.57 % of the area; the terrain line 53.6 % OPR, 46.4 % IfSAR 5 m, and the warning; near Canada the neighbour fill asks NRCan's HRDEM (9 tiles, nothing filled) and LidarBC's index (services6.arcgis.com, 2 requests) before the IfSAR fills 2.70 km²; on main's code (c0fb498f) the place ran as alaska_ifsar at 5 m: 2,429 lines in 118 spots",
+    "seconds": 4.6
+  },
+  "R115": {
+    "place": "East of lower Glacier Bay, Alaska, USA: no readable lidar within 2 km (its index tile lists OPR surveys), so --source auto takes Alaska's IfSAR DTM (5 m, cells in Alaska Albers)",
+    "args": "--lat 58.69269 --lon -135.62109 --radius 400",
+    "sets": [
+      "sources",
+      "us"
+    ],
+    "expected": {
+      "anchors": 1348,
+      "open": 973,
+      "checked": 5682,
+      "lines": 917,
+      "spots": 25,
+      "csv_sha256": "4db59363f7c7072eec2fbe5ea323be577cef757ac9d8711de4a2d034202f1692",
+      "length_km": 95.196,
+      "clearance_min": 0.0,
+      "clearance_mean": 1.382,
+      "clearance_max": 6.13,
+      "over_trees": 0,
+      "coverage": 100.0,
+      "empty_tiles": 0,
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-12-01 (wave B-3), the radar model's entry in place of R24; the reason printed: alaska has no terrain data near it; 5 m by default; the same lines as on main's code (c0fb498f); a cold source choice reads OPR's answer, WESM and the measurements of the surveys its index tile lists",
+    "seconds": 2.5
   }
 }
