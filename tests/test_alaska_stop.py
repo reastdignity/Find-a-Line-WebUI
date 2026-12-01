@@ -237,6 +237,21 @@ def test_a_survey_not_measured_today_goes_on_without_it(ak, monkeypatch, capsys)
     assert not _tiffs(ak.cache)
 
 
+def test_a_survey_not_reached_offline_goes_on_without_it(ak, monkeypatch):
+    """This machine offline at a survey's measurement (MeasurementNotReached, WESM's host not reached either: remembered
+    for the day, not counted) is a survey not read today too: alaska_ifsar, the survey named (the scope review's N2)."""
+    def unreached(*args, **kwargs):
+        raise ops.MeasurementNotReached("no request of the measurement got an answer (test)")
+    monkeypatch.setattr(ops, "make_record", unreached)
+    monkeypatch.setattr(ops, "_wesm_host_reached", lambda: False)
+    named = f"the centre is in US, but alaska's lidar survey {WORKUNIT} could not be read today"
+    assert _choose(ak) == (src.SOURCES["alaska_ifsar"], named)
+    failed = ops.record_path(ak.cache, WORKUNIT)[:-len(".json")] + ".failed.json"
+    with open(failed, encoding="utf-8") as f:
+        assert json.load(f)["count"] == 0  # remembered, not counted
+    assert _choose(ak) == (src.SOURCES["alaska_ifsar"], named)
+
+
 def test_the_note_of_a_survey_never_names_another_failure(ak):
     """has_data_near_why names a survey only when this call's None came from it: a note left by an earlier call is
     cleared, so OPR's answer failing afterwards stops the search."""
@@ -308,6 +323,59 @@ def _in_process(monkeypatch):
 def _request(p):
     return {"params": {"source": "auto", "lat": p.lat, "lon": p.lon, "radius": 200, "water": "off", "fill_gaps": "off",
                        "nmpt": "off", "ortho": "never"}, "geometry": None}
+
+
+@pytest.mark.parametrize("public", [False, True])
+def test_the_quick_lane_answers_the_sentence(ak, monkeypatch, public):
+    """jobs.run_quick's own error branch (the lane's process, served in the test's process until its worker is gone):
+    the form's estimate gets the user's sentence with its code, on the local and the public site alike (the scope
+    review's N3)."""
+    import psutil
+    import jobs as jb
+    import servicecounts
+    for name in ("PUBLIC_TEXTS", "SLOT_MEMORY", "LANE_LIMITS"):
+        monkeypatch.setattr(jb, name, getattr(jb, name))
+    monkeypatch.setattr(src.choose, "PUBLIC_SITE", src.choose.PUBLIC_SITE)
+    monkeypatch.setattr(sys, "stdout", sys.stdout)
+    monkeypatch.setattr(psutil, "pid_exists", lambda pid: False)  # its worker gone: the lane ends after the task
+    ak.listing.fail = True
+    jobs = jb.Jobs(ak.data, public=public)
+    task = jobs.quick_add("estimate", _request(ak))
+    try:
+        jb.run_quick(ak.data, "w1", 1, None, public=public)
+    finally:
+        servicecounts.disable()
+    assert jobs.quick_take(task) == {"code": 400, "body": {"message": SENTENCE, "code": "lidar_not_known",
+                                                           "params": {}}}
+    assert not _tiffs(ak.cache)
+
+
+def test_the_terrain_line_and_the_warning_name_alaskas_parts(tmp_path):
+    """The user's preview (section 57, answer 3): a run of alaska that OPR gives 53.6 % of the land and the radar model
+    the rest reads "53.6% USGS 3DEP (lidar source DEMs, OPR), 46.4% USGS 3DEP (Alaska IfSAR 5 m)" and warns "46% of
+    the land in the search area has no USGS 3DEP (lidar, Alaska) or USGS 3DEP (lidar source DEMs, OPR) data; its
+    heights come from USGS 3DEP (Alaska IfSAR 5 m), which is coarser." (search._terrain_sources over made-up masks:
+    the 1 m DEM nothing, OPR rows 0-535 of 1000, the fallback the rest; the catalogue's own sources)."""
+    import numpy as np
+    import search
+    from grid import make_grid
+    nmt = tmp_path / "nmt.npy"
+    np.save(nmt, np.full((1000, 1000), 50.0, np.float32))
+    member = np.zeros((1000, 1000), bool)
+    member[:536] = True
+    np.save(src.mosaic.member_mask_path(str(nmt), 1), member)
+    filled = ~member
+    np.save(tmp_path / "f.npy", filled)
+    events = []
+    plan = SimpleNamespace(source=src.SOURCES["alaska"], grid=make_grid((X0, Y0, X0 + 1000, Y0 + 1000), 1.0, ZONE),
+                           emit=lambda kind, text: events.append((kind, text)))
+    search._terrain_sources(plan, str(nmt), np.ones((1000, 1000), bool), None, [], [str(tmp_path / "f.npy")],
+                            [(src.SOURCES["alaska_ifsar"], int(filled.sum()))], None, None, None)
+    assert ("info", "Terrain of the search area's land: 53.6% USGS 3DEP (lidar source DEMs, OPR), 46.4% USGS 3DEP "
+                    "(Alaska IfSAR 5 m)") in events
+    warnings = [str(text).split("\n")[0] for kind, text in events if kind == "warning"]
+    assert warnings == ["46% of the land in the search area has no USGS 3DEP (lidar, Alaska) or USGS 3DEP (lidar "
+                        "source DEMs, OPR) data; its heights come from USGS 3DEP (Alaska IfSAR 5 m), which is coarser."]
 
 
 @pytest.mark.parametrize("public", [False, True])
