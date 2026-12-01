@@ -719,6 +719,44 @@ def test_alaskas_row_lists_opr_where_no_1m_block_is(place, tmp_path, monkeypatch
     assert [p for p in _opr_requests(place.server) if "/OPR/" in p]  # the survey's files were read
 
 
+def test_alaskas_row_with_no_1m_block_plans_opr_and_the_stand_in(place, tmp_path, monkeypatch):
+    """Fix round 1, item 2 (the scope review's F3): Alaska's row as tools/area_download.py plans it (plans_of: the
+    source's plan and its stand-in's, alaska_ifsar) where the 1 m member lists no block at all (Alaska today): the
+    row is not stopped ("no tiles under the outline"), phase 2 lists and fetches OPR over every square, and the
+    stand-in's IfSAR blocks are listed and fetched. The catalogue's own layers; the 1 m and IfSAR listings made up
+    (the 1 m empty, IfSAR complete with a made-up reader), OPR's on the test server."""
+    import types
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+    import area_download as ad
+    stack, ifsar = src.SOURCES["alaska"].nmt, src.SOURCES["alaska_ifsar"].nmt
+    one_m, opr = stack.members
+    monkeypatch.setattr(one_m.index, "listing", LocalListing([]))  # no 1 m DEM in Alaska
+    monkeypatch.setattr(opr.index.listing, "url", place.server.url("/api/v1/products"))
+    monkeypatch.setattr(ifsar.index, "listing", LocalListing([_item(100, 880, "full", size=5000)]))
+    monkeypatch.setattr(ifsar, "reader", LocalReader(0.0))
+    grid = make_grid(GRID, 1.0, ZONE)
+    data, state = tmp_path / "data", tmp_path / "state"
+    (data / "cache").mkdir(parents=True)
+    state.mkdir()
+    cache_dir = str(data / "cache")
+    monkeypatch.setattr(ad, "machine_free_gb", lambda: (1000.0, 2.0))
+    planned = []
+
+    def plan_of(area):  # area_download's planning without plan_search: each source's own terrain over the grid
+        planned.append(area.source)
+        return types.SimpleNamespace(source=src.SOURCES[area.source], layers=[src.SOURCES[area.source].nmt],
+                                     grid=grid, paths=types.SimpleNamespace(cache=cache_dir))
+    monkeypatch.setattr(ad, "plan_of", plan_of)
+    area = ad.Area("ak", "osm:Alaska", "alaska", 1.0, str(data), str(state), min_free_gb=0)
+    assert [p.source.id for p in ad.plans_of(area)] == ["alaska", "alaska_ifsar"]
+    assert ad.run_pass(area, 1) == ad.EXIT_DONE
+    row = ad.read_state(area.state_dir, area.name)
+    assert [(r["label"], r["tiles"], r["to_download"]) for r in row["layers"]] == [
+        ("terrain", 0, 0), ("terrain (alaska_ifsar)", 1, 1), ("terrain (3DEP source DEMs, OPR)", 4, 4)]
+    assert row["failed"] == 0 and "no tiles under the outline" not in (row.get("message") or "")
+    assert len(opr.cached_where(grid, None, cache_dir)) == 4 and len(ifsar.files(grid, cache_dir)) == 1
+
+
 def test_remove_parts_walks_the_members_only(place, tmp_path, monkeypatch):
     """_remove_parts over a stack: the old .part files of each member's folder, never the whole cache."""
     import time as clock
