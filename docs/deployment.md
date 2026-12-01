@@ -65,7 +65,8 @@ secret, a reboot). Options:
 
 Later: `sudo deploy/vps.sh update` (section 13) and `sudo deploy/vps.sh check` (sections 2, 12,
 13 and 15: the answers of nginx, the firewall from inside the containers, the jail, the certificate's
-timer, SSH, the free disk, the monitoring; a timer runs it daily, section 15).
+timer, SSH, the free disk, the disk image's holes and direct I/O, the monitoring; a timer runs it
+daily, section 15).
 
 ## 1. Prerequisites
 - A VPS with Ubuntu 26.04 LTS and a public IPv4 address, with Docker Engine and the Compose plugin
@@ -131,9 +132,10 @@ timer, SSH, the free disk, the monitoring; a timer runs it daily, section 15).
     every mount makes a new device without it, so `findaline-disk-direct-io.service` switches it on
     after the mount and before Docker starts. Measured on the public server: the page cache of a
     search's disk work, smaller with it; its seconds were not compared like for like, so whether it
-    costs time is not known. `setup` writes the unit, enables and starts it (a mounted device takes it live, with
-    the site running; a server set up before gets it from `setup` again with its `--disk-image`), and
-    `deploy/vps.sh check` says whether the device has it. If the device refuses it (an older kernel,
+    costs time is not known. `setup` writes the unit, enables and starts it (a mounted device takes
+    it live, without a reboot or a stop of the site; a server set up before gets it from `setup`
+    again with its `--disk-image`, whose other steps run again too; `update` does not install it),
+    and `deploy/vps.sh check` says whether the device has it. If the device refuses it (an older kernel,
     a file system without direct I/O under the image), the unit fails alone and Docker starts all
     the same. By hand: a oneshot service (`RemainAfterExit=yes`) with `Requires=` and `After=` of
     `srv-docker.mount` (`systemd-escape -p --suffix=mount /srv/docker`), `Before=docker.service`

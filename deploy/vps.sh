@@ -307,9 +307,9 @@ image_without_direct_io() {
 # page it reads or writes in the page cache (the image file's, beside the page of the file system in the image). No
 # option of /etc/fstab's `loop` asks for it, and every mount makes a new device without it, so a oneshot unit switches
 # it on after the mount of $DATA_ROOT and before Docker starts; it is started now too (a mounted device takes it
-# live, so a server set up before gets it by running setup again, the site running). A device that refuses it (an
-# older kernel, a file system without direct I/O under the image) fails the unit alone: Docker is only ordered after it
-# and starts all the same, setup goes on, and check says FAIL. A unit the operator masked is left alone.
+# live, without a reboot or a stop of the site: a server set up before gets it from setup again). A device that
+# refuses it (an older kernel, a file system without direct I/O under the image) fails the unit alone: Docker is only
+# ordered after it and starts all the same, setup goes on, and check says FAIL. A unit the operator masked is left alone.
 DIRECT_IO=findaline-disk-direct-io
 disk_direct_io() {
     local unit=$DIRECT_IO.service mount
