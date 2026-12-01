@@ -94,6 +94,18 @@ daily, section 15).
   (`NUMBA_NUM_THREADS`), which only its line search uses. Each user's oldest waiting search
   goes first when that user has the fewest searches running, so one user's queue does not hold
   the others back.
+  With more than one compute slot the slots also share one memory budget: the memory they divide
+  (the same room, taken once at the worker's start) is what all computing searches together may
+  reserve, each 1.0 GB plus 125 bytes per pixel of its whole grid
+  (`FINDALINE_LIMIT_MEMORY_FIXED_GB`, `..._MEMORY_PIXEL_BYTES` in `findaline.env`: the public
+  values, sized from the worker's memory measured on this server; docs/performance.md, "The
+  worker's shared memory budget"). The next search starts computing when its reservation fits
+  beside those computing, or when none computes (a search alone always starts); until then it
+  waits "ready" with a note on its card, and no search behind it in the queue's order starts
+  first. So `WORKER_COMPUTE_SLOTS=3` admits three small searches at once and one or two large ones; a
+  search still gets its slot's share for its tiles, whatever the budget. `none` for either value,
+  or one compute slot, claims as before. The metrics show the held searches and the reserved bytes
+  against the room (docs/monitoring.md).
 - **Disk.** The data volume holds the cache of elevation data, orthophotos and OpenStreetMap
   extracts and the saved runs; it grows with every new area searched. The site accepts no new
   searches below 20 GB free (`FINDALINE_LIMIT_FREE_DISK_GB_MIN`), but the cache has no automatic

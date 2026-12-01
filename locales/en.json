@@ -474,6 +474,7 @@
   "error.reach_anchor": "That point is outside the terrain of the 3D view or has no elevation data.",
   "error.job_not_cancelled": "Only a cancelled search can be removed.",
   "error.no_worker": "The search service does not run now. Your searches wait in the queue until it starts.",
+  "error.memory_wait": "Waiting for memory: larger searches are computing. It starts by itself.",
   "error.no_worker_local": "The search service does not run now. Your searches wait in the queue until it starts. Start it with: findaline.py worker",
   "error.busy": "The search service is busy: no answer in {{seconds}} s. Try again later.",
   "error.place_name": "Type a place name of 1 to {{n}} characters.",

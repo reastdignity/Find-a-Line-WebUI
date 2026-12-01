@@ -813,6 +813,18 @@ def slot_memory(limits: Limits, total: Optional[int] = None) -> Optional[int]:
     return max(0, int((total - reserve) // limits.compute_slots))
 
 
+def compute_room(limits: Limits, total: Optional[int] = None) -> Optional[int]:
+    """The memory the compute slots share, in bytes: what slot_memory divides among them (`total` less the
+    quick lane's and the download slots' reserve), for the worker's shared budget (Jobs.claim: a search starts
+    when what it reserves fits beside the searches computing). None with one compute slot, as slot_memory. It
+    sizes nothing of a search: each still gets slot_memory's share, so its tiles never follow the queue."""
+    if limits.compute_slots <= 1:
+        return None
+    total = available_memory() if total is None else total
+    reserve = memory_needed(MAX_MEASURED_PX ** 2, 0) + limits.download_slots * DOWNLOAD_PROCESS_BYTES
+    return max(0, int(total - reserve))
+
+
 def line_threads(params: SearchParams) -> Optional[int]:
     """Threads of the line search: --threads, or at most the CPUs of a container's
     quota (numba itself takes the affinity, and NUMBA_NUM_THREADS when it is set, as

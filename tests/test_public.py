@@ -2639,7 +2639,7 @@ def test_jobs_database_gets_removed_column(tmp_path):
     (tmp_path / "runs" / "deleted").mkdir()  # a folder without run.json is no run
     jobs = jb.Jobs(str(tmp_path))
     db = sqlite3.connect(tmp_path / "jobs.sqlite")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == len(jb.MIGRATIONS) == 19
+    assert db.execute("PRAGMA user_version").fetchone()[0] == len(jb.MIGRATIONS) >= 19
     assert db.execute("SELECT COUNT(*) FROM jobs WHERE removed_at IS NOT NULL").fetchone()[0] == 0
     db.close()
     marks = lambda: {j["id"]: (bool(j["removed_at"]), j["run_gone"]) for j in jobs.all()}  # noqa: E731
@@ -4205,6 +4205,14 @@ def test_memory_of_compute_slots(tmp_path, monkeypatch):
     quick = search.memory_needed(search.MAX_MEASURED_PX ** 2, 0)
     assert budget == int((20 * gib - quick - 2 * search.DOWNLOAD_PROCESS_BYTES) // 3)
     assert 5.5 * gib < budget < 6 * gib
+    # The room the slots share (the worker's shared memory budget, jobs.Scheduler.budget): what slot_memory divides,
+    # whole; each search still gets its slot's share. With one slot no budget, and none without both values
+    assert search.compute_room(public) is None and public.reservation() is None
+    assert search.compute_room(vps) == int(20 * gib - quick - 2 * search.DOWNLOAD_PROCESS_BYTES)
+    assert vps.reservation() == (PUBLIC["memory_fixed_gb"] * 1e9, PUBLIC["memory_pixel_bytes"]) == (1e9, 125)
+    for unset in ("memory_fixed_gb", "memory_pixel_bytes"):
+        assert vps.model_copy(update={unset: None}).reservation() is None
+    assert Limits(compute_slots=3).reservation() is None  # the local app: no budget unless both are set
     # The largest public search fits into one of the VPS's three slots, not into one of eight
     assert search.memory_warning(vps, budget) is None
     eight = vps.model_copy(update={"compute_slots": 8})

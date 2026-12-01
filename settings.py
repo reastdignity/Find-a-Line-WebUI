@@ -47,6 +47,10 @@ SECRETS_DIR = "/run/secrets"  # Docker secrets
 # The limits of the public site (--public) unless FINDALINE_LIMIT_<NAME> says otherwise
 PUBLIC = {
     "download_seconds": 3600, "compute_seconds": 7200, "osm_seconds": 7200, "quick_seconds": 120,
+    # the shared memory budget of the compute slots (jobs.Scheduler, with more than one slot): sized from the
+    # worker's memory measured on the public site's server (docs/performance.md, "The worker's shared memory
+    # budget"); the user's first values of 2026-12-01, asked again once the storage question is settled
+    "memory_fixed_gb": 1.0, "memory_pixel_bytes": 125,
     "buffer_max": 500, "max_length_max": 2000, "prominence_span_max": 1000, "drop_radius_max": 1000,
     "slope_threshold_min": 30, "group_distance_min_res": 2, "ortho_detail_max": 50,
     "end_zone_max": 5, "anchor_lift_max": 2,
@@ -112,6 +116,16 @@ class Limits(BaseSettings):
                              "share of the memory free at the worker's start (search.slot_memory) for its tiles "
                              "and lines, instead of the memory free when it starts")
     download_slots: int = Field(1, ge=1, description="jobs the worker downloads the data of at once")
+    # The shared memory budget of the compute slots (jobs.Scheduler, Jobs.claim): with more than one compute slot
+    # and both set, a computing search starts only when what it reserves fits beside what the searches this
+    # worker computes reserve, within the memory the slots share (search.compute_room); a search alone always starts
+    memory_fixed_gb: Optional[float] = Field(
+        None, ge=0, description="memory a computing search reserves whatever its size, GB (with memory_pixel_bytes "
+                                "and more than one compute slot; the public site's value is measured)")
+    memory_pixel_bytes: Optional[float] = Field(
+        None, ge=0, description="memory a computing search reserves per pixel of its whole grid (an area's bounding "
+                                "box with its margin), bytes (with memory_fixed_gb and more than one compute slot; "
+                                "the public site's value is measured)")
 
     # Values of a request (web.check_request; the form gets them as min/max)
     buffer_max: Optional[float] = Field(None, gt=0, description="largest --buffer, m")
@@ -237,6 +251,14 @@ class Limits(BaseSettings):
         if osm:
             return self.osm_seconds
         return {"download": self.download_seconds, "compute": self.compute_seconds}[phase]
+
+    def reservation(self) -> Optional[Tuple[float, float]]:
+        """What a computing search reserves of the compute slots' shared memory: (bytes whatever its size, bytes
+        per pixel of its whole grid); None, no shared budget (today's claim): one compute slot, or either value
+        unset."""
+        if self.compute_slots <= 1 or self.memory_fixed_gb is None or self.memory_pixel_bytes is None:
+            return None
+        return self.memory_fixed_gb * 1e9, float(self.memory_pixel_bytes)
 
     def allows(self, name: str, value=None) -> bool:
         """Whether the web may set a parameter (to a value)."""

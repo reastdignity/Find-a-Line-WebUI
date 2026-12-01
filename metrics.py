@@ -13,7 +13,8 @@ and the alert rules of deploy/monitoring/grafana.
   process's own counts since its start (web.RouteCounts, web.EventHub). The requests of the
   worker's processes to outside services and the tiles of the elevation layers they downloaded are
   the running totals of the tables service_requests and layer_downloads (servicecounts); what the housekeeping removed and the coverage of the searches come from the
-  files it writes (jobs.HOUSEKEEPING_FILE, jobs.COVERAGE_FILE), absent before its first round.
+  files it writes (jobs.HOUSEKEEPING_FILE, jobs.COVERAGE_FILE), absent before its first round; the room of
+  the worker's shared memory budget from the file it writes at its start (jobs.BUDGET_FILE, none without a budget).
 - Its own registry: only these metrics (no process or platform metrics of the client library).
 - No label carries a user id, an IP address, a title, a place name or a path: statuses, phases,
   error codes, actions, countries (ISO 3166-1 alpha-2), top-level cache folders, the layers' cache
@@ -314,6 +315,7 @@ class Metrics(Collector):
                 metrics.append(gauge("findaline_slots", "The worker's slots of each phase",
                                      {"download": self.limits.download_slots, "compute": self.limits.compute_slots},
                                      "phase"))
+            metrics.extend(self._budget(db))
             age = _seconds("MIN(created)", "'now'")
             oldest = one(f"SELECT {age} FROM jobs WHERE status IN {_in(jb.WAITING)}", *jb.WAITING)
             metrics.append(gauge("findaline_job_oldest_waiting_seconds", "Age of the oldest waiting job (queued or "
@@ -385,6 +387,29 @@ class Metrics(Collector):
         finally:
             db.close()
         yield from metrics
+
+    def _budget(self, db: sqlite3.Connection) -> List[Metric]:
+        """The worker's shared memory budget (jobs.Scheduler.budget): the ready jobs held for memory (0 too), and
+        with a budget published by the running worker (jobs.BUDGET_FILE) its room and what the jobs it computes
+        reserve (a job without a box the whole room, as Jobs.claim counts it). Nothing on a database from before
+        migration 20 (the web process migrates it)."""
+        try:
+            held = db.execute("SELECT COUNT(*) FROM jobs WHERE status = 'ready' AND held_at IS NOT NULL").fetchone()[0]
+        except sqlite3.OperationalError:
+            return []
+        metrics = [gauge("findaline_jobs_held", "Ready jobs waiting for room in the worker's shared memory budget",
+                         held)]
+        budget = self._work_file(jb.BUDGET_FILE)
+        if budget is not None:
+            room, fixed, per_pixel = (float(budget[k]) for k in ("room", "fixed", "per_pixel"))
+            reserved = db.execute("SELECT COALESCE(SUM(CASE WHEN box_mpx IS NULL THEN ? ELSE ? + ? * box_mpx * 1e6 "
+                                  "END), 0) FROM jobs WHERE status = 'computing' AND worker_id IS ?",
+                                  (room, fixed, per_pixel, budget.get("worker_id"))).fetchone()[0]
+            metrics.append(gauge("findaline_compute_room_bytes", "The memory the worker's compute slots share (its "
+                                 "shared budget's room, measured at its start)", room))
+            metrics.append(gauge("findaline_compute_reserved_bytes", "The memory the searches the worker computes "
+                                 "reserve of its shared budget", float(reserved)))
+        return metrics
 
     def _accounts(self) -> Iterator[Metric]:
         db = _read(self.accounts)

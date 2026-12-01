@@ -81,7 +81,9 @@ function stateOf(card: Card): CardState {
     const pct = p.fraction === null ? "" : ` ${Math.round(p.fraction * 100)}%`;
     return {status: p.state === "running" ? "running" : "waiting", unfinished: true,
             chip: p.state === "running" ? t("ui.kit.status.running") + pct : t("ui.kit.status.waiting"),
-            meta: p.state === "running" ? p.label : job.status === "ready" ? p.label : t("ui.card.queued"),
+            // a ready job held for memory (the worker's shared budget) says so instead of "data ready"
+            meta: p.state === "running" ? p.label
+              : job.status === "ready" ? (job.held ? errorText(job.held) : p.label) : t("ui.card.queued"),
             fraction: p.fraction, step: p.step};
   }
   if (run) {

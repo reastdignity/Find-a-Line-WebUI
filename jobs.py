@@ -8,7 +8,11 @@ The job queue of the web application and its worker.
   and phase (run_phase): Limits.download_slots downloading and Limits.compute_slots computing
   jobs at a time (1 and 1 unless set; each computing job of several gets its share of the
   memory, search.slot_memory), taking the waiting job of the user with the fewest running
-  jobs first (Jobs.claim). It holds a
+  jobs first (Jobs.claim). With several compute slots and Limits.memory_fixed_gb and
+  memory_pixel_bytes set, the slots also share one memory budget (Scheduler.budget): the next
+  job starts computing only when what it reserves fits beside the jobs computing (or when none
+  computes), and waits "ready" with a note (Jobs.hold) until then; nothing behind it in the
+  claim's order starts first. It holds a
   lease in the table `workers` and renews it every HEARTBEAT seconds; the running jobs
   of a worker whose lease expired are failed by the next worker that looks (so a
   restart of the web server does not touch the jobs of a separate worker).
@@ -207,6 +211,12 @@ MIGRATIONS = [
     # counts as before (the daily quota, the usage, the statistics). Nothing else is written: a finished job whose run
     # is gone otherwise is told at listing (Jobs.all)
     """ALTER TABLE jobs ADD COLUMN removed_at TEXT;""",
+    # 20: the worker's shared memory budget (Jobs.claim with a Budget): the millions of pixels of a search's whole
+    # grid (a circle's grid, an area's bounding box with its margin), set by the download phase with the source and
+    # the resolution (set_search; NULL: a job of before, which reserves the whole room), and when the worker marked
+    # a ready job as held for memory (Jobs.hold; the page's note while it is "ready", NULL once it computes)
+    """ALTER TABLE jobs ADD COLUMN box_mpx REAL;
+       ALTER TABLE jobs ADD COLUMN held_at TEXT;""",
 ]
 # The column of a status's start (claim), or of the end of the download ("ready", set by its process)
 PHASE_TIME = {"downloading": "downloading_at", "ready": "ready_at", "computing": "computing_at"}
@@ -438,6 +448,43 @@ USAGE = {"km2": "km² of search areas", "mpx": "Mpx of search areas (km² / reso
 def _in(values: Iterable) -> str:
     """Placeholders for an SQL IN (...) of these values."""
     return "(" + ", ".join("?" * len(tuple(values))) + ")"
+
+
+# The head of a queue (Jobs.claim, Jobs.hold): the oldest job of the status (its one parameter, then ACTIVE's) of
+# the user with the fewest jobs running (downloading or computing, by any worker)
+_HEAD = ("(SELECT j.id FROM jobs j WHERE j.status = ? AND j.cancel_requested = 0 ORDER BY (SELECT COUNT(*) FROM jobs r "
+         f"WHERE r.status IN {_in(ACTIVE)} AND r.user_id IS j.user_id), j.created, j.rowid LIMIT 1)")
+
+
+class Budget(NamedTuple):
+    """The worker's shared memory budget (Scheduler.budget): `room`, the bytes its compute slots share
+    (search.compute_room); a computing job reserves `fixed` + `per_pixel` x its jobs.box_mpx million pixels,
+    or the whole room without a box (a job of before migration 20). Limits.memory_fixed_gb and
+    memory_pixel_bytes."""
+    room: float
+    fixed: float
+    per_pixel: float
+
+
+# What a job reserves of a Budget (its parameters: room, fixed, per pixel; `t` the job's table alias)
+_RESERVES = "CASE WHEN {t}.box_mpx IS NULL THEN ? ELSE ? + ? * {t}.box_mpx * 1e6 END"
+# Whether the head job (the row of the UPDATE, `jobs`) fits beside the jobs this worker computes (worker_id IS ?,
+# so a worker without an id counts its own too): it computes none, or their reservations and the head's are within
+# the room. A worker's jobs only: a job computing under another worker's id (one of before a restart, failed once
+# its lease expires) holds no room here. Parameters: _fits_values
+_FITS = ("(NOT EXISTS (SELECT 1 FROM jobs c WHERE c.status = 'computing' AND c.worker_id IS ?) OR "
+         f"(SELECT COALESCE(SUM({_RESERVES.format(t='c')}), 0) FROM jobs c WHERE c.status = 'computing' AND "
+         f"c.worker_id IS ?) + {_RESERVES.format(t='jobs')} <= ?)")
+
+
+def _fits_values(worker_id: Optional[str], budget: Budget) -> Tuple:
+    """The parameters of _FITS for a worker and its budget."""
+    reserves = (budget.room, budget.fixed, budget.per_pixel)
+    return (worker_id, *reserves, worker_id, *reserves, budget.room)
+
+
+# The note of a ready job held for memory (Jobs.hold; the page shows it while the job is ready)
+HELD = messages.Note("waiting for memory: larger searches are computing; it starts by itself", "memory_wait")
 
 
 FACTS_TRIES = 3  # copies of jobs.sqlite run_facts reads at most before it gives up
@@ -689,11 +736,14 @@ class Jobs:
             db.execute("UPDATE jobs SET area_km2 = ?, country = ?, area_outline = ? WHERE id = ?",
                        (km2, country, outline, job_id))
 
-    def set_search(self, job_id: str, source: Optional[str], resolution: Optional[float]):
+    def set_search(self, job_id: str, source: Optional[str], resolution: Optional[float],
+                   box_mpx: Optional[float] = None):
         """The source (sources.Source.id) and resolution of a job's search, set by the worker when it
-        plans it (the compute side of the statistics: Mpx = km² / resolution²)."""
+        plans it (the compute side of the statistics: Mpx = km² / resolution²), and the millions of pixels
+        of its whole grid (what it reserves of the shared memory budget: Jobs.claim)."""
         with self._db() as db:
-            db.execute("UPDATE jobs SET source = ?, resolution = ? WHERE id = ?", (source, resolution, job_id))
+            db.execute("UPDATE jobs SET source = ?, resolution = ?, box_mpx = ? WHERE id = ?",
+                       (source, resolution, box_mpx, job_id))
 
     def set_steps(self, job_id: str, seconds: Dict[str, float], cpu: Optional[Dict[str, float]] = None):
         """The seconds of the steps of a job's computing phase (STEP_KEYS -> seconds), and their CPU
@@ -784,13 +834,15 @@ class Jobs:
         mine = "" if user_id is None else "WHERE user_id = ? AND removed_at IS NULL "
         with self._db() as db:
             rows = db.execute(f"SELECT id, created, status, title, run_id, error, error_info, finished, user_id, "
-                              f"removed_at "
+                              f"removed_at, held_at "
                               f"FROM jobs {mine}ORDER BY created DESC LIMIT 200",
                               () if user_id is None else (user_id,)).fetchall()
         runs = os.path.join(self.data_dir, "runs")
         found = []
         for row in rows:
             job = _with_info(dict(row))
+            # held for memory (hold): the note while the job is ready; a mark left on a job that went on is no note
+            job["held"] = HELD.info(self.public) if job.pop("held_at") and job["status"] == "ready" else None
             job["run_gone"] = bool(job["status"] == "done" and job["run_id"]
                                    and not os.path.isfile(os.path.join(runs, job["run_id"], "run.json")))
             if not (user_id is not None and job["run_gone"]):
@@ -820,25 +872,61 @@ class Jobs:
         finally:
             db.close()
 
-    def claim(self, waiting: str, status: str, worker_id: Optional[str] = None) -> Optional[Dict]:
+    def claim(self, waiting: str, status: str, worker_id: Optional[str] = None,
+              budget: Optional["Budget"] = None) -> Optional[Dict]:
         """Take a job of the status `waiting` and set it to `status` (None if there is none): the
         oldest job of the user with the fewest jobs running (downloading or computing, by any
         worker); jobs without a user (the local app's) count as one user's. So one user's queue
         never holds the others' jobs back.
 
+        With a `budget` (the worker's shared memory budget, computing only: Scheduler.budget) that job
+        is taken only if what it reserves fits beside what the jobs this worker computes reserve
+        (_FITS), or if this worker computes none (a search alone always starts); otherwise nothing is
+        taken: the head of the queue waits for room and nothing behind it starts first (the user's choice
+        of 2026-12-01). The order stays this one: a later job of a user with fewer jobs running comes ahead
+        of a held one whose owner has one computing, as it would for a free slot. Its "held" note
+        (Jobs.hold) goes with the claim.
+
         One statement in one write transaction, so two workers never take the same job.
         """
         started = f", {PHASE_TIME[status]} = ?" if status in PHASE_TIME else ""  # when the phase started
+        values = (status, worker_id, *((cache.now_iso(),) if started else ()), waiting, *ACTIVE, waiting)
+        if budget is None:  # the statement of before the budget, word for word
+            sql = f"UPDATE jobs SET status = ?, worker_id = ?{started} WHERE id = {_HEAD} AND status = ? RETURNING *"
+        else:
+            if status != "computing":
+                raise ValueError("the memory budget is the computing phase's")
+            sql = (f"UPDATE jobs SET status = ?, worker_id = ?{started}, held_at = NULL WHERE id = {_HEAD} "
+                   f"AND status = ? AND {_FITS} RETURNING *")
+            values += _fits_values(worker_id, budget)
         with self._write() as db:
-            rows = db.execute(
-                f"UPDATE jobs SET status = ?, worker_id = ?{started} WHERE id = (SELECT j.id FROM jobs j "
-                "WHERE j.status = ? AND j.cancel_requested = 0 ORDER BY (SELECT COUNT(*) FROM jobs r "
-                f"WHERE r.status IN {_in(ACTIVE)} AND r.user_id IS j.user_id), j.created, j.rowid LIMIT 1) "
-                "AND status = ? RETURNING *",
-                (status, worker_id, *((cache.now_iso(),) if started else ()), waiting, *ACTIVE, waiting)).fetchall()
+            rows = db.execute(sql, values).fetchall()
             if rows:
-                self._insert_event(db, rows[0]["id"], "status", {"status": status})
+                self._insert_event(db, rows[0]["id"], "status",
+                                   {"status": status} if budget is None else {"status": status, "held": None})
         return dict(rows[0]) if rows else None
+
+    def hold(self, worker_id: str, budget: "Budget") -> Optional[str]:
+        """Mark the head of the computing queue (claim's, with the same budget) as held for memory when it does not
+        fit beside what this worker computes: its "held" note (HELD) for the page while it is ready, in the same
+        transaction as its status event ("ready" again, with the note). One statement; nothing when the head is
+        marked already, fits, or there is none. The id of the job marked. A read first: with no ready job left
+        unmarked (the queue empty, its head marked alone) it opens no write transaction (the worker asks every
+        tick while a slot is free)."""
+        db = self._db()
+        try:
+            if not db.execute("SELECT 1 FROM jobs WHERE status = 'ready' AND held_at IS NULL AND cancel_requested = 0 "
+                              "LIMIT 1").fetchone():
+                return None
+        finally:
+            db.close()
+        values = ("ready", *ACTIVE, *_fits_values(worker_id, budget))
+        with self._write() as db:
+            rows = db.execute(f"UPDATE jobs SET held_at = ? WHERE id = {_HEAD} AND status = 'ready' AND held_at IS "
+                              f"NULL AND NOT {_FITS} RETURNING id", (cache.now_iso(), *values)).fetchall()
+            if rows:
+                self._insert_event(db, rows[0]["id"], "status", {"status": "ready", "held": HELD.info(self.public)})
+        return rows[0]["id"] if rows else None
 
     def set(self, job_id: str, status: str, when: Optional[Iterable[str]] = None, **fields) -> bool:
         """Set the status (and other columns) of a job; with `when` only if its status is one of
@@ -1786,7 +1874,9 @@ def run_phase(data_dir: str, job_id: str, phase: str, limits: Optional[Limits] =
             plan.early_stop = safeguards.lines_early_stop
         if phase == "download":
             note_area(jobs, job_id, plan, paths.cache)
-            jobs.set_search(job_id, plan.source.id, plan.resolution)
+            # the whole grid's pixels (an area's bounding box with its margin): what it reserves of the worker's
+            # shared memory budget when it computes (Jobs.claim)
+            jobs.set_search(job_id, plan.source.id, plan.resolution, plan.grid.width * plan.grid.height / 1e6)
             charge_area(jobs, job["user_id"], plan, limits)
             if limits and (limits.download_mb_max or limits.download_mb_day_max):  # the estimate asks the indexes
                 estimate = search.estimate_search(plan)
@@ -2126,6 +2216,10 @@ def write_cache_sizes(data_dir: str):
 
 HOUSEKEEPING_FILE = "housekeeping.json"  # in the work folder: the last round of the housekeeping (metrics.py)
 COVERAGE_FILE = "coverage.json"          # in the work folder: the area searched at least once (metrics.py)
+# In the work folder: the shared memory budget of the running worker (Scheduler._publish_budget, at its start: its
+# id, room, fixed and per-pixel bytes; none without a budget), for the metrics of the web process, which cannot
+# measure the worker's memory
+BUDGET_FILE = "compute-budget.json"
 CELL_DEG = 0.25                          # the cells of the searches per area in coverage.json
 
 
@@ -2195,7 +2289,7 @@ def kill_tree(pid: int):
 
 class Scheduler:
     """The worker: starts the processes of the jobs, Limits.download_slots downloading and
-    Limits.compute_slots computing jobs at a time."""
+    Limits.compute_slots computing jobs at a time (and, with a budget, as many as fit its room)."""
 
     def __init__(self, jobs: Jobs, worker_id: Optional[str] = None, limits: Optional[Limits] = None,
                  public: bool = False, warm_up: bool = False):
@@ -2211,6 +2305,7 @@ class Scheduler:
         self.slots = {"download": self.limits.download_slots, "compute": self.limits.compute_slots}
         self.running: Dict[str, List[Running]] = {phase: [] for phase in self.slots}  # the jobs of each phase
         self._memory: Optional[int] = None
+        self._budget: Optional[Budget] = None
         self._measured = False
         self.lock = threading.Lock()
         self.context = multiprocessing.get_context("spawn")  # the same on every OS
@@ -2227,8 +2322,19 @@ class Scheduler:
             self._measured = True
             if self.slots["compute"] > 1:
                 import search
-                self._memory = search.slot_memory(self.limits)
+                total = search.available_memory()  # one reading: the slots' share and their shared room
+                self._memory = search.slot_memory(self.limits, total)
+                reserves = self.limits.reservation()
+                if reserves is not None:
+                    self._budget = Budget(search.compute_room(self.limits, total), *reserves)
         return self._memory
+
+    @property
+    def budget(self) -> Optional[Budget]:
+        """The shared memory budget of the compute slots (Jobs.claim), measured with `memory`: None with one
+        compute slot or without Limits.memory_fixed_gb and memory_pixel_bytes (claimed as before)."""
+        self.memory
+        return self._budget
 
     def start(self):
         """Run the worker in a thread of this process (findaline.py web)."""
@@ -2246,10 +2352,21 @@ class Scheduler:
     def _begin(self):
         self.memory  # measured now, before any search
         self.jobs.register(self.worker_id)
+        self._publish_budget()
         self.beat = time.time()
         self.jobs.interrupted()  # jobs of workers that are gone
         remove_old_exports(self.jobs.data_dir)  # exports nobody fetched before a stop
         self._start_warm_up()
+
+    def _publish_budget(self):
+        """BUDGET_FILE for the metrics: this worker's budget, or no file without one (a file of an earlier worker
+        with a budget goes)."""
+        budget = self.budget
+        if budget is None:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(os.path.join(self.jobs.data_dir, "work", BUDGET_FILE))
+            return
+        _write_json(self.jobs.data_dir, BUDGET_FILE, {"worker_id": self.worker_id, **budget._asdict()})
 
     def _start_warm_up(self):
         """The numba warm-up (warmup.warm_up) in a daemonic process, while jobs are claimed: the
@@ -2405,9 +2522,14 @@ class Scheduler:
                               error=f"the worker stopped (exit code {process.exitcode})")
         for phase, waiting, status in (("download", "queued", "downloading"), ("compute", "ready", "computing")):
             free = self.slots[phase] - self._occupied(phase)
+            budget = self.budget if phase == "compute" else None
             while free > 0:
-                job = self.jobs.claim(waiting, status, self.worker_id)
+                # with the shared memory budget the head job starts only when it fits; else claimed as before
+                job = self.jobs.claim(waiting, status, self.worker_id) if budget is None else \
+                    self.jobs.claim(waiting, status, self.worker_id, budget=budget)
                 if not job:
+                    if budget is not None and free < self.slots[phase]:  # a job computes: the head may not fit
+                        self.jobs.hold(self.worker_id, budget)
                     break
                 process = self.context.Process(target=run_phase, daemon=True,
                                                args=(self.jobs.data_dir, job["id"], phase, self.limits,

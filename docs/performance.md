@@ -4676,3 +4676,43 @@ grid of 112 Mpx). A circle stays one grid of at most `grid_mpx_max` and is not c
 
 Lifting it for such searches needs a step 1 whose cost follows the area instead of its box: among the candidates
 the search-limits task evaluates (docs/roadmap.md, "The public site's search limits").
+
+## The worker's shared memory budget (2026-12-01, the search limits task)
+
+The compute slots are equal shares of the worker's memory (`search.slot_memory`): a search's tiles and lines are
+sized to its share, whatever the size of the searches beside it. The user's choice of 2026-12-01 ("Two slots now,
+budget next"): the slots also share one budget, in which each computing search reserves by the size of its whole
+grid.
+
+### What is reserved
+
+A computing search reserves `memory_fixed_gb` plus `memory_pixel_bytes` per pixel of its whole grid: a circle's
+grid, an area's bounding-box grid with its margin (`plan.grid`, stored as `jobs.box_mpx` by the download phase). It
+starts computing only when that fits beside what the searches this worker computes reserve, within the room the
+slots divide (`search.compute_room`: the memory free at the worker's start, or the container's limit, less the quick
+lane's grid and the download slots' processes, taken once with the slots' shares). A search alone always starts
+(the box limit bounds what one search may be), a job stored before migration 20 reserves the whole room, and the
+head of the queue (in the claim's order: the user with the fewest searches running, then the oldest) waits while
+it does not fit, with nothing behind it started ("They wait too", the user's choice of 2026-12-01). A small search
+can then wait behind a large one for up to that one's computing time. The order itself is the claim's of before:
+a later search of a user with fewer searches running comes ahead of a held one whose owner has one computing (as
+it would for a free slot), and is started if it fits; the held one is the head again once its owner's other search
+ends.
+
+The public values, 1.0 GB and 125 bytes a pixel, were sized from the worker's memory measured on the public site's
+server (the numbers stay with the task's notes). They are
+settings and nothing else depends on them: the user asks again once the storage question (direct I/O) is settled
+("Set them after direct I/O").
+
+### What it does not change
+
+A search's own budget: `slot_memory`, `Plan.memory` and `tile_core.json` stay, so a search that waited computes
+with the same `memory` argument, the same tiles and the same lines as one that did not
+(`tests/test_web.py::test_held_job_computes_as_alone` compares a held clip search's CSV export with one computed
+without a budget). With one compute slot or either value unset the claim's statement is the one of before, word for
+word (`test_claim_without_budget_as_before`). No search code changes, so no regression entry can move.
+
+### Not measured
+
+The values against the server after the deploy (the held searches and the reserved bytes are metrics:
+`findaline_jobs_held`, `findaline_compute_reserved_bytes` against `findaline_compute_room_bytes`).

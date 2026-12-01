@@ -381,6 +381,67 @@ def test_two_jobs_computing_at_once(tmp_path, monkeypatch):
     assert seen == [123456789] and jobs.get(job)["status"] == "failed"
 
 
+def test_held_job_computes_as_alone(tmp_path, monkeypatch):
+    """A job held by the worker's shared memory budget, once it runs, gets the same `memory` argument (its slot's
+    share: its tiles and its refusals) as the same search computed without a budget, and its run the same CSV
+    export, byte for byte (a clip search; the second of two that do not fit together waits ready with its note
+    until the first is done)."""
+    import hashlib
+    import types
+
+    import clip_runs
+    import search
+    from settings import Limits
+    _offline(monkeypatch)
+    monkeypatch.setattr(search, "available_memory", lambda: 16 * 2 ** 30)
+    params = {"elevation_file": os.path.join(DATA, "zabi_kon_nmt.tif"), "northing": 254608, "easting": 553966,
+              "radius": 150, "water": "off", "fill_gaps": "off", "ortho": "never", "name": "Clip"}
+    slots = Limits(compute_slots=2, download_slots=2)
+    room = search.compute_room(slots)
+    held_limits = slots.model_copy(update={"memory_fixed_gb": 0.6 * room / 1e9, "memory_pixel_bytes": 0})
+
+    def run_all(folder, limits, count):
+        """`count` jobs of the clip through a worker with `limits`; (jobs, ids, the compute processes' memory)."""
+        jobs = _jobs_in(folder)
+        added = [jobs.add({"params": params, "geometry": None}, f"clip {i}") for i in range(count)]
+        scheduler = Scheduler(jobs, limits=limits)
+        memory = []
+        spawn = scheduler.context
+
+        def process(target=None, daemon=None, args=()):
+            if len(args) == 6 and args[2] == "compute":
+                memory.append(args[5])
+            return spawn.Process(target=target, daemon=daemon, args=args)
+        monkeypatch.setattr(scheduler, "context", types.SimpleNamespace(Process=process))
+        claim = jobs.claim
+
+        def claim_together(waiting, status, worker_id=None, **budget):  # computing once all are downloaded
+            if waiting == "ready" and any(jobs.get(job)["status"] in ("queued", "downloading") for job in added):
+                return None
+            return claim(waiting, status, worker_id, **budget)
+        monkeypatch.setattr(jobs, "claim", claim_together)
+        scheduler.start()
+        try:
+            for job in added:
+                _wait(jobs, job, ("done", "failed", "cancelled"), 300)
+        finally:
+            scheduler.stop()
+        assert [jobs.get(j)["status"] for j in added] == ["done"] * count, [jobs.get(j)["error"] for j in added]
+        return jobs, added, memory
+
+    def csv_sha256(folder, jobs, job):
+        return hashlib.sha256(clip_runs.export_text(folder / "runs" / jobs.get(job)["run_id"])).hexdigest()
+    jobs, (alone,), memory = run_all(tmp_path / "alone", slots, 1)
+    expected = csv_sha256(tmp_path / "alone", jobs, alone)
+    jobs, (first, second), held_memory = run_all(tmp_path / "held", held_limits, 2)
+    assert memory == [search.slot_memory(slots)] and held_memory == memory * 2
+    assert [csv_sha256(tmp_path / "held", jobs, job) for job in (first, second)] == [expected, expected]
+    status = [(e["seq"], e["data"]) for e in jobs.events(0, second) if e["kind"] == "status"]
+    assert {"status": "ready", "held": {"code": "memory_wait", "params": {}}} in [d for _, d in status], status
+    done = next(e["seq"] for e in jobs.events(0, first) if e["kind"] == "status" and e["data"]["status"] == "done")
+    assert next(s for s, d in status if d["status"] == "computing") > done  # it waited for the first
+
+
 class _Ended:
     """A worker process that has ended."""
     exitcode = 0
@@ -651,6 +712,325 @@ def test_fair_claiming(tmp_path):
     jobs.set(d1, "ready")
     assert jobs.claim("ready", "computing")["id"] == d1  # user 3 has c1 computing
     assert jobs.claim("ready", "computing")["id"] == c2
+
+
+# Jobs.claim's statement before the shared memory budget (2026-12-01), copied word for word: without a budget the
+# claim must stay it
+CLAIM_BEFORE = ("UPDATE jobs SET status = ?, worker_id = ?{started} WHERE id = (SELECT j.id FROM jobs j "
+                "WHERE j.status = ? AND j.cancel_requested = 0 ORDER BY (SELECT COUNT(*) FROM jobs r "
+                "WHERE r.status IN (?, ?) AND r.user_id IS j.user_id), j.created, j.rowid LIMIT 1) "
+                "AND status = ? RETURNING *")
+
+
+def _claim_before(jobs, waiting, status, worker_id=None):
+    """Jobs.claim as it was before the budget (its statement CLAIM_BEFORE), for the comparison."""
+    import cache
+    import jobs as jb
+    started = f", {jb.PHASE_TIME[status]} = ?" if status in jb.PHASE_TIME else ""
+    with jobs._write() as db:
+        rows = db.execute(CLAIM_BEFORE.format(started=started),
+                          (status, worker_id, *((cache.now_iso(),) if started else ()), waiting, *jb.ACTIVE,
+                           waiting)).fetchall()
+    return dict(rows[0]) if rows else None
+
+
+def _jobs_in(folder) -> Jobs:
+    """The jobs of a data folder made for them."""
+    os.makedirs(folder, exist_ok=True)
+    return Jobs(str(folder))
+
+
+def _made_up_queue(data_dir) -> Jobs:
+    """A queue of 30 jobs of four users and the local app's, in both phases, some cancelled, some running."""
+    import random
+    jobs = _jobs_in(data_dir)
+    draw = random.Random(20261201)
+    with jobs._db() as db:  # the same rows in every folder: fixed ids, times and statuses
+        for k in range(30):
+            user = draw.choice([1, 2, 3, 4, None])
+            status = draw.choice(["queued", "queued", "ready", "ready", "downloading", "computing", "done"])
+            db.execute("INSERT INTO jobs (id, created, status, request, title, user_id, cancel_requested, worker_id, "
+                       "box_mpx) VALUES (?, ?, ?, '{}', ?, ?, ?, ?, ?)",
+                       (f"job-{k:02}", f"2026-12-01T10:{draw.randrange(60):02}:00+00:00", status, f"job {k}", user,
+                        int(draw.random() < 0.1), "other" if status in ("downloading", "computing") else None,
+                        draw.choice([1.0, 20.0, 60.0])))
+    return jobs
+
+
+def test_claim_without_budget_as_before(tmp_path):
+    """Without a budget (one compute slot, or the two settings unset) the claim runs its statement of before, word
+    for word, and claims the same jobs in the same order on a made-up queue, in both phases; a budget whose room
+    holds everything claims that order too."""
+    import jobs as jb
+    seen = []
+
+    class Recorded:  # a connection whose statements are recorded as the code wrote them
+        def __init__(self, db):
+            object.__setattr__(self, "db", db)
+
+        def execute(self, sql, *args):
+            seen.append(sql)
+            return self.db.execute(sql, *args)
+
+        def __getattr__(self, name):
+            return getattr(self.db, name)
+
+        def __setattr__(self, name, value):
+            setattr(self.db, name, value)
+
+        def __enter__(self):
+            self.db.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self.db.__exit__(*exc)
+
+    jobs = _jobs_in(tmp_path / "trace")
+    connect = jobs._db
+    jobs._db = lambda: Recorded(connect())
+    jobs.add({"params": {}}, "one")
+    jobs.add({"params": {}}, "two")
+    for waiting, status in (("queued", "downloading"), ("downloading", "ready"), ("ready", "computing")):
+        seen.clear()  # one job through the three claims (the local app's worker claims computing as before too)
+        assert jobs.claim(waiting, status, "w")
+        started = f", {jb.PHASE_TIME[status]} = ?"
+        assert [s for s in seen if s.startswith("UPDATE")] == [CLAIM_BEFORE.format(started=started)], seen
+
+    budget = jb.Budget(room=1e15, fixed=1e9, per_pixel=125.0)
+    for waiting, status in (("queued", "downloading"), ("ready", "computing")):
+        orders = []
+        for name, claim in (("before", lambda j: _claim_before(j, waiting, status, "w")),
+                            ("now", lambda j: j.claim(waiting, status, "w")),
+                            ("budget", lambda j: j.claim(waiting, status, "w", budget=budget))):
+            if name == "budget" and status != "computing":
+                continue
+            jobs = _made_up_queue(tmp_path / f"{name}-{status}")
+            order = []
+            while (job := claim(jobs)) is not None:
+                order.append((job["id"], job["status"], job["worker_id"]))
+            orders.append(order)
+        assert len(orders[0]) >= 5 and all(order == orders[0] for order in orders), orders
+
+
+def _boxed(jobs, title, box_mpx, user_id=None):
+    """A ready job whose download set its source, resolution and box (Jobs.set_search)."""
+    job = jobs.add({"params": {}, "geometry": None}, title, user_id=user_id)
+    jobs.set(job, "ready")
+    jobs.set_search(job, "test", 1.0, box_mpx)
+    return job
+
+
+def test_memory_budget_claims(tmp_path):
+    """With the worker's shared memory budget a ready job starts computing only when what it reserves (fixed +
+    per pixel x its box) fits beside what this worker's computing jobs reserve, or when this worker computes none
+    (a search alone always starts). The head of the queue is never overtaken: when it does not fit nothing is
+    claimed. A job without a box (queued before migration 20) reserves the whole room; another worker's computing
+    jobs (a worker of before a restart) hold no room. The order of the users stays."""
+    import jobs as jb
+    jobs = Jobs(str(tmp_path))
+    budget = jb.Budget(room=10e9, fixed=1e9, per_pixel=100.0)  # 20 Mpx: 3 GB, 40 Mpx: 5 GB, 70 Mpx: 8 GB
+    claim = lambda worker="w": jobs.claim("ready", "computing", worker, budget=budget)  # noqa: E731
+    a = _boxed(jobs, "a", 20)
+    b = _boxed(jobs, "b", 20)
+    c = _boxed(jobs, "c", 40)
+    small = _boxed(jobs, "small", 1)
+    assert claim()["id"] == a and claim()["id"] == b  # 3 + 3 GB
+    assert claim() is None  # c: 6 + 5 > 10 GB; the small one behind it does not overtake
+    assert jobs.statuses([c, small]) == {c: "ready", small: "ready"}
+    jobs.set(a, "done")
+    assert claim()["id"] == c  # 3 + 5 GB
+    assert claim()["id"] == small  # 3 + 5 + 1.1 GB
+    for job in (b, c, small):
+        jobs.set(job, "done")
+
+    # A job alone starts whatever its size; then nothing fits beside it
+    huge = _boxed(jobs, "huge", 1000)
+    assert claim()["id"] == huge
+    tiny = _boxed(jobs, "tiny", 0.1)
+    assert claim() is None
+    jobs.set(huge, "done")
+    assert claim()["id"] == tiny
+    jobs.set(tiny, "done")
+
+    # No box (a job of before): the whole room, so it starts only alone and nothing starts beside it
+    old = _boxed(jobs, "old", None)
+    beside = _boxed(jobs, "beside", 1)
+    running = _boxed(jobs, "running", 1)
+    jobs.set(running, "computing")
+    with jobs._db() as db:
+        db.execute("UPDATE jobs SET worker_id = 'w' WHERE id = ?", (running,))
+    assert claim() is None  # old: 1.1 GB computing + the room
+    jobs.set(running, "done")
+    assert claim()["id"] == old
+    assert claim() is None  # beside: the room is taken
+    # Another worker's computing jobs hold no room here: a worker started again with a new id claims as if alone
+    assert claim("w-new")["id"] == beside
+    jobs.set(old, "done")
+    jobs.set(beside, "done")
+
+    # Two workers never take one job, and a job a worker took is not taken again (the head moves on)
+    first = _boxed(jobs, "first", 1)
+    second = _boxed(jobs, "second", 1)
+    assert claim("w1")["id"] == first and claim("w2")["id"] == second and claim("w3") is None
+    for job in (first, second):
+        jobs.set(job, "done")
+
+    # The order of the users (the fewest running first, then the oldest) is the claim's of before
+    x1, x2 = _boxed(jobs, "x1", 1, user_id=1), _boxed(jobs, "x2", 1, user_id=1)
+    y1 = _boxed(jobs, "y1", 1, user_id=2)
+    assert [claim()["id"] for _ in range(3)] == [x1, y1, x2]
+    for job in (x1, x2, y1):
+        jobs.set(job, "done")
+
+    # That order with a held head: user 1 computes one job and its second does not fit; a later job of user 2
+    # (no job running) ranks ahead of it, as for a free slot, and starts if it fits; the held one is the head
+    # again once its owner's first job ends, and then nothing behind it starts first
+    u1 = _boxed(jobs, "u1", 50, user_id=1)  # 6 GB
+    assert claim()["id"] == u1
+    u2 = _boxed(jobs, "u2", 50, user_id=1)  # 6 + 6 > 10 GB: held
+    assert claim() is None
+    v1 = _boxed(jobs, "v1", 10, user_id=2)  # later, 2 GB: ahead of u2 (user 2 runs none) and fits
+    assert claim()["id"] == v1
+    v2 = _boxed(jobs, "v2", 1, user_id=2)  # 1.1 GB; user 2 runs one now: behind u2 (the older), the held head
+    assert claim() is None  # though v2 would fit beside u1 and v1 (6 + 2 + 1.1 GB)
+    jobs.set(u1, "done")
+    assert claim()["id"] == u2  # 2 + 6 GB
+    assert claim()["id"] == v2  # 8 + 1.1 GB
+
+
+def test_held_job_note(tmp_path):
+    """A head that does not fit is marked held (Jobs.hold): its status event "ready" carries the coded note and
+    the listing shows it while the job is ready; it is marked once; the claim that starts it clears the mark in
+    the same statement and its "computing" event says so; a mark left on a job that went on otherwise (cancelled)
+    is no note. Nothing is marked when the head fits or when there is no head."""
+    import jobs as jb
+    jobs = Jobs(str(tmp_path), public=True)
+    budget = jb.Budget(room=10e9, fixed=1e9, per_pixel=100.0)
+    big = _boxed(jobs, "big", 70)  # 8 GB
+    other = _boxed(jobs, "other", 30)  # 4 GB
+    assert jobs.hold("w", budget) is None  # nothing computes: the head fits
+    assert jobs.claim("ready", "computing", "w", budget=budget)["id"] == big
+    assert jobs.claim("ready", "computing", "w", budget=budget) is None
+    assert jobs.hold("w", budget) == other and jobs.hold("w", budget) is None  # once
+    note = {"code": "memory_wait", "params": {}}
+    listed = {j["id"]: j for j in jobs.all()}
+    assert listed[other]["held"] == note and listed[big]["held"] is None and "held_at" not in listed[other]
+    events = [e["data"] for e in jobs.events(0, other) if e["kind"] == "status"]
+    assert events[-1] == {"status": "ready", "held": note}
+    import messages
+    assert messages.text("error.memory_wait") == \
+        "Waiting for memory: larger searches are computing. It starts by itself."
+    jobs.set(big, "done")
+    assert jobs.claim("ready", "computing", "w", budget=budget)["id"] == other
+    assert jobs.get(other)["held_at"] is None
+    assert [e["data"] for e in jobs.events(0, other) if e["kind"] == "status"][-1] == {"status": "computing",
+                                                                                         "held": None}
+    assert {j["id"]: j["held"] for j in jobs.all()}[other] is None
+    # A held job cancelled keeps its mark in the row, never as a note
+    third = _boxed(jobs, "third", 70)
+    assert jobs.hold("w", budget) == third  # other computes: 4 + 8 > 10 GB
+    jobs.set(third, "cancelled")
+    assert jobs.get(third)["held_at"] and {j["id"]: j["held"] for j in jobs.all()}[third] is None
+    assert jobs.hold("w", budget) is None  # no head
+
+
+def test_migration_20_box_and_held(tmp_path):
+    """Migration 20 adds jobs.box_mpx and jobs.held_at; the jobs of before keep their rows with both NULL (a ready
+    one reserves the whole room of a budget: test_memory_budget_claims), and the download phase's set_search stores
+    the box beside the source and the resolution."""
+    import sqlite3
+
+    import cache
+    import jobs as jb
+    db = sqlite3.connect(tmp_path / "jobs.sqlite")
+    cache.migrate(db, jb.MIGRATIONS[:19])
+    db.execute("INSERT INTO jobs (id, created, status, request, title) VALUES ('before', '', 'ready', '{}', 'x')")
+    db.commit()
+    db.close()
+    jobs = jb.Jobs(str(tmp_path))
+    db = sqlite3.connect(tmp_path / "jobs.sqlite")
+    assert db.execute("PRAGMA user_version").fetchone()[0] == len(jb.MIGRATIONS) >= 20
+    db.close()
+    row = jobs.get("before")
+    assert row["status"] == "ready" and row["box_mpx"] is None and row["held_at"] is None
+    jobs.set_search("before", "poland", 1.0, 58.25)
+    row = jobs.get("before")
+    assert (row["source"], row["resolution"], row["box_mpx"]) == ("poland", 1.0, 58.25)
+    jobs.set_search("before", "poland", 1.0)  # a caller without the box (tests, tools): NULL
+    assert jobs.get("before")["box_mpx"] is None
+
+
+def test_worker_with_a_memory_budget(tmp_path, monkeypatch):
+    """The Scheduler with a budget: its slots' share (`memory`, what each phase's process gets) is the one of the
+    same limits without the budget, both taken from one reading of the memory; the room is what slot_memory
+    divides. Two reservations that fit start together, a third waits ready with the note until one ends, and
+    then starts. A worker started again (a new id) beside the computing jobs of the one before claims as if alone.
+    The budget is published for the metrics at the start, and its file goes with a worker without one."""
+    import json
+
+    import jobs as jb
+    import search
+    _Phase.started.clear()
+    gib = 2 ** 30
+    readings = []
+
+    def available():
+        readings.append(1)
+        return 20 * gib
+    monkeypatch.setattr(search, "available_memory", available)
+    limits = Limits(compute_slots=3, download_slots=1, memory_fixed_gb=1, memory_pixel_bytes=125)
+    plain = Scheduler(_jobs_in(tmp_path / "plain"), limits=Limits(compute_slots=3, download_slots=1))
+    assert plain.budget is None and plain.memory == search.slot_memory(plain.limits)
+    jobs = Jobs(str(tmp_path))
+    scheduler = Scheduler(jobs, limits=limits)
+    readings.clear()
+    assert scheduler.memory == plain.memory and scheduler.budget is not None and len(readings) == 1
+    assert scheduler.memory == search.slot_memory(limits)
+    room = search.compute_room(limits)
+    assert scheduler.budget == jb.Budget(room, 1e9, 125.0) and scheduler.memory == room // 3
+    box = (0.4 * room - 1e9) / 125 / 1e6  # each reserves 40 % of the room: two fit, three do not
+    a, b, c = (_boxed(jobs, name, box) for name in "abc")
+    monkeypatch.setattr(scheduler, "context", type("Spawn", (), {"Process": _Phase})())
+    scheduler._begin()
+    try:
+        published = json.loads((tmp_path / "work" / jb.BUDGET_FILE).read_text())
+        assert published == {"worker_id": scheduler.worker_id, "room": room, "fixed": 1e9, "per_pixel": 125.0}
+        scheduler._check()
+        assert [r.job_id for r in scheduler.running["compute"]] == [a, b]
+        assert all(p.args[2:] == ("compute", limits, False, plain.memory) for p in _Phase.started)
+        assert jobs.get(c)["status"] == "ready" and {j["id"]: j["held"] for j in jobs.all()}[c] == {
+            "code": "memory_wait", "params": {}}
+        scheduler._check()  # held: no second note
+        assert sum(1 for e in jobs.events(0, c) if e["kind"] == "status" and e["data"].get("held")) == 1
+        # One ends: the held job starts, its note goes
+        jobs.set(a, "done", when=("computing",), run_id="run-a", error=None)
+        scheduler._check()
+        assert [r.job_id for r in scheduler.running["compute"]] == [a, b, c]  # a's process lingers (orthophoto)
+        assert jobs.get(c)["status"] == "computing" and {j["id"]: j["held"] for j in jobs.all()}[c] is None
+    finally:
+        scheduler.stop()
+    _Phase.started.clear()
+
+    # A worker started again: the jobs of the one before still "computing" (until its lease expires) hold no room
+    jobs = _jobs_in(tmp_path / "restart")
+    jobs.register("w-before")  # its lease has not expired yet
+    for name in ("x", "y"):
+        _boxed(jobs, name, box)
+        jobs.claim("ready", "computing", "w-before")
+    waiting = _boxed(jobs, "waiting", box)
+    again = Scheduler(jobs, limits=limits)
+    monkeypatch.setattr(again, "context", type("Spawn", (), {"Process": _Phase})())
+    again._begin()
+    try:
+        again._check()
+        assert [r.job_id for r in again.running["compute"]] == [waiting]
+    finally:
+        again.stop()
+    _Phase.started.clear()
+    # A worker without a budget removes the file of one with a budget
+    assert (tmp_path / "work" / jb.BUDGET_FILE).exists()
+    Scheduler(Jobs(str(tmp_path)), limits=Limits())._publish_budget()
+    assert not (tmp_path / "work" / jb.BUDGET_FILE).exists()
 
 
 def test_worker_leases(tmp_path):
