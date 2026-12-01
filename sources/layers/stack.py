@@ -21,7 +21,8 @@ provider: every member is an ordinary layer, and what the stack needs of one is 
 
 What a member must have beyond the Layer surface: `tile_box` (a tile's box, or its cached file's header tells it),
 `cached_tiles` (the first member, when its index cannot be reached) and, for a lower member, `tiles_where`,
-`cached_where`, `estimate_where`, `prune_tiles` (sources.layers.indexed.IndexedTiles over ComposedBlocks).
+`cached_where`, `estimate_where`, `prune_tiles` (sources.layers.indexed.IndexedTiles over ComposedBlocks); a member
+may add `has_data_near_why` (OprBlocks: the survey it could not read today), which has_data_near_why passes on.
 """
 
 import functools
@@ -547,6 +548,17 @@ class Stack(Layer):
             if near is not False:
                 return near
         return False
+
+    def has_data_near_why(self, lat: float, lon: float, cache_dir: str) -> Tuple[Optional[bool], Optional[str]]:
+        """has_data_near's answer and, beside a None, the part a member could not read today (its own
+        has_data_near_why: OPR's survey whose measurement failed today), else None (an answer was not had): the source
+        choice of a source that stops when it is not known tells the two apart (choose.choose_source, wave B-3)."""
+        for member in self.members:
+            why = getattr(member, "has_data_near_why", None)
+            near, part = why(lat, lon, cache_dir) if why else (member.has_data_near(lat, lon, cache_dir), None)
+            if near is not False:
+                return near, part if near is None else None
+        return False, None
 
     def unavailable(self) -> Optional[str]:
         return self.members[0].unavailable()

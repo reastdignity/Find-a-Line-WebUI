@@ -6,6 +6,7 @@ from typing import Optional, Tuple
 import rasterio as rio
 import requests
 
+import messages
 import osm
 
 from .source import MIN_RESOLUTION, Source
@@ -107,11 +108,26 @@ def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_f
             # without its mirror: TINITALY, the country's), else europe
             after = next((s for s in found[1:] if not _held(s) and not _cannot_use(s, reach)), SOURCES["europe"])
             return after, f"the centre is in {where}, but {why}"
-        if source.instead_without_data and source.nmt.has_data_near(lat, lon, cache_dir) is False:
-            return (SOURCES[source.instead_without_data],
-                    f"the centre is in {where}, but {source.id} has no terrain data near it")
+        if source.instead_without_data:
+            near, part = _near(source, lat, lon, cache_dir)
+            if near is False:
+                return (SOURCES[source.instead_without_data],
+                        f"the centre is in {where}, but {source.id} has no terrain data near it")
+            if near is None and part:  # the user's "Go on without that survey" (wave B-3)
+                return (SOURCES[source.instead_without_data],
+                        f"the centre is in {where}, but {source.id}'s {part} could not be read today")
+            if near is None and source.stop_when_not_known:  # the user's "Stop with a message"
+                raise messages.UserError.web(source.stop_when_not_known)
         return source, f"the centre is in {where}"
     return SOURCES["europe"], f"no national source for {code.upper() if code else 'this place'}"
+
+
+def _near(source: Source, lat: float, lon: float, cache_dir: str) -> Tuple[Optional[bool], Optional[str]]:
+    """Whether the source's terrain has data near a point (None: not known) and, for a source that stops when it is not
+    known (stop_when_not_known), beside a None the part its layer could not read today (has_data_near_why: a stack's);
+    every other source asks has_data_near as before, and keeps itself on None."""
+    why = getattr(source.nmt, "has_data_near_why", None) if source.stop_when_not_known else None
+    return why(lat, lon, cache_dir) if why else (source.nmt.has_data_near(lat, lon, cache_dir), None)
 
 
 def source_unavailable(source: Source) -> Optional[str]:

@@ -1,10 +1,13 @@
 """TnmBlocks: blocks of the files of The National Map (USGS 3DEP), found through its API and composed newest
 survey first."""
 
+import csv
 import json
 import math
 import re
-from typing import Dict, List, Optional
+import sqlite3
+import threading
+from typing import Dict, List, Optional, Tuple
 
 import rasterio as rio
 import rasterio.warp
@@ -207,7 +210,8 @@ class OprIndex(CachedIndex):
     (windows.Windows(opr=)): its factor, its survey's sampled methods, its survey and the sampled horizontal units.
     A survey left out is named once per run; one whose record cannot be made now (its measurement failed, on its
     first and second day) fails the whole answer (SurveyNotRead); after its third failed day it is a survey not read
-    until its retry date (oprsurveys.survey_record). Every reader of the files goes through answers() or read_items():
+    until its retry date (oprsurveys.survey_record); the failing survey is noted for this thread (not_read:
+    OprBlocks.has_data_near_why). Every reader of the files goes through answers() or read_items():
     ComposedBlocks.query, has_data_near, and update_tile (a fresh answer read before it is written)."""
 
     # The 1/3 arc-second DEM's layer against which a survey's unit is told (a DegreeBlocks: its url of a 1° tile);
@@ -221,6 +225,9 @@ class OprIndex(CachedIndex):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.rules: Dict[str, tuple] = {}
+        # The work unit whose record could not be made in this thread's last answer that failed so (SurveyNotRead),
+        # noted by opr_items: what OprBlocks.has_data_near_why names (wave B-3)
+        self.not_read = threading.local()
 
     def reference_layer(self):
         if self.reference is not None:
@@ -289,6 +296,7 @@ def opr_items(index: OprIndex, cache_dir: str, items: List[Dict], wesm) -> List[
             record = ops.survey_record(cache_dir, rows[workunit], [i["url"] for i in survey_items], reference,
                                        index.top)
         except Exception as e:  # noqa: BLE001 (any failure: the answer counts as failed, nothing read without it)
+            index.not_read.workunit = workunit
             raise SurveyNotRead(f"survey {workunit}: its record could not be made ({cache.clean_error(e)[:200]}); "
                                 f"its answer counts as failed until it can") from e
         if not ops.readable(record):
@@ -335,6 +343,21 @@ class OprBlocks(TnmBlocks):
         from ..readers.windows import OPR_REACH_M
         self.index.versions.reach = OPR_REACH_M
         self.reader = Windows(description, opr=self.index.rule_of)
+
+    def has_data_near_why(self, lat: float, lon: float, cache_dir: str) -> Tuple[Optional[bool], Optional[str]]:
+        """has_data_near's answer and, when it is None because a survey of the answers near the point could not be
+        measured today (SurveyNotRead: its measurement failed, remembered for the day), that survey ("lidar survey
+        <work unit>"); None beside a None: an answer was not had (OPR's index, USGS's table of surveys). A failure of
+        the table that is no request error (the lock file's or the table's OSError, the cache index's sqlite3.Error,
+        csv.Error), which has_data_near lets through, gives (None, None) here: the source choice of a source that
+        stops when it is not known (choose.choose_source, wave B-3) asks this, every other caller has_data_near."""
+        self.index.not_read.workunit = None
+        try:
+            near = self.has_data_near(lat, lon, cache_dir)  # within its 2 km
+        except (OSError, sqlite3.Error, csv.Error):  # OSError holds requests' errors too
+            return None, None
+        workunit = getattr(self.index.not_read, "workunit", None) if near is None else None
+        return near, f"lidar survey {workunit}" if workunit else None
 
     def _item(self, product: Dict) -> Optional[Dict]:
         """A product as cached ({name, url, crs, extent, year, published}): its zone the NAD83 / UTM zone (1-23,

@@ -68,6 +68,9 @@ SOURCES: List[Source] = [
         # it wins (the stack's first member). auto takes alaska_ifsar where neither has data within 2 km
         nmt=USA_TERRAIN, countries=("us",), bbox=ALASKA_BOX, local_crs=nad83_utm_crs, ortho=None,
         fallback="alaska_ifsar", more_fallbacks=("usgs10m",), instead_without_data="alaska_ifsar",
+        # auto stops when USGS's index cannot say whether lidar is near (the user's "Stop with a message", wave B-3:
+        # error.lidar_not_known, the user's sentence); a survey that cannot be measured today: alaska_ifsar, named
+        stop_when_not_known="lidar_not_known",
         # OPR's credit too, as usa's: a run records each only where its files wrote (Stack.used_entries)
         credits=(USGS_1M_CREDIT, USGS_OPR_CREDIT), note=ALASKA_NOTE, neighbours=("canada", "british_columbia"),
         listing=ReadmeRow("Alaska, where it has lidar", "USGS 3DEP lidar DEMs, 1 m or finer",

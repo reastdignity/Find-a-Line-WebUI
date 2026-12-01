@@ -118,6 +118,12 @@ class Source:
     # The source --source auto takes instead when the terrain layer has no data near the
     # centre (Alaska: its IfSAR where there is no lidar within 2 km)
     instead_without_data: Optional[str] = None
+    # With instead_without_data: the code of the text (locales/en.json "error.<code>") with which --source auto stops
+    # when the terrain layer cannot say whether it has data near the centre (an index answer not had): the search
+    # does not go on. A part its layer could not read today (Stack.has_data_near_why: a survey whose measurement
+    # failed) takes instead_without_data, the reason naming it. None: the source is kept when it is not known (usa:
+    # most of its land has the 1 m DEM). alaska: the user's "Stop with a message" (wave B-3), its own sentence
+    stop_when_not_known: Optional[str] = None
     # Its row in docs/data.md's "Data sources" table (tools/source_docs.py)
     listing: Optional[ReadmeRow] = None
     # Rough boxes (country code, (south, north, west, east)) for the country of a point when it
