@@ -10,6 +10,7 @@ country is "us". No test asks an outside host."""
 
 import csv
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -757,46 +758,64 @@ def test_the_result_sentences_letter_for_letter():
     assert words["ui.result.lidar_survey_not_read_cached"].replace("{{survey}}", WORKUNIT) == RESULT_KEPT
 
 
-# Fix round 3: auto in Alaska asks the search's own extent (the user's answer 1 of section 61): a lidar file's box
-# reaching into the box of the search's circle or area keeps alaska, else alaska_ifsar; no extent: 2 km, as before.
-# The survey file a0 spans X0-5..X0+2000, Y0..Y0+2005.
-
-PLAIN = "the centre is in US, but alaska has no terrain data near it"
 
 
-def _circle_box(x, y, radius):
+# Fix rounds 3 and 4: auto in Alaska asks the search's own circle or area (the user's answer 1 of section 61, its
+# shape: plan_search's area.shape_wgs84()): a lidar file's box reaching into it keeps alaska, else alaska_ifsar; no
+# shape: 2 km, as before. The survey file a0 spans X0-5..X0+2000, Y0..Y0+2005 (NAD83 / UTM 13N).
+
+PLAIN = "the centre is in US, but alaska has no terrain data near it"  # 2 km (no shape; every other source's form)
+PLAIN_AREA = "the centre is in US, but alaska has no terrain data in the search's area"
+
+
+def _circle(x, y, radius):
     import area as ar
-    import search
-    return search._area_box(ar.Circle(*_at(x, y), radius))
+    return ar.Circle(*_at(x, y), radius).shape_wgs84()
+
+
+def _polygon(points):
+    from shapely.geometry import Polygon
+    return Polygon([tuple(reversed(_at(X0 + x, Y0 + y))) for x, y in points])
 
 
 def test_a_circle_no_file_reaches_takes_the_radar_model(ak):
-    """1 km east of the survey file, radius 400: no file's box reaches into the circle's box: alaska_ifsar with the
-    plain reason (no warning, no note); without the extent (every other caller) the 2 km rule keeps alaska."""
+    """1 km east of the survey file, radius 400: no file's box reaches into the circle: alaska_ifsar with the plain
+    reason of the search's area (no warning, no note); without the shape (every other caller) 2 km keeps alaska."""
     lat, lon = _at(X0 + 3000, Y0 + 1000)
-    source, reason = src.choose_source("auto", lat, lon, ak.cache, extent=_circle_box(X0 + 3000, Y0 + 1000, 400))
+    source, reason = src.choose_source("auto", lat, lon, ak.cache, shape=_circle(X0 + 3000, Y0 + 1000, 400))
     assert (source.id, reason, getattr(reason, "warning", None), getattr(reason, "notes", [])) == \
-        ("alaska_ifsar", PLAIN, None, [])
+        ("alaska_ifsar", PLAIN_AREA, None, [])
     source, reason = src.choose_source("auto", lat, lon, ak.cache)
     assert (source.id, reason) == ("alaska", "the centre is in US")
 
 
 def test_a_circle_a_files_box_reaches_into_keeps_alaska(ak):
-    """The same centre, radius 1100: the circle's box reaches 100 m into the file's box: alaska."""
+    """The same centre, radius 1100: the circle reaches 100 m into the file's box: alaska."""
     source, reason = src.choose_source("auto", *_at(X0 + 3000, Y0 + 1000), ak.cache,
-                                       extent=_circle_box(X0 + 3000, Y0 + 1000, 1100))
+                                       shape=_circle(X0 + 3000, Y0 + 1000, 1100))
     assert (source.id, reason) == ("alaska", "the centre is in US")
 
 
-@pytest.mark.parametrize("shift, expected", [(0, "alaska"), (1000, "alaska_ifsar")])
-def test_an_area_by_its_bounding_box(ak, shift, expected):
-    """plan_search passes the area's bounding box: an L-shaped area whose shape stays outside the file but whose box
-    reaches 500 m into it keeps alaska (the box decides, not the shape: lines may then be none); moved 1 km east, its
-    box reaches no file: alaska_ifsar with the plain reason."""
+def test_a_circles_box_corner_is_not_the_circle(ak):
+    """North-east of the file's corner (X0+2000, Y0+2005), radius 400, the centre 350 m out on each axis: the
+    circle's box reaches 50 m into the file's box, the circle (495 m from the corner) does not: alaska_ifsar."""
+    x, y = X0 + 2350, Y0 + 2355
+    source, reason = src.choose_source("auto", *_at(x, y), ak.cache, shape=_circle(x, y, 400))
+    assert (source.id, reason) == ("alaska_ifsar", PLAIN_AREA)
+
+
+# An L of two arms 200 m wide, outside the file (x >= 2400 or y >= 2400) though its box (x 1500..2600, y 1000..2600)
+# reaches 500 m into it; moved 500 m west its upright arm (x 1900..2100) reaches 100 m into it
+L_SHAPE = [(2400, 1000), (2600, 1000), (2600, 2600), (1500, 2600), (1500, 2400), (2400, 2400), (2400, 1000)]
+
+
+@pytest.mark.parametrize("shift, expected", [(0, "alaska_ifsar"), (-500, "alaska")])
+def test_an_area_by_its_shape(ak, shift, expected):
+    """plan_search passes the area's shape, not its box: an L whose box reaches into the file and whose shape does
+    not takes alaska_ifsar with the plain reason; an L whose shape reaches into it keeps alaska."""
     import params as pm
     import search
-    ring = [(2400, 1000), (2600, 1000), (2600, 2600), (1500, 2600), (1500, 2400), (2400, 2400), (2400, 1000)]
-    coordinates = [[list(reversed(_at(X0 + x + shift, Y0 + y))) for x, y in ring]]
+    coordinates = [[list(reversed(_at(X0 + x + shift, Y0 + y))) for x, y in L_SHAPE]]
     events = []
     plan = search.plan_search(pm.SearchParams(geometry={"type": "Polygon", "coordinates": coordinates}, water="off",
                                               nmpt="off", ortho="never", name="Test place"),
@@ -804,63 +823,117 @@ def test_an_area_by_its_bounding_box(ak, shift, expected):
                               lambda kind, text: events.append(str(text)))
     assert plan.source.id == expected, events
     if expected == "alaska_ifsar":
-        assert any(PLAIN in e for e in events), events
+        assert any(PLAIN_AREA in e for e in events), events
 
 
-def test_the_kept_case_asks_the_search_box(ak, monkeypatch):
-    """A failing day: a block cached 1.9 km from the centre but outside the circle's box no longer keeps alaska (the
-    radar model, the warning and the note); one inside the box does (the kept note). Without the extent: 2 km."""
-    _cache_blocks_then_fail(ak, monkeypatch, (X0 + 100, Y0 + 100, X0 + 900, Y0 + 900))  # block X0..+1000, Y0..+1000
-    lat, lon = _at(X0 + 500, Y0 + 2900)
-    source, reason = src.choose_source("auto", lat, lon, ak.cache, extent=_circle_box(X0 + 500, Y0 + 2900, 400))
-    assert source.id == "alaska_ifsar" and _named(reason) and reason.warning.web_text() == SURVEY_WARNING
-    assert reason.notes == NOTES
-    assert not ak.stack.cached_near(lat, lon, ak.cache, extent=_circle_box(X0 + 500, Y0 + 2900, 400))
-    source, reason = src.choose_source("auto", lat, lon, ak.cache)  # no extent: the 2 km rule keeps it
-    assert source.id == "alaska" and _kept(reason) and reason.notes == KEPT_NOTES
-    lat, lon = _at(X0 + 500, Y0 + 1300)
-    source, reason = src.choose_source("auto", lat, lon, ak.cache, extent=_circle_box(X0 + 500, Y0 + 1300, 400))
-    assert source.id == "alaska" and _kept(reason) and reason.notes == KEPT_NOTES, reason
+def test_the_one_rule_touching_does_not_count():
+    """versions.SearchShape.reached_by, the rule of a file's extent and a cached block's square: an overlap with an
+    area counts; a box sharing only an edge or a corner with the shape does not, nor one in the shape's bounds that
+    misses the shape (a circle's corner)."""
+    from shapely.geometry import Point, box
+    from sources.indexes.versions import SearchShape
+    square = SearchShape(box(0.0, 0.0, 1.0, 1.0))
+    assert square.reached_by("EPSG:4326", 0.5, 0.5, 2.0, 2.0)
+    assert not square.reached_by("EPSG:4326", 1.0, 0.0, 2.0, 1.0)  # an edge in common
+    assert not square.reached_by("EPSG:4326", 1.0, 1.0, 2.0, 2.0)  # a corner in common
+    assert not square.reached_by("EPSG:4326", 1.5, 0.0, 2.0, 1.0)  # apart
+    disc = SearchShape(Point(0.0, 0.0).buffer(1.0, 64))
+    assert not disc.reached_by("EPSG:4326", 0.8, 0.8, 0.95, 0.95)  # in the bounds, outside the circle
+    assert disc.reached_by("EPSG:4326", 0.6, 0.6, 0.95, 0.95)
 
 
-def test_the_stop_by_the_extent(ak):
-    """An answer of the extent's tiles not fetched still stops, with the user's sentence."""
-    ak.listing.fail = True
-    with pytest.raises(messages.UserError) as refused:
-        src.choose_source("auto", *_at(X0 + 3000, Y0 + 1000), ak.cache, extent=_circle_box(X0 + 3000, Y0 + 1000, 400))
-    assert str(refused.value) == SENTENCE
+def test_both_paths_ask_the_one_rule(ak, monkeypatch):
+    """The listed files (has_data_near) and the cached blocks (cached_near) are both measured by reached_by: with it
+    saying no, neither finds data where both do without the shape."""
+    from sources.indexes.versions import SearchShape
+    from grid import make_grid
+    ak.opr.download(make_grid((X0 + 100, Y0 + 100, X0 + 900, Y0 + 900), 1.0, ZONE), ak.cache, None, "usa_opr")
+    shape, (lat, lon) = _circle(X0 + 500, Y0 + 500, 400), _at(X0 + 500, Y0 + 500)
+    assert ak.stack.has_data_near(lat, lon, ak.cache, shape=shape) and ak.stack.cached_near(lat, lon, ak.cache,
+                                                                                            shape=shape)
+    asked = []
+    monkeypatch.setattr(SearchShape, "reached_by", lambda self, crs, *box: asked.append(crs) or False)
+    assert ak.stack.has_data_near(lat, lon, ak.cache, shape=shape) is False
+    assert ak.stack.cached_near(lat, lon, ak.cache, shape=shape) is False
+    assert len(asked) >= 2 and set(asked) == {ZONE}, asked
+    assert ak.stack.has_data_near(lat, lon, ak.cache) and ak.stack.cached_near(lat, lon, ak.cache)  # 2 km: as before
 
 
-def test_the_extent_asks_the_index_tiles_it_meets(ak, monkeypatch):
-    """The index tiles asked are those the extent meets: OPR's grown by its reach (5 m, _reach_files' rule), the 1 m
-    DEM's as they are; an extent over a tile edge asks both tiles."""
-    import osm
+def _spy_tiles(monkeypatch):
     from sources.indexes.versions import ComposedBlocks
     asked = []
     real = ComposedBlocks._items_of
 
     def spy(index, cache_dir, tiles, update=None):
-        asked.append(sorted(tiles))
+        asked.append(list(tiles))
         return real(index, cache_dir, tiles, update)
     monkeypatch.setattr(ComposedBlocks, "_items_of", staticmethod(spy))
-    edge = round(ak.lon / osm.TILE_DEG) * osm.TILE_DEG  # the nearest tile edge west or east of the place
-    lat = ak.lat
-    extent = (edge - 0.01, lat - 0.004, edge + 0.01, lat + 0.004)
-    ak.stack.has_data_near(lat, edge, ak.cache, extent=extent)
-    tiles = sorted(osm.tiles(*extent))
-    assert len(tiles) == 2 and asked and all(a == tiles for a in asked), asked
+    return asked
+
+
+def test_a_two_part_area_asks_only_the_tiles_under_its_parts(ak, monkeypatch):
+    """Two small squares two index tiles apart (one tile between them, under neither): each member asks the two
+    tiles under the parts, sorted, not the third of their box."""
+    import osm
+    from shapely.geometry import MultiPolygon, box
+    asked = _spy_tiles(monkeypatch)
+    lat0 = math.floor(ak.lat / osm.TILE_DEG) * osm.TILE_DEG
+    lon0 = math.floor(ak.lon / osm.TILE_DEG) * osm.TILE_DEG
+    parts = MultiPolygon([box(lon0 + 0.1, lat0 + 0.1, lon0 + 0.11, lat0 + 0.11),
+                          box(lon0 + 0.6, lat0 + 0.1, lon0 + 0.61, lat0 + 0.11)])
+    ak.stack.has_data_near(ak.lat, ak.lon, ak.cache, shape=parts)
+    under = [(lat0, lon0), (lat0, lon0 + 0.5)]
+    assert len(osm.tiles(*parts.bounds)) == 3 and asked == [under, under], asked  # the 1 m DEM's, then OPR's
+
+
+def test_a_shape_over_a_tile_edge_asks_both_tiles(ak, monkeypatch):
+    """A shape across an index tile's edge asks the tiles on both sides (OPR's grown by its 5 m reach: no more)."""
+    import osm
+    from shapely.geometry import box
+    asked = _spy_tiles(monkeypatch)
+    edge = round(ak.lon / osm.TILE_DEG) * osm.TILE_DEG
+    shape = box(edge - 0.01, ak.lat - 0.004, edge + 0.01, ak.lat + 0.004)
+    ak.stack.has_data_near(ak.lat, edge, ak.cache, shape=shape)
+    tiles = sorted(osm.tiles(*shape.bounds))
+    assert len(tiles) == 2 and asked == [tiles, tiles], asked
+
+
+def test_the_kept_case_by_the_shape(ak, monkeypatch):
+    """A failing day: a block cached 1.9 km from the centre, outside the circle, does not keep alaska (the radar
+    model, the warning and the note), nor one whose square only the circle's box reaches; one the circle reaches
+    into does (the kept note). Without the shape: 2 km (section 59), in one call in choose.py."""
+    _cache_blocks_then_fail(ak, monkeypatch, (X0 + 100, Y0 + 100, X0 + 900, Y0 + 900))  # block X0..+1000, Y0..+1000
+    for x, y in ((X0 + 500, Y0 + 2900), (X0 + 1350, Y0 + 1350)):
+        lat, lon = _at(x, y)
+        source, reason = src.choose_source("auto", lat, lon, ak.cache, shape=_circle(x, y, 400))
+        assert source.id == "alaska_ifsar" and _named(reason) and reason.warning.web_text() == SURVEY_WARNING, (x, y)
+        assert reason.notes == NOTES and not ak.stack.cached_near(lat, lon, ak.cache, shape=_circle(x, y, 400))
+    source, reason = src.choose_source("auto", *_at(X0 + 500, Y0 + 2900), ak.cache)  # no shape: 2 km keeps it
+    assert source.id == "alaska" and _kept(reason) and reason.notes == KEPT_NOTES
+    source, reason = src.choose_source("auto", *_at(X0 + 500, Y0 + 1300), ak.cache,
+                                       shape=_circle(X0 + 500, Y0 + 1300, 400))
+    assert source.id == "alaska" and _kept(reason) and reason.notes == KEPT_NOTES, reason
+
+
+def test_the_stop_by_the_shape(ak):
+    """An answer of the tiles under the shape not fetched still stops, with the user's sentence."""
+    ak.listing.fail = True
+    with pytest.raises(messages.UserError) as refused:
+        src.choose_source("auto", *_at(X0 + 3000, Y0 + 1000), ak.cache, shape=_circle(X0 + 3000, Y0 + 1000, 400))
+    assert str(refused.value) == SENTENCE
 
 
 @pytest.mark.parametrize("source_id, region", [("usa", None), ("northern_ireland", "gb-nir"), ("mexico", None)])
 def test_other_sources_keep_the_2_km_rule(monkeypatch, tmp_path, source_id, region):
     """Every other source with instead_without_data asks has_data_near near the centre (its own 2 km) as before, the
-    extent not passed: their choice does not change. No request (the layer stands in)."""
+    shape not passed, and keeps its reason: their choice does not change. No request (the layer stands in)."""
+    from shapely.geometry import box
     source = src.SOURCES[source_id]
     assert not source.data_in_extent and src.SOURCES["alaska"].data_in_extent
     calls, layer = [], source.nmt
 
     class Near:
-        def has_data_near(self, lat, lon, cache_dir):  # no extent argument: a call with one fails
+        def has_data_near(self, lat, lon, cache_dir):  # no shape argument: a call with one fails
             calls.append((lat, lon))
             return False
 
@@ -876,18 +949,19 @@ def test_other_sources_keep_the_2_km_rule(monkeypatch, tmp_path, source_id, regi
     for name, other in src.SOURCES.items():  # the source first of its country's
         if name != source_id and source.countries[0] in other.countries:
             monkeypatch.setattr(other, "bbox", (0.0, 0.0, 0.0, 0.0))
-    chosen, reason = src.choose_source("auto", 10.0, 20.0, str(tmp_path), extent=(19.9, 9.9, 20.1, 10.1))
+    chosen, reason = src.choose_source("auto", 10.0, 20.0, str(tmp_path), shape=box(19.9, 9.9, 20.1, 10.1))
     assert chosen.id == source.instead_without_data and calls == [(10.0, 20.0)], (chosen.id, reason)
+    assert reason.endswith(f"but {source_id} has no terrain data near it"), reason
 
 
-def test_without_an_extent_the_answers_are_as_before(ak, monkeypatch):
-    """has_data_near without an extent: the 2 km rule (the stack, as every caller but plan_search asks), the extent's
+def test_without_a_shape_the_answers_are_as_before(ak, monkeypatch):
+    """has_data_near without a shape: the 2 km rule (the stack, as every caller but plan_search asks), the shape's
     measure never asked."""
     from sources.indexes.versions import ComposedBlocks
 
     def never(*args, **kwargs):
-        raise AssertionError("the extent's measure asked without an extent")
-    monkeypatch.setattr(ComposedBlocks, "_data_in", never)
+        raise AssertionError("the shape's measure asked without a shape")
+    monkeypatch.setattr(ComposedBlocks, "_data_under", never)
     for (x, y), near in (((X0 + 1000, Y0 + 1000), True), ((X0 + 3900, Y0 + 1000), True),
                          ((X0 + 4100, Y0 + 1000), False), ((X0 + 1000, Y0 - 1900), True), ((X0 + 1000, Y0 - 2100), False)):
         assert ak.stack.has_data_near(*_at(x, y), ak.cache) is near, (x - X0, y - Y0)

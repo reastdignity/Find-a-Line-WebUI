@@ -475,11 +475,11 @@ def plan_search(params: SearchParams, paths: Paths, on_event: Optional[OnEvent] 
 
     chosen = source_id if source_id in src.SOURCES and not params.elevation_file else None
     try:
-        # extent: the box of the search's own circle or area, which auto asks of a source with data_in_extent
-        # (alaska) instead of 2 km around the centre
+        # shape: the search's own circle or area, which auto asks of a source with data_in_extent (alaska)
+        # instead of 2 km around the centre
         source, reason = src.choose_source(chosen or params.source, center_lat, center_lon, paths.cache,
                                            params.elevation_file, params.surface_file, reach=reach and not chosen,
-                                           extent=_area_box(area))
+                                           shape=area.shape_wgs84())
     except ValueError as e:
         raise SearchError.of(e, code="no_source", reason=cache.clean_error(e))
     if chosen:

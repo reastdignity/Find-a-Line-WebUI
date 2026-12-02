@@ -11,9 +11,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
 import rasterio as rio
 import rasterio.warp
 import requests
+import shapely
+from pyproj import Transformer
 from rasterio.transform import from_origin
 from rasterio.warp import transform_bounds
 
@@ -225,6 +228,54 @@ def url_name(url: str) -> str:
     of the bucket's unlisted files (tnmbucket.unlisted_objects goes by name; 126,767 names at as many URLs in the
     index's listing of 2026-11-22)."""
     return url.rsplit("/", 1)[-1]
+
+
+class SearchShape:
+    """A search's own shape (its circle or area: plan_search's area.shape_wgs84(), a shapely geometry in lon/lat) for
+    the source choice of a source with data_in_extent (wave B-3, the user's answer of 2026-12-02), and the one rule
+    by which a box reaches into it: reached_by, for a listed file's extent (ComposedBlocks._data_under) and a cached
+    block's square (tnm.TnmBlocks.cached_near) alike. The shape is projected once per CRS (its long edges
+    segmentized first, 0.001 degrees, so a straight edge in lon/lat stays close in the CRS)."""
+
+    SEGMENT_DEG = 0.001
+
+    def __init__(self, geometry):
+        self.geometry = geometry
+        self._in: Dict[str, tuple] = {}
+
+    def _projected(self, crs: str) -> tuple:
+        found = self._in.get(crs)
+        if found is None:
+            to = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform
+            shape = shapely.transform(shapely.segmentize(self.geometry, self.SEGMENT_DEG),
+                                      lambda xy: np.column_stack(to(xy[:, 0], xy[:, 1])))
+            shapely.prepare(shape)
+            found = self._in[crs] = (shape, shape.bounds)
+        return found
+
+    def bounds_in(self, crs: str) -> Tuple[float, float, float, float]:
+        """The shape's bounds in a CRS (the cached blocks' search box)."""
+        return self._projected(crs)[1]
+
+    def reached_by(self, crs: str, left: float, bottom: float, right: float, top: float) -> bool:
+        """Whether a box in a CRS reaches into the shape: the two overlap with an area (their interiors meet).
+        Touching does not count: an edge or a corner in common holds no pixel of the search. A bounds test first,
+        the exact one only for a box that passes it."""
+        shape, (s_left, s_bottom, s_right, s_top) = self._projected(crs)
+        if not (left < s_right and s_left < right and bottom < s_top and s_bottom < top):
+            return False
+        return shape.relate_pattern(shapely.box(left, bottom, right, top), "T********")
+
+    def tiles(self, grow_m: float = 0.0) -> List[Tuple[float, float]]:
+        """The index tiles (south-west corners, sorted) under the shape: each 0.25 degree tile whose box, grown by
+        grow_m (OPR's reach, one per cent more as _reach_files' rule), meets it."""
+        west, south, east, north = self.geometry.bounds
+        grow_lat = grow_m * 1.01 / 111320
+        grow_lon = grow_lat / max(math.cos(math.radians((south + north) / 2)), 0.01)
+        tiles = osm.tiles(west - grow_lon, south - grow_lat, east + grow_lon, north + grow_lat)
+        return sorted((lat, lon) for lat, lon in tiles
+                      if self.geometry.intersects(shapely.box(lon - grow_lon, lat - grow_lat, lon + osm.TILE_DEG + grow_lon,
+                                                              lat + osm.TILE_DEG + grow_lat)))
 
 
 def keep_item(found: Dict[str, Dict], item: Dict, names: Dict[str, str]):
@@ -757,15 +808,14 @@ class ComposedBlocks(Versions):
         return lat <= (south + north) / 2 < lat + osm.TILE_DEG and lon <= (west + east) / 2 < lon + osm.TILE_DEG
 
     def has_data_near(self, index: CachedIndex, lat: float, lon: float, cache_dir: str,
-                      metres: float = 2000, extent: Optional[Tuple[float, float, float, float]] = None) -> Optional[bool]:
+                      metres: float = 2000, shape=None) -> Optional[bool]:
         """Whether a file lies within metres of a point: from the point's index tile, or with `reach` (OPR) by the
         rule of _reach_files: the items of every index tile the point's box grown by metres meets (one per cent more:
-        the zone's scale), a file near a tile's edge listed only in its neighbour included. extent (west, south, east,
-        north; WGS84: a search's own circle's or area's box, wave B-3): instead, whether a file's box reaches into
-        it, from the items of every index tile the extent meets (with `reach` grown by the reach, as _reach_files);
-        None: the rule above, as before."""
-        if extent is not None:
-            return self._data_in(index, cache_dir, extent)
+        the zone's scale), a file near a tile's edge listed only in its neighbour included. shape (a shapely geometry
+        in lon/lat: a search's own circle or area, wave B-3): instead, whether a file's box reaches into it
+        (_data_under); None: the rule above, as before."""
+        if shape is not None:
+            return self._data_under(index, cache_dir, SearchShape(shape))
         try:
             if self.reach:
                 grow_lat = metres * 1.01 / 111320
@@ -783,27 +833,14 @@ class ComposedBlocks(Versions):
                 return True
         return False
 
-    def _data_in(self, index: CachedIndex, cache_dir: str, extent: Tuple[float, float, float, float]) -> Optional[bool]:
-        """has_data_near over an extent (west, south, east, north; WGS84): a listed file whose extent, in its own CRS,
-        meets the extent's box there (transform_bounds, densified); None when an answer cannot be read."""
-        west, south, east, north = extent
+    def _data_under(self, index: CachedIndex, cache_dir: str, shape: SearchShape) -> Optional[bool]:
+        """has_data_near over a search's shape: a listed file whose extent, in its own CRS, reaches into the shape
+        (SearchShape.reached_by: an overlap with an area); None when an answer cannot be read. The items of every
+        index tile under the shape (SearchShape.tiles, OPR's grown by its reach) are had before any is tested: no
+        early return at a first hit, so the first failure met in tile order and a survey that cannot be measured
+        anywhere under the shape decide, as the download would meet them."""
         try:
-            if self.reach:
-                grow_lat = self.reach * 1.01 / 111320
-                grow_lon = grow_lat / max(math.cos(math.radians((south + north) / 2)), 0.01)
-                tiles = sorted(osm.tiles(west - grow_lon, south - grow_lat, east + grow_lon, north + grow_lat))
-                items = self._items_of(index, cache_dir, tiles)
-            else:
-                items = self._items(index, cache_dir, west, south, east, north)
+            items = self._items_of(index, cache_dir, shape.tiles(self.reach))
         except requests.RequestException:
             return None
-        boxes = {}
-        for item in items:
-            crs = item["crs"]
-            if crs not in boxes:
-                boxes[crs] = transform_bounds("EPSG:4326", crs, west, south, east, north, densify_pts=21)
-            g_left, g_bottom, g_right, g_top = boxes[crs]
-            left, bottom, right, top = item["extent"]
-            if left <= g_right and g_left <= right and bottom <= g_top and g_bottom <= top:
-                return True
-        return False
+        return any(shape.reached_by(item["crs"], *item["extent"]) for item in items)

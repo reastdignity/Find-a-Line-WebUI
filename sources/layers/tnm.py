@@ -16,7 +16,7 @@ from grid import Grid
 
 from ..indexes.cached import CachedIndex, IndexUnavailable, merge_items
 from ..indexes.listings import TnmProducts
-from ..indexes.versions import ComposedBlocks
+from ..indexes.versions import ComposedBlocks, SearchShape
 from ..readers.windows import Windows
 from .indexed import IndexedTiles
 
@@ -109,32 +109,32 @@ class TnmBlocks(IndexedTiles):
         raise NotImplementedError
 
     def has_data_near(self, lat: float, lon: float, cache_dir: str, metres: float = 2000,
-                      extent: Optional[Tuple[float, float, float, float]] = None) -> Optional[bool]:
-        """versions.has_data_near: within metres of the point, or with extent (a search's own box, WGS84) a file's box
-        reaching into it."""
-        return self.index.versions.has_data_near(self.index, lat, lon, cache_dir, metres, extent=extent)
+                      shape=None) -> Optional[bool]:
+        """versions.has_data_near: within metres of the point, or with shape (a search's own circle or area, shapely,
+        lon/lat) a file's box reaching into it."""
+        return self.index.versions.has_data_near(self.index, lat, lon, cache_dir, metres, shape=shape)
 
-    def cached_near(self, lat: float, lon: float, cache_dir: str, metres: float = 2000,
-                    extent: Optional[Tuple[float, float, float, float]] = None) -> bool:
+    def cached_near(self, lat: float, lon: float, cache_dir: str, metres: float = 2000, shape=None) -> bool:
         """Whether a cached block of this layer (a file in its folder: a block with data) lies within metres of a point,
-        or with extent (west, south, east, north; WGS84: a search's own circle's or area's box) reaches into it, from
-        the folder alone (no answer read, no request): the blocks the box around the point (or the extent) meets
+        or with shape (a search's own circle or area, shapely, lon/lat) reaches into it, from the folder alone (no
+        answer read, no request): the blocks the box around the point (or the shape's bounds) meets
         (versions.cached_where, every zone folder there is), each kept when its square in its own CRS lies within
-        metres of the point there (or meets the extent's box there). Wave B-3: the source choice of a source that
-        stops when it is not known, on a day a survey cannot be measured (choose.choose_source)."""
+        metres of the point there (or reaches into the shape there: versions.SearchShape.reached_by, the rule of a
+        file's extent too). Wave B-3: the source choice of a source that stops when it is not known, on a day a
+        survey cannot be measured (choose.choose_source)."""
         from grid import make_grid, nad83_utm_crs
         crs = nad83_utm_crs(lat, lon)
-        if extent is not None:
-            bounds = transform_bounds("EPSG:4326", crs, *extent, densify_pts=21)
+        search = SearchShape(shape) if shape is not None else None
+        if search is not None:
+            bounds = search.bounds_in(crs)
         else:
             x, y = rio.warp.transform("EPSG:4326", crs, [lon], [lat])
             bounds = (x[0] - metres, y[0] - metres, x[0] + metres, y[0] + metres)
         grid = make_grid(bounds, 10.0, crs)
         for block in self.index.versions.cached_where(cache_dir, grid, None):
             block_crs, left, bottom, right, top = self.index.versions.box(block)
-            if extent is not None:
-                g_left, g_bottom, g_right, g_top = transform_bounds("EPSG:4326", block_crs, *extent, densify_pts=21)
-                if left < g_right and g_left < right and bottom < g_top and g_bottom < top:
+            if search is not None:
+                if search.reached_by(block_crs, left, bottom, right, top):
                     return True
                 continue
             bx, by = rio.warp.transform("EPSG:4326", block_crs, [lon], [lat])
@@ -388,7 +388,7 @@ class OprBlocks(TnmBlocks):
         self.reader = Windows(description, opr=self.index.rule_of)
 
     def has_data_near_why(self, lat: float, lon: float, cache_dir: str,
-                          extent: Optional[Tuple[float, float, float, float]] = None) -> Tuple[Optional[bool], Optional[str]]:
+                          shape=None) -> Tuple[Optional[bool], Optional[str]]:
         """has_data_near's answer and, when it is None because a survey of the answers near the point could not be
         measured today (SurveyNotRead for a failed measurement, remembered for the day), that survey's work unit (the
         name the warning and the reason give it; a SurveyName: its `cause`, the measurement's short error, for the
@@ -397,13 +397,13 @@ class OprBlocks(TnmBlocks):
         or its write) raises its own error here, as any other local fault (the disk, the cache index) raises from
         has_data_near, for alaska as for usa; has_data_near itself and the reader keep the answer failed. The source
         choice of a source that stops when it is not known (choose.choose_source, wave B-3) asks this, every other
-        caller has_data_near. extent: has_data_near's (a search's own box; None: within 2 km). The note is cleared
+        caller has_data_near. shape: has_data_near's (a search's own circle or area; None: within 2 km). The note is cleared
         once read: no fault outlives the choice."""
         note = self.index.not_read
         note.workunit = note.cause = note.error = None
         try:
-            near = (self.has_data_near(lat, lon, cache_dir) if extent is None else
-                    self.has_data_near(lat, lon, cache_dir, extent=extent))
+            near = (self.has_data_near(lat, lon, cache_dir) if shape is None else
+                    self.has_data_near(lat, lon, cache_dir, shape=shape))
             error, name = note.error, SurveyName(note.workunit, note.cause) if note.workunit else None
         finally:
             note.workunit = note.cause = note.error = None
