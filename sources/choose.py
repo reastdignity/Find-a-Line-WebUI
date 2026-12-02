@@ -1,7 +1,7 @@
 """Which source a search uses (--source auto: the country of the centre)."""
 
 import os
-from typing import Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import rasterio as rio
 import requests
@@ -67,13 +67,16 @@ def region_codes(lat: float, lon: float, cache_dir: str, country: str) -> Tuple[
 
 
 class Reason(str):
-    """choose_source's reason (a str, as every caller reads it) with a warning the search shows beside it:
-    `warning`, a messages.Note (plan_search emits it as kind "warning"), or None."""
+    """choose_source's reason (a str, as every caller reads it) with what the search does beside it: `warning`, a
+    messages.Note plan_search emits as kind "warning" (the form, a job, the command line), or None; `notes`, the
+    coded notes stored with the run for its result ([{"code", "params"}]: search.Plan.source_notes, drawn from
+    ui.result.<code>), or []."""
     warning: Optional[messages.Note] = None
+    notes: List[Dict] = []
 
-    def __new__(cls, text: str, warning: Optional[messages.Note] = None):
+    def __new__(cls, text: str, warning: Optional[messages.Note] = None, notes: Optional[List[Dict]] = None):
         reason = super().__new__(cls, text)
-        reason.warning = warning
+        reason.warning, reason.notes = warning, list(notes or [])
         return reason
 
 
@@ -130,15 +133,18 @@ def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_f
                 survey = str(part)
                 cached_near = getattr(source.nmt, "cached_near", None)  # a stack's: the cache's folders, no request
                 if cached_near and cached_near(lat, lon, cache_dir):  # the user's "Cached lidar keeps lidar"
-                    return source, (f"the centre is in {where}; {source.id}'s lidar survey {survey} could not be read "
-                                    f"today{cause}, so the lidar blocks already in the cache are used")
+                    # the result's note only (the user's answer 3 of 2026-12-02; no text for the form or a warning)
+                    return source, Reason(f"the centre is in {where}; {source.id}'s lidar survey {survey} could not be "
+                                          f"read today{cause}, so the lidar blocks already in the cache are used",
+                                          notes=[{"code": "lidar_survey_not_read_cached", "params": {"survey": survey}}])
                 # none cached within 2 km: the radar model, with the user's warning for the form, a job and the
                 # command line (Reason.warning: plan_search shows it)
                 return (SOURCES[source.instead_without_data],
                         Reason(f"the centre is in {where}, but {source.id}'s lidar survey {survey} could not be read "
                                f"today{cause}",
                                messages.Note(messages.text("error.lidar_survey_not_read", survey=survey),
-                                             "lidar_survey_not_read", survey=survey)))
+                                             "lidar_survey_not_read", survey=survey),
+                               notes=[{"code": "lidar_survey_not_read", "params": {"survey": survey}}]))
             if near is None and source.stop_when_not_known:  # the user's "Stop with a message"
                 raise messages.UserError.web(source.stop_when_not_known)
         return source, f"the centre is in {where}"

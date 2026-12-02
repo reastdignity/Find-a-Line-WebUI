@@ -307,9 +307,9 @@ def test_cached_lidar_within_2_km_keeps_alaska(ak, monkeypatch):
         source, reason = src.choose_source("auto", *_at(x, y), ak.cache)
         assert source.id == expected, (x - X0, y - Y0)
         if expected == "alaska":
-            assert _kept(reason) and getattr(reason, "warning", None) is None, reason
+            assert _kept(reason) and getattr(reason, "warning", None) is None and reason.notes == KEPT_NOTES, reason
         else:
-            assert _named(reason) and reason.warning.web_text() == SURVEY_WARNING, reason
+            assert _named(reason) and reason.warning.web_text() == SURVEY_WARNING and reason.notes == NOTES, reason
 
 
 def test_no_cached_lidar_gives_the_radar_model_and_the_warning(ak, monkeypatch):
@@ -623,6 +623,7 @@ def test_the_sentence_in_the_estimate_and_a_jobs_failure(ak, monkeypatch, public
 # Fix round 1 part 3: the warning stored with the run (run.json's and the head's "source_notes") and shown on the result
 
 NOTES = [{"code": "lidar_survey_not_read", "params": {"survey": WORKUNIT}}]
+KEPT_NOTES = [{"code": "lidar_survey_not_read_cached", "params": {"survey": WORKUNIT}}]  # the kept case's (fix round 2)
 
 
 def _run_folder(p):
@@ -701,3 +702,41 @@ def test_a_jobs_run_keeps_the_note_of_its_download_phase(ak, monkeypatch, tmp_pa
     assert meta["source_notes"] == NOTES
     warnings = [e["data"] for e in jobs.events(0, job_id=job) if e.get("kind") == "warning"]
     assert SURVEY_WARNING in warnings
+
+
+# Fix round 2, part 2: the kept case's note (the user's answer 3 of section 60), stored for the result only
+
+def test_the_kept_cases_note_is_stored_with_the_run(ak, monkeypatch, tmp_path, capsys):
+    """A search that kept alaska on its cached lidar while a survey could not be read stores the note
+    lidar_survey_not_read_cached (run.json, the store's head), and prints no warning of it (its reason line says it)."""
+    import linestore
+    _cache_blocks_then_fail(ak, monkeypatch, (X0 + 100, Y0 + 100, X0 + 900, Y0 + 900))
+    _offline_fill(monkeypatch, tmp_path, canyon=True)  # the uncached squares from the radar model: its trench's lines
+    out, end = _search_lines(ak, *_at(X0 + 1050, Y0 + 1500), 150, capsys)
+    assert end is None, end
+    assert f"Data: USGS 3DEP (lidar, Alaska) ({KEPT_HEAD} (" in out and "WARNING: USGS's lidar survey" not in out
+    path, meta = _run_folder(ak)
+    assert meta["source"]["id"] == "alaska" and meta["source_notes"] == KEPT_NOTES
+    assert linestore.read(path, profiles=False)[1]["source_notes"] == KEPT_NOTES
+
+
+def test_a_jobs_run_keeps_the_kept_cases_note(ak, monkeypatch, tmp_path):
+    """A web job of the kept case: the download phase's note reaches the compute phase and the run (source_notes.json)."""
+    import jobs as jb
+    _cache_blocks_then_fail(ak, monkeypatch, (X0 + 100, Y0 + 100, X0 + 900, Y0 + 900))
+    _offline_fill(monkeypatch, tmp_path, canyon=True)
+    _in_process(monkeypatch)
+    request = _request(ak)
+    request["params"].update(lat=_at(X0 + 1050, Y0 + 1500)[0], lon=_at(X0 + 1050, Y0 + 1500)[1], radius=150,
+                             fill_gaps="on", name="Test place")
+    jobs = jb.Jobs(ak.data)
+    job = jobs.add(request, "kept")
+    jobs.claim("queued", "downloading", "w1")
+    jb.run_phase(ak.data, job, "download", None, False)
+    jobs.claim("ready", "computing", "w1")
+    jb.run_phase(ak.data, job, "compute", None, False)
+    row = jobs.get(job)
+    assert (row["status"], row["source"]) == ("done", "alaska"), row["error"]
+    _, meta = _run_folder(ak)
+    assert meta["source_notes"] == KEPT_NOTES
+    assert not [e for e in jobs.events(0, job_id=job) if e.get("kind") == "warning" and "could not be read" in str(e)]

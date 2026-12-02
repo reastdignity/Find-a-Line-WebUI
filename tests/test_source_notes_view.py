@@ -115,3 +115,39 @@ def test_a_long_survey_name_wraps_inside_the_note(long_site, device):
             page.context.close()
         finally:
             browser.close()
+
+
+KEPT = "2026-12-01_140000_Kept_00000000000000f6"  # the clip's run as one kept on its cached lidar (fix round 2)
+KEPT_SENTENCE = WORDS["ui.result.lidar_survey_not_read_cached"].replace("{{survey}}", "AK_TEST_1")
+
+
+@pytest.fixture
+def kept_site(tmp_path, view_clip):
+    """The clip's run with the kept case's note (lidar_survey_not_read_cached) and the coarser terrain, served."""
+    folder = tmp_path / "data"
+    copy_clip(view_clip, folder, KEPT, "Clip kept on its cached lidar")
+    _with_boxes(folder / "runs" / KEPT)
+    store_with(folder / "runs" / KEPT, head={"source_notes": [{"code": "lidar_survey_not_read_cached",
+                                                                "params": {"survey": "AK_TEST_1"}}]})
+    page_path = stub_page(folder, "viewkept")
+    with _server(folder) as port:
+        yield f"http://127.0.0.1:{port}/{page_path}?ui=c"
+
+
+@pytest.mark.parametrize("context, flag", [(DESKTOP, True), (PHONE, True), (DESKTOP, False)],
+                         ids=["view-desktop", "view-phone", "today"])
+def test_the_kept_cases_note_on_the_result(kept_site, context, flag):
+    """The kept case's note (the user's answer 3 of 2026-12-02) with its sentence word for word, in the same place and
+    look as the switched case's (right before the coarser terrain's note, plain text, role="status")."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            page = _open(browser, f"{kept_site}#run={KEPT}", context, flag=flag)
+            page.wait_for_selector(".r-coarse", state="attached", timeout=WAIT)
+            assert page.evaluate(STATE) == [{"text": KEPT_SENTENCE, "role": "status", "controls": 0, "icon": True,
+                                             "next": "r-note r-coarse"}]
+            assert page.errors == []
+            page.context.close()
+        finally:
+            browser.close()

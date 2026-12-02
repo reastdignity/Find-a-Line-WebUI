@@ -36,10 +36,12 @@ export function ResultNote({model}: {model: ResultModel}) {
 
 /** The texts of the source choice's notes the page knows (RunHead.source_notes: a code it does not know draws
  *  nothing). Their own keys: the stored result's words may part from the form's warning (error.<code>). */
-const SOURCE_NOTES: Record<string, string> = {lidar_survey_not_read: "ui.result.lidar_survey_not_read"};
+const SOURCE_NOTES: Record<string, string> = {lidar_survey_not_read: "ui.result.lidar_survey_not_read",
+                                              lidar_survey_not_read_cached: "ui.result.lidar_survey_not_read_cached"};
 
-/** The head's notes of the source choice (a search that switched to the radar model because a lidar survey could
- *  not be read that day), in the look of CoarserNote: the info icon, plain text, no control. */
+/** The head's notes of the source choice (a lidar survey that could not be read on the day of the search: the
+ *  search ran on the radar model, or on the lidar already cached and the radar model for the rest), in the look of
+ *  CoarserNote: the info icon, plain text, no control. */
 export function SourceNotes({model}: {model: ResultModel}) {
   useModel(model);
   const notes = (model.data.source_notes ?? []).filter((n) => SOURCE_NOTES[n.code]);

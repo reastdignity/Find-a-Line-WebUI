@@ -566,9 +566,8 @@ def plan_search(params: SearchParams, paths: Paths, on_event: Optional[OnEvent] 
                 memory=memory if memory is not None else available_memory() if limits else None,
                 early_stop=limits.lines_early_stop if limits else True,
                 obstacles=dict(obstacles.RULE) if nmpt and source.obstacles and obstacles.RULE else None)
-    note = getattr(reason, "warning", None)
-    if note is not None:  # stored with the run (save_run); a later phase of a job is given them (jobs.run_phase)
-        plan.source_notes = [{"code": note.code, "params": dict(note.params)}]
+    # stored with the run (save_run); a later phase of a job is given them (jobs.run_phase)
+    plan.source_notes = [dict(n) for n in getattr(reason, "notes", [])]
     _check_access(plan)
     return plan
 
