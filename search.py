@@ -302,6 +302,10 @@ class Plan:
     # access grid even in its smallest blocks; the run records it (run.json's and the heads' "access_skipped").
     # None: the mark made, or not asked
     access_skipped: Optional[str] = None
+    # The source choice's coded notes ([{"code", "params"}]: sources.choose.Reason.warning, today only
+    # lidar_survey_not_read), stored with the run (run.json's and the head's "source_notes"); a web job's compute phase
+    # gets them from its download phase (jobs.run_phase: source_notes.json, as the tile size)
+    source_notes: List[Dict] = field(default_factory=list)
     # A stack's lower member that cannot be read in step 1's download (sources/layers/stack.py; OPR in usa): False
     # (a search, a job, a profile: the user's "Go on, as today", one printed line), True (the country layer's tile:
     # "The tile fails", LowerNotRead raised, the count's attempts and `country run --retry-failed`)
@@ -562,6 +566,9 @@ def plan_search(params: SearchParams, paths: Paths, on_event: Optional[OnEvent] 
                 memory=memory if memory is not None else available_memory() if limits else None,
                 early_stop=limits.lines_early_stop if limits else True,
                 obstacles=dict(obstacles.RULE) if nmpt and source.obstacles and obstacles.RULE else None)
+    note = getattr(reason, "warning", None)
+    if note is not None:  # stored with the run (save_run); a later phase of a job is given them (jobs.run_phase)
+        plan.source_notes = [{"code": note.code, "params": dict(note.params)}]
     _check_access(plan)
     return plan
 
@@ -2817,6 +2824,8 @@ def save_run(plan: Plan, lines: Lines, run: Optional[Dict] = None) -> Result:
         }
         if plan.access_skipped:  # the access mark asked and left out ("memory": the area too wide for it)
             meta["access_skipped"] = plan.access_skipped
+        if plan.source_notes:  # the source choice's coded notes (Plan.source_notes); a run without them: no key
+            meta["source_notes"] = plan.source_notes
         if samelines.COLUMN in results.columns:  # the square rule: the lines found, which the kept lines stand for
             meta["summary"]["found"] = int(results.columns[samelines.COLUMN].sum())
             emit("info", f"Square rule: {len(results)} lines kept of {meta['summary']['found']} found")

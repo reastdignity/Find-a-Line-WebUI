@@ -286,18 +286,28 @@ def test_usa_and_the_stop_do_not_change_with_cached_blocks(ak, monkeypatch, kind
     assert (source.id, reason, getattr(reason, "warning", None)) == ("usa", "the centre is in US", None)
 
 
-def _offline_fill(monkeypatch, tmp_path):
+def _offline_fill(monkeypatch, tmp_path, canyon: bool = False):
     """Stand-ins for what a search over the test's place would read from outside hosts: alaska_ifsar's terrain (made
-    up, complete, 30 m above the truth so its share is told apart), the 1/3 arc-second DEM's (the same) and the water
+    up, complete, 30 m above the truth so its share is told apart; canyon: a plateau of 300 m with a trench 60 m wide
+    along X0 + 1000, so a search on it finds lines and saves a run), the 1/3 arc-second DEM's (the hills) and the water
     body mask (a file: all land)."""
     import numpy as np
     import rasterio as rio
     from rasterio.transform import from_origin
-    from test_stack import LocalBlocks
+    from test_stack import LocalBlocks, LocalReader
+
+    class Canyon(LocalReader):
+        def _values(self, request):
+            h, w = request.shape
+            cols = np.arange(w) + 0.5
+            xs = (request.transform @ (cols, np.full(w, 0.5)))[0]
+            row = np.where(np.abs(xs - (X0 + 1000)) < 30, 0.0, 300.0).astype(np.float32)
+            return np.repeat(row[None, :], h, axis=0)
     items = [{"name": f"f_{i}_{j}", "url": f"local://full/{i}_{j}", "crs": ZONE,
               "extent": [i * 1000, j * 1000, (i + 1) * 1000, (j + 1) * 1000], "year": 2012, "published": "2012-01-01"}
              for i in range(496, 506) for j in range(4396, 4406)]
-    monkeypatch.setattr(src.SOURCES["alaska_ifsar"], "nmt", LocalBlocks(items, name="ifsar-fake", offset=30.0))
+    monkeypatch.setattr(src.SOURCES["alaska_ifsar"], "nmt", LocalBlocks(items, name="ifsar-fake", offset=30.0,
+                                                                       reader=Canyon if canyon else LocalReader))
     monkeypatch.setattr(src.SOURCES["usgs10m"], "nmt", LocalBlocks(items, name="13-fake", offset=30.0))
     path = str(tmp_path / "wbm.tif")
     with rio.open(path, "w", driver="GTiff", width=1000, height=1000, count=1, dtype="uint8", crs=ZONE,
@@ -322,7 +332,7 @@ def _search_lines(p, lat, lon, radius, capsys):
     import search
     try:
         findaline.main(pm.SearchParams(lat=lat, lon=lon, radius=radius, water="off", nmpt="off", ortho="never",
-                                       slope_threshold=10, min_length=20),
+                                       slope_threshold=10, min_length=20, name="Test place"),  # no place lookup
                        pm.CliOptions(yes=True, no_plot=True), search.Paths(p.data, os.path.join(p.data, "work")))
         end = None
     except SystemExit as e:
@@ -553,3 +563,86 @@ def test_the_sentence_in_the_estimate_and_a_jobs_failure(ak, monkeypatch, public
     assert (row["status"], row["error"]) == ("failed", SENTENCE)
     assert json.loads(row["error_info"]) == {"code": "lidar_not_known", "params": {}}
     assert not _tiffs(ak.cache)
+
+
+# Fix round 1 part 3: the warning stored with the run (run.json's and the head's "source_notes") and shown on the result
+
+NOTES = [{"code": "lidar_survey_not_read", "params": {"survey": WORKUNIT}}]
+
+
+def _run_folder(p):
+    runs = [os.path.join(p.data, "runs", name) for name in os.listdir(os.path.join(p.data, "runs"))
+            if os.path.isfile(os.path.join(p.data, "runs", name, "run.json"))]
+    assert len(runs) == 1, runs
+    with open(os.path.join(runs[0], "run.json"), encoding="utf-8") as f:
+        return runs[0], json.load(f)
+
+
+def _failing_measurement(monkeypatch):
+    def failing(*args, **kwargs):
+        raise RuntimeError("the survey's files could not be read (test)")
+    monkeypatch.setattr(ops, "make_record", failing)
+
+
+def test_the_note_is_stored_with_the_run(ak, monkeypatch, tmp_path, capsys):
+    """A search that switched to the radar model for a survey not read today stores the note with the run: run.json's
+    and the store's head "source_notes" ([{code, params}]), kept in what leaves the machine (runs.public_meta, the
+    record's without_identity: a share link's and a demo's visitor read the store's head whole)."""
+    import linestore
+    import runs as rn
+    _offline_fill(monkeypatch, tmp_path, canyon=True)
+    _failing_measurement(monkeypatch)
+    out, end = _search_lines(ak, *_at(X0 + 1000, Y0 + 1000), 200, capsys)
+    assert end is None, end
+    assert f"Data: USGS 3DEP (Alaska IfSAR 5 m) ({NAMED})" in out and f"WARNING: {SURVEY_WARNING}" in out
+    path, meta = _run_folder(ak)
+    assert meta["source"]["id"] == "alaska_ifsar" and meta["source_notes"] == NOTES
+    _, head = linestore.read(path, profiles=False)
+    assert head["source_notes"] == NOTES
+    assert rn.public_meta(meta)["source_notes"] == NOTES and rn.without_identity(head)["source_notes"] == NOTES
+
+
+def test_no_note_without_a_switch(ak, monkeypatch, tmp_path, capsys):
+    """A run the source choice gave no note (alaska_ifsar named by hand, the same terrain) has no key in run.json nor in
+    its head, as every run saved before; map_head of such a run (an older one) writes none."""
+    import linestore
+    import mapping
+    _offline_fill(monkeypatch, tmp_path, canyon=True)
+    import findaline
+    import params as pm
+    import search
+    findaline.main(pm.SearchParams(lat=_at(X0 + 1000, Y0 + 1000)[0], lon=_at(X0 + 1000, Y0 + 1000)[1], radius=200,
+                                   source="alaska_ifsar", water="off", nmpt="off", ortho="never", name="Test place"),
+                   pm.CliOptions(yes=True, no_plot=True), search.Paths(ak.data, os.path.join(ak.data, "work")))
+    path, meta = _run_folder(ak)
+    assert "source_notes" not in meta and "source_notes" not in linestore.read(path, profiles=False)[1]
+    area = SimpleNamespace(center=(ak.lat, ak.lon), shape_wgs84=lambda: __import__("shapely.geometry").geometry.Point(
+        ak.lon, ak.lat))
+    assert "source_notes" not in mapping.map_head(area, os.path.join(path, "map.html"),
+                                                  {k: meta[k] for k in ("id", "name", "created")}, meta["center"]["crs"])
+
+
+@pytest.mark.parametrize("public", [False, True])
+def test_a_jobs_run_keeps_the_note_of_its_download_phase(ak, monkeypatch, tmp_path, public):
+    """A web job: the download phase chooses the source (and makes the note), the compute phase takes the source by name
+    and the note from the job folder (source_notes.json, as tile_core.json): the run stores it, local and public."""
+    import jobs as jb
+    _offline_fill(monkeypatch, tmp_path, canyon=True)
+    _failing_measurement(monkeypatch)
+    _in_process(monkeypatch)
+    request = _request(ak)
+    request["params"].update(lat=_at(X0 + 1000, Y0 + 1000)[0], lon=_at(X0 + 1000, Y0 + 1000)[1], fill_gaps="on",
+                             name="Test place")  # no place lookup
+    jobs = jb.Jobs(ak.data, public=public)
+    job = jobs.add(request, "note")
+    jobs.claim("queued", "downloading", "w1")
+    jb.run_phase(ak.data, job, "download", None, public)
+    assert os.path.exists(os.path.join(jobs.folder(job), "source_notes.json"))
+    jobs.claim("ready", "computing", "w1")
+    jb.run_phase(ak.data, job, "compute", None, public)
+    row = jobs.get(job)
+    assert (row["status"], row["source"]) == ("done", "alaska_ifsar"), row["error"]
+    _, meta = _run_folder(ak)
+    assert meta["source_notes"] == NOTES
+    warnings = [e["data"] for e in jobs.events(0, job_id=job) if e.get("kind") == "warning"]
+    assert SURVEY_WARNING in warnings

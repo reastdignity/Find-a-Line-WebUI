@@ -1509,6 +1509,7 @@
   "ui.coarse.unfold": "Coarser terrain in view, {{total}}. Show the details",
   "ui.coarse.fold": "Coarser terrain in view. Fold",
   "ui.coarse.help": "The detailed data have gaps in the marked areas: their heights come from a coarser model. It smooths out narrow rock, so lines there may be missing or less exact, or found where the rock has none.",
+  "ui.result.lidar_survey_not_read": "USGS's lidar survey {{survey}} could not be read today, so this search uses the 5 m radar model. Try again tomorrow for lidar.",
   "ui.coarse.head": "{{percent}} % of the land here has only {{fallback}} data, coarser than {{source}}: lines there are less exact and some may be missing.",
   "ui.coarse.show": "Show on map",
   "ui.coarse.shares": "Heights of the land: {{shares}}",

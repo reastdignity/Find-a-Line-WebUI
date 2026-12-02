@@ -1776,6 +1776,12 @@ def run_phase(data_dir: str, job_id: str, phase: str, limits: Optional[Limits] =
         plan = search.plan_search(params, paths, on_event, limits=limits, memory=memory, **first)
         plan.owner = job["user_id"]  # a tiled search resumes only for the same user
         plan.index_runs = not public  # runs.js of the runs folder: read locally only
+        # The source choice's notes (search.Plan.source_notes): made by the download phase, which chooses the source;
+        # the compute phase takes the source as named and gets them from the job folder, as the tile size
+        notes_file = os.path.join(jobs.folder(job_id), "source_notes.json")
+        if phase == "compute" and os.path.exists(notes_file):
+            with open(notes_file, encoding="utf-8") as f:
+                plan.source_notes = json.load(f)
         if safeguards is not None:  # the server's switch, also for a user without limits (its memory budget)
             plan.early_stop = safeguards.lines_early_stop
         if phase == "download":
@@ -1789,6 +1795,10 @@ def run_phase(data_dir: str, job_id: str, phase: str, limits: Optional[Limits] =
                     jobs.use(job["user_id"], "download_mb", estimate.download_mb, limits.download_mb_day_max,
                              at_least=estimate.at_least)
             search.download_data(plan)
+            if plan.source_notes:
+                os.makedirs(jobs.folder(job_id), exist_ok=True)
+                with open(notes_file, "w", encoding="utf-8") as f:
+                    json.dump(plan.source_notes, f)
             if plan.tile_core:
                 os.makedirs(jobs.folder(job_id), exist_ok=True)
                 with open(tile_file, "w", encoding="utf-8") as f:

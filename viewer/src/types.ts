@@ -185,6 +185,9 @@ export interface RunHead {
   // "memory": the search was asked to mark the anchors' access (--access) and ran without it, its area too wide for
   // the access grid (search.py; mapping.map_heads): a run as one made without the mark, and the page says so
   access_skipped?: string;
+  // The source choice's coded notes (search.Plan.source_notes; mapping.map_head): today only lidar_survey_not_read,
+  // {survey: a work unit}, of a search that switched to the radar model; none: no note (runs saved before 2026-12-02)
+  source_notes?: {code: string; params: Record<string, string | number>}[];
   // The result view's keys (mapping.view_columns' head, linestore.VIEW_HEAD: in a store's head only, never in
   // data.js; a run saved before the view's columns has none):
   // the sectors in their order, each with its word ("north-west", "centre") and how many spots it holds: sector s

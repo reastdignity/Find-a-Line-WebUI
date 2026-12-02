@@ -515,4 +515,6 @@ def map_head(area, path: str, run: Dict, crs: str, group_distance: float = 20, g
     }
     if run.get("terrain_sources"):  # where the area's terrain came from (sources.filling.terrain_origins), when known
         data["terrain_sources"] = run["terrain_sources"]
+    if run.get("source_notes"):  # the source choice's coded notes ([{code, params}]: search.Plan.source_notes)
+        data["source_notes"] = run["source_notes"]
     return data
