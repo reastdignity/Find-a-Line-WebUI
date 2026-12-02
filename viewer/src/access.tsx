@@ -87,6 +87,7 @@ let ids = 0;
 export function useAccessHelp(label = t("ui.access.about"), icon = false): {button: ComponentChildren; panel: ComponentChildren} {
   const [id] = useState(() => `ac-help-${++ids}`);
   const [open, setOpen] = useState(false);
+  // (a layout effect: the listener is there when the help is drawn, not a frame later; an Esc pressed at once closes it)
   useLayoutEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
