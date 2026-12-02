@@ -1850,7 +1850,10 @@ def run_phase(data_dir: str, job_id: str, phase: str, limits: Optional[Limits] =
 
 
 def quick_estimate(data_dir: str, request: Dict, limits: Optional[Limits] = None) -> Dict:
-    """The estimate of a search request (/api/estimate); a request over the limits is refused."""
+    """The estimate of a search request (/api/estimate); a request over the limits is refused. `at_least`: the
+    download is a lower bound (search.Estimate.at_least); `disk_over`: the working disk passes the bound the command
+    line asks at (search.CONFIRM_DISK_GB: the form shows the disk as a fact then, to a user without limits). The
+    command line's own cost lines (Estimate.reasons, one naming the work folder) stay out of the answer."""
     import search
     from area import Polygon, size_km2
     notes = []
@@ -1864,8 +1867,9 @@ def quick_estimate(data_dir: str, request: Dict, limits: Optional[Limits] = None
         search.check_estimate(plan, result)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-    return {"messages": notes, "reasons": result.reasons, "download_mb": round(result.download_mb),
-            "work_gb": round(result.work_gb, 2), "source": plan.source.name,
+    return {"messages": notes, "download_mb": round(result.download_mb), "at_least": result.at_least,
+            "work_gb": round(result.work_gb, 2), "disk_over": result.work_gb > search.CONFIRM_DISK_GB,
+            "source": plan.source.name,
             "tiles": len(plan.tiles) if plan.tiles else 1, "resolution": plan.resolution,
             "km2": size_km2(plan.area.geometry) if isinstance(plan.area, Polygon) else None,
             "area": plan.area.shape_wgs84().__geo_interface__}  # drawn on the map before the start

@@ -3949,6 +3949,44 @@ def test_box_grid_limit(tmp_path, monkeypatch):
     assert jb.quick_estimate(str(tmp_path), request, None)["tiles"] == 1
 
 
+def test_estimate_answer_for_the_form(tmp_path, monkeypatch):
+    """/api/estimate's answer (jobs.quick_estimate) with the public site's limits and texts: the facts the form's bar
+    draws and two flags, `at_least` (search.Estimate's: the download is a lower bound) and `disk_over` (the working
+    disk passes the command line's bound, search.CONFIRM_DISK_GB, compared in Python); no `reasons` (the command
+    line's cost lines, which the form counted as warnings until 2026-12-02): the Estimate still has them for the
+    command line's question, one naming the work folder, and no part of that folder's path is in the answer."""
+    import jobs as jb
+    import search
+    from settings import Limits
+    limits = Limits.load(public=True)
+    monkeypatch.setattr(jb, "PUBLIC_TEXTS", True)
+    request = {"params": {**CLIP}, "geometry": SQUARE}
+    answer = jb.quick_estimate(str(tmp_path), request, limits)
+    assert set(answer) == {"messages", "download_mb", "at_least", "work_gb", "disk_over", "source", "tiles", "resolution",
+                           "km2", "area"}
+    assert answer["at_least"] is False and answer["disk_over"] is False and answer["download_mb"] == 0, answer
+    assert answer["work_gb"] < search.CONFIRM_DISK_GB and answer["tiles"] == 1 and round(answer["km2"], 2) == 0.18, answer
+    seen = {}
+    estimate_search = search.estimate_search
+
+    def lower_bound(plan):
+        estimate = estimate_search(plan)
+        seen["reasons"], seen["work"] = list(estimate.reasons), plan.paths.work
+        estimate.at_least, estimate.download_mb = True, 310.4
+        return estimate
+    monkeypatch.setattr(search, "estimate_search", lower_bound)
+    monkeypatch.setattr(search, "CONFIRM_DISK_GB", 0)  # the clip's working grids pass it
+    answer = jb.quick_estimate(str(tmp_path), request, limits)
+    assert answer["at_least"] is True and answer["disk_over"] is True and answer["download_mb"] == 310, answer
+    # the command line's lines: an area is always asked about; the disk's line names the work folder
+    assert len(seen["reasons"]) == 2 and seen["reasons"][0].startswith("area of 0.18 km² in 1 tile(s)"), seen
+    assert seen["reasons"][1].startswith("working grids take about") and seen["reasons"][1].endswith(seen["work"]), seen
+    text = json.dumps(answer)
+    assert "reasons" not in answer and "working grids" not in text and "tile(s)" not in text, answer
+    folder = os.path.basename(seen["work"])  # work/estimates/<a name per request>
+    assert len(folder) == 32 and folder not in text and "estimates" not in text and str(tmp_path.name) not in text, text
+
+
 def test_older_size_refusals_read_over_their_limit(tmp_path):
     """The refusals of a tile's or a grid's pixels, of a circle's grid and of the search's box show their numbers
     rounded up (a side within the box's limit rounded, never above the limit), so a search just over a limit never
