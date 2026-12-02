@@ -220,10 +220,23 @@ Rules for every step:
    get a picture of both; small, as no screenshot draws iOS's keyboard pan, where the list's bug of 2026-11-28 lay.
    Effort low to medium (two states, desktop and both phones, light and dark).
 8. **The search form's warnings** (the user, 2026-12-02: "Own task, mock-up first"; found by wave B-3's design
-   review). The search form draws only the count of its warnings (`SearchPanel.tsx`: "1 warning"), never their
-   texts, for every warning since 2026-11-04, so a warning such as Alaska's survey not read
-   (`error.lidar_survey_not_read`) shows on the result and the command line but not in the form. Its own task, a
-   mock-up for the user first; open, not started.
+   review). **Closed 2026-12-02** (branch `form-warnings`; the mock-up's ten proposals: the user's "1-10 ok"). The
+   form drew only the count of its warnings ("1 warning"), never their texts, since 2026-11-04, and counted the
+   command line's cost lines among them. Built:
+   - *Desktop*: the estimate's warnings written out above the bar's line and facts, each a plain line with the
+     warn icon; the first two shown, the rest opened in place by "Show N more warnings" and closed by "Show fewer";
+     no count.
+   - *Phone*: a row of the count (44 px, "2 warnings") above the summary row; a tap unfolds the bar, where every
+     sentence stands at the top, above the summary, the facts and "Change settings"; "Start search" stays on the
+     screen (the unfolded part scrolls in one box).
+   - *Cost lines are facts, not warnings*: "about 310 MB" / "at least 310 MB" with "to download" from 1 MB on; "6.2
+     GB" with "of disk while it runs" for a user without limits, over the command line's bound of 4 GB. `/api/estimate`
+     sends `at_least` and `disk_over` and no longer the command line's lines (`reasons`, one of them with the work
+     folder's path), so the public site's answer names no folder.
+   - A screen reader hears every sentence once. The choices are rows 139 to 141 of docs/DESIGN.md, "The pilot's
+     look".
+   - *Open*: "at least" for a lower bound is the planner's reading of the user's earlier answer, to confirm; the
+     bar's height still changes while a new estimate is asked for (the warnings belong to an estimate).
 
 ## Line volume: too many lines (2026-11-10 to 2026-11-14, branch `line-volume`)
 
