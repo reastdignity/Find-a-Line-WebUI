@@ -4668,11 +4668,11 @@ once per area*); `bbox_km_max`, `region_km2_max` and `tiles_max` guard other cos
 command line). The value was sized from the worker's memory measured on the public site's server on 2026-11-29
 with one search computing.
 
-What it refuses, at the request's level (`search.plan_search`, before the tiles and before any data is asked for:
-`box_grid_too_large`): at 1 m a grid of 190 Mpx is a square of about 13.8 km a side, or a band of 5 km over 38 km;
-at 2 m four times that area (a square of 27.6 km). The limit counts the rectangle, not the area: a thin coast in a
-wide box is refused where a compact area of the same km² is planned (a square of 99.99 km² at 1 m is a grid of
-112 Mpx). A circle stays one grid of at most `grid_mpx_max` and is not checked.
+What it refuses, at the request's level (`search.plan_search`, before the tiles and before any terrain data is
+asked for: `box_grid_too_large`): at 1 m a grid of 190 Mpx is a square of about 13.8 km a side, or a band of 5 km
+over 38 km; at 2 m four times that area (a square of 27.6 km). The limit counts the rectangle, not the area: a thin
+coast in a wide box is refused where a compact area of the same km² is planned (a square of 99.99 km² at 1 m is a
+grid of 112 Mpx). A circle stays one grid of at most `grid_mpx_max` and is not checked.
 
 Lifting it for such searches needs a step 1 that follows the area instead of its box: the roadmap's open item
 (docs/roadmap.md, "The public site's search limits").

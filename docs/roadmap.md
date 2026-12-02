@@ -211,10 +211,9 @@ Rules for every step:
      getting-started.md document the web app only, which saves more in docs than in code.
    - Check: the full regression set keeps every checksum (no flag that changes results is touched).
 6. **Step 1's label array of the whole grid** (added by the user, 2026-11-24; a task of its own, the next one
-   after the access grid's). A tiled search's step 1 holds 4 to 5 B per pixel of its whole grid in memory, which no
-   check counts: it passes a compute slot of the public site at a grid of about 31 to 34 km a side at 1 m. What was
-   measured, why it matters and the candidates: *Step 1's label array of the whole grid*, below the access grid's
-   entry.
+   after the access grid's). A tiled search's step 1 holds 4 to 5 B per pixel of its whole grid in memory; no memory
+   check of a plan counts it, and on the public site `box_mpx_max` (190 Mpx) bounds that grid. What was measured, why
+   it matters and the candidates: *Step 1's label array of the whole grid*, below the access grid's entry.
 7. **`tools/ui_shots.py` pages for the lookup list and a first visit** (map-start's design review, N2; the user,
    2026-11-28: "On the roadmap"). No screenshot opens a picker or starts unpinned, so a visual review never sees the
    list of "Go to a place", "Named OSM area" or "Limit to", nor the time zone's start. Gain: later screen changes
@@ -500,14 +499,14 @@ next step after this session". Nothing started.
     4.18 B per pixel of the grid, the peak in the gap filling; step 1 took 272 s and its work folder 31.6 GB;
   - the Gozo coast at 1 m (126 Mpx) under a compute slot's budget: 0.65 GB, 5.15 B per pixel, in both runs.
   The working set beside them is 22 to 23 B per pixel: file pages of the memory-mapped grids.
-- **Why it matters.** No check of a plan counts these bytes (read in `plan_search`, `_check_tiles` and
+- **Why it matters.** No memory check of a plan counts these bytes (read in `plan_search`, `_check_tiles` and
   `estimate_search`): the tiles are sized per pixel of a tile (`PIXEL_BYTES`), the estimate counts the work
-  folder's disk. A compute slot of the public site has 4.95 GB, so step 1 alone passes it at a grid of about 0.96 to
-  1.18 thousand million pixels, 31 to 34 km a side at 1 m (computed from the two measurements), while the limits
-  allow a box of 75 km a side (`bbox_km_max`); the limit of 100 km² on the area does not help, the array follows the
-  box. Not measured: what such a search does on the server (it takes the other slots' memory, or the worker is
-  killed). The disk checks look only at the space free when a job is added and when a phase starts
-  (`free_disk_gb_min`), not at the work folder the search will need.
+  folder's disk. On the public site `box_mpx_max` (190 Mpx; docs/performance.md, "The public site's `box_mpx_max`")
+  bounds the whole grid of an area's search, so the array stays under 1 GB there (computed from the two
+  measurements); a search without limits (the command line, the local app, an administrator) is bounded only by its
+  machine. The limit of 100 km² on the area does not bound the array: it follows the box. The disk checks look only
+  at the space free when a job is added and when a phase starts (`free_disk_gb_min`), not at the work folder the
+  search will need.
 - **Its place.** It is the ceiling right behind the access grid's: an access grid under about 4 B per pixel of the
   grid gains no wider box until this array is gone too. The country layer is not touched: each of its tiles runs
   step 1 on the tile's own grid, inside the worker's budget (`country.COUNT_PIXEL_BYTES`).

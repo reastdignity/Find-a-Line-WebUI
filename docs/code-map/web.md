@@ -96,8 +96,9 @@ the worker's quick lane;
 `/api/usage` (the user's use of the quotas and the quotas: `Jobs.usage`: the Mpx (and km², with that quota),
 downloads and Nominatim requests of the last 24 hours, the searches started in 24 hours and those waiting or running,
 the GB of their runs, each with its quota (`null` without one: users without limits, administrators and the local
-app, whose one user has no quotas); `search`: the limits of one search (area, radius, longest line, box:
-`AREA_KM2_MAX`, `RADIUS_MAX`, `MAX_LENGTH_MAX` and `BBOX_KM_MAX`), null when unlimited; `area`: the km² of the user's finished searches, `Jobs.area`;
+app, whose one user has no quotas); `search`: the limits of one search (area, radius, longest line, box, the
+cells of an area's box: `AREA_KM2_MAX`, `RADIUS_MAX`, `MAX_LENGTH_MAX`, `BBOX_KM_MAX` and `BOX_MPX_MAX` as
+`box_mpx`), null when unlimited; `area`: the km² of the user's finished searches, `Jobs.area`;
 `country`: the account's; read-only, no audit event); `POST /api/me/time-zone` (the browser's IANA zone →
 `users.country` through `accounts.country_of_zone`, audit `country` only when it changed, rate `time_zone_rate`;
 locally nothing stored); the sign-in page's total of everyone's searched km² (`Jobs.area_of_everyone`, kept

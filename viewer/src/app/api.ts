@@ -50,7 +50,9 @@ export interface Usage {
   /** mpx: millions of pixels (km² / resolution², so km² at 1 m), the quota of the area searched. */
   usage: Record<"mpx" | "km2" | "download_mb" | "nominatim" | "jobs_day" | "jobs_active" | "runs_gb", UsageItem>;
   /** The limits of one search (null each: none). */
-  search?: {area_km2: number | null; radius_m: number | null; max_length_m: number | null; bbox_km: number | null};
+  search?: {area_km2: number | null; radius_m: number | null; max_length_m: number | null; bbox_km: number | null;
+            /** Millions of cells of the box around an area (absent from an older server). */
+            box_mpx?: number | null};
   /** The area of the user's finished searches (absent from an older server). */
   area?: AreaUsage;
   /** The account's country (ISO 3166-1 alpha-2, lower case; from the browser's time zone), null when not known or locally. */
