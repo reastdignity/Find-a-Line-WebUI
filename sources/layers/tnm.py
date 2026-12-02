@@ -240,8 +240,8 @@ class OprIndex(CachedIndex):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.rules: Dict[str, tuple] = {}
-        # The work unit whose record could not be made in this thread's last answer that failed so (SurveyNotRead),
-        # noted by opr_items: what OprBlocks.has_data_near_why names (wave B-3)
+        # This thread's last SurveyNotRead, noted by opr_items for OprBlocks.has_data_near_why (wave B-3): `workunit`
+        # and `cause` (the measurement's short error) when a measurement failed, else `error` (the fault itself)
         self.not_read = threading.local()
 
     def reference_layer(self):
@@ -265,6 +265,17 @@ class OprIndex(CachedIndex):
         the answers read, or None (windows.Windows(opr=); each file is read by its own header's method all the
         same, and left out when its own horizontal unit is not among the sampled ones)."""
         return self.rules.get(url)
+
+
+class SurveyName(str):
+    """A survey's work unit as OprBlocks.has_data_near_why names it, with `cause`: its failed measurement's short
+    error (cache.clean_error, cut), or None."""
+    cause: Optional[str] = None
+
+    def __new__(cls, workunit: str, cause: Optional[str] = None):
+        name = super().__new__(cls, workunit)
+        name.cause = cause
+        return name
 
 
 class SurveyNotRead(IndexUnavailable):
@@ -311,7 +322,10 @@ def opr_items(index: OprIndex, cache_dir: str, items: List[Dict], wesm) -> List[
             record = ops.survey_record(cache_dir, rows[workunit], [i["url"] for i in survey_items], reference,
                                        index.top)
         except Exception as e:  # noqa: BLE001 (any failure: the answer counts as failed, nothing read without it)
-            index.not_read.workunit = workunit
+            if ops.measurement_failed(e):  # a measurement that failed today: the choice names the survey
+                index.not_read.workunit, index.not_read.cause = workunit, cache.clean_error(e)[:150]
+            else:  # a fault of this machine (the record's lock, its write): the choice raises it
+                index.not_read.error = e
             raise SurveyNotRead(f"survey {workunit}: its record could not be made ({cache.clean_error(e)[:200]}); "
                                 f"its answer counts as failed until it can") from e
         if not ops.readable(record):
@@ -361,15 +375,22 @@ class OprBlocks(TnmBlocks):
 
     def has_data_near_why(self, lat: float, lon: float, cache_dir: str) -> Tuple[Optional[bool], Optional[str]]:
         """has_data_near's answer and, when it is None because a survey of the answers near the point could not be
-        measured today (SurveyNotRead: its measurement failed, remembered for the day), that survey's work unit
-        (the name the warning and the reason give it); None beside a None: an answer was not had (OPR's index, USGS's table of surveys: the request
-        errors versions.has_data_near turns into None). Any other failure (a local fault: the disk, the cache index)
-        raises as from has_data_near, for alaska as for usa. The source choice of a source that stops when it is not
-        known (choose.choose_source, wave B-3) asks this, every other caller has_data_near."""
-        self.index.not_read.workunit = None
+        measured today (SurveyNotRead for a failed measurement, remembered for the day), that survey's work unit (the
+        name the warning and the reason give it; a SurveyName: its `cause`, the measurement's short error, for the
+        reason line); None beside a None: an answer was not had (OPR's index, USGS's table of surveys: the request
+        errors versions.has_data_near turns into None). A SurveyNotRead from a fault of this machine (the record's lock
+        or its write) raises its own error here, as any other local fault (the disk, the cache index) raises from
+        has_data_near, for alaska as for usa; has_data_near itself and the reader keep the answer failed. The source
+        choice of a source that stops when it is not known (choose.choose_source, wave B-3) asks this, every other
+        caller has_data_near."""
+        note = self.index.not_read
+        note.workunit = note.cause = note.error = None
         near = self.has_data_near(lat, lon, cache_dir)  # within its 2 km
-        workunit = getattr(self.index.not_read, "workunit", None) if near is None else None
-        return near, workunit
+        if near is not None:
+            return near, None
+        if note.error is not None:
+            raise note.error
+        return near, SurveyName(note.workunit, note.cause) if note.workunit else None
 
     def _item(self, product: Dict) -> Optional[Dict]:
         """A product as cached ({name, url, crs, extent, year, published}): its zone the NAD83 / UTM zone (1-23,

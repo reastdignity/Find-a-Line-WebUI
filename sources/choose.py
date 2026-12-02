@@ -125,16 +125,20 @@ def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_f
                 return (SOURCES[source.instead_without_data],
                         f"the centre is in {where}, but {source.id} has no terrain data near it")
             if near is None and part:  # a survey near the place cannot be measured today (wave B-3)
+                # the measurement's short cause, once, on the reason line (the command line, a job's log)
+                cause = f" ({part.cause})" if getattr(part, "cause", None) else ""
+                survey = str(part)
                 cached_near = getattr(source.nmt, "cached_near", None)  # a stack's: the cache's folders, no request
                 if cached_near and cached_near(lat, lon, cache_dir):  # the user's "Cached lidar keeps lidar"
-                    return source, (f"the centre is in {where}; {source.id}'s lidar survey {part} could not be read "
-                                    f"today, so the lidar blocks already in the cache are used")
+                    return source, (f"the centre is in {where}; {source.id}'s lidar survey {survey} could not be read "
+                                    f"today{cause}, so the lidar blocks already in the cache are used")
                 # none cached within 2 km: the radar model, with the user's warning for the form, a job and the
                 # command line (Reason.warning: plan_search shows it)
                 return (SOURCES[source.instead_without_data],
-                        Reason(f"the centre is in {where}, but {source.id}'s lidar survey {part} could not be read today",
-                               messages.Note(messages.text("error.lidar_survey_not_read", survey=part),
-                                             "lidar_survey_not_read", survey=part)))
+                        Reason(f"the centre is in {where}, but {source.id}'s lidar survey {survey} could not be read "
+                               f"today{cause}",
+                               messages.Note(messages.text("error.lidar_survey_not_read", survey=survey),
+                                             "lidar_survey_not_read", survey=survey)))
             if near is None and source.stop_when_not_known:  # the user's "Stop with a message"
                 raise messages.UserError.web(source.stop_when_not_known)
         return source, f"the centre is in {where}"

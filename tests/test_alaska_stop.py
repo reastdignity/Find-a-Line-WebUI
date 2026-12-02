@@ -215,13 +215,66 @@ def test_a_local_fault_raises_as_before(http_server, tmp_path, monkeypatch, kind
         _choose(p)
 
 
+# Fix round 2, item 1: a fault of this machine inside a survey's record (its lock, its write) raises, never names the survey
+
+def _record_fault(kind, monkeypatch):
+    """The record's write failing for a full disk, its lock denied, or its lock not got in time (the code review's three
+    cases of round 2: what oprsurveys.survey_record meets besides a failed measurement)."""
+    import contextlib
+    if kind == "write":
+        real = ops._write_json
+
+        def write(path, value):
+            if path.endswith(".json") and not path.endswith(".failed.json"):
+                raise OSError(28, "No space left on device (test)")
+            return real(path, value)
+        monkeypatch.setattr(ops, "_write_json", write)
+        return OSError
+    error = PermissionError(13, "lock file denied (test)") if kind == "lock-denied" else         RuntimeError("the lock was not got in time (test)")
+
+    @contextlib.contextmanager
+    def lock(cache_dir, path, *args, **kwargs):
+        if "opr-surveys" in path:
+            raise error
+        yield
+    monkeypatch.setattr(ops.net, "tile_lock", lock)
+    return type(error)
+
+
+@pytest.mark.parametrize("kind", ["write", "lock-denied", "lock-timeout"])
+def test_a_local_fault_in_a_surveys_record_raises(http_server, tmp_path, monkeypatch, capsys, kind):
+    """The record cannot be written or its lock not got: alaska's auto raises that error (as every local fault), with no
+    note and no sentence; usa keeps its source as before (the reader's answer fails, SurveyNotRead, unchanged)."""
+    p = _setup(http_server, tmp_path, monkeypatch, alaska=True)
+    raised = _record_fault(kind, monkeypatch)
+    with pytest.raises(raised, match="test"):
+        _choose(p)
+    monkeypatch.setattr(src.SOURCES["alaska"], "bbox", src.catalogue.usa.ALASKA_BOX)  # the place is usa's again
+    assert src.SOURCES["usa"].nmt.has_data_near(p.lat, p.lon, p.cache) is None
+    assert _choose(p) == (src.SOURCES["usa"], "the centre is in US")
+    assert "test" not in capsys.readouterr().err
+
+
 # Fix round 1 part 2: "Cached lidar keeps lidar" (the user's answer 1 of section 59) and the warning (answer 2)
 
 SURVEY_WARNING = ("USGS's lidar survey W_AK could not be read today, so this search uses the 5 m radar model. Try "
                   "again tomorrow for lidar.")
-KEPT = ("the centre is in US; alaska's lidar survey W_AK could not be read today, so the lidar blocks already in the "
-        "cache are used")
+# The reason lines carry the failed measurement's short cause in brackets after "today" (fix round 2)
+KEPT_HEAD = "the centre is in US; alaska's lidar survey W_AK could not be read today"
+KEPT_TAIL = ", so the lidar blocks already in the cache are used"
 NAMED = "the centre is in US, but alaska's lidar survey W_AK could not be read today"
+FAILED = "the survey's files could not be read (test)"  # make_record's failure in these tests
+REMEMBERED = " (its measurement failed at "  # the remembered failure's cause begins so
+
+
+def _named(reason, cause=None) -> bool:
+    """The radar model's reason naming the survey, with a cause (that one, when given)."""
+    return reason == f"{NAMED} ({cause})" if cause else reason.startswith(NAMED + " (") and reason.endswith(")")
+
+
+def _kept(reason) -> bool:
+    """The reason of a place kept on its cached lidar, naming the survey and a cause."""
+    return reason.startswith(KEPT_HEAD + " (") and reason.endswith(KEPT_TAIL)
 
 
 def _cache_blocks_then_fail(p, monkeypatch, bounds):
@@ -254,9 +307,9 @@ def test_cached_lidar_within_2_km_keeps_alaska(ak, monkeypatch):
         source, reason = src.choose_source("auto", *_at(x, y), ak.cache)
         assert source.id == expected, (x - X0, y - Y0)
         if expected == "alaska":
-            assert reason == KEPT and getattr(reason, "warning", None) is None
+            assert _kept(reason) and getattr(reason, "warning", None) is None, reason
         else:
-            assert reason == NAMED and reason.warning.web_text() == SURVEY_WARNING
+            assert _named(reason) and reason.warning.web_text() == SURVEY_WARNING, reason
 
 
 def test_no_cached_lidar_gives_the_radar_model_and_the_warning(ak, monkeypatch):
@@ -266,7 +319,7 @@ def test_no_cached_lidar_gives_the_radar_model_and_the_warning(ak, monkeypatch):
         raise RuntimeError("the survey's files could not be read (test)")
     monkeypatch.setattr(ops, "make_record", failing)
     source, reason = _choose(ak)
-    assert (source.id, reason) == ("alaska_ifsar", NAMED) and not ak.stack.cached_near(ak.lat, ak.lon, ak.cache)
+    assert source.id == "alaska_ifsar" and _named(reason, FAILED) and not ak.stack.cached_near(ak.lat, ak.lon, ak.cache)
     note = reason.warning
     assert str(note) == SURVEY_WARNING and note.code == "lidar_survey_not_read" and note.params == {"survey": WORKUNIT}
     assert note.web_text() == note.web_text(public=True) == SURVEY_WARNING
@@ -349,7 +402,7 @@ def test_a_search_on_its_cached_blocks_on_a_failing_day(ak, monkeypatch, tmp_pat
     before = len([r for r in ak.place.server.log if "/OPR/" in r.path])
     out, end = _search_lines(ak, *_at(X0 + 1000, Y0 + 1000), 900, capsys)
     assert len([r for r in ak.place.server.log if "/OPR/" in r.path]) == before
-    assert f"Data: USGS 3DEP (lidar, Alaska) ({KEPT})" in out
+    assert f"Data: USGS 3DEP (lidar, Alaska) ({KEPT_HEAD} ({FAILED}){KEPT_TAIL})" in out
     assert "Elevation data: 25.00% of the search area from USGS 3DEP (lidar source DEMs, OPR)" in out
     assert ("Terrain of the search area's land: 25.0% USGS 3DEP (lidar source DEMs, OPR), 75.0% USGS 3DEP (Alaska "
             "IfSAR 5 m)") in out
@@ -368,7 +421,7 @@ def test_the_warning_on_the_command_line_and_in_the_estimate(ak, monkeypatch, tm
         raise RuntimeError("the survey's files could not be read (test)")
     monkeypatch.setattr(ops, "make_record", failing)
     out, _ = _search_lines(ak, ak.lat, ak.lon, 200, capsys)
-    assert f"Data: USGS 3DEP (Alaska IfSAR 5 m) ({NAMED})" in out and f"WARNING: {SURVEY_WARNING}" in out
+    assert f"Data: USGS 3DEP (Alaska IfSAR 5 m) ({NAMED} ({FAILED}))" in out and f"WARNING: {SURVEY_WARNING}" in out
     for public in (False, True):
         monkeypatch.setattr(jb, "PUBLIC_TEXTS", public)
         answer = jb.quick_estimate(ak.data, _request(ak))
@@ -386,11 +439,12 @@ def test_a_survey_not_measured_today_goes_on_without_it(ak, monkeypatch, capsys)
     clock = [datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)]
     monkeypatch.setattr(ops, "_now_utc", lambda: clock[0])
     ak.place.server.fault(ak.file, "close", when=lambda n, r: True, plain=True)
-    named = f"the centre is in US, but alaska's lidar survey {WORKUNIT} could not be read today"
     for day in (1, 2):
-        assert _choose(ak) == (src.SOURCES["alaska_ifsar"], named)
+        source, reason = _choose(ak)
+        assert source.id == "alaska_ifsar" and _named(reason) and REMEMBERED not in reason, reason
         asked = len(ak.place.server.requests(ak.file))
-        assert _choose(ak) == (src.SOURCES["alaska_ifsar"], named)  # the same day: remembered, not measured again
+        source, reason = _choose(ak)  # the same day: remembered, not measured again
+        assert source.id == "alaska_ifsar" and _named(reason) and REMEMBERED in reason, reason
         assert len(ak.place.server.requests(ak.file)) == asked
         clock[0] += timedelta(days=1, minutes=1)
     source, reason = _choose(ak)  # the third failed day: skipped for 28 days, simply not there
@@ -408,12 +462,13 @@ def test_a_survey_not_reached_offline_goes_on_without_it(ak, monkeypatch):
         raise ops.MeasurementNotReached("no request of the measurement got an answer (test)")
     monkeypatch.setattr(ops, "make_record", unreached)
     monkeypatch.setattr(ops, "_wesm_host_reached", lambda: False)
-    named = f"the centre is in US, but alaska's lidar survey {WORKUNIT} could not be read today"
-    assert _choose(ak) == (src.SOURCES["alaska_ifsar"], named)
+    source, reason = _choose(ak)
+    assert source.id == "alaska_ifsar" and _named(reason, "no request of the measurement got an answer (test)")
     failed = ops.record_path(ak.cache, WORKUNIT)[:-len(".json")] + ".failed.json"
     with open(failed, encoding="utf-8") as f:
         assert json.load(f)["count"] == 0  # remembered, not counted
-    assert _choose(ak) == (src.SOURCES["alaska_ifsar"], named)
+    source, reason = _choose(ak)
+    assert source.id == "alaska_ifsar" and _named(reason) and REMEMBERED in reason, reason
 
 
 def test_the_note_of_a_survey_never_names_another_failure(ak):
@@ -594,7 +649,7 @@ def test_the_note_is_stored_with_the_run(ak, monkeypatch, tmp_path, capsys):
     _failing_measurement(monkeypatch)
     out, end = _search_lines(ak, *_at(X0 + 1000, Y0 + 1000), 200, capsys)
     assert end is None, end
-    assert f"Data: USGS 3DEP (Alaska IfSAR 5 m) ({NAMED})" in out and f"WARNING: {SURVEY_WARNING}" in out
+    assert f"Data: USGS 3DEP (Alaska IfSAR 5 m) ({NAMED} ({FAILED}))" in out and f"WARNING: {SURVEY_WARNING}" in out
     path, meta = _run_folder(ak)
     assert meta["source"]["id"] == "alaska_ifsar" and meta["source_notes"] == NOTES
     _, head = linestore.read(path, profiles=False)
