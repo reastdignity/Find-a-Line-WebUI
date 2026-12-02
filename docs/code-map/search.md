@@ -123,6 +123,10 @@ the gap filling, only for a run's search (`shore="segments"`, `plan.border`), an
 `Data.terrain_sources`, `Lines.terrain_sources` (a tiled search's in `ORIGINS_FILE`, as the shore's),
 `meta["terrain_sources"]` of run.json and the store's head (data.js's in old runs) only when known (not lines.js,
 not runs.js);
+the source choice's coded notes (`sources.choose.Reason.warning`: `lidar_survey_not_read`, a survey Alaska's lidar
+could not read that day), emitted as a warning by `plan_search` and kept in `Plan.source_notes` ([{code, params}]),
+run.json's and the store's head `source_notes` only when there is one (a web job's compute phase gets them from
+its download phase: `jobs.run_phase`'s `source_notes.json`, as `tile_core.json`);
 `shore="kinds"` for the 3D view's patch (`Data.shore_kinds`, `work/shore.npy`), `shore="none"` for a
 profile and the country layer's tiles; `--min-elevation`/`--max-elevation` keep the anchors within the band in
 `_anchors` right after they are found (float32 heights; before `ANCHORS_MAX`, the prominence and the drop, so the

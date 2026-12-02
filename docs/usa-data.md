@@ -318,8 +318,9 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
     from the IfSAR model that day, which the warning about coarser terrain shows; no sentence of its own. A place
     without any takes `alaska_ifsar`, the reason naming the survey, and warns in the form's estimate, a job's
     messages and on the command line: "USGS's lidar survey <name> could not be read today, so this search uses the
-    5 m radar model. Try again tomorrow for lidar." (`error.lidar_survey_not_read`; not yet on the finished
-    result: run.json and the result page have no place for it without a change of the viewer). "Within 2 km" is
+    5 m radar model. Try again tomorrow for lidar." (`error.lidar_survey_not_read`), and the run stores it
+    (run.json's and the head's `source_notes`), so the finished result shows it as a note above the coarser
+    terrain's (`ui.result.lidar_survey_not_read`, the same words). "Within 2 km" is
     the cached blocks' folders over a box of 2 km around the centre, each block's square in its own CRS within
     2 km of the point, as `has_data_near` measures a file's extent (no answer read, no request). After its third
     failed day the survey is skipped for 28 days as any survey not read. Other readable lidar within 2 km that is

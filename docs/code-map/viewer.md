@@ -61,7 +61,8 @@ text then scrolls within the map; `coarser.ts` the pure parts of a run's
 `search.FALLBACK_WARN_SHARE`, `sharesText`) and `coarserLayer.ts` the "Coarser terrain" overlay (the fallbacks'
 regions hatched by an SVG pattern of their renderer, colour `--coarse-map`) with its box `.u-coarse` under the
 shore's (each fallback's km² in view, `ui.coarse.help`; `addCoarser`, whose `fit` is `ResultModel.coarserFit`, the
-"Show on map" of `ResultSummary`'s `CoarserNote`; under 768 px folded at first into a chip like the shore's,
+"Show on map" of `ResultSummary`'s `CoarserNote`, above which `SourceNotes` draws the head's `source_notes` it knows
+(`SOURCE_NOTES`: a code to its `ui.result.*` key; an unknown code nothing) in the same look; under 768 px folded at first into a chip like the shore's,
 `coarserControl`, with the shore's classes `.u-shore-ctl` and `.u-coarse-ctl`: docs/DESIGN.md row 105), the shares
 under More filters (`FilterBar`)), `layersControl.ts` the maps' layers control (Leaflet's `L.Control.Layers` with the
 kit's "layers" icon, `options.afterUpdate` after every redraw of its rows, an opened box fitted above the map's
