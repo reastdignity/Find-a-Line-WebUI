@@ -4691,9 +4691,10 @@ grid, an area's bounding-box grid with its margin (`plan.grid`, stored as `jobs.
 starts computing only when that fits beside what the searches this worker computes reserve, within the room the
 slots divide (`search.compute_room`: the memory free at the worker's start, or the container's limit, less the quick
 lane's grid and the download slots' processes, taken once with the slots' shares). A search alone always starts
-(the box limit bounds what one search may be), a job stored before migration 20 reserves the whole room, and the
-head of the queue waits while it does not fit, with nothing behind it started ("They wait too", the user's choice
-of 2026-12-01). A small search can then wait behind a large one for up to that one's computing time. The head is
+(the limits bound what one search of a limited user may be: `grid_mpx_max` a circle's grid, `box_mpx_max` an
+area's box), a job stored before migration 20 reserves the whole room, and the head of the queue waits while it
+does not fit, with nothing behind it started ("They wait too", the user's choice of 2026-12-01). A small search
+can then wait behind a large one for up to that one's computing time. The head is
 the claim's order of before, taken anew at every start (the user with the fewest searches downloading or computing,
 then the one added earliest; the user's answer "As built" of 2026-12-01): a held search is passed only by one that
 ranks ahead of it at that start, a search of a user with fewer active searches (so only while the held one's user
