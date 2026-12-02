@@ -19,9 +19,18 @@ jobs:
   # Windows in three parts on three runners (2 cores, 4 threads each). Its 3D view page tests (tests/test_view3d*.py,
   # headless Edge drawing WebGL in software) run one at a time: on 2026-11-14 they took 40 min serially and over 64 min
   # on 4 workers, the ring's three of them about 32 min of the 40 (one past 900 s), all else 4-105 s each; the rest of
-  # the suite on 4 workers about 25 min. Linux runs the whole suite on 4 workers (it has no Edge: those tests skip)
+  # the suite on 4 workers about 25 min. Linux runs the whole suite on 4 workers (it has no Edge: those tests skip).
+  # The ring's part does not decide the run's result (continue-on-error; the user's choice of 2026-12-02): on some
+  # hosted runners Edge's software WebGL stalls (docs/known-bugs.md), which no change of the code causes. Its job
+  # stays red in the run's list when it fails: read it there. Its limit of 85 min holds three Edge runs at their
+  # ceiling of 1 500 s (75 min) and the steps before them, so pytest ends by itself and prints its failures and
+  # durations (at 60 min a stalled job was stopped before or just after them). The limit must hold them:
+  # continue-on-error covers a failed job, not one stopped at its limit (tried 2026-12-02 with this job alone: its
+  # Tests step failing gave a green run, CI 46892669793; the job stopped at a limit of 1 min a cancelled run,
+  # CI 46892370953)
   tests:
     name: ${{ matrix.part }} (${{ matrix.os }})
+    continue-on-error: ${{ matrix.part == 'view3d ring' }}
     strategy:
       fail-fast: false
       matrix:
@@ -43,7 +52,7 @@ jobs:
             part: view3d ring
             pytest: -n 0 tests/test_view3d_ring.py
             edge_seconds: 1500
-            timeout: 60
+            timeout: 85
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.timeout }}
     steps:
