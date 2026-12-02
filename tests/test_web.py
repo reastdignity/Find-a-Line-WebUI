@@ -1034,21 +1034,43 @@ def test_hold_writes_only_to_mark(tmp_path):
 
 
 def test_migration_20_box_and_held(tmp_path):
-    """Migration 20 adds jobs.box_mpx and jobs.held_at; the jobs of before keep their rows with both NULL (a ready
-    one reserves the whole room of a budget: test_memory_budget_claims), and the download phase's set_search stores
-    the box beside the source and the resolution."""
+    """Migration 20 adds jobs.box_mpx and jobs.held_at; the jobs of before, in every status, keep their rows with both
+    NULL (a ready one reserves the whole room of a budget: test_memory_budget_claims); opening it again changes
+    nothing; an empty folder gets the whole schema with both columns; the download phase's set_search stores the box
+    beside the source and the resolution."""
     import sqlite3
 
     import cache
     import jobs as jb
+    statuses = ("queued", "downloading", "ready", "computing", "done", "failed", "cancelled")
     db = sqlite3.connect(tmp_path / "jobs.sqlite")
     cache.migrate(db, jb.MIGRATIONS[:19])
-    db.execute("INSERT INTO jobs (id, created, status, request, title) VALUES ('before', '', 'ready', '{}', 'x')")
+    for status in statuses:
+        db.execute("INSERT INTO jobs (id, created, status, request, title) VALUES (?, '', ?, '{}', 'x')",
+                   (status if status != "ready" else "before", status))
     db.commit()
     db.close()
+
+    def version_and_rows():
+        db = sqlite3.connect(tmp_path / "jobs.sqlite")
+        try:
+            return (db.execute("PRAGMA user_version").fetchone()[0],
+                    db.execute("SELECT id, status, box_mpx, held_at FROM jobs ORDER BY id").fetchall())
+        finally:
+            db.close()
     jobs = jb.Jobs(str(tmp_path))
-    db = sqlite3.connect(tmp_path / "jobs.sqlite")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == len(jb.MIGRATIONS) >= 20
+    version, rows = version_and_rows()
+    assert version == len(jb.MIGRATIONS) >= 20 and len(rows) == len(statuses)
+    assert all(box is None and held is None for _, _, box, held in rows), rows
+    assert {status for _, status, _, _ in rows} == set(statuses)
+    jb.Jobs(str(tmp_path))  # opened again (a second start): nothing changes
+    assert version_and_rows() == (version, rows)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    jb.Jobs(str(empty))
+    db = sqlite3.connect(empty / "jobs.sqlite")
+    assert db.execute("PRAGMA user_version").fetchone()[0] == len(jb.MIGRATIONS)
+    assert {"box_mpx", "held_at"} <= {r[1] for r in db.execute("PRAGMA table_info(jobs)")}
     db.close()
     row = jobs.get("before")
     assert row["status"] == "ready" and row["box_mpx"] is None and row["held_at"] is None
