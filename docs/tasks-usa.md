@@ -36,7 +36,7 @@ below is the task as it was handed over.
 - `search.py` around the `Elevation data:` message (`prepare_data`, about line 969): `with_data` is the share of the main layer. Gap filling reports its own km² later (`Filled … km² of gaps in the data from …`).
 - `messages.Note` (the `no_surface` warning in the same function is the pattern), `locales/en.json`.
 - `run.json`'s `source` and `data` (`search.save_run`, `_merged_data`), and the result view's notices in `viewer/src`.
-- `sources/choose.py`: `instead_without_data` (used by `alaska`, which switches to `alaska_ifsar` when `has_data_near` finds no 1 m data within 2 km; since wave B-3 no lidar of its stack, the 1 m DEM or OPR, and it stops when USGS's index cannot say: `stop_when_not_known`).
+- `sources/choose.py`: `instead_without_data` (used by `alaska`, which switches to `alaska_ifsar` when `has_data_near` finds no 1 m data within 2 km; since wave B-3 no lidar of its stack, the 1 m DEM or OPR, whose file's box reaches into the search's own circle or area (`Source.data_in_extent`, 2026-12-02), and it stops when USGS's index cannot say: `stop_when_not_known`).
 
 **Decisions for the user.**
 1. **The threshold for the warning**, e.g. less than 50 % of the area's land from the main layer. Should it hold for every source or only for sources with a much coarser fallback?
