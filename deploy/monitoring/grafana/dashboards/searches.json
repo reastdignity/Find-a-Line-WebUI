@@ -825,7 +825,7 @@
       "id": 21,
       "type": "timeseries",
       "title": "Running against the slots (F2)",
-      "description": "All slots busy and searches waiting: the worker is the bottleneck.",
+      "description": "All slots busy and searches waiting: the worker is the bottleneck. Held for memory: a ready search waits until it fits beside those computing (the worker's shared memory budget), with compute slots free.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -875,6 +875,16 @@
           "refId": "D",
           "expr": "max(findaline_slots{phase=\"compute\"})",
           "legendFormat": "compute slots",
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "refId": "E",
+          "expr": "sum(findaline_jobs_held) or max(findaline_build_info) * 0",
+          "legendFormat": "held for memory",
           "range": true
         }
       ],

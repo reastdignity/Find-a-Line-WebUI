@@ -13,7 +13,7 @@ import { canReport, openReport } from "../../report";
 import { UsageMeters, type UsageState } from "../../search";
 import { api, jobError, user, type Job, type RunListed, type Usage } from "../api";
 import { errorText, parts, t } from "../../i18n";
-import { beingSaved, jobProgress, type JobsState, type JobView } from "../useJobs";
+import { beingSaved, jobProgress, waitingLine, type JobsState, type JobView } from "../useJobs";
 import { editHash, runHash } from "./route";
 import { Thumb, ThumbCredit, type ThumbSource } from "./Thumb";
 import { Trip } from "./Trip";
@@ -81,7 +81,8 @@ function stateOf(card: Card): CardState {
     const pct = p.fraction === null ? "" : ` ${Math.round(p.fraction * 100)}%`;
     return {status: p.state === "running" ? "running" : "waiting", unfinished: true,
             chip: p.state === "running" ? t("ui.kit.status.running") + pct : t("ui.kit.status.waiting"),
-            meta: p.state === "running" ? p.label : job.status === "ready" ? p.label : t("ui.card.queued"),
+            // a ready job held for memory (the worker's shared budget) says so instead of "data ready"
+            meta: p.state === "running" ? p.label : waitingLine(job),
             fraction: p.fraction, step: p.step};
   }
   if (run) {
@@ -203,7 +204,8 @@ function SearchCard({card, runs, jobs, publicSite, highlight, usage, onGone}:
     {st.counts && run ? <>
       <span class="u-small c-card-meta c-card-meta2">{st.meta}</span>
       <span class="u-small c-card-meta c-card-meta2">{[when(card.created), sizeText(run.bytes)].filter(Boolean).join(" · ")}</span>
-    </> : <span class="u-small c-card-meta">{[st.meta, !st.unfinished && when(card.created)].filter(Boolean).join(" · ")}</span>}
+    </> : <span class={`u-small c-card-meta${st.status === "waiting" ? " c-card-wait" : ""}`}>
+      {[st.meta, !st.unfinished && when(card.created)].filter(Boolean).join(" · ")}</span>}
   </>;
   return <article ref={ref} class={`c-card${highlight ? " c-card-new" : ""}`} data-job={job?.id} data-run={run?.id}
                   data-status={st.status}>

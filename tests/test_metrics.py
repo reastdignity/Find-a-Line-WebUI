@@ -36,6 +36,9 @@ CONTRACT = {
     "findaline_jobs": {"status"},
     "findaline_queue_max": set(),
     "findaline_slots": {"phase"},
+    "findaline_jobs_held": set(),
+    "findaline_compute_room_bytes": set(),
+    "findaline_compute_reserved_bytes": set(),
     "findaline_job_oldest_waiting_seconds": set(),
     "findaline_jobs_finished_total": {"status", "error"},
     "findaline_job_duration_seconds_sum": {"status"},
@@ -167,6 +170,8 @@ def data(tmp_path):
                               ("poland/nmt", "terrain", 1, 0, 4_000_000, 4.0, 20_000_000, 10.0, 0.5),
                               ("europe/copernicus", "gap fill", 0, 3, 0, 0.0, 0, 0.0, 0.0)])
     jb.Scheduler(jobs, limits=Limits()).housekeeping()  # the cache sizes, housekeeping.json, coverage.json
+    # The shared memory budget a worker published at its start (Scheduler._publish_budget)
+    jb._write_json(str(tmp_path), jb.BUDGET_FILE, {"worker_id": "worker-1", **jb.Budget(12e9, 1e9, 125.0)._asdict()})
     return tmp_path, ids
 
 
@@ -222,6 +227,8 @@ def test_names_labels_and_values(data):
         "queued": 1, "ready": 0, "downloading": 1, "computing": 0}
     assert value(found, "findaline_queue_max") == 50
     assert value(found, "findaline_slots", phase="compute") == 3 and value(found, "findaline_slots", phase="download") == 2
+    assert value(found, "findaline_jobs_held") == 0 and value(found, "findaline_compute_reserved_bytes") == 0
+    assert value(found, "findaline_compute_room_bytes") == 12e9
     assert 0 <= value(found, "findaline_job_oldest_waiting_seconds") < 60
     finished = {(dict(k)["status"], dict(k)["error"]): v for (n, k), v in found.items()
                 if n == "findaline_jobs_finished_total"}
@@ -346,6 +353,51 @@ def test_no_personal_data_in_labels(data):
             assert allowed[label].fullmatch(label_value), (name, label, label_value)
             if label not in ("step", "resolution"):  # fixed sets of small numbers, which ids may equal
                 assert label_value not in {str(i) for i in [*ids.values(), SECRET["user"]]}, (name, label, label_value)
+
+
+def test_memory_budget_metrics(tmp_path):
+    """The worker's shared memory budget: the ready jobs held for memory (also without a budget's file), and with
+    the budget the running worker published, its room and what the jobs it computes reserve, as Jobs.claim counts
+    them: fixed + per pixel x the box, a job without a box the whole room, another worker's jobs not at all."""
+    jobs = jb.Jobs(str(tmp_path))
+    budget = jb.Budget(room=10e9, fixed=1e9, per_pixel=100.0)
+
+    def ready(box_mpx):
+        job = jobs.add({"params": {}}, "a search")
+        jobs.set(job, "ready")
+        jobs.set_search(job, "test", 1.0, box_mpx)
+        return job
+    first = ready(20)  # 3 GB
+    assert jobs.claim("ready", "computing", "w", budget=budget)["id"] == first
+    for box, worker in ((None, "w"), (50, "w-before")):  # the whole room; another worker's
+        job = ready(box)
+        with jobs._db() as db:
+            db.execute("UPDATE jobs SET status = 'computing', worker_id = ? WHERE id = ?", (worker, job))
+    held = ready(30)
+    assert jobs.hold("w", budget) == held
+    ready(1)  # behind the held one: waiting, not marked
+    found = samples(scrape(tmp_path))
+    assert value(found, "findaline_jobs_held") == 1
+    assert ("findaline_compute_room_bytes", frozenset()) not in found  # no budget published
+    jb._write_json(str(tmp_path), jb.BUDGET_FILE, {"worker_id": "w", **budget._asdict()})
+    found = samples(scrape(tmp_path))
+    assert value(found, "findaline_compute_room_bytes") == 10e9
+    assert value(found, "findaline_compute_reserved_bytes") == 3e9 + 10e9
+    assert value(found, "findaline_jobs_held") == 1
+    with jobs._db() as db:  # the gauge counts as the claim does (one SQL of both: jobs.reserved_bytes)
+        assert jb.reserved_bytes(db, "w", budget) == 13e9 and jb.reserved_bytes(db, "w-before", budget) == 6e9
+
+    # A file it cannot read (half written, another shape, a value missing) leaves out the budget's two gauges only
+    whole = samples(scrape(tmp_path))
+    path = tmp_path / "work" / jb.BUDGET_FILE
+    for broken in ('{"worker_id": "w", "room": 1', "", "{}", "[]", '"room"', "7", '{"worker_id": "w", "room": null, '
+                   '"fixed": 1e9, "per_pixel": 100}', '{"worker_id": "w", "room": "x", "fixed": 1, "per_pixel": 1}'):
+        path.write_text(broken, encoding="utf-8")
+        found = samples(scrape(tmp_path))
+        budget_names = {"findaline_compute_room_bytes", "findaline_compute_reserved_bytes"}
+        assert {name for name, _ in found} == {name for name, _ in whole} - budget_names, broken
+        assert value(found, "findaline_jobs_held") == 1 and value(found, "findaline_workers_alive") == 0, broken
+        assert value(found, "findaline_jobs", status="computing") == 3, broken
 
 
 def test_parts_that_are_missing(tmp_path):

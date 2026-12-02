@@ -109,7 +109,7 @@ def test_the_owners_header_has_edit_and_run_again():
     owners = ("c-view-share", "c-view-rename", "c-view-rename-refused", "c-view-rename-focus", "c-view-compare-causes")
     assert set(ui_shots.PAGE_SCRIPTS) == {*owners, "c-card-menu-search", "c-card-menu-low", "map-failed",
                                           "map-failed-shared", "map-too-large", "c-run-failed", "c-run-loading",
-                                          "c-run-loading-gb"}
+                                          "c-run-loading-gb", "c-card-waiting"}
     for name in owners:
         assert ui_shots.page_storage(name).endswith(ui_shots.VIEW_JOB_STUB), name
     assert all(ui_shots.VIEW_JOB_STUB not in ui_shots.page_storage(n) for n in ui_shots.PAGES if n not in owners)
@@ -189,3 +189,18 @@ def test_more_filters_end():
     # only: its row is hit)
     assert "document.elementFromPoint(" in ui_shots.VIEW_MORE_END
     assert "!!at && (at.contains(c) || c.contains(at))" in ui_shots.VIEW_MORE_END
+
+
+def test_waiting_cards_state():
+    """The search limits task's state c-card-waiting (G2, the worker's shared memory budget): Home with two searches
+    whose data is ready, the first held for memory (its "held" as jobs.Jobs.all lists it: jobs.HELD's info), the
+    second not, answered in the page for GET /api/jobs only (the site's runs, the event stream and every write go to
+    the server); drawn once both cards are there. Its name holds no part the tool's other tests pick Home by."""
+    import jobs as jb
+    script = ui_shots.PAGE_SCRIPTS["c-card-waiting"]
+    assert ui_shots.PAGES["c-card-waiting"] == ("c", "", ui_shots.CARD_WAITING)
+    assert "pathname !== '/api/jobs'" in script and "init.method !== 'GET'" in script
+    held = json.dumps(jb.HELD.info()).replace('"', "").replace(" ", "")
+    assert held in script.replace("'", "").replace(" ", "") and "status: 'ready'" in script
+    assert ui_shots.CARD_WAITING == ["wait:document.querySelectorAll('.c-card[data-job^=\"job-shots-ready\"]').length === 2"]
+    assert "c-card-waiting" not in ui_shots.select_pages("c-home,c-menu,c-account,c-result,c-favourites,more,limited")
