@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(REPO, "tools"))
 import ui_shots  # noqa: E402
 from test_shell_c_search_page import LONG_NAME, LONG_VALUES, TOUCH, _page  # noqa: E402
 from test_shell_c_view_map import _tap, _tap_on  # noqa: E402
-from test_web import CSP_STUB, EDGE, POINT_JS, WAIT, _playwright, _ready, _search_page, _server  # noqa: E402
+from test_web import CSP_STUB, EDGE, POINT_JS, QUEUE_FULL, WAIT, _playwright, _ready, _search_page, _server  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not os.path.exists(EDGE) or not _playwright(),
                                 reason="needs Microsoft Edge and Playwright (group ui)")
@@ -370,7 +370,8 @@ def test_start_stays_on_the_screen(tmp_path):
     side (667 x 375): "Start search" lies whole inside the viewport and a tap at its middle reaches it; the sentences
     and the summary scroll together inside their box (search.css: the room under the top bar and the map), which ends
     above Start; scrolled to its end, the summary's last line shows. A keyboard reaches the box (a group named by the
-    count's words, with the focus ring) and scrolls it. Without the change: no such box."""
+    count's words, with the focus ring) and scrolls it. After a refused start, whose error takes a row of the bar,
+    Start is still whole on the upright phones. Without the change: no such box."""
     from playwright.sync_api import sync_playwright
     _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
     found = estimate(4, 310, ui_shots.FORM_SURVEY_LONG, at_least=True)
@@ -402,10 +403,19 @@ def test_start_stays_on_the_screen(tmp_path):
                 r[size, "end"] = page.evaluate("""() => { const box = document.querySelector('.s-bar .s-unfolded');
                     box.scrollTop = box.scrollHeight; const b = box.getBoundingClientRect(), t = document.querySelector('.s-bar .s-receipt').getBoundingClientRect();
                     return [t.bottom, b.bottom, box.scrollTop]; }""")
+                # a refused start: its error takes a row of the bar, and Start is still whole on an upright phone
+                page.route("**/api/jobs", lambda route: route.fulfill(status=409, content_type="application/json", body=json.dumps(QUEUE_FULL))
+                           if route.request.method == "POST" else route.continue_())
+                _tap(page, *page.evaluate(START_JS)["middle"])
+                page.wait_for_selector(".s-bar-error", timeout=WAIT)
+                r[size, "refused"] = page.evaluate(START_JS)
                 r[size, "errors"] = page.errors
                 page.context.close()
         finally:
             browser.close()
+    for size in ("390x664", "412x839", "360x640"):  # (on its side a phone has no room for that row: Start's foot is cut)
+        s, (w, h) = r[size, "refused"]["start"], r[size, "refused"]["viewport"]
+        assert s[1] >= 0 and s[3] <= h and r[size, "refused"]["reaches"], (size, r[size, "refused"])
     for size in ("390x664", "412x839", "360x640", "667x375"):
         at, bar = r[size], r[size, "bar"]
         s, (w, h) = at["start"], at["viewport"]
