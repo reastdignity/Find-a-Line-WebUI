@@ -2095,6 +2095,46 @@ console.log(JSON.stringify(details.map((d) => { const e = m.ApiError.of(d, 400, 
     assert errors[2] == ["a plain text", None, None]
 
 
+def test_your_limits_name_the_box(tmp_path):
+    """"Your limits" (search/SearchIntro.tsx limitLines, from /api/usage `search`): with the public limits the line of
+    one search ends with the box around an area, its cells (written as the refusal writes its limit: 190, 190.5) and
+    the sides of a square box at 1 and 2 m; without `box_mpx` (null, or absent from an older server) that sentence is
+    left out."""
+    from settings import PUBLIC
+    bundle, script = tmp_path / "intro.cjs", tmp_path / "intro-test.cjs"
+    # the map's libraries (through useSearch's fmt) need a browser at import: empty modules here, as the kit's assets
+    build = ("require('esbuild').build({entryPoints: ['src/search/SearchIntro.tsx'], bundle: true, format: 'cjs', "
+             "platform: 'node', logLevel: 'error', loader: {'.svg': 'empty', '.woff2': 'empty', '.css': 'empty'}, "
+             f"outfile: {json.dumps(str(bundle))}, plugins: [{{name: 'no-map', setup(b) {{"
+             "b.onResolve({filter: /^(leaflet|@geoman-io)/}, (a) => ({path: a.path, namespace: 'no-map'}));"
+             "b.onLoad({filter: /.*/, namespace: 'no-map'}, () => ({contents: 'module.exports = {};'}));"
+             "}}]}).catch(() => process.exit(1));")
+    subprocess.run(["node", "-e", build], cwd=VIEWER, check=True)
+    quota = {"used": None, "limit": None}
+    usage = {"limited": True, "hours": 24, "usage": {k: quota for k in ("mpx", "km2", "download_mb", "nominatim",
+                                                                         "jobs_day", "jobs_active", "runs_gb")},
+             "search": {"area_km2": PUBLIC["area_km2_max"], "radius_m": PUBLIC["radius_max"],
+                        "max_length_m": PUBLIC["max_length_max"], "bbox_km": PUBLIC["bbox_km_max"],
+                        "box_mpx": PUBLIC["box_mpx_max"]}}
+    without = {**usage, "search": {k: v for k, v in usage["search"].items() if k != "box_mpx"}}
+    null = {**usage, "search": {**usage["search"], "box_mpx": None}}
+    fractional = {**usage, "search": {**usage["search"], "box_mpx": 190.5}}  # written as the refusal writes its limit
+    script.write_text(f"""globalThis.document = {{querySelector: () => null}};
+const m = require({json.dumps(str(bundle))});
+console.log(JSON.stringify([...{json.dumps([usage, without, null, fractional])}.map((u) => m.limitLines(u)[0]),
+                            m.side(4, 1), m.side(190, 2), m.side(200.5, 1)]));""", encoding="utf-8")
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", check=True)
+    with_box, without_box, null_box, fractional_box, small, wide, exact = json.loads(result.stdout)
+    bbox = "The whole search fits in a box of 75 km on each side."
+    box = ("The box around an area has up to 190 million cells: about 13.8 km on each side at a Grid size of 1 m, "
+           "27.6 km at 2 m.")
+    assert with_box.endswith(bbox + " " + box), with_box
+    assert without_box.endswith(bbox) and null_box.endswith(bbox), (without_box, null_box)
+    assert fractional_box.endswith(bbox + " The box around an area has up to 190.5 million cells: about 13.8 km on "
+                                          "each side at a Grid size of 1 m, 27.6 km at 2 m."), fractional_box
+    assert (small, wide, exact) == ("2", "27.6", "14.2")  # 200.5: the square root of the exact cells
+
+
 def test_public_readings_take_no_params():
     """A public reading of a coded text ("error.<code>_public" in the catalogue) has no placeholder: the server
     sends its info without params (messages.Coded.info(public=True)), so a "{{…}}" in it would reach the page

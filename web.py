@@ -1502,13 +1502,14 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         """What the user used in the last 24 hours and holds now, with the quotas that apply (None:
         none; for users without limits, administrators and the local app, whose one user has no id:
         Jobs.admission and Jobs.use count no quotas for it), and the limits of one search
-        (`search`: its area, a circle's radius, the longest line and the side of its bounding box; None
-        each the same way). Read-only: nothing is recorded."""
+        (`search`: its area, a circle's radius, the longest line, the side of its bounding box and the
+        millions of cells of an area's box; None each the same way). Read-only: nothing is recorded."""
         quotas = limits if user.id is not None and user.limited else None
         answer = jobs.usage(user.id, quotas)
         of = (lambda name: getattr(quotas, name)) if quotas is not None else (lambda name: None)
         answer["search"] = {"area_km2": of("area_km2_max"), "radius_m": of("radius_max"),
-                            "max_length_m": of("max_length_max"), "bbox_km": of("bbox_km_max")}
+                            "max_length_m": of("max_length_max"), "bbox_km": of("bbox_km_max"),
+                            "box_mpx": of("box_mpx_max")}
         # The area the user's finished searches covered (jobs.Jobs.area), for every user; the country of
         # the account's time zone (none locally)
         answer["area"] = jobs.area(user.id)

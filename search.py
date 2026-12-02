@@ -504,15 +504,17 @@ def plan_search(params: SearchParams, paths: Paths, on_event: Optional[OnEvent] 
     if isinstance(area, ar.Polygon):
         grid.area_shape = ar.project(area.geometry, "EPSG:4326", crs)
         if tiled:
+            if limits:  # the whole grid first: its advice fits a wide box, the tiles' does not
+                _check_box_grid(grid, limits)
             core = tile_core_size(params, resolution, max_px, memory)
             if limits:
                 _check_tiles(grid, params, resolution, core, limits)
             tiles = _tiles(grid, params, resolution, source.grid_origin, core)
     elif max_px and grid.width * grid.height > max_px:
-        raise SearchError(f"The grid would have {grid.width * grid.height / 1e6:.0f} million pixels, at most "
+        mpx = math.ceil(grid.width * grid.height / 1e6)  # rounded up: a refused grid never reads at its limit
+        raise SearchError(f"The grid would have {mpx} million pixels, at most "
                           f"{limits.grid_mpx_max:g} million on this site: a smaller --radius or a coarser "
-                          f"--resolution", "circle_grid_too_large", mpx=round(grid.width * grid.height / 1e6),
-                          max=limits.grid_mpx_max)
+                          f"--resolution", "circle_grid_too_large", mpx=mpx, max=limits.grid_mpx_max)
     rigging = sg.Rigging(params.pretension, params.stretch, params.webbing_weight,
                          params.athlete_mass, params.fall_zone)
     layers = [source.nmt] + ([source.nmpt] if nmpt else [])
@@ -593,10 +595,26 @@ def _check_box(limits: Optional[Limits], west: float, south: float, east: float,
     width = (east - west) * 111.32 * math.cos(math.radians(lat))
     height = (north - south) * 110.57
     if max(width, height) > limits.bbox_km_max:
-        raise SearchError(f"The search spans {width:.0f} × {height:.0f} km (its bounding box), at most "
+        # a side over the limit rounded up, so it never reads at the limit; a side within it rounded, never above
+        # the limit (a fractional one: 74.55 reads 74 under 74.6)
+        width, height = (math.ceil(km) if km > limits.bbox_km_max else min(round(km), math.floor(limits.bbox_km_max))
+                         for km in (width, height))
+        raise SearchError(f"The search spans {width} × {height} km (its bounding box), at most "
                           f"{limits.bbox_km_max:g} km on a side on this site: a smaller area, or areas far apart "
-                          f"as separate searches", "box_too_large", width=round(width), height=round(height),
+                          f"as separate searches", "box_too_large", width=width, height=height,
                           max=limits.bbox_km_max)
+
+
+def _check_box_grid(grid: gd.Grid, limits: Limits):
+    """Refuse an area whose whole grid (its bounding box at the resolution, with the margin) has more
+    pixels than Limits.box_mpx_max: step 1 of a tiled search holds and writes that grid, its empty
+    parts too, whatever the tiles."""
+    pixels = grid.width * grid.height
+    if limits.box_mpx_max and pixels > limits.box_mpx_max * 1e6:
+        mpx = math.ceil(pixels / 1e6)  # rounded up: a refused grid never reads at its limit
+        raise SearchError(f"The box around the area would have {mpx} million pixels with its margin, at most "
+                          f"{limits.box_mpx_max:g} million on this site: search parts of it one by one, or a coarser "
+                          f"--resolution", "box_grid_too_large", mpx=mpx, max=limits.box_mpx_max)
 
 
 def _check_tiles(grid: gd.Grid, params: SearchParams, res: float, core: float, limits: Limits):
@@ -609,10 +627,11 @@ def _check_tiles(grid: gd.Grid, params: SearchParams, res: float, core: float, l
     side = (core + 2 * _overlap(params, res)) / res
     pixels = grid.width * grid.height if count == 1 else side * side
     if limits.grid_mpx_max and pixels > limits.grid_mpx_max * 1e6:
-        raise SearchError(f"A {'grid' if count == 1 else 'tile'} would have {pixels / 1e6:.0f} million pixels with "
+        mpx = math.ceil(pixels / 1e6)  # rounded up: a refused grid never reads at its limit
+        raise SearchError(f"A {'grid' if count == 1 else 'tile'} would have {mpx} million pixels with "
                           f"its overlap, at most {limits.grid_mpx_max:g} million on this site: a shorter "
                           f"--max-length, a smaller --prominence-span or a coarser --resolution", "grid_too_large",
-                          mpx=round(pixels / 1e6), max=limits.grid_mpx_max)
+                          mpx=mpx, max=limits.grid_mpx_max)
     if limits.tiles_max and count > limits.tiles_max:
         raise SearchError(f"The area spans {count} tiles of {core:g} m, at most {limits.tiles_max} on this site: "
                           f"a smaller area or a coarser --resolution", "too_many_tiles", n=count, max=limits.tiles_max)

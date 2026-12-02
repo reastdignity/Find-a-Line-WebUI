@@ -3871,6 +3871,129 @@ def test_search_limits_before_requests(tmp_path, monkeypatch):
     search.check_estimate(plan, search.Estimate(download_mb=5000, work_gb=1))
 
 
+def test_box_grid_limit(tmp_path, monkeypatch):
+    """box_mpx_max counts the whole grid of an area (its bounding box with the margin: 1090 x 984 pixels
+    for SQUARE at the clip's 1 m): a grid just under it is planned, one just over refused with its code
+    and both values; it comes after the area, the bounding box and the resolution, before the tiles' pixels and count;
+    without limits (or without this one) the same area is planned. Its public value, the environment
+    line over it, and the form's estimate, which words the refusal with its text."""
+    import dataclasses
+    from types import SimpleNamespace
+
+    import jobs as jb
+    import messages
+    import search
+    from settings import PUBLIC, Limits
+    pixels = 1090 * 984
+    plan = _plan(tmp_path, Limits(box_mpx_max=pixels / 1e6), geometry=SQUARE)  # exactly at the limit: planned
+    assert plan.grid.width * plan.grid.height == pixels
+    with pytest.raises(search.SearchError) as error:  # one pixel over it
+        _plan(tmp_path, Limits(box_mpx_max=(pixels - 1) / 1e6), geometry=SQUARE)
+    assert error.value.code == "box_grid_too_large" and error.value.params == {"mpx": 2, "max": 1.072559}, error.value
+    assert "2 million pixels" in str(error.value) and "--resolution" in str(error.value), error.value
+    # the public value: a grid of exactly 190 million pixels passes, one pixel more reads 191, over its limit
+    search._check_box_grid(SimpleNamespace(width=19_000, height=10_000), Limits(box_mpx_max=PUBLIC["box_mpx_max"]))
+    with pytest.raises(search.SearchError) as error:
+        search._check_box_grid(SimpleNamespace(width=190_000_001, height=1), Limits(box_mpx_max=PUBLIC["box_mpx_max"]))
+    assert error.value.params == {"mpx": 191, "max": 190} and "191 million pixels" in str(error.value), error.value
+    for limits in (None, Limits(), Limits(grid_mpx_max=3, tiles_max=300)):
+        grid = _plan(tmp_path, limits, geometry=SQUARE).grid
+        assert grid.width * grid.height == pixels, limits
+    # the order: the area, its bounding box, the resolution and the grid's own box first, then this one, then the
+    # tiles' pixels and their count. SQUARE's own box is 0.49 by 0.38 km, its grid with the margin 1.09 by 0.98 km.
+    for limits, values, code in (
+            (Limits(box_mpx_max=1.07, area_km2_max=0.1), {}, "area_too_large"),
+            (Limits(box_mpx_max=1.07, bbox_km_max=0.3), {}, "box_too_large"),
+            (Limits(box_mpx_max=1.07, resolution_max=0.5), {}, "at_most"),  # the clip's 1 m over 0.5
+            (Limits(box_mpx_max=1.07, bbox_km_max=0.6), {}, "box_too_large"),  # the grid's box, not the area's
+            (Limits(box_mpx_max=1.07, grid_mpx_max=0.5), {"max_length": 1000}, "box_grid_too_large"),
+            (Limits(grid_mpx_max=0.5), {"max_length": 1000}, "grid_too_large"),
+            (Limits(box_mpx_max=1.07, tiles_max=2), {"max_length": 150, "tile_size": 150}, "box_grid_too_large"),
+            (Limits(tiles_max=2), {"max_length": 150, "tile_size": 150}, "too_many_tiles")):
+        with pytest.raises(search.SearchError) as error:
+            _plan(tmp_path, limits, geometry=SQUARE, **values)
+        assert error.value.code == code, (limits, error.value)
+        if limits.bbox_km_max == 0.6:  # the grid's sides: 1.09 over the limit rounded up, 0.98 over it too
+            assert error.value.params == {"width": 2, "height": 1, "max": 0.6}, error.value.params
+    # a data source that cannot be fetched finer than its cells refuses a finer Grid size before this limit
+    choose = search.src.choose_source
+
+    def coarse_service(*args, **kwargs):
+        source, reason = choose(*args, **kwargs)
+        nmt = object.__new__(search.src.WcsTiles)  # a WCS layer of 2 m cells without a finer fetch
+        nmt.fetch_res, nmt.native_res = None, 2.0
+        return dataclasses.replace(source, nmt=nmt), reason
+    monkeypatch.setattr(search.src, "choose_source", coarse_service)
+    with pytest.raises(search.SearchError) as error:
+        _plan(tmp_path, Limits(box_mpx_max=0.001), geometry=SQUARE, resolution=1)
+    assert error.value.code == "resolution_finer_than_data", error.value
+    monkeypatch.setattr(search.src, "choose_source", choose)
+
+    assert PUBLIC["box_mpx_max"] == 190 and Limits.load(public=True).box_mpx_max == 190
+    assert Limits.load().box_mpx_max is None  # locally: no limit unless set
+    monkeypatch.setenv("FINDALINE_LIMIT_BOX_MPX_MAX", "250")
+    assert Limits.load(public=True).box_mpx_max == 250
+    monkeypatch.setenv("FINDALINE_LIMIT_BOX_MPX_MAX", "none")
+    assert Limits.load(public=True).box_mpx_max is None
+    monkeypatch.setenv("FINDALINE_LIMIT_BOX_MPX_MAX", "0")
+    with pytest.raises(ValueError):
+        Limits.load(public=True)
+
+    request = {"params": {**CLIP}, "geometry": SQUARE}
+    with pytest.raises(search.SearchError) as error:
+        jb.quick_estimate(str(tmp_path), request, Limits(box_mpx_max=1.07))
+    detail = messages.user_error(error.value).detail(public=True)
+    assert detail["code"] == "box_grid_too_large" and detail["params"] == {"mpx": 2, "max": 1.07}, detail
+    assert detail["message"] == ("The box around the area is too large at this Grid size (2 million cells, limit "
+                                 "1.07). Search parts of it one by one, or use a larger Grid size."), detail
+    assert jb.quick_estimate(str(tmp_path), request, None)["tiles"] == 1
+
+
+def test_older_size_refusals_read_over_their_limit(tmp_path):
+    """The refusals of a tile's or a grid's pixels, of a circle's grid and of the search's box show their numbers
+    rounded up (a side within the box's limit rounded, never above the limit), so a search just over a limit never
+    reads at or under it, nor a side within it over it; the comparison stays exact."""
+    import math
+    from types import SimpleNamespace
+
+    import search
+    from params import SearchParams
+    from settings import Limits
+    # grid_too_large: an area within one core is one grid, its own pixels count (64 000 001: 65, over 64)
+    params = SearchParams(**CLIP, geometry=SQUARE)
+    search._check_tiles(SimpleNamespace(width=8000, height=8000), params, 1.0, 1e9, Limits(grid_mpx_max=64))
+    with pytest.raises(search.SearchError) as error:
+        search._check_tiles(SimpleNamespace(width=64_000_001, height=1), params, 1.0, 1e9, Limits(grid_mpx_max=64))
+    assert error.value.code == "grid_too_large" and error.value.params == {"mpx": 65, "max": 64}, error.value
+    assert "65 million pixels" in str(error.value), error.value
+    # circle_grid_too_large: the clip's circle of 250 m (about 1.2 Mpx with its margin: rounding to the nearest
+    # would read 1, under the limit) one pixel over its limit reads 2
+    point = {"northing": 254608, "easting": 553966, "radius": 250}
+    grid = _plan(tmp_path, None, **point).grid
+    pixels = grid.width * grid.height
+    assert 1_000_000 < pixels < 1_500_000, pixels
+    with pytest.raises(search.SearchError) as error:
+        _plan(tmp_path, Limits(grid_mpx_max=(pixels - 1) / 1e6), **point)
+    assert error.value.code == "circle_grid_too_large", error.value
+    assert error.value.params["mpx"] == 2 > error.value.params["max"], error.value.params
+    assert "2 million pixels" in str(error.value), error.value
+    # box_too_large: 75.4 by 40.2 km at the equator reads 76 by 40 (the side within the limit as it is)
+    limits = Limits(bbox_km_max=75)
+    with pytest.raises(search.SearchError) as error:
+        search._check_box(limits, 0.0, 0.0, 75.4 / 111.32, 40.2 / 110.57)
+    assert error.value.code == "box_too_large" and error.value.params == {"width": 76, "height": 40, "max": 75}
+    assert "76 × 40 km" in str(error.value), error.value
+    with pytest.raises(search.SearchError) as error:  # the other side over it, one within it rounded up as before
+        search._check_box(limits, 0.0, 0.0, 74.6 / 111.32, 75.01 / 110.57)
+    assert error.value.params == {"width": 75, "height": 76, "max": 75}, error.value.params
+    search._check_box(limits, 0.0, 0.0, 74.99 / 111.32, 74.99 / 110.57)  # within the limit: planned
+    # a fractional limit: a side within it never reads above it (74.55 reads 74), the side over it reads above it
+    with pytest.raises(search.SearchError) as error:
+        search._check_box(Limits(bbox_km_max=74.6), 0.0, 0.0, 74.55 / 111.32, 74.7 / 110.57)
+    assert error.value.params == {"width": 74, "height": 75, "max": 74.6}, error.value.params
+    assert "74 × 75 km" in str(error.value), error.value
+
+
 def _square(lon, lat, d=0.01):
     return [[lon, lat], [lon + d, lat], [lon + d, lat + d], [lon, lat + d], [lon, lat]]
 
@@ -4392,7 +4515,8 @@ def test_usage(tmp_path, settings, account_settings, providers, monkeypatch):
     assert usage["usage"]["jobs_active"] == {"used": 1, "limit": limits.jobs_active_max}
     assert usage["usage"]["runs_gb"] == {"used": 0.2, "limit": limits.runs_gb_max}
     assert usage["search"] == {"area_km2": limits.area_km2_max, "radius_m": limits.radius_max,
-                               "max_length_m": limits.max_length_max, "bbox_km": limits.bbox_km_max}
+                               "max_length_m": limits.max_length_max, "bbox_km": limits.bbox_km_max,
+                               "box_mpx": limits.box_mpx_max}
     assert audit_rows() == audited  # read-only: no audit event
     for who in ("unlimited", "admin"):
         usage = people[who].get("/api/usage").json()
