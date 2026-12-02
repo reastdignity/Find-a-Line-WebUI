@@ -13,7 +13,7 @@
 // (coverage-media.js and .css, for tools/coverage_media.py; never in dist: users do not need it).
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as esbuild from "esbuild";
-import { getLicenseFileText } from "generate-license-file";
+import { licenceFile } from "./licences.mjs";
 
 const at = process.argv.indexOf("--out");
 const outdir = at > 0 ? process.argv[at + 1] : "dist";
@@ -46,7 +46,7 @@ const entryPoints = media
   ? { "coverage-media": "src/coverage/media/main.ts" }
   : { viewer: "src/map/main.tsx", app: "src/app/app.tsx", view3d: "src/view3d/main.ts",
       coverage: "src/coverage/page/main.tsx" };
-await esbuild.build({
+const built = await esbuild.build({
   entryPoints,
   bundle: true,
   minify: true,
@@ -58,6 +58,7 @@ await esbuild.build({
   assetNames: "[name]-[hash]",
   loader: { ".png": "dataurl", ".svg": "text", ".woff2": "file" },
   logLevel: "warning",
+  metafile: true,
 });
 mkdirSync(outdir, { recursive: true });
 copyFileSync("src/coverage/shapes.json", `${outdir}/coverage-shapes.json`);
@@ -68,10 +69,11 @@ if (!media) {
   }
   writeFileSync(`${outdir}/manifest.webmanifest`, homeScreenManifest());
 }
-// The runtime dependencies' licences; TypeScript (an optional peer of i18next) and the type-only packages are
-// never bundled, and TypeScript's native package differs per platform, while dist must be the same on every OS.
-// Code copied into src (no package of its own: @mapbox/martini in src/view3d) adds its notice from licences/.
-writeFileSync(`${outdir}/${LICENCES}`, await getLicenseFileText("./package.json", {
-  lineEnding: "lf", exclude: ["/^typescript@/", "/^@typescript\\//", "/^@types\\//"],
-  append: ["licences/martini.txt"],
-}));
+// The runtime dependencies' licences (licences.mjs: which packages, which texts, what stops the build); TypeScript
+// (an optional peer of i18next) and the type-only packages are never bundled, and TypeScript's native package
+// differs per platform, while dist must be the same on every OS. Code copied into src (no package of its own:
+// @mapbox/martini in src/view3d) adds its notice from licences/. Every package esbuild bundled must be named.
+writeFileSync(`${outdir}/${LICENCES}`, licenceFile({
+  exclude: [/^typescript@/, /^@typescript\//, /^@types\//],
+  append: ["licences/martini.txt"], bundled: Object.keys(built.metafile.inputs),
+}).text);

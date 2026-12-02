@@ -128,10 +128,10 @@ catalogue), `browser-tests.md`.
 - **viewer/dist is committed**: the global `dist/` rule of `.gitignore` has an exception (`!viewer/dist/`), and
   `.gitattributes` marks it `-text`, so git never changes its line endings (the test compares it byte for byte with a
   fresh build). Start scripts keep their line endings (`*.sh`/`*.command` LF, `*.bat` CRLF). `build.mjs` also writes
-  `dist/THIRD-PARTY-LICENSES.txt` (`generate-license-file` over the runtime dependencies, LF, without TypeScript and
-  `@types/*`, which are never bundled and would make it differ per platform) and starts every bundle with a comment
-  naming it; the About page links it (`web.THIRD_PARTY_LICENCES`): a new runtime dependency changes it
-  (apache-arrow, 2026-11-15: with flatbuffers and json-with-bigint; its `@types/node` stays out).
+  `dist/THIRD-PARTY-LICENSES.txt` (`licences.mjs`: the lock file's runtime packages without TypeScript and
+  `@types/*`, each one's licence file) and starts every bundle with a comment naming it; the About page links it
+  (`web.THIRD_PARTY_LICENCES`). A new runtime dependency changes it; one with no licence file stops the build
+  until its text is in `licences/` (README.md there), under its version (`tests/test_licences.py`).
 - **`.ui button, .ui input, ... { font: inherit }`** (`ui/ui.css`) outranks a rule of one class: a control's own
   font rule needs two classes (`.n-coverage .n-coverage-btn`), or the control is drawn at its parent's size.
 - **Touch texts**: a text that names a click or a key has a `<key>_touch` twin in the catalogue, chosen by
