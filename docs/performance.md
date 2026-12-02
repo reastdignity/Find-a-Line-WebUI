@@ -4700,7 +4700,7 @@ ranks ahead of it at that start, a search of a user with fewer active searches (
 has another search downloading or computing) or one added earlier, which starts if it fits. So new searches of
 users with as many active searches never pass a held search; while its own user keeps another search downloading or
 computing, other users' searches that rank ahead keep starting (bounded by that user's own queue and daily quotas),
-and searches added earlier that become ready later pass it too.
+and searches added earlier by a user no busier than the held search's, which become ready later, pass it too.
 
 The public values, 1.0 GB and 125 bytes a pixel, were sized from the worker's memory measured on the public site's
 server (the numbers stay with the task's notes). They are
