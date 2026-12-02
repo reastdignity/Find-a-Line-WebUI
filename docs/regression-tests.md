@@ -151,8 +151,9 @@ Beyond the record, named by the tool for each entry, never silently:
   (`usa/sheet-index/opr-surveys/AK_GlacierBay_B2_2019.json`, `AK_GlacierBay_B3_2019.json`); R114 (OPR in Alaska)
   those of `N58.25_W134.50`, WESM and four survey records (`AK_SELandslides_2_D22`, `AK_Juneau_Landslide_1_2021`,
   `AK_Juneau_Landslide_2_2021`, `AK_JUNEAU_2013_2014`); R116 (the search's own circle holds no lidar file) the same
-  answers as R114: its circle's box lies in that tile. Not run for them yet: their data are not in the real
-  cache. Each chooses the source or the
+  answers as R114: its circle lies in that tile. Run for the three on 2026-12-02 with those answers, their data in
+  the real cache since that day: each `ok` with the same data in the run's own record (R114's search, the network
+  blocked, asked for one more OPR block and for NRCan's border fill, and gave the same result). Each chooses the source or the
   files, and the source's id and the files are in the record, so a different answer shows as different data: those
   kinds' proof is the weaker one (the answer was given, not shown to be unneeded).
 
@@ -206,7 +207,7 @@ R45 then tried no request at all. The run log holds each run's hosts and counts.
 | Area by coast within a named place (Nominatim's answer from the record) | R18 | ok | none |
 
 R24, the IfsarBlocks row's entry of that day, was removed on 2026-12-01 (wave B-3: on Alaska's lidar its circle holds
-no line); R115 is that kind's entry now, its record check still to be run (above, `--also`).
+no line); R115 is that kind's entry now: its record check of 2026-12-02 with the `--also` answers above was `ok`.
 
 The coastline states the real cache gives: the world file (R6 and the others marked so) and no sea in the area (R1
 and most inland entries). Not run: the OSM coastline tiles (Overpass's state; the real cache holds the world file, so
