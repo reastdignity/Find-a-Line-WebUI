@@ -105,11 +105,12 @@ def test_the_owners_header_has_edit_and_run_again():
     """G3: c-view-share's page gets a finished job of its run in the app's list (answered in the page, after the storage
     of its init script), so the header has "Edit & run again"; so do round 7's (PG) view states of the owner's header:
     the Rename box, a refused name in it, Compare's causes (its stub last, after its runs' script); no other page has
-    the stub. The other init scripts are round 7's (PG: tests/test_ui_shots_round7.py)."""
+    the stub. The other init scripts are round 7's (PG: tests/test_ui_shots_round7.py) and the search form's estimates
+    (FORM_PAGES: tests/test_ui_shots_form.py)."""
     owners = ("c-view-share", "c-view-rename", "c-view-rename-refused", "c-view-rename-focus", "c-view-compare-causes")
     assert set(ui_shots.PAGE_SCRIPTS) == {*owners, "c-card-menu-search", "c-card-menu-low", "map-failed",
                                           "map-failed-shared", "map-too-large", "c-run-failed", "c-run-loading",
-                                          "c-run-loading-gb"}
+                                          "c-run-loading-gb", *ui_shots.FORM_PAGES}
     for name in owners:
         assert ui_shots.page_storage(name).endswith(ui_shots.VIEW_JOB_STUB), name
     assert all(ui_shots.VIEW_JOB_STUB not in ui_shots.page_storage(n) for n in ui_shots.PAGES if n not in owners)

@@ -1000,6 +1000,62 @@ PAGE_SCRIPTS.update({"c-view-rename": VIEW_JOB_STUB, "c-view-rename-refused": VI
                      "map-failed": RUN_STORE_MISSING, "map-failed-shared": RUN_STORE_MISSING,
                      "map-too-large": RUN_STORE_TOO_LARGE, "c-run-failed": RUN_STORE_MISSING,
                      "c-run-loading": RUN_STORE_LOADING, "c-run-loading-gb": RUN_STORE_LOADING_GB})
+# --- The search form's bar with an estimate that carries warnings and cost facts (the form's warnings, 2026-12-02;
+# search/SearchPanel.tsx EstimateBar). The site's own estimate of the clip's place has neither, so /api/estimate is
+# answered in the page (an init script, as the stubs above): an "Along cliffs" search near Juneau, Alaska, as
+# jobs.quick_estimate answers one (the messages with their codes; `at_least`, `disk_over`). `reasons` is what a server
+# before that change sent beside them (the command line's cost lines, which the form counted as warnings and never
+# drew): kept so that the same pages show the bar of a commit before it; today's form does not read it.
+FORM_SURVEY, FORM_SURVEY_LONG = "AK_SELandslides_2_D22", "AK_KenaiPeninsulaBorough_Lidar_2018_D18A"  # the long one: 40 characters
+FORM_WARNINGS = [  # (code, params): the notes of sources/choose.py, area.py, coast.py and search.py's access check
+    ("lidar_survey_not_read", {"survey": FORM_SURVEY}),
+    ("cliff_pieces_left_out", {"count": 3, "near": 300, "far": 600, "lat": 58.35194, "lon": -134.34241}),
+    ("coast_fallback", {}),
+    ("access_skipped", {"need": 7.7, "have": 4.6}),
+]
+
+
+def form_estimate(warnings: int, survey: str = FORM_SURVEY, at_least: bool = False, work_gb: float = 1.2) -> dict:
+    """The answer of /api/estimate the form's pages show: the first `warnings` of FORM_WARNINGS (the survey named
+    `survey`), 310 MB to download (a lower bound with `at_least`), `work_gb` of working disk (over the command line's
+    bound of 4 GB: `disk_over`)."""
+    import messages
+    notes = []
+    for code, params in FORM_WARNINGS[:warnings]:
+        params = {**params, "survey": survey} if "survey" in params else dict(params)
+        notes.append(["warning", messages.text(f"error.{code}", **params), {"code": code, "params": params}])
+    about = "at least" if at_least else "about"
+    reasons = [f"area of 12.40 km² in 4 tile(s); {about} 310 MB to download ({'at least ' if at_least else '~'}2 min)"]
+    if work_gb > 4:
+        reasons.append(f"working grids take about {work_gb:.1f} GB of disk in the work folder")
+    return {"messages": notes, "reasons": reasons, "download_mb": 310, "at_least": at_least, "work_gb": work_gb,
+            "disk_over": work_gb > 4, "source": "USGS 3DEP (Alaska IfSAR 5 m)", "tiles": 4, "resolution": 5,
+            "km2": 12.4, "area": None}
+
+
+def form_estimate_stub(answer: dict) -> str:
+    """The init script that answers the page's /api/estimate with `answer` (every other request goes on)."""
+    return ("(() => { const f = window.fetch, answer = %s; window.fetch = (url, init) => "
+            "new URL(String(url), location.href).pathname !== '/api/estimate' ? f(url, init) "
+            ": Promise.resolve(new Response(JSON.stringify(answer), {headers: {'content-type': 'application/json'}})); "
+            "})();" % json.dumps(answer))
+
+
+# The states: no warning (the download fact alone); two warnings for a user with the site's limits (the daily limit's
+# line under them; no disk fact for that user); four warnings, the first with a survey name of 40 characters, the
+# download a lower bound and the working disk over the bound (the administrator has no limits: the disk fact shows).
+# "-more": the desktop's link pressed (the phones have none: left out there); "-open": a phone's bar unfolded by its
+# first row (the count's row where there is one; a desktop has no such row: left out there)
+FORM_ESTIMATES = {"none": form_estimate(0), "two": form_estimate(2),
+                  "four": form_estimate(4, FORM_SURVEY_LONG, at_least=True, work_gb=6.2)}
+FORM_USERS = {"none": "admin", "two": "walker", "four": "admin"}
+FORM_PAGES = {}
+for _state, _user in FORM_USERS.items():
+    FORM_PAGES[f"c-form-{_state}"] = ("c", "#new", [POINT, READY], _user)
+    FORM_PAGES[f"c-form-{_state}-open"] = ("c", "#new", [POINT, READY, ".s-sum"], _user)
+FORM_PAGES["c-form-four-more"] = ("c", "#new", [POINT, READY, ".s-warn-more"], "admin")
+PAGES.update(FORM_PAGES)
+PAGE_SCRIPTS.update({name: form_estimate_stub(FORM_ESTIMATES[name.split("-")[2]]) for name in FORM_PAGES})
 # Not here: the gate's 1024 x 768 pictures (G9's desktop column, X3: the list's heads with a mouse and on touch) need a
 # device ui_shots does not have (DEVICES); X2 is a sheet of c-view-line's pictures beside the mock-up
 PAGES.update(VIEW_STATES)
