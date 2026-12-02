@@ -24,7 +24,10 @@ jobs:
   # hosted runners Edge's software WebGL stalls (docs/known-bugs.md), which no change of the code causes. Its job
   # stays red in the run's list when it fails: read it there. Its limit of 85 min holds three Edge runs at their
   # ceiling of 1 500 s (75 min) and the steps before them, so pytest ends by itself and prints its failures and
-  # durations (at 60 min a stalled job was stopped before or just after them)
+  # durations (at 60 min a stalled job was stopped before or just after them). The limit must hold them:
+  # continue-on-error covers a failed job, not one stopped at its limit (tried 2026-12-02 with this job alone: its
+  # Tests step failing gave a green run, CI 46892669793; the job stopped at a limit of 1 min a cancelled run,
+  # CI 46892370953)
   tests:
     name: ${{ matrix.part }} (${{ matrix.os }})
     continue-on-error: ${{ matrix.part == 'view3d ring' }}
