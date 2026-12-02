@@ -537,6 +537,15 @@ before the sample where the anchors and the goal already tell) is one of the can
 `box_mpx_max` (190 Mpx, 2026-12-01) refuses an area whose grid over its bounding box is larger, because step 1 of a
 tiled search holds and writes that whole grid; what would let it rise is among the candidates the task evaluates
 (docs/performance.md, "The public site's `box_mpx_max`"; the entry "Step 1's label array of the whole grid" above).
+The user's choice of 2026-12-01, "Two slots now, budget next": the public worker computes two searches at once until
+**the worker's shared memory budget** is in (`Limits.memory_fixed_gb`, `memory_pixel_bytes`; docs/performance.md,
+"The worker's shared memory budget"): a computing search starts only when what it reserves (a fixed part and a
+part per pixel of its whole grid) fits beside the searches computing, the head of the queue waits for room and
+nothing behind it starts first ("They wait too"; the head by today's order at every start, "As built": a held
+search is passed only by one that ranks ahead of it then, a search of a user with fewer searches downloading or
+computing, so only while its own user has another one downloading or computing, or one added earlier), and three
+slots return with it. Its first values (1.0 GB, 125 bytes a pixel) are
+asked again once the storage question (direct I/O) is settled ("Set them after direct I/O").
 
 ### Parked ideas of the line-volume task
 Written down, not evaluated: 153 ideas parked at gate 2 (2026-11-13) and the items parked at gate 3 (2026-11-14). Each
