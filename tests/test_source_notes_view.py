@@ -65,3 +65,53 @@ def test_the_source_note_on_the_result(notes_site, context, flag):
             page.context.close()
         finally:
             browser.close()
+
+
+LONG = "AK_A_VERY_LONG_WORK_UNIT_NAME_OF_40CHARS"  # 40 characters, no space
+OVERFLOW = """() => [...document.querySelectorAll('.r-source-note')].map((e) => { const s = e.querySelector('span');
+  const box = e.getBoundingClientRect(), text = s.getBoundingClientRect(), icon = e.querySelector('svg').getBoundingClientRect();
+  return {fits: s.scrollWidth <= s.clientWidth + 1 && text.right <= box.right + 0.5 && box.right <= e.parentElement.getBoundingClientRect().right + 0.5,
+          iconFirstLine: icon.top - box.top < 16, width: Math.round(box.width), text: s.textContent}; })"""
+NARROW_LIST = ("try { localStorage.setItem('findaline.layout', JSON.stringify({v: 1, list: {w: 260, open: true}, "
+               "details: {w: 380, open: true}, profile: {h: 260, folded: false, l: 12, r: 12}})); } catch (e) {}")
+
+
+@pytest.fixture
+def long_site(tmp_path, view_clip):
+    """The clip's run with a source note naming a survey of 40 characters without a space, served by the app."""
+    folder = tmp_path / "data"
+    copy_clip(view_clip, folder, NOTED, "Clip with a long survey's note")
+    _with_boxes(folder / "runs" / NOTED)
+    store_with(folder / "runs" / NOTED, head={"source_notes": [{"code": "lidar_survey_not_read",
+                                                                 "params": {"survey": LONG}}]})
+    page_path = stub_page(folder, "viewlong")
+    with _server(folder) as port:
+        yield f"http://127.0.0.1:{port}/{page_path}?ui=c"
+
+
+@pytest.mark.parametrize("device", ["desktop-narrowest-list", "iphone", "pixel"])
+def test_a_long_survey_name_wraps_inside_the_note(long_site, device):
+    """The design review's findings 2 and 3: the note's icon on its first line (the coarser note's layout) and a survey
+    name of 40 characters without a space wrapping inside the note, on the desktop with the list column at its
+    narrowest (260 px, LIMITS.list) and on both phones (Playwright's iPhone 13 on WebKit, Pixel 7 on Edge)."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        if device == "iphone":
+            browser, context = p.webkit.launch(headless=True), dict(p.devices["iPhone 13"])
+        else:
+            browser = p.chromium.launch(channel="msedge", headless=True)
+            context = dict(p.devices["Pixel 7"]) if device == "pixel" else dict(DESKTOP)
+        context.pop("default_browser_type", None)
+        try:
+            page = _open(browser, f"{long_site}#run={NOTED}", context,
+                         script=NARROW_LIST if device.startswith("desktop") else "")
+            page.wait_for_selector(".r-source-note", state="attached", timeout=WAIT)
+            notes = page.evaluate(OVERFLOW)
+            assert len(notes) == 1 and notes[0]["fits"] and notes[0]["iconFirstLine"] and LONG in notes[0]["text"], notes
+            if device.startswith("desktop"):
+                assert page.evaluate("() => Math.round(document.querySelector('.c-col-list').getBoundingClientRect().width)") \
+                    <= 262, "the list column at its narrowest"
+            assert [e for e in page.errors if "ResizeObserver loop" not in e] == []
+            page.context.close()
+        finally:
+            browser.close()
