@@ -529,10 +529,9 @@ docs/performance.md, "The public site's `anchors_max`" and "The public site's `a
 request for "everything" or for long lines on steep ground is now refused only at the estimate, after minutes of
 a compute slot: **a cheaper estimate** (the 2 % sample computes the free directions twice per anchor; a refusal
 before the sample where the anchors and the goal already tell) is one of the candidates the task evaluates next.
-`box_mpx_max` (190 Mpx, 2026-12-01) refuses an area whose grid over its bounding box is wider, because step 1 of a
-tiled search holds and writes that whole grid; a step 1 that follows the area instead of its box is the open item
-that would lift it (docs/performance.md, "The public site's `box_mpx_max`"; the entry "Step 1's label array of the
-whole grid" above).
+`box_mpx_max` (190 Mpx, 2026-12-01) refuses an area whose grid over its bounding box is larger, because step 1 of a
+tiled search holds and writes that whole grid; what would let it rise is among the candidates the task evaluates
+(docs/performance.md, "The public site's `box_mpx_max`"; the entry "Step 1's label array of the whole grid" above).
 
 ### Parked ideas of the line-volume task
 Written down, not evaluated: 153 ideas parked at gate 2 (2026-11-13) and the items parked at gate 3 (2026-11-14). Each

@@ -595,8 +595,10 @@ def _check_box(limits: Optional[Limits], west: float, south: float, east: float,
     width = (east - west) * 111.32 * math.cos(math.radians(lat))
     height = (north - south) * 110.57
     if max(width, height) > limits.bbox_km_max:
-        # a side over the limit rounded up, so it never reads at the limit; a side within it as it is
-        width, height = (math.ceil(km) if km > limits.bbox_km_max else round(km) for km in (width, height))
+        # a side over the limit rounded up, so it never reads at the limit; a side within it rounded, never above
+        # the limit (a fractional one: 74.55 reads 74 under 74.6)
+        width, height = (math.ceil(km) if km > limits.bbox_km_max else min(round(km), math.floor(limits.bbox_km_max))
+                         for km in (width, height))
         raise SearchError(f"The search spans {width} × {height} km (its bounding box), at most "
                           f"{limits.bbox_km_max:g} km on a side on this site: a smaller area, or areas far apart "
                           f"as separate searches", "box_too_large", width=width, height=height,

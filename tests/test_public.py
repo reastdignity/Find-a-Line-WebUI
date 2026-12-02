@@ -3951,8 +3951,8 @@ def test_box_grid_limit(tmp_path, monkeypatch):
 
 def test_older_size_refusals_read_over_their_limit(tmp_path):
     """The refusals of a tile's or a grid's pixels, of a circle's grid and of the search's box show their numbers
-    rounded up (a side within the box's limit as it is), so a search just over a limit never reads at or under it;
-    the comparison stays exact."""
+    rounded up (a side within the box's limit rounded, never above the limit), so a search just over a limit never
+    reads at or under it, nor a side within it over it; the comparison stays exact."""
     import math
     from types import SimpleNamespace
 
@@ -3966,15 +3966,17 @@ def test_older_size_refusals_read_over_their_limit(tmp_path):
         search._check_tiles(SimpleNamespace(width=64_000_001, height=1), params, 1.0, 1e9, Limits(grid_mpx_max=64))
     assert error.value.code == "grid_too_large" and error.value.params == {"mpx": 65, "max": 64}, error.value
     assert "65 million pixels" in str(error.value), error.value
-    # circle_grid_too_large: the clip's circle one pixel over its limit
-    point = {"northing": 254608, "easting": 553966, "radius": 150}
+    # circle_grid_too_large: the clip's circle of 250 m (about 1.2 Mpx with its margin: rounding to the nearest
+    # would read 1, under the limit) one pixel over its limit reads 2
+    point = {"northing": 254608, "easting": 553966, "radius": 250}
     grid = _plan(tmp_path, None, **point).grid
     pixels = grid.width * grid.height
+    assert 1_000_000 < pixels < 1_500_000, pixels
     with pytest.raises(search.SearchError) as error:
         _plan(tmp_path, Limits(grid_mpx_max=(pixels - 1) / 1e6), **point)
     assert error.value.code == "circle_grid_too_large", error.value
-    assert error.value.params["mpx"] == math.ceil(pixels / 1e6) > error.value.params["max"], error.value.params
-    assert f"{math.ceil(pixels / 1e6)} million pixels" in str(error.value), error.value
+    assert error.value.params["mpx"] == 2 > error.value.params["max"], error.value.params
+    assert "2 million pixels" in str(error.value), error.value
     # box_too_large: 75.4 by 40.2 km at the equator reads 76 by 40 (the side within the limit as it is)
     limits = Limits(bbox_km_max=75)
     with pytest.raises(search.SearchError) as error:
@@ -3985,6 +3987,11 @@ def test_older_size_refusals_read_over_their_limit(tmp_path):
         search._check_box(limits, 0.0, 0.0, 74.6 / 111.32, 75.01 / 110.57)
     assert error.value.params == {"width": 75, "height": 76, "max": 75}, error.value.params
     search._check_box(limits, 0.0, 0.0, 74.99 / 111.32, 74.99 / 110.57)  # within the limit: planned
+    # a fractional limit: a side within it never reads above it (74.55 reads 74), the side over it reads above it
+    with pytest.raises(search.SearchError) as error:
+        search._check_box(Limits(bbox_km_max=74.6), 0.0, 0.0, 74.55 / 111.32, 74.7 / 110.57)
+    assert error.value.params == {"width": 74, "height": 75, "max": 74.6}, error.value.params
+    assert "74 × 75 km" in str(error.value), error.value
 
 
 def _square(lon, lat, d=0.01):

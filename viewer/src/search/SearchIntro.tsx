@@ -31,7 +31,9 @@ export function limitLines(usage: Usage): string[] {
   if (search.length || one?.bbox_km != null || one?.box_mpx != null) {
     lines.push([search.length ? t("intro.search.limit_one", {parts: search.join(", ")}) : "",
                 one?.bbox_km != null ? t("intro.search.limit_bbox", {bbox: n(one.bbox_km)}) : "",
-                one?.box_mpx != null ? t("intro.search.limit_box", {mpx: n(one.box_mpx), km1: side(one.box_mpx, 1),
+                // the cells as the refusal writes its limit (190, 190.5: never rounded up to a refused size)
+                one?.box_mpx != null ? t("intro.search.limit_box", {mpx: String(one.box_mpx),
+                                                                    km1: side(one.box_mpx, 1),
                                                                     km2: side(one.box_mpx, 2)}) : ""]
       .filter(Boolean).join(" "));
   }
