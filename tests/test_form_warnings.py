@@ -296,6 +296,9 @@ def test_cost_facts(tmp_path):
     assert stats[-3:] == [["4", "tiles"], ["about 310\u00a0MB", "to download"], ["6.2\u00a0GB", "of disk while it runs"]], stats
     tops = {round(s["box"][1]) for s in r["disk"]["stats"][-3:]}
     assert len(tops) == 1, r["disk"]["stats"]
+    # "Start search" at the bar's right edge (its 24 px), also on a row of its own under the facts and the summary
+    assert r["disk"]["start"][1] >= r["disk"]["stats"][-1]["box"][3] and r["none"]["start"][1] < r["none"]["stats"][-1]["box"][3], r
+    assert all(abs(r[name]["bar"][2] - 24 - r[name]["start"][2]) <= 0.5 for name in cases), {n: r[n]["start"] for n in cases}
     for name in cases:
         assert "min" not in " ".join(sum((s["parts"] for s in r[name]["stats"]), [])), (name, r[name]["stats"])
         assert "working grids" not in r[name]["text"] and "folder" not in r[name]["text"], (name, r[name]["text"])

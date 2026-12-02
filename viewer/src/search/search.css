@@ -176,6 +176,9 @@
   line-height: 20px; color: var(--ink); overflow-wrap: anywhere; }
 .ui .s-warning .u-ic { width: 16px; height: 20px; color: var(--warn); }
 .ui .s-warn-fold { padding-left: 24px; }
+/* "Start search" keeps to the right edge also on a row of its own (the facts and the receipt fill the row before it
+   sooner with the download and the disk beside them: the accepted mock-up of 2026-12-02) */
+.ui .s-bar .s-start { margin-left: auto; }
 .ui .s-size { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 240px; }
 .ui .sz { font: 600 var(--fs-1)/16px var(--font); padding: 4px 8px; border-radius: var(--r-full); white-space: nowrap; }
 .ui .sz-0 { background: var(--ok-soft); color: var(--ok); }
