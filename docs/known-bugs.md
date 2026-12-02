@@ -587,6 +587,9 @@ had replaced the survey of 2022 (re-baselined on the survey of 2026).
   in every full run), so it runs only by name or with `--set network`. Still owed: one run by name, at most once a
   day, until Overpass answers; then either its counts are stored again (OSM edits) or the two readers differ (a
   fault). Its stored counts (93 coastline features, 217 cliffs) are those of the extract before the update.
+- **R12 (Meteora on NASADEM) holds a baseline of the 45° default** (2026-12-02): since then a search on a 30 m grid
+  without a threshold takes 35° (docs/roadmap.md), so its next run differs. It needs the user's OpenTopography key
+  and was not run with the change; the first run with the key compares its lines and re-baselines it.
 
 ## Searches in Shizuoka and Hong Kong download a lot
 
