@@ -230,7 +230,8 @@ def _record_fault(kind, monkeypatch):
             return real(path, value)
         monkeypatch.setattr(ops, "_write_json", write)
         return OSError
-    error = PermissionError(13, "lock file denied (test)") if kind == "lock-denied" else         RuntimeError("the lock was not got in time (test)")
+    error = (PermissionError(13, "lock file denied (test)") if kind == "lock-denied" else
+             RuntimeError("the lock was not got in time (test)"))
 
     @contextlib.contextmanager
     def lock(cache_dir, path, *args, **kwargs):
@@ -712,7 +713,7 @@ def test_the_kept_cases_note_is_stored_with_the_run(ak, monkeypatch, tmp_path, c
     import linestore
     _cache_blocks_then_fail(ak, monkeypatch, (X0 + 100, Y0 + 100, X0 + 900, Y0 + 900))
     _offline_fill(monkeypatch, tmp_path, canyon=True)  # the uncached squares from the radar model: its trench's lines
-    out, end = _search_lines(ak, *_at(X0 + 1050, Y0 + 1500), 150, capsys)
+    out, end = _search_lines(ak, *_at(X0 + 1050, Y0 + 1100), 150, capsys)  # the circle reaches into the block
     assert end is None, end
     assert f"Data: USGS 3DEP (lidar, Alaska) ({KEPT_HEAD} (" in out and "WARNING: USGS's lidar survey" not in out
     path, meta = _run_folder(ak)
@@ -727,7 +728,7 @@ def test_a_jobs_run_keeps_the_kept_cases_note(ak, monkeypatch, tmp_path):
     _offline_fill(monkeypatch, tmp_path, canyon=True)
     _in_process(monkeypatch)
     request = _request(ak)
-    request["params"].update(lat=_at(X0 + 1050, Y0 + 1500)[0], lon=_at(X0 + 1050, Y0 + 1500)[1], radius=150,
+    request["params"].update(lat=_at(X0 + 1050, Y0 + 1100)[0], lon=_at(X0 + 1050, Y0 + 1100)[1], radius=150,
                              fill_gaps="on", name="Test place")
     jobs = jb.Jobs(ak.data)
     job = jobs.add(request, "kept")
@@ -740,3 +741,154 @@ def test_a_jobs_run_keeps_the_kept_cases_note(ak, monkeypatch, tmp_path):
     _, meta = _run_folder(ak)
     assert meta["source_notes"] == KEPT_NOTES
     assert not [e for e in jobs.events(0, job_id=job) if e.get("kind") == "warning" and "could not be read" in str(e)]
+
+
+# The result's two sentences, letter for letter (the user's answers 2 and 3 of section 60, the kept one reworded in
+# section 61's answer 2; the form's is SURVEY_WARNING)
+RESULT_SWITCHED = ("USGS's lidar survey W_AK could not be read on the day of this search, so it ran on the 5 m radar "
+                   "model (IfSAR). A later search may get lidar.")
+RESULT_KEPT = ("USGS's lidar survey W_AK could not be read on the day of this search. The search used the lidar already "
+               "in the cache; the rest of the area comes from the 5 m radar model (IfSAR).")
+
+
+def test_the_result_sentences_letter_for_letter():
+    words = messages.catalogue()
+    assert words["ui.result.lidar_survey_not_read"].replace("{{survey}}", WORKUNIT) == RESULT_SWITCHED
+    assert words["ui.result.lidar_survey_not_read_cached"].replace("{{survey}}", WORKUNIT) == RESULT_KEPT
+
+
+# Fix round 3: auto in Alaska asks the search's own extent (the user's answer 1 of section 61): a lidar file's box
+# reaching into the box of the search's circle or area keeps alaska, else alaska_ifsar; no extent: 2 km, as before.
+# The survey file a0 spans X0-5..X0+2000, Y0..Y0+2005.
+
+PLAIN = "the centre is in US, but alaska has no terrain data near it"
+
+
+def _circle_box(x, y, radius):
+    import area as ar
+    import search
+    return search._area_box(ar.Circle(*_at(x, y), radius))
+
+
+def test_a_circle_no_file_reaches_takes_the_radar_model(ak):
+    """1 km east of the survey file, radius 400: no file's box reaches into the circle's box: alaska_ifsar with the
+    plain reason (no warning, no note); without the extent (every other caller) the 2 km rule keeps alaska."""
+    lat, lon = _at(X0 + 3000, Y0 + 1000)
+    source, reason = src.choose_source("auto", lat, lon, ak.cache, extent=_circle_box(X0 + 3000, Y0 + 1000, 400))
+    assert (source.id, reason, getattr(reason, "warning", None), getattr(reason, "notes", [])) == \
+        ("alaska_ifsar", PLAIN, None, [])
+    source, reason = src.choose_source("auto", lat, lon, ak.cache)
+    assert (source.id, reason) == ("alaska", "the centre is in US")
+
+
+def test_a_circle_a_files_box_reaches_into_keeps_alaska(ak):
+    """The same centre, radius 1100: the circle's box reaches 100 m into the file's box: alaska."""
+    source, reason = src.choose_source("auto", *_at(X0 + 3000, Y0 + 1000), ak.cache,
+                                       extent=_circle_box(X0 + 3000, Y0 + 1000, 1100))
+    assert (source.id, reason) == ("alaska", "the centre is in US")
+
+
+@pytest.mark.parametrize("shift, expected", [(0, "alaska"), (1000, "alaska_ifsar")])
+def test_an_area_by_its_bounding_box(ak, shift, expected):
+    """plan_search passes the area's bounding box: an L-shaped area whose shape stays outside the file but whose box
+    reaches 500 m into it keeps alaska (the box decides, not the shape: lines may then be none); moved 1 km east, its
+    box reaches no file: alaska_ifsar with the plain reason."""
+    import params as pm
+    import search
+    ring = [(2400, 1000), (2600, 1000), (2600, 2600), (1500, 2600), (1500, 2400), (2400, 2400), (2400, 1000)]
+    coordinates = [[list(reversed(_at(X0 + x + shift, Y0 + y))) for x, y in ring]]
+    events = []
+    plan = search.plan_search(pm.SearchParams(geometry={"type": "Polygon", "coordinates": coordinates}, water="off",
+                                              nmpt="off", ortho="never", name="Test place"),
+                              search.Paths(ak.data, os.path.join(ak.data, "work")),
+                              lambda kind, text: events.append(str(text)))
+    assert plan.source.id == expected, events
+    if expected == "alaska_ifsar":
+        assert any(PLAIN in e for e in events), events
+
+
+def test_the_kept_case_asks_the_search_box(ak, monkeypatch):
+    """A failing day: a block cached 1.9 km from the centre but outside the circle's box no longer keeps alaska (the
+    radar model, the warning and the note); one inside the box does (the kept note). Without the extent: 2 km."""
+    _cache_blocks_then_fail(ak, monkeypatch, (X0 + 100, Y0 + 100, X0 + 900, Y0 + 900))  # block X0..+1000, Y0..+1000
+    lat, lon = _at(X0 + 500, Y0 + 2900)
+    source, reason = src.choose_source("auto", lat, lon, ak.cache, extent=_circle_box(X0 + 500, Y0 + 2900, 400))
+    assert source.id == "alaska_ifsar" and _named(reason) and reason.warning.web_text() == SURVEY_WARNING
+    assert reason.notes == NOTES
+    assert not ak.stack.cached_near(lat, lon, ak.cache, extent=_circle_box(X0 + 500, Y0 + 2900, 400))
+    source, reason = src.choose_source("auto", lat, lon, ak.cache)  # no extent: the 2 km rule keeps it
+    assert source.id == "alaska" and _kept(reason) and reason.notes == KEPT_NOTES
+    lat, lon = _at(X0 + 500, Y0 + 1300)
+    source, reason = src.choose_source("auto", lat, lon, ak.cache, extent=_circle_box(X0 + 500, Y0 + 1300, 400))
+    assert source.id == "alaska" and _kept(reason) and reason.notes == KEPT_NOTES, reason
+
+
+def test_the_stop_by_the_extent(ak):
+    """An answer of the extent's tiles not fetched still stops, with the user's sentence."""
+    ak.listing.fail = True
+    with pytest.raises(messages.UserError) as refused:
+        src.choose_source("auto", *_at(X0 + 3000, Y0 + 1000), ak.cache, extent=_circle_box(X0 + 3000, Y0 + 1000, 400))
+    assert str(refused.value) == SENTENCE
+
+
+def test_the_extent_asks_the_index_tiles_it_meets(ak, monkeypatch):
+    """The index tiles asked are those the extent meets: OPR's grown by its reach (5 m, _reach_files' rule), the 1 m
+    DEM's as they are; an extent over a tile edge asks both tiles."""
+    import osm
+    from sources.indexes.versions import ComposedBlocks
+    asked = []
+    real = ComposedBlocks._items_of
+
+    def spy(index, cache_dir, tiles, update=None):
+        asked.append(sorted(tiles))
+        return real(index, cache_dir, tiles, update)
+    monkeypatch.setattr(ComposedBlocks, "_items_of", staticmethod(spy))
+    edge = round(ak.lon / osm.TILE_DEG) * osm.TILE_DEG  # the nearest tile edge west or east of the place
+    lat = ak.lat
+    extent = (edge - 0.01, lat - 0.004, edge + 0.01, lat + 0.004)
+    ak.stack.has_data_near(lat, edge, ak.cache, extent=extent)
+    tiles = sorted(osm.tiles(*extent))
+    assert len(tiles) == 2 and asked and all(a == tiles for a in asked), asked
+
+
+@pytest.mark.parametrize("source_id, region", [("usa", None), ("northern_ireland", "gb-nir"), ("mexico", None)])
+def test_other_sources_keep_the_2_km_rule(monkeypatch, tmp_path, source_id, region):
+    """Every other source with instead_without_data asks has_data_near near the centre (its own 2 km) as before, the
+    extent not passed: their choice does not change. No request (the layer stands in)."""
+    source = src.SOURCES[source_id]
+    assert not source.data_in_extent and src.SOURCES["alaska"].data_in_extent
+    calls, layer = [], source.nmt
+
+    class Near:
+        def has_data_near(self, lat, lon, cache_dir):  # no extent argument: a call with one fails
+            calls.append((lat, lon))
+            return False
+
+        def __getattr__(self, name):
+            return getattr(layer, name)
+    monkeypatch.setattr(source, "nmt", Near())
+    monkeypatch.setattr(source, "stop_when_not_known", None)
+    monkeypatch.setattr(source, "bbox", (-90.0, 90.0, -180.0, 180.0))
+    monkeypatch.setattr(src.choose, "country_code", lambda lat, lon, cache_dir: source.countries[0])
+    monkeypatch.setattr(src.choose, "region_codes", lambda lat, lon, cache_dir, code: (region,) if region else ())
+    monkeypatch.setattr(src.choose, "_held", lambda s: None)
+    monkeypatch.setattr(src.choose, "_cannot_use", lambda s, reach: None)
+    for name, other in src.SOURCES.items():  # the source first of its country's
+        if name != source_id and source.countries[0] in other.countries:
+            monkeypatch.setattr(other, "bbox", (0.0, 0.0, 0.0, 0.0))
+    chosen, reason = src.choose_source("auto", 10.0, 20.0, str(tmp_path), extent=(19.9, 9.9, 20.1, 10.1))
+    assert chosen.id == source.instead_without_data and calls == [(10.0, 20.0)], (chosen.id, reason)
+
+
+def test_without_an_extent_the_answers_are_as_before(ak, monkeypatch):
+    """has_data_near without an extent: the 2 km rule (the stack, as every caller but plan_search asks), the extent's
+    measure never asked."""
+    from sources.indexes.versions import ComposedBlocks
+
+    def never(*args, **kwargs):
+        raise AssertionError("the extent's measure asked without an extent")
+    monkeypatch.setattr(ComposedBlocks, "_data_in", never)
+    for (x, y), near in (((X0 + 1000, Y0 + 1000), True), ((X0 + 3900, Y0 + 1000), True),
+                         ((X0 + 4100, Y0 + 1000), False), ((X0 + 1000, Y0 - 1900), True), ((X0 + 1000, Y0 - 2100), False)):
+        assert ak.stack.has_data_near(*_at(x, y), ak.cache) is near, (x - X0, y - Y0)
+        assert ak.stack.has_data_near_why(*_at(x, y), ak.cache) == (near, None)

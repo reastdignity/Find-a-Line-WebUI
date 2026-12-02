@@ -540,31 +540,44 @@ class Stack(Layer):
                 entries.append(member.used(grid, cache_dir, files))
         return entries
 
-    def has_data_near(self, lat: float, lon: float, cache_dir: str) -> Optional[bool]:
+    def has_data_near(self, lat: float, lon: float, cache_dir: str,
+                      extent: Optional[Tuple[float, float, float, float]] = None) -> Optional[bool]:
         """True when a member has data near the point, asked in rank order, the next only when the members above say
-        False; None (not known) from a member keeps the source, as it does today."""
+        False; None (not known) from a member keeps the source, as it does today. extent (west, south, east, north;
+        WGS84: a search's own box, wave B-3): each member asked whether its data reach into it instead (None: near
+        the point, as before)."""
         for member in self.members:
-            near = member.has_data_near(lat, lon, cache_dir)
+            near = (member.has_data_near(lat, lon, cache_dir) if extent is None else
+                    member.has_data_near(lat, lon, cache_dir, extent=extent))
             if near is not False:
                 return near
         return False
 
-    def has_data_near_why(self, lat: float, lon: float, cache_dir: str) -> Tuple[Optional[bool], Optional[str]]:
+    def has_data_near_why(self, lat: float, lon: float, cache_dir: str,
+                          extent: Optional[Tuple[float, float, float, float]] = None) -> Tuple[Optional[bool], Optional[str]]:
         """has_data_near's answer and, beside a None, the part a member could not read today (its own
         has_data_near_why: OPR's survey whose measurement failed today), else None (an answer was not had): the source
-        choice of a source that stops when it is not known tells the two apart (choose.choose_source, wave B-3)."""
+        choice of a source that stops when it is not known tells the two apart (choose.choose_source, wave B-3).
+        extent: as has_data_near's."""
         for member in self.members:
             why = getattr(member, "has_data_near_why", None)
-            near, part = why(lat, lon, cache_dir) if why else (member.has_data_near(lat, lon, cache_dir), None)
+            if why:
+                near, part = why(lat, lon, cache_dir) if extent is None else why(lat, lon, cache_dir, extent=extent)
+            else:
+                near, part = (member.has_data_near(lat, lon, cache_dir) if extent is None else
+                              member.has_data_near(lat, lon, cache_dir, extent=extent)), None
             if near is not False:
                 return near, part if near is None else None
         return False, None
 
-    def cached_near(self, lat: float, lon: float, cache_dir: str) -> bool:
+    def cached_near(self, lat: float, lon: float, cache_dir: str,
+                    extent: Optional[Tuple[float, float, float, float]] = None) -> bool:
         """Whether a member (any: the 1 m DEM's blocks count as OPR's do) holds a cached block within 2 km of the point,
-        by its own cached_near (the cache's folders alone, no request); False for members without it. The source
-        choice on a day a survey cannot be measured (choose.choose_source, wave B-3)."""
-        return any(member.cached_near(lat, lon, cache_dir) for member in self.members
+        or with extent one reaching into the search's own box, by its own cached_near (the cache's folders alone, no
+        request); False for members without it. The source choice on a day a survey cannot be measured
+        (choose.choose_source, wave B-3)."""
+        return any((member.cached_near(lat, lon, cache_dir) if extent is None else
+                    member.cached_near(lat, lon, cache_dir, extent=extent)) for member in self.members
                    if getattr(member, "cached_near", None))
 
     def unavailable(self) -> Optional[str]:

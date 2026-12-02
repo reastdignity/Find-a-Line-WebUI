@@ -81,11 +81,14 @@ class Reason(str):
 
 
 def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_file: Optional[str] = None,
-                  surface_file: Optional[str] = None, reach: bool = False) -> Tuple[Source, str]:
+                  surface_file: Optional[str] = None, reach: bool = False,
+                  extent: Optional[Tuple[float, float, float, float]] = None) -> Tuple[Source, str]:
     """The source to use and why. reach: also ask whether the servers of a source answer now
     (source_unreachable: the project's data server), a request; only the first planning of a search, an
     estimate (and a country run's main process, itself) do: docs/mirror-hosting/spec.md C.3. A source that does
-    not answer is then unavailable: auto takes the next source of the place, a named one is an error."""
+    not answer is then unavailable: auto takes the next source of the place, a named one is an error.
+    extent (west, south, east, north; WGS84): the box of the search's own circle or area (plan_search's), which a
+    source with data_in_extent asks instead of 2 km around the centre (wave B-3); None: 2 km, as before."""
     if elevation_file or name == "files":
         if not elevation_file:
             raise ValueError("--source files needs --elevation-file")
@@ -123,7 +126,9 @@ def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_f
             after = next((s for s in found[1:] if not _held(s) and not _cannot_use(s, reach)), SOURCES["europe"])
             return after, f"the centre is in {where}, but {why}"
         if source.instead_without_data:
-            near, part = _near(source, lat, lon, cache_dir)
+            # a source with data_in_extent (alaska) asks the search's own box, every other one 2 km around the centre
+            within = extent if source.data_in_extent else None
+            near, part = _near(source, lat, lon, cache_dir, within)
             if near is False:
                 return (SOURCES[source.instead_without_data],
                         f"the centre is in {where}, but {source.id} has no terrain data near it")
@@ -132,12 +137,13 @@ def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_f
                 cause = f" ({part.cause})" if getattr(part, "cause", None) else ""
                 survey = str(part)
                 cached_near = getattr(source.nmt, "cached_near", None)  # a stack's: the cache's folders, no request
-                if cached_near and cached_near(lat, lon, cache_dir):  # the user's "Cached lidar keeps lidar"
+                if cached_near and (cached_near(lat, lon, cache_dir) if within is None else  # "Cached lidar keeps lidar"
+                                    cached_near(lat, lon, cache_dir, extent=within)):
                     # the result's note only (the user's answer 3 of 2026-12-02; no text for the form or a warning)
                     return source, Reason(f"the centre is in {where}; {source.id}'s lidar survey {survey} could not be "
                                           f"read today{cause}, so the lidar blocks already in the cache are used",
                                           notes=[{"code": "lidar_survey_not_read_cached", "params": {"survey": survey}}])
-                # none cached within 2 km: the radar model, with the user's warning for the form, a job and the
+                # none cached in the search's box (or within 2 km): the radar model, with the user's warning for the form, a job and the
                 # command line (Reason.warning: plan_search shows it)
                 return (SOURCES[source.instead_without_data],
                         Reason(f"the centre is in {where}, but {source.id}'s lidar survey {survey} could not be read "
@@ -151,12 +157,18 @@ def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_f
     return SOURCES["europe"], f"no national source for {code.upper() if code else 'this place'}"
 
 
-def _near(source: Source, lat: float, lon: float, cache_dir: str) -> Tuple[Optional[bool], Optional[str]]:
-    """Whether the source's terrain has data near a point (None: not known) and, for a source that stops when it is not
-    known (stop_when_not_known), beside a None the part its layer could not read today (has_data_near_why: a stack's);
-    every other source asks has_data_near as before, and keeps itself on None."""
+def _near(source: Source, lat: float, lon: float, cache_dir: str,
+          extent: Optional[Tuple[float, float, float, float]] = None) -> Tuple[Optional[bool], Optional[str]]:
+    """Whether the source's terrain has data near a point, or with extent reaching into the search's box (None: not
+    known) and, for a source that stops when it is not known (stop_when_not_known), beside a None the part its layer
+    could not read today (has_data_near_why: a stack's); every other source asks has_data_near as before, and keeps
+    itself on None."""
     why = getattr(source.nmt, "has_data_near_why", None) if source.stop_when_not_known else None
-    return why(lat, lon, cache_dir) if why else (source.nmt.has_data_near(lat, lon, cache_dir), None)
+    if why:
+        return why(lat, lon, cache_dir) if extent is None else why(lat, lon, cache_dir, extent=extent)
+    near = (source.nmt.has_data_near(lat, lon, cache_dir) if extent is None else
+            source.nmt.has_data_near(lat, lon, cache_dir, extent=extent))
+    return near, None
 
 
 def source_unavailable(source: Source) -> Optional[str]:

@@ -71,6 +71,8 @@ SOURCES: List[Source] = [
         # auto stops when USGS's index cannot say whether lidar is near (the user's "Stop with a message", wave B-3:
         # error.lidar_not_known, the user's sentence); a survey that cannot be measured today: alaska_ifsar, named
         stop_when_not_known="lidar_not_known",
+        # lidar counts only where a file's box reaches into the search's own circle or area (the user, 2026-12-02)
+        data_in_extent=True,
         # OPR's credit too, as usa's: a run records each only where its files wrote (Stack.used_entries)
         credits=(USGS_1M_CREDIT, USGS_OPR_CREDIT), note=ALASKA_NOTE, neighbours=("canada", "british_columbia"),
         listing=ReadmeRow("Alaska, where it has lidar", "USGS 3DEP lidar DEMs, 1 m or finer",

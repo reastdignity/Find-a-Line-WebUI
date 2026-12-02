@@ -757,10 +757,15 @@ class ComposedBlocks(Versions):
         return lat <= (south + north) / 2 < lat + osm.TILE_DEG and lon <= (west + east) / 2 < lon + osm.TILE_DEG
 
     def has_data_near(self, index: CachedIndex, lat: float, lon: float, cache_dir: str,
-                      metres: float = 2000) -> Optional[bool]:
+                      metres: float = 2000, extent: Optional[Tuple[float, float, float, float]] = None) -> Optional[bool]:
         """Whether a file lies within metres of a point: from the point's index tile, or with `reach` (OPR) by the
         rule of _reach_files: the items of every index tile the point's box grown by metres meets (one per cent more:
-        the zone's scale), a file near a tile's edge listed only in its neighbour included."""
+        the zone's scale), a file near a tile's edge listed only in its neighbour included. extent (west, south, east,
+        north; WGS84: a search's own circle's or area's box, wave B-3): instead, whether a file's box reaches into
+        it, from the items of every index tile the extent meets (with `reach` grown by the reach, as _reach_files);
+        None: the rule above, as before."""
+        if extent is not None:
+            return self._data_in(index, cache_dir, extent)
         try:
             if self.reach:
                 grow_lat = metres * 1.01 / 111320
@@ -775,5 +780,30 @@ class ComposedBlocks(Versions):
             x, y = rio.warp.transform("EPSG:4326", item["crs"], [lon], [lat])
             left, bottom, right, top = item["extent"]
             if left - metres <= x[0] <= right + metres and bottom - metres <= y[0] <= top + metres:
+                return True
+        return False
+
+    def _data_in(self, index: CachedIndex, cache_dir: str, extent: Tuple[float, float, float, float]) -> Optional[bool]:
+        """has_data_near over an extent (west, south, east, north; WGS84): a listed file whose extent, in its own CRS,
+        meets the extent's box there (transform_bounds, densified); None when an answer cannot be read."""
+        west, south, east, north = extent
+        try:
+            if self.reach:
+                grow_lat = self.reach * 1.01 / 111320
+                grow_lon = grow_lat / max(math.cos(math.radians((south + north) / 2)), 0.01)
+                tiles = sorted(osm.tiles(west - grow_lon, south - grow_lat, east + grow_lon, north + grow_lat))
+                items = self._items_of(index, cache_dir, tiles)
+            else:
+                items = self._items(index, cache_dir, west, south, east, north)
+        except requests.RequestException:
+            return None
+        boxes = {}
+        for item in items:
+            crs = item["crs"]
+            if crs not in boxes:
+                boxes[crs] = transform_bounds("EPSG:4326", crs, west, south, east, north, densify_pts=21)
+            g_left, g_bottom, g_right, g_top = boxes[crs]
+            left, bottom, right, top = item["extent"]
+            if left <= g_right and g_left <= right and bottom <= g_top and g_bottom <= top:
                 return True
         return False

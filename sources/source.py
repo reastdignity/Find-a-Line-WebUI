@@ -126,6 +126,11 @@ class Source:
     # when it is not known (usa: most of its land has the 1 m DEM). alaska: the user's "Stop with a message" (wave
     # B-3), its own sentence
     stop_when_not_known: Optional[str] = None
+    # With instead_without_data: --source auto keeps the source only when its terrain has data reaching into the
+    # search's own extent (the box of its circle or area: plan_search's extent), not within 2 km of the centre; a
+    # failing day's cached blocks are counted by the same box (Stack.cached_near). alaska: the user's "Look at the
+    # search's own area" (wave B-3); False: 2 km, as every other source
+    data_in_extent: bool = False
     # Its row in docs/data.md's "Data sources" table (tools/source_docs.py)
     listing: Optional[ReadmeRow] = None
     # Rough boxes (country code, (south, north, west, east)) for the country of a point when it
