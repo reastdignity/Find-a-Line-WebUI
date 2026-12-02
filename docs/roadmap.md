@@ -124,10 +124,17 @@ Rules for every step:
      real share falling from 94 to 72 %) and not the walls and rims (29 % found at 40° and at 25°, their
      real share falling from 55 to 45 %). Resampled to a 1 m grid the same data loses spots: 74 % found
      from 2 m and 66 % from 3 m, every spot real.
-   - *Decided* (the user, 2026-11-23): "A lower default only at 30 m". The value is not chosen yet.
-   - *To do*: a default threshold from the resolution (a rule like the first version's, or measured on more
-     places and on FABDEM itself), the form's hint for coarse sources, and perhaps longer default lines at 30 m;
-     the regression set's 30 m rows (R11, R12) re-baselined in the same commit.
+   - *Decided* (the user, 2026-11-23): "A lower default only at 30 m"; the value and its reach (the user,
+     2026-12-02): **35°** on any working grid of 30 m or coarser, whatever the source (the 30 m sources `europe`,
+     `copernicus`, `nasadem`, and `--resolution 30` over finer data: what the study measured, grids of 30 m),
+     45° on every other grid; a threshold given always holds, 45 too. 35° was picked for most of the gain on
+     small rocks (7 % to 20 % found, 95 % of them real) for the smallest loss on walls (real 62 % to 50 %) and 1.6
+     times the pairs. The form's help: "Default 45°, 35° on 30 m data."
+   - *Done* (2026-12-02): the threshold is unset by default and `search.plan_search` resolves it once the grid is
+     known (`params.with_slope`); R11 re-baselined, R12 (the OpenTopography key) not run. No rule from the
+     resolution like the first version's (the study showed it wrong at 2 to 10 m).
+   - *To do*: perhaps longer default lines at 30 m; the threshold measured on more places of real 30 m data
+     (FABDEM, Copernicus).
 3. **"Nothing found" is the commonest failed search on the public site** (seen 2026-11-10 while measuring the
    opposite problem, too many lines; a task of its own, the user's word: into the roadmap).
    - *What is seen*: of the 33 failed jobs of the site's first 55 (2026-10-29 to 2026-11-08, 7 users), 25 found

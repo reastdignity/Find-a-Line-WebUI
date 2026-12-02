@@ -69,7 +69,7 @@ Every finished tile is saved in the run's folder, so the same command run again 
 | `--radius` | 1000 | Search radius around the centre, in metres |
 | `--resolution` | the data's own, at least 1 | Working resolution in metres, at least 1 (each source's default is in [Data sources](data.md#data-sources)) |
 | `--min-length` / `--max-length` | 30 / 1000 | Line length constraints, in metres |
-| `--slope-threshold` | 45 | Minimum terrain slope (degrees) for an anchor |
+| `--slope-threshold` | 45, 35 on 30 m data | Minimum terrain slope (degrees) for an anchor; without it, 35 on a working grid of 30 m or coarser (whatever the source), 45 on any other |
 | `--min-elevation` / `--max-elevation` | | Keep only lines whose anchors both lie at least / at most this many metres above sea level (in the height system of the data source); anchors outside are left out before the pairs are searched |
 | `--max-anchor-diff` / `--max-anchor-diff-m` | 5 / 50 | Maximum height difference of the anchors: % of the line length / metres (whichever is smaller) |
 | `--slope-file` | | Your own slope raster in degrees (GeoTIFF or ASC) instead of computing it from NMT |

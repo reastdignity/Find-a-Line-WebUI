@@ -23,7 +23,11 @@ and `findaline_map.html`, runs.js rewritten where it exists
 `SearchParams` (pydantic: fields, help, groups, validation) and `CliOptions`; argparse is generated from them; the
 topic "rigging" holds `end_zone` (0-`END_ZONE_MAX` 20 m) and `anchor_lift` (0-`ANCHOR_LIFT_MAX` 3 m), both 0 by
 default; the topic "lines" `same_line_square` (the square rule: 0, or `SAME_LINE_SQUARE_MIN` 2 to
-`SAME_LINE_SQUARE_MAX` 20; `same_line_square_range`)
+`SAME_LINE_SQUARE_MAX` 20; `same_line_square_range`). `slope_threshold` is not set by default: `with_slope`
+(called by `search.plan_search` once the resolution is known) gives it `slope_default`, `SLOPE_DEFAULT` 45 or
+`SLOPE_DEFAULT_COARSE` 35 on a grid of `SLOPE_COARSE_RESOLUTION` 30 m or coarser (the user's decision of
+2026-12-02), spelled as the default of before (45.0 when `parse_cli` made the params: `_from_cli`), so the hash and
+run.json of a finer grid keep their bytes; a given threshold holds
 
 ## `search.py`
 
