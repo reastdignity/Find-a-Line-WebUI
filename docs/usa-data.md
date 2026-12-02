@@ -345,8 +345,8 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
     area" (`TnmBlocks.cached_near` with the shape): the cached blocks' folders under the shape's bounds, and a block
     counts when its 1 km square, in its own CRS, overlaps the shape there by the same rule as a file's box
     (`SearchShape.reached_by`), whatever its data, its key or its survey (no answer read, no request); so its data
-    may lie outside the shape, within that block's 1 km square. This measure is the session's reading of answer 1
-    (section 61), put to the user; section 59's "within 2 km" is that one call in `choose.py` without its shape.
+    may lie outside the shape, within that block's 1 km square. This measure is the user's answer of 2026-12-02
+    ("The search's circle or area": the same measure as on any other day); it is chosen in one call in `choose.py`.
     Without a shape (callers other than `plan_search`) both keep 2 km: a block whose square lies within 2 km of the centre (a straight distance, data up
     to about 3.4 km away), a file within 2 km on each axis.
     The days: the cache rule and the note hold on a survey's first two failed days. The third failed measurement
@@ -376,7 +376,7 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
   request; `alaska` chosen. From the code, the most index tiles per member under the shapes the public site lets
   through to the choice (`area_km2_max` 100 and `bbox_km_max` 75 are checked before it), over positions: a disc of
   100 km² 4 at 58° N, 6 at 70° N; a strip 75 km east-west 14 and 18; north-south 8 and 8; two discs of 50 km² 70 km
-  apart east-west 8 and 8; a diagonal strip across a 75 km box 11 and 14. These are the brief's shapes, not a bound: an
+  apart east-west 8 and 8; a diagonal strip across a 75 km box 11 and 14. These are the shapes counted, not a bound: an
   area of many small parts or a comb under 100 km² can still put a piece under every tile of a 75 km box, 28 at
   58 to 61° N, 32 at 65° N and 36 at 70° N per member (what round 3's box asked for any shape that wide).
 - **The box limit after the choice** (main's `box_mpx_max`, read from the code, not changed): `_check_box_grid` runs

@@ -139,8 +139,8 @@ def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_f
                 cause = f" ({part.cause})" if getattr(part, "cause", None) else ""
                 survey = str(part)
                 cached_near = getattr(source.nmt, "cached_near", None)  # a stack's: the cache's folders, no request
-                # "Cached lidar keeps lidar": the measure is this call's (within: the search's shape; without it
-                # section 59's 2 km), the one place it is chosen
+                # "Cached lidar keeps lidar": the measure is this call's (within: the search's own circle or area,
+                # the user's answer of 2026-12-02; without it 2 km around the centre), the one place it is chosen
                 if cached_near and (cached_near(lat, lon, cache_dir) if within is None else
                                     cached_near(lat, lon, cache_dir, shape=within)):
                     # the result's note only (the user's answer 3 of 2026-12-02; no text for the form or a warning)
