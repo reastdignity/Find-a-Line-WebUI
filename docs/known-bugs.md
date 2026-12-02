@@ -60,6 +60,21 @@ this place has lidar data. Try again later." when USGS's index does not answer (
 failed: " or "Area: " (`FAILED_PREFIXES`, `unanswered`), so a cold R114 or R115 that meets it is DIFFERENT, and the
 rule "run it once more after midnight" does not reach it. Found 2026-12-01; not changed.
 
+## USGS's table of surveys that cannot be written ends an Alaska search in the stop's sentence
+
+`oprsurveys.fetch_wesm` raises `IndexUnavailable` when the fetched table cannot be written (a full disk, no
+permission), as for a table not fetched; `versions.has_data_near` turns it into None, so an Alaska `--source auto`
+search at a place without the cached table stops with "USGS's index did not answer…", although the fault is this
+machine's (every other local fault raises since wave B-3's fix round 1). Found 2026-12-02 by the scope review;
+B-1's behaviour, not changed.
+
+## A survey's record that cannot be written after a good measurement is measured again at every search
+
+`oprsurveys.survey_record`: when the measurement succeeds and the record cannot be written (`_write_json` prints the
+error and goes on), the search uses the record made in memory, but no record and no `.failed.json` stay, so every
+following search that reads the survey's answer measures it again (its requests to USGS). Found 2026-12-02 by the
+code review (round 2); B-1's behaviour, not changed.
+
 ## `tools/truth_study.py`'s sources step stops at an Alaskan cluster when USGS's index does not answer
 
 `truth_study.py` calls `choose_source("auto")` per cluster (about line 490) and does not catch the new stop of wave

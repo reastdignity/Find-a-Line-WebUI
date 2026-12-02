@@ -203,6 +203,9 @@ R45 then tried no request at all. The run log holds each run's hosts and counts.
 | R16 with the access mark | R83 | ok | none |
 | Area by coast within a named place (Nominatim's answer from the record) | R18 | ok | none |
 
+R24, the IfsarBlocks row's entry of that day, was removed on 2026-12-01 (wave B-3: on Alaska's lidar its circle holds
+no line); R115 is that kind's entry now, its record check still to be run (above, `--also`).
+
 The coastline states the real cache gives: the world file (R6 and the others marked so) and no sea in the area (R1
 and most inland entries). Not run: the OSM coastline tiles (Overpass's state; the real cache holds the world file, so
 no baseline rests on them), `DegreeBlocks` (`usgs10m`, no entry), local files (`--elevation-file`,
