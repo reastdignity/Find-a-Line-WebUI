@@ -369,7 +369,8 @@ def test_start_stays_on_the_screen(tmp_path):
     limit's line; the download fact; the longest summary the form makes) at 390 x 664, 412 x 839, 360 x 640 and on its
     side (667 x 375): "Start search" lies whole inside the viewport and a tap at its middle reaches it; the sentences
     and the summary scroll together inside their box (search.css: the room under the top bar and the map), which ends
-    above Start; scrolled to its end, the summary's last line shows. Without the change: no such box."""
+    above Start; scrolled to its end, the summary's last line shows. A keyboard reaches the box (a group named by the
+    count's words, with the focus ring) and scrolls it. Without the change: no such box."""
     from playwright.sync_api import sync_playwright
     _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
     found = estimate(4, 310, ui_shots.FORM_SURVEY_LONG, at_least=True)
@@ -390,6 +391,14 @@ def test_start_stays_on_the_screen(tmp_path):
                 page.wait_for_function("() => document.querySelector('.s-bar.s-open')", timeout=WAIT)
                 r[size] = page.evaluate(START_JS)
                 r[size, "bar"] = page.evaluate(BAR_JS)
+                # a keyboard: from the summary row (the tap's focus) one step back is the box, whose arrows scroll it
+                page.keyboard.press("Shift+Tab")
+                r[size, "box"] = page.evaluate("""() => { const a = document.activeElement;
+                    return [a.className, a.getAttribute('role'), document.getElementById(a.getAttribute('aria-labelledby'))?.textContent,
+                            getComputedStyle(a).boxShadow !== 'none']; }""")
+                for _ in range(3):
+                    page.keyboard.press("ArrowDown")
+                page.wait_for_function("() => document.querySelector('.s-bar .s-unfolded').scrollTop > 0", timeout=WAIT)
                 r[size, "end"] = page.evaluate("""() => { const box = document.querySelector('.s-bar .s-unfolded');
                     box.scrollTop = box.scrollHeight; const b = box.getBoundingClientRect(), t = document.querySelector('.s-bar .s-receipt').getBoundingClientRect();
                     return [t.bottom, b.bottom, box.scrollTop]; }""")
@@ -405,6 +414,7 @@ def test_start_stays_on_the_screen(tmp_path):
         assert bottom <= s[1] + 0.5 and top >= 0 and overflow == "auto" and height > room, (size, at)
         assert bar["line"]["text"].startswith("Within your daily limit") and bar["download"]["parts"][0] == "at least 310\u00a0MB", (size, bar)
         assert bar["page"][0] <= bar["page"][1], (size, bar["page"])
+        assert r[size, "box"] == ["s-unfolded", "group", "4 warnings", True], (size, r[size, "box"])
         receipt_bottom, box_bottom, scrolled = r[size, "end"]
         assert receipt_bottom <= box_bottom + 1 and scrolled > 0 and r[size, "errors"] == [], (size, r[size, "end"])
     print("the fullest bar: " + json.dumps({k: r[k] for k in ("390x664", "412x839", "360x640", "667x375")}))

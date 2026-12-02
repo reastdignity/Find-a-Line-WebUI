@@ -461,6 +461,7 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
   const [opened, setOpened] = useState("");
   const summary = useRef<HTMLButtonElement>(null);
   const said = useRef<string[]>([]);
+  const countId = useId("s-count");
   const limit = withinLimits(usage ?? null, estimate, s.km2);
   const state = status === "ready" ? (limit && !limit.ok ? "warn" : "ok")
     : status === "refused" ? "bad" : status === "paused" || status === "unavailable" ? "warn" : "idle";
@@ -529,12 +530,14 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
   const together = !!phone && !!list;
   const lineInside = together && unfolded;
   return <div class={cx("s-bar", `s-${state}`, phone && "s-compact", unfolded && "s-open")} data-estimate={status}>
-    {together ? <div class="s-unfolded">{list}{receipt}<div class="s-facts">{facts}</div>{lineInside && barLine}</div> : list}
+    {/* (the box scrolls: a keyboard reaches it, a group named by the count's words, and its arrows scroll it) */}
+    {together ? <div class="s-unfolded" role="group" aria-labelledby={countId} tabIndex={0}>
+      {list}{receipt}<div class="s-facts">{facts}</div>{lineInside && barLine}</div> : list}
     {/* a phone's row of the count: it unfolds the bar (the summary row under it folds it again, and takes the focus:
         this row is not displayed while the bar is unfolded) */}
     {phone && list && <button type="button" class="s-sum s-count" aria-expanded="false" title={t("basic.receipt.toggle")}
                              onClick={() => { setOpen(true); summary.current?.focus(); }}>
-      <Icon name="warn" /><span class="u-grow">{t("ui.search.warnings", {count: warnings.length})}</span>
+      <Icon name="warn" /><span class="u-grow" id={countId}>{t("ui.search.warnings", {count: warnings.length})}</span>
       <Icon name="next" class="s-sum-mark" /></button>}
     {phone && <button type="button" class={cx("s-sum", problem && "s-bad")} aria-expanded={unfolded} ref={summary}
                       aria-disabled={problem ? true : undefined} title={t("basic.receipt.toggle")}
