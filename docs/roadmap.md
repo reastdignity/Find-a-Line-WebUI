@@ -220,6 +220,11 @@ Rules for every step:
    list of "Go to a place", "Named OSM area" or "Limit to", nor the time zone's start. Gain: later screen changes
    get a picture of both; small, as no screenshot draws iOS's keyboard pan, where the list's bug of 2026-11-28 lay.
    Effort low to medium (two states, desktop and both phones, light and dark).
+8. **The search form's warnings** (the user, 2026-12-02: "Own task, mock-up first"; found by wave B-3's design
+   review). The search form draws only the count of its warnings (`SearchPanel.tsx`: "1 warning"), never their
+   texts, for every warning since 2026-11-04, so a warning such as Alaska's survey not read
+   (`error.lidar_survey_not_read`) shows on the result and the command line but not in the form. Its own task, a
+   mock-up for the user first; open, not started.
 
 ## Line volume: too many lines (2026-11-10 to 2026-11-14, branch `line-volume`)
 
