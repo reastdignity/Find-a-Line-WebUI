@@ -165,6 +165,17 @@
 .ui .s-bar-line { margin: 0; flex-basis: 100%; order: -1; font-size: var(--fs-2); color: var(--ink-2); }
 .ui .s-bar-line.s-warn { color: var(--warn); }
 .ui .s-bar-error { margin: 0; flex-basis: 100%; order: -1; font-size: var(--fs-2); }  /* the start's error: always shown */
+/* The estimate's warnings (the user's "1-10 ok" of 2026-12-02; docs/DESIGN.md row 139): a list above everything else
+   in the bar, each a plain line (R8: no box around a sentence): the kit's warn icon in --warn on the first line's
+   middle (its box is the line's 20 px, the drawing 16 px), the words in the ink at the bar's 13 px on lines of 20 px,
+   at most about 84 characters wide; a long name wraps anywhere. The link that opens the rest (the kit's .u-link)
+   starts under the words: the icon's 16 px and the 8 px beside it */
+.ui .s-warnings { flex-basis: 100%; order: -2; display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0;
+  list-style: none; font-size: var(--fs-2); }
+.ui .s-warning { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; align-items: start; max-width: 84ch;
+  line-height: 20px; color: var(--ink); overflow-wrap: anywhere; }
+.ui .s-warning .u-ic { width: 16px; height: 20px; color: var(--warn); }
+.ui .s-warn-fold { padding-left: 24px; }
 .ui .s-size { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 240px; }
 .ui .sz { font: 600 var(--fs-1)/16px var(--font); padding: 4px 8px; border-radius: var(--r-full); white-space: nowrap; }
 .ui .sz-0 { background: var(--ok-soft); color: var(--ok); }
@@ -196,9 +207,15 @@
 @media (hover: hover) { .ui .s-sum:hover .s-sum-mark { color: var(--accent); } }  /* not after a finger's tap */
 .ui .s-sum.s-bad { color: var(--bad); font-weight: 500; cursor: default; }
 .ui .s-sum.s-bad .u-grow { white-space: normal; }
+/* the warnings' count on a phone (the user's "1-10 ok" of 2026-12-02; row 140): a row of its own above the summary
+   row, the same 44 px button with the warn icon and the count in --warn; a tap unfolds the bar, where the sentences
+   stand, and this row is not displayed */
+.ui .s-bar.s-compact .s-sum.s-count { order: -2; color: var(--warn); font-weight: 600; }
+.ui .s-sum.s-count .u-ic:first-child { width: 16px; height: 16px; color: var(--warn); }
+.ui .s-bar.s-compact.s-open .s-sum.s-count { display: none; }
 .ui .s-bar.s-compact .s-size { max-width: none; }
 .ui .s-bar.s-compact .s-stat b { font-size: var(--fs-3); }
-.ui .s-bar.s-compact .s-receipt, .ui .s-bar.s-compact .s-stat-source,
+.ui .s-bar.s-compact .s-receipt, .ui .s-bar.s-compact .s-stat-source, .ui .s-bar.s-compact .s-unfolded,
 .ui .s-bar.s-compact .s-bar-line.s-quiet { display: none; }
 /* the unfolded bar of a phone (the user's pick of 2026-11-19): the summary a plain sentence, then the source's row
    with one button into Advanced. The summary never pushes "Start search" off the screen: with a long one it
@@ -206,6 +223,17 @@
    (the line, the source's row, the size's row: 160 px) */
 .ui .s-bar.s-compact.s-open .s-receipt { display: block; flex: 1 1 100%; order: -3; overflow-y: auto; overscroll-behavior: contain;
   max-height: max(40px, calc(100dvh - 34vh - 212px)); }
+/* With warnings (the user's "1-10 ok" of 2026-12-02; row 140) everything that unfolds but the button scrolls together
+   in one box, .s-unfolded, in the summary's place: the sentences first, each whole, then the summary (it no longer
+   scrolls by itself), the facts' row and the bar's line. Its room is the summary's rule made exact: under the top bar
+   (52 px) and the map (34vh) the bar keeps the rows that never wrap (its rule 1 px, "Change settings", the summary's
+   line and the size's row, 44 px each, its 8 px and the screen's inset at the bottom: 141 px), with the 4 px the
+   form's column never gives up and 3 px to spare: 200 px */
+.ui .s-bar.s-compact.s-open .s-unfolded { display: block; flex: 1 1 100%; order: -3; min-width: 0; overflow-y: auto; overscroll-behavior: contain;
+  max-height: max(40px, calc(100dvh - 34vh - 200px - env(safe-area-inset-bottom, 0px))); }
+.ui .s-bar.s-compact.s-open .s-unfolded .s-receipt { max-height: none; overflow-y: visible; }
+.ui .s-bar.s-compact.s-open .s-unfolded .s-warnings { padding: 8px 0; }
+.ui .s-unfolded .s-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
 .ui .s-bar .s-change { display: none; }
 .ui .s-bar.s-compact.s-open .s-change { display: inline-flex; order: -2; margin-left: auto; min-height: 44px; }
 .ui .s-bar.s-compact.s-open .s-change .u-ic { width: 16px; height: 16px; }

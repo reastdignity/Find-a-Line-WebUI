@@ -8,7 +8,7 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { api, type Field as SchemaField, type Usage, type UsageItem } from "../app/api";
+import { api, type Estimate, type Field as SchemaField, type Usage, type UsageItem } from "../app/api";
 import { boxOf, parseValue, withValue } from "../app/request";
 import { errorText, label, parts as textParts, t } from "../i18n";
 import { Button, Field, Hint, Progress, Range, RangePair, Segmented, TOUCH, useMedia, type Option } from "../ui/components";
@@ -431,11 +431,24 @@ function heldLine(s: SearchState, touch: boolean): string {
   return "";
 }
 
-/** The bottom bar (both tabs): the size word, km², the data source and grid of the estimate, the receipt (each part
- *  opens its field in Advanced; a Where problem or a refusal replaces it), the estimate's state when it is not
- *  simply ready, "Start search". On a phone (`phone`) the compact bar: one line "<goal or Custom> · <lengths> ·
- *  <rig>" that unfolds the receipt, the source and the grid. While an area picker holds a text not yet left the
- *  request counts as incomplete (heldLine in place of the receipt, no estimate shown: P4 a, P5 a). */
+/** How many warnings a desktop's bar writes out before its link "Show N more warnings" (the user, 2026-12-02). */
+const WARNINGS_SHOWN = 2;
+
+/** The estimate's warnings in the page's words: its messages of kind "warning" (a coded one by its code's text). */
+const warningsOf = (estimate: Estimate | null): string[] => estimate
+  ? estimate.messages.filter(([kind]) => kind === "warning").map(([, text, info]) => info ? errorText(info, text) : text)
+  : [];
+
+/** The bottom bar (both tabs): the estimate's warnings written out, the size word, km², the data source and grid of
+ *  the estimate, what it downloads and (without limits, over the command line's bound) the working disk, the receipt
+ *  (each part opens its field in Advanced; a Where problem or a refusal replaces it), the estimate's state when it is
+ *  not simply ready, "Start search". A desktop writes the first WARNINGS_SHOWN warnings above everything else and
+ *  opens the rest by a link. On a phone (`phone`) the compact bar: one line "<goal or Custom> · <lengths> · <rig>"
+ *  that unfolds the receipt, the source and the grid; with warnings a row of their count above it unfolds the bar
+ *  too, where every sentence stands first. A screen reader hears every sentence once, from a region that stands
+ *  before they come (the visible list is none: a phone's is not displayed while folded). While an area picker holds
+ *  a text not yet left the request counts as incomplete (heldLine in place of the receipt, no estimate shown: P4 a,
+ *  P5 a). */
 export function EstimateBar({search: s, usage, phone}: {search: SearchState; usage?: Usage | null; phone?: boolean}) {
   const touch = useMedia(TOUCH);
   const held = heldLine(s, touch);
@@ -443,6 +456,11 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
   const estimate = held ? null : s.estimate.estimate;
   const message = held || s.estimate.message;
   const [open, setOpen] = useState(false);
+  // the set of warnings the desktop's list was opened for: another set is folded again (the same set of the next
+  // estimate stays open)
+  const [opened, setOpened] = useState("");
+  const summary = useRef<HTMLButtonElement>(null);
+  const said = useRef<string[]>([]);
   const limit = withinLimits(usage ?? null, estimate, s.km2);
   const state = status === "ready" ? (limit && !limit.ok ? "warn" : "ok")
     : status === "refused" ? "bad" : status === "paused" || status === "unavailable" ? "warn" : "idle";
@@ -453,43 +471,87 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
     : status === "paused" ? t("ui.search.paused", {message}) + (s.estimate.retrying ? ` ${t("ui.search.retrying")}` : "")
     : status === "unavailable" ? t("ui.search.no_estimate", {message})
     : limit ? limit.text : "";
-  const warnings = estimate ? [...estimate.reasons,
-    ...estimate.messages.filter(([kind]) => kind === "warning")
-      .map(([, text, info]) => info ? errorText(info, text) : text)] : [];
+  const warnings = warningsOf(estimate);
+  const key = warnings.join("\n");
+  const more = key !== "" && opened === key;
+  useEffect(() => { if (key && opened && opened !== key) setOpened(""); }, [key]);  // another set: folded for good
+  // what a screen reader hears: the estimate's warnings, kept while the next estimate is asked for (the same
+  // sentences coming again are the same nodes: said once), gone once there is no estimate to wait for
+  if (estimate || !estimating) said.current = warnings;
   const goal = s.tab === "basic" ? s.goalOf(s.goal)?.label ?? null
     : s.preset && s.preset !== "custom" ? s.goalOf(s.preset)?.label ?? null : null;
   // an estimate that says the area is too wide for the access grid: the receipt's part says the mark is left out
   const parts = receiptParts(s.resolved, s.defaults, s.rigs.inUse, s.name, accessSkipped(estimate?.messages));
   const unfolded = open && !problem;
-  // Only the daily limit's "within" text may fold away on a phone; a warning, a refusal or an error always shows
-  const quiet = state === "ok" && !warnings.length;
+  // the daily limit's "within" text folds away on a phone; a refusal or an error always shows
+  const quiet = state === "ok";
+  // the working disk: a fact only for a user without limits (the local app, the command line's twin), and only
+  // over the command line's bound, which the estimate counts (jobs.quick_estimate `disk_over`)
+  const disk = !!estimate && !!estimate.disk_over && !!usage && !usage.limited;
+  const heard = said.current.map((text, i) => <span key={`${i} ${text}`} class="s-said">{text} </span>);
+  const list = warnings.length > 0 && <ul class="s-warnings">
+    {(phone || more ? warnings : warnings.slice(0, WARNINGS_SHOWN)).map((text, i) =>
+      <li key={`${i} ${text}`} class="s-warning"><Icon name="warn" /><span>{text}</span></li>)}
+    {!phone && warnings.length > WARNINGS_SHOWN && <li class="s-warn-fold">
+      <button type="button" class="u-link s-warn-more" aria-expanded={more} onClick={() => setOpened(more ? "" : key)}>
+        {more ? t("ui.search.warnings_fewer") : t("ui.search.warnings_more", {count: warnings.length - WARNINGS_SHOWN})}
+      </button></li>}
+  </ul>;
+  const receipt = <p class="s-receipt" aria-live={phone ? undefined : "polite"}>
+    {problem ? <span class="s-problem">{problem}</span> : parts.map((p, i) =>
+      <span key={p.field + i} class={cx(p.wide && "s-wide-only")}>{i > 0 && " · "}
+        {/* a phone: plain words (one button into Advanced stands under them); a desktop: each part opens its setting */}
+        {phone ? <span data-field={p.field}>{p.text}</span>
+          : <button type="button" data-field={p.field} title={t("basic.receipt.open")}
+                    onClick={() => s.toAdvanced(p.field)}>{p.text}{p.tail && <span class="s-wide-only">{p.tail}</span>}</button>}</span>)}
+  </p>;
+  // the estimate's facts after the area: the source and its grid, the tiles, what it downloads (from 1 MB on:
+  // "about", or "at least" where the estimate knows a lower bound) and the working disk
+  const facts = <>
+    {estimate && <div class="s-stat s-stat-source"><b>{estimate.source}</b>
+      <span>{textParts("ui.search.stat_grid", {res: estimate.resolution})}</span></div>}
+    {estimating && <div class="s-stat s-stat-source s-estimating"><span>{t("ui.search.estimating")}</span></div>}
+    {estimate && estimate.tiles > 1 && <div class="s-stat s-stat-source"><b>{estimate.tiles}</b>
+      <span>{t("ui.search.stat_tiles")}</span></div>}
+    {estimate && estimate.download_mb >= 1 && <div class="s-stat s-stat-source s-stat-download">
+      <b>{t(estimate.at_least ? "ui.search.stat_download_at_least" : "ui.search.stat_download_about", {mb: estimate.download_mb})}</b>
+      <span>{t("ui.search.stat_download")}</span></div>}
+    {estimate && disk && <div class="s-stat s-stat-source s-stat-disk">
+      <b>{t("ui.search.stat_disk_gb", {gb: fmt(estimate.work_gb)})}</b><span>{t("ui.search.stat_disk")}</span></div>}
+  </>;
+  const barLine = line && <p class={cx("s-bar-line", state === "warn" && "s-warn", quiet && "s-quiet")}>
+    {line}
+    {(status === "paused" && !s.estimate.retrying || status === "unavailable") &&
+      <>{" "}<button type="button" class="u-link u-inline" onClick={s.estimate.retry}>{t("ui.search.retry")}</button></>}</p>;
+  // A phone with warnings: everything that unfolds but the button (the sentences, the receipt, the facts and, while
+  // the bar is unfolded, its line) scrolls together in one box, so the rows the bar keeps under it are known and
+  // "Start search" stays on the screen (search.css .s-unfolded); folded, a line that must show stands where it did
+  const together = !!phone && !!list;
+  const lineInside = together && unfolded;
   return <div class={cx("s-bar", `s-${state}`, phone && "s-compact", unfolded && "s-open")} data-estimate={status}>
-    {phone && <button type="button" class={cx("s-sum", problem && "s-bad")} aria-expanded={unfolded}
+    {together ? <div class="s-unfolded">{list}{receipt}<div class="s-facts">{facts}</div>{lineInside && barLine}</div> : list}
+    {/* a phone's row of the count: it unfolds the bar (the summary row under it folds it again, and takes the focus:
+        this row is not displayed while the bar is unfolded) */}
+    {phone && list && <button type="button" class="s-sum s-count" aria-expanded="false" title={t("basic.receipt.toggle")}
+                             onClick={() => { setOpen(true); summary.current?.focus(); }}>
+      <Icon name="warn" /><span class="u-grow">{t("ui.search.warnings", {count: warnings.length})}</span>
+      <Icon name="next" class="s-sum-mark" /></button>}
+    {phone && <button type="button" class={cx("s-sum", problem && "s-bad")} aria-expanded={unfolded} ref={summary}
                       aria-disabled={problem ? true : undefined} title={t("basic.receipt.toggle")}
                       onClick={() => { if (!problem) setOpen(!open); }}>
       <span class="u-grow">{problem || receiptShort(s.resolved, goal, s.rigs.inUse)}</span>
       {/* the side panels' chevron (the tab's of ui/SidePanel.tsx, turned by search.css): it points where the receipt
           goes: up while it is folded, down when it is unfolded above this line */}
       {!problem && <Icon name="next" class="s-sum-mark" />}</button>}
-    {/* On a phone the receipt may be folded away (display: none): what it says is read out from here */}
-    {phone && <p class="u-sr" aria-live="polite">
-      {problem || parts.filter((p) => !p.wide).map((p) => p.text).join(" · ")}</p>}
+    {/* What a screen reader hears, from a region that stands before the words come: the warnings (each a node of its
+        own), and on a phone the receipt, which may be folded away (display: none) */}
+    <p class="u-sr" aria-live="polite">
+      {heard}{phone && (problem || parts.filter((p) => !p.wide).map((p) => p.text).join(" · "))}</p>
     {s.error && <p class="s-problem s-bar-error" role="alert">{s.error}</p>}
     <SizeWord s={s} phone={phone} />
     {s.km2 !== null && <div class="s-stat s-stat-area"><b>{fmt(s.km2)} km²</b>{!phone && <span>{t("ui.search.stat_area")}</span>}</div>}
-    {estimate && <div class="s-stat s-stat-source"><b>{estimate.source}</b>
-      <span>{textParts("ui.search.stat_grid", {res: estimate.resolution})}</span></div>}
-    {estimating && <div class="s-stat s-stat-source s-estimating"><span>{t("ui.search.estimating")}</span></div>}
-    {estimate && estimate.tiles > 1 && <div class="s-stat s-stat-source"><b>{estimate.tiles}</b>
-      <span>{t("ui.search.stat_tiles")}</span></div>}
-    <p class="s-receipt" aria-live={phone ? undefined : "polite"}>
-      {problem ? <span class="s-problem">{problem}</span> : parts.map((p, i) =>
-        <span key={p.field + i} class={cx(p.wide && "s-wide-only")}>{i > 0 && " · "}
-          {/* a phone: plain words (one button into Advanced stands under them); a desktop: each part opens its setting */}
-          {phone ? <span data-field={p.field}>{p.text}</span>
-            : <button type="button" data-field={p.field} title={t("basic.receipt.open")}
-                      onClick={() => s.toAdvanced(p.field)}>{p.text}{p.tail && <span class="s-wide-only">{p.tail}</span>}</button>}</span>)}
-    </p>
+    {!together && facts}
+    {!together && receipt}
     {phone && !problem && <button type="button" class="u-btn s-change" onClick={(e) => {
       // Advanced at its top, also when the form was scrolled (the form's column beside this bar)
       const form = e.currentTarget.closest(".c-newsearch, .s-kit")?.querySelector<HTMLElement>(".c-form, .s-c-form");
@@ -498,11 +560,7 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
       setTimeout(() => form?.scrollTo({top: 0}));
     }}>
       {t("basic.receipt.change")}<Icon name="next" /></button>}
-    {(line || warnings.length > 0) &&
-      <p class={cx("s-bar-line", state === "warn" && "s-warn", quiet && "s-quiet")}>
-        {line}{warnings.length > 0 && `${line ? "; " : ""}${t("ui.search.warnings", {count: warnings.length})}`}
-        {(status === "paused" && !s.estimate.retrying || status === "unavailable") &&
-          <>{" "}<button type="button" class="u-link u-inline" onClick={s.estimate.retry}>{t("ui.search.retry")}</button></>}</p>}
+    {!lineInside && barLine}
     <Button kind="primary" large disabled={!s.canStart} onClick={s.start} iconRight="next" class="s-start">
       {t(s.busy ? "ui.search.starting" : "ui.search.start")}</Button>
   </div>;

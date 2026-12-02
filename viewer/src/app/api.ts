@@ -69,9 +69,10 @@ export interface AreaUsage {
 
 export interface Estimate {
   messages: ([string, string] | [string, string, ErrorInfo])[];  // [kind, text, its code (jobs._message)]
-  reasons: string[];
-  download_mb: number;
+  download_mb: number;   // whole MB
+  at_least: boolean;     // download_mb is a lower bound (search.Estimate.at_least): "at least", not "about"
   work_gb: number;
+  disk_over: boolean;    // work_gb passes the command line's bound (search.CONFIRM_DISK_GB, counted by the server)
   source: string;
   tiles: number;
   resolution: number;
