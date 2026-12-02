@@ -69,6 +69,7 @@ import sag as sg
 import samelines
 import sources as src
 from settings import Limits
+import params as pm
 from params import SearchParams
 from progress import progress
 
@@ -490,6 +491,9 @@ def plan_search(params: SearchParams, paths: Paths, on_event: Optional[OnEvent] 
         emit("info", f"Note: {source.name} has no surface model (trees/buildings), NMPT check is off")
         nmpt = None
     resolution = params.resolution or source.default_resolution
+    # the slope threshold not given: the default of this grid (45°, 35° at 30 m); every reader from here on (the
+    # limits, the printed line, step 2, the advice, run.json, the hash) sees the number
+    params = pm.with_slope(params, resolution)
     _check_params(limits, params, resolution)  # the source's resolution when none was given
     group_distance = params.group_distance or max(20.0, 2 * resolution)
     native = source.nmt.native_res
