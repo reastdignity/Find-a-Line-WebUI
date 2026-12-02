@@ -115,19 +115,10 @@ a few times on `main` before calling a failure of it a regression.
 changes); alone it passed 3 of 3. The cause is not found. Run it alone before calling a failure of it a
 regression.
 
-## `test_access_mark_in_the_form` fails at some times on `main` itself
+## `test_search_panel_estimate_rate` timed out once in a full pytest
 
-`tests/test_web.py::test_access_mark_in_the_form` (Edge through Playwright) failed on 2026-11-16, late evening: after
-the click on Basic's "?" of "Reaching the anchors" it presses Esc and waits for the help to go
-(`wait_for_selector(".s-access .ac-help", state="detached")`), and the help stayed for the whole 30 s. It failed in a
-full pytest of the ui-shots-speed branch, alone 3 of 3 there, and alone on a clean checkout of `main` (ee67bd1), so
-it was not that branch's (which touches neither the test nor the viewer). The same test had passed two hours earlier
-in a full pytest of the same branch. The cause is not found; the test relies on the keyboard focus being on the "?"
-after the click, so the state of the PC (which window has the focus, a locked screen) is the first thing to check.
-Before calling a failure of it a regression, run it alone on a clean checkout of `main`.
-
-In the same evening's first full pytest `tests/test_web.py::test_search_panel_estimate_rate` (headless Edge) timed
-out once, with other sessions running under the test lock; alone it passed 4 of 4.
+In the first full pytest of the evening of 2026-11-16, `tests/test_web.py::test_search_panel_estimate_rate` (headless
+Edge) timed out once, with other sessions running under the test lock; alone it passed 4 of 4.
 
 ## `test_the_worker_tells_the_estimate` passes or fails by the checkout's path
 

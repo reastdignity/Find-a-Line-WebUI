@@ -7,7 +7,7 @@
 // nothing. Styles in access.css (ac-*), the colours in ui/tokens.css (--acc-*).
 
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { t } from "./i18n";
 import { ACCESS_CANNOT_TELL, ACCESS_EASY, ACCESS_HARD, type Line } from "./types";
 import { ACCESS_SIGNS, Icon } from "./ui/icons";
@@ -87,7 +87,7 @@ let ids = 0;
 export function useAccessHelp(label = t("ui.access.about"), icon = false): {button: ComponentChildren; panel: ComponentChildren} {
   const [id] = useState(() => `ac-help-${++ids}`);
   const [open, setOpen] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || (document.activeElement as HTMLElement | null)?.getAttribute("aria-controls") !== id) return;
