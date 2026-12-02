@@ -757,6 +757,10 @@ Found in the reviews and checks of store wave 4's first deploy (`main` 1b1f2f15,
   the EPYC 7763 (with the ten-frame time of the two that passed): a stall comes on either CPU, so the name does not
   decide it, and five jobs are too few to say that it weighs. The frame time tells nothing. In all three slow jobs
   `[full-None]` ran into its 1 500 s.
+  **Since 2026-12-02 the ring's job no longer decides the run's result** (ci.yml: `continue-on-error` on that
+  part, the user's choice, after the last three runs of `main` were stopped at its 60 min: CI 46654237492,
+  46836416453, 46876560395; in the last one `[full-None]` and `[phone-None]` over their 1 500 s). The job itself
+  stays red in the run's list, so a red ring job is still to be read; the cause is as open as before.
 - **Four tests failed once under round 5's loaded full runs on this PC and pass alone** (none in item 5's path; the
   first two passed 3 of 3 alone on the stack and on `main` a86b86e8): `test_web::test_basic_form_sea_cliffs_fills_the_limit`
   (twice; the limit's box and the map view's read before it differ by about 400 m north to south);

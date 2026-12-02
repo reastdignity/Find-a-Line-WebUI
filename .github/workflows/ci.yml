@@ -19,9 +19,14 @@ jobs:
   # Windows in three parts on three runners (2 cores, 4 threads each). Its 3D view page tests (tests/test_view3d*.py,
   # headless Edge drawing WebGL in software) run one at a time: on 2026-11-14 they took 40 min serially and over 64 min
   # on 4 workers, the ring's three of them about 32 min of the 40 (one past 900 s), all else 4-105 s each; the rest of
-  # the suite on 4 workers about 25 min. Linux runs the whole suite on 4 workers (it has no Edge: those tests skip)
+  # the suite on 4 workers about 25 min. Linux runs the whole suite on 4 workers (it has no Edge: those tests skip).
+  # The ring's part does not decide the run's result (continue-on-error; the user's choice of 2026-12-02): on some
+  # hosted runners Edge's software WebGL stalls (docs/known-bugs.md), which no change of the code causes. Its job
+  # stays red in the run's list when it fails: read it there. Its Tests step ends 5 min before the job's limit, so
+  # a stall is the step's failure and not the job's cancellation
   tests:
     name: ${{ matrix.part }} (${{ matrix.os }})
+    continue-on-error: ${{ matrix.part == 'view3d ring' }}
     strategy:
       fail-fast: false
       matrix:
@@ -44,6 +49,7 @@ jobs:
             pytest: -n 0 tests/test_view3d_ring.py
             edge_seconds: 1500
             timeout: 60
+            tests_timeout: 55
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.timeout }}
     steps:
@@ -162,6 +168,7 @@ jobs:
           MKL_NUM_THREADS: "2"
           GDAL_NUM_THREADS: "2"
           FINDALINE_EDGE_SECONDS: ${{ matrix.edge_seconds || '900' }}
+        timeout-minutes: ${{ matrix.tests_timeout || matrix.timeout }}
         run: uv run --frozen pytest -q --durations=25 ${{ matrix.pytest }}
 
   audit:
