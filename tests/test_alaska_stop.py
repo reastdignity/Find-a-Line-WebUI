@@ -64,6 +64,8 @@ def _setup(http_server, tmp_path, monkeypatch, alaska=True):
     listing = OneMeter()
     monkeypatch.setattr(one_m.index, "listing", listing)
     monkeypatch.setattr(opr.index.listing, "url", place.server.url("/api/v1/products"))
+    for layer in (one_m, opr):  # the catalogue's objects keep listings per grid for the process, not per cache
+        monkeypatch.setattr(layer.index, "_listed", {})
     if alaska:  # --source auto takes alaska at the test's place; else usa (the place lies in the conterminous USA)
         monkeypatch.setattr(src.SOURCES["alaska"], "bbox", (-90.0, 90.0, -180.0, 180.0))
     monkeypatch.setattr(src.choose, "country_code", lambda lat, lon, cache_dir: "us")
@@ -158,7 +160,7 @@ def test_the_stop_is_alaskas_own_text():
     assert src.SOURCES["alaska"].instead_without_data == "alaska_ifsar"
     with open(src.choose.__file__, encoding="utf-8") as f:
         code = f.read()
-    assert "USGS" not in code and "lidar" not in code
+    assert "USGS" not in code  # the sentences are the catalogue's (locales/en.json)
 
 
 # A8 point 2: an answer not fetched stops the search, a later search runs
@@ -211,6 +213,158 @@ def test_a_local_fault_raises_as_before(http_server, tmp_path, monkeypatch, kind
     _fail(kind, p, monkeypatch)
     with pytest.raises(LOCAL_FAULTS[kind]):
         _choose(p)
+
+
+# Fix round 1 part 2: "Cached lidar keeps lidar" (the user's answer 1 of section 59) and the warning (answer 2)
+
+SURVEY_WARNING = ("USGS's lidar survey W_AK could not be read today, so this search uses the 5 m radar model. Try "
+                  "again tomorrow for lidar.")
+KEPT = ("the centre is in US; alaska's lidar survey W_AK could not be read today, so the lidar blocks already in the "
+        "cache are used")
+NAMED = "the centre is in US, but alaska's lidar survey W_AK could not be read today"
+
+
+def _cache_blocks_then_fail(p, monkeypatch, bounds):
+    """Cache the OPR blocks of a grid (the survey read), then the failing day: the survey's record gone (as a RULE change
+    or a changed WESM row makes it measured again) and its measurement failing."""
+    from grid import make_grid
+    p.opr.download(make_grid(bounds, 1.0, ZONE), p.cache, None, "usa_opr")
+    os.remove(ops.record_path(p.cache, WORKUNIT))
+
+    def failing(*args, **kwargs):
+        raise RuntimeError("the survey's files could not be read (test)")
+    monkeypatch.setattr(ops, "make_record", failing)
+
+
+def _at(x, y):
+    lon, lat = Transformer.from_crs(ZONE, "EPSG:4326", always_xy=True).transform(x, y)
+    return lat, lon
+
+
+def test_cached_lidar_within_2_km_keeps_alaska(ak, monkeypatch):
+    """A survey near the place cannot be measured today and an OPR block lies cached within 2 km: auto keeps alaska and
+    reads it (the reason says so and names the survey; no warning); farther than 2 km: alaska_ifsar with the warning
+    (blocks of 1 km: the cached block (500, 4400) spans X0..X0+1000, Y0..Y0+1000)."""
+    _cache_blocks_then_fail(ak, monkeypatch, (X0 + 100, Y0 + 100, X0 + 900, Y0 + 900))
+    assert sorted((b.i, b.j) for b in ak.opr.cached_where(
+        __import__("grid").make_grid((X0, Y0, X0 + 2000, Y0 + 2000), 1.0, ZONE), None, ak.cache)) == [(500, 4400)]
+    assert ak.stack.cached_near(*_at(X0 + 500, Y0 + 2900), ak.cache)  # 1.9 km north of the block
+    for (x, y), expected in (((X0 + 500, Y0 + 500), "alaska"), ((X0 + 500, Y0 + 2900), "alaska"),
+                             ((X0 + 500, Y0 + 3200), "alaska_ifsar"), ((X0 - 2600, Y0 + 500), "alaska_ifsar")):
+        source, reason = src.choose_source("auto", *_at(x, y), ak.cache)
+        assert source.id == expected, (x - X0, y - Y0)
+        if expected == "alaska":
+            assert reason == KEPT and getattr(reason, "warning", None) is None
+        else:
+            assert reason == NAMED and reason.warning.web_text() == SURVEY_WARNING
+
+
+def test_no_cached_lidar_gives_the_radar_model_and_the_warning(ak, monkeypatch):
+    """No block cached (as built): alaska_ifsar, the reason naming the survey and the user's warning, a coded note
+    (lidar_survey_not_read, the survey as its parameter) whose text is the same on the command line and the page."""
+    def failing(*args, **kwargs):
+        raise RuntimeError("the survey's files could not be read (test)")
+    monkeypatch.setattr(ops, "make_record", failing)
+    source, reason = _choose(ak)
+    assert (source.id, reason) == ("alaska_ifsar", NAMED) and not ak.stack.cached_near(ak.lat, ak.lon, ak.cache)
+    note = reason.warning
+    assert str(note) == SURVEY_WARNING and note.code == "lidar_survey_not_read" and note.params == {"survey": WORKUNIT}
+    assert note.web_text() == note.web_text(public=True) == SURVEY_WARNING
+    assert messages.catalogue()["error.lidar_survey_not_read"].replace("{{survey}}", WORKUNIT) == SURVEY_WARNING
+    assert "error.lidar_survey_not_read_public" not in messages.catalogue()
+
+
+@pytest.mark.parametrize("kind", ["1m"])
+def test_usa_and_the_stop_do_not_change_with_cached_blocks(ak, monkeypatch, kind):
+    """With OPR blocks cached: the 1 m DEM's answer not fetched still stops alaska (the cache does not answer for the index; OPR's answer is cached here), and
+    usa keeps its source with its plain reason and no warning, as before."""
+    _cache_blocks_then_fail(ak, monkeypatch, (X0 + 100, Y0 + 100, X0 + 900, Y0 + 900))
+    _fail(kind, ak, monkeypatch)
+    assert str(_refused(ak)) == SENTENCE
+    monkeypatch.setattr(src.SOURCES["alaska"], "bbox", src.catalogue.usa.ALASKA_BOX)  # the place is usa's again
+    source, reason = _choose(ak)
+    assert (source.id, reason, getattr(reason, "warning", None)) == ("usa", "the centre is in US", None)
+
+
+def _offline_fill(monkeypatch, tmp_path):
+    """Stand-ins for what a search over the test's place would read from outside hosts: alaska_ifsar's terrain (made
+    up, complete, 30 m above the truth so its share is told apart), the 1/3 arc-second DEM's (the same) and the water
+    body mask (a file: all land)."""
+    import numpy as np
+    import rasterio as rio
+    from rasterio.transform import from_origin
+    from test_stack import LocalBlocks
+    items = [{"name": f"f_{i}_{j}", "url": f"local://full/{i}_{j}", "crs": ZONE,
+              "extent": [i * 1000, j * 1000, (i + 1) * 1000, (j + 1) * 1000], "year": 2012, "published": "2012-01-01"}
+             for i in range(496, 506) for j in range(4396, 4406)]
+    monkeypatch.setattr(src.SOURCES["alaska_ifsar"], "nmt", LocalBlocks(items, name="ifsar-fake", offset=30.0))
+    monkeypatch.setattr(src.SOURCES["usgs10m"], "nmt", LocalBlocks(items, name="13-fake", offset=30.0))
+    path = str(tmp_path / "wbm.tif")
+    with rio.open(path, "w", driver="GTiff", width=1000, height=1000, count=1, dtype="uint8", crs=ZONE,
+                  transform=from_origin(X0 - 4000, Y0 + 6000, 10, 10)) as dst:
+        dst.write(np.zeros((1000, 1000), np.uint8), 1)
+
+    class WaterFile(src.FileLayer):
+        def tiles(self, grid):
+            return []
+
+        def files(self, grid, cache_dir):
+            return [self.path]
+    mask = WaterFile("Water body mask file", path)
+    monkeypatch.setattr(src, "WATER_MASK", mask)
+    monkeypatch.setattr(src.filling, "WATER_MASK", mask)
+
+
+def _search_lines(p, lat, lon, radius, capsys):
+    """findaline.py's search (the command line's path) at a point, --source auto: its printed lines and its end."""
+    import findaline
+    import params as pm
+    import search
+    try:
+        findaline.main(pm.SearchParams(lat=lat, lon=lon, radius=radius, water="off", nmpt="off", ortho="never",
+                                       slope_threshold=10, min_length=20),
+                       pm.CliOptions(yes=True, no_plot=True), search.Paths(p.data, os.path.join(p.data, "work")))
+        end = None
+    except SystemExit as e:
+        end = e.code
+    return capsys.readouterr().out, end
+
+
+def test_a_search_on_its_cached_blocks_on_a_failing_day(ak, monkeypatch, tmp_path, capsys):
+    """The confirmation of part 2 as a test: one OPR block of four cached, the survey failing: auto keeps alaska, the
+    estimate, the download and the mosaic run; the cached block gives a quarter of the land, the radar model the rest;
+    no request for a block (none to the survey's files); no new warning (the coarser terrain's warning says it)."""
+    _offline_fill(monkeypatch, tmp_path)
+    _cache_blocks_then_fail(ak, monkeypatch, (X0 + 100, Y0 + 100, X0 + 900, Y0 + 900))
+    before = len([r for r in ak.place.server.log if "/OPR/" in r.path])
+    out, end = _search_lines(ak, *_at(X0 + 1000, Y0 + 1000), 900, capsys)
+    assert len([r for r in ak.place.server.log if "/OPR/" in r.path]) == before
+    assert f"Data: USGS 3DEP (lidar, Alaska) ({KEPT})" in out
+    assert "Elevation data: 25.00% of the search area from USGS 3DEP (lidar source DEMs, OPR)" in out
+    assert ("Terrain of the search area's land: 25.0% USGS 3DEP (lidar source DEMs, OPR), 75.0% USGS 3DEP (Alaska "
+            "IfSAR 5 m)") in out
+    assert "75% of the land in the search area has no USGS 3DEP (lidar, Alaska)" in out
+    assert "could not be read today, so this search uses" not in out
+    assert end is None or "No lines" in str(end) or "No line" in str(end), end
+
+
+def test_the_warning_on_the_command_line_and_in_the_estimate(ak, monkeypatch, tmp_path, capsys):
+    """No block cached, the survey failing: the command line prints the reason line and the user's warning; the form's
+    estimate (the quick lane's answer, local and public) holds it as kind "warning" with its code and survey."""
+    import jobs as jb
+    _offline_fill(monkeypatch, tmp_path)
+
+    def failing(*args, **kwargs):
+        raise RuntimeError("the survey's files could not be read (test)")
+    monkeypatch.setattr(ops, "make_record", failing)
+    out, _ = _search_lines(ak, ak.lat, ak.lon, 200, capsys)
+    assert f"Data: USGS 3DEP (Alaska IfSAR 5 m) ({NAMED})" in out and f"WARNING: {SURVEY_WARNING}" in out
+    for public in (False, True):
+        monkeypatch.setattr(jb, "PUBLIC_TEXTS", public)
+        answer = jb.quick_estimate(ak.data, _request(ak))
+        assert answer["source"] == "USGS 3DEP (Alaska IfSAR 5 m)"
+        assert ["warning", SURVEY_WARNING, {"code": "lidar_survey_not_read", "params": {"survey": WORKUNIT}}] \
+            in answer["messages"], answer["messages"]
 
 
 # A8 point 2b: a survey that cannot be measured today: no stop, the radar model, the survey named

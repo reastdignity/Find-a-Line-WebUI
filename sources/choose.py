@@ -66,6 +66,17 @@ def region_codes(lat: float, lon: float, cache_dir: str, country: str) -> Tuple[
     return ()
 
 
+class Reason(str):
+    """choose_source's reason (a str, as every caller reads it) with a warning the search shows beside it:
+    `warning`, a messages.Note (plan_search emits it as kind "warning"), or None."""
+    warning: Optional[messages.Note] = None
+
+    def __new__(cls, text: str, warning: Optional[messages.Note] = None):
+        reason = super().__new__(cls, text)
+        reason.warning = warning
+        return reason
+
+
 def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_file: Optional[str] = None,
                   surface_file: Optional[str] = None, reach: bool = False) -> Tuple[Source, str]:
     """The source to use and why. reach: also ask whether the servers of a source answer now
@@ -113,9 +124,17 @@ def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_f
             if near is False:
                 return (SOURCES[source.instead_without_data],
                         f"the centre is in {where}, but {source.id} has no terrain data near it")
-            if near is None and part:  # the user's "Go on without that survey" (wave B-3)
+            if near is None and part:  # a survey near the place cannot be measured today (wave B-3)
+                cached_near = getattr(source.nmt, "cached_near", None)  # a stack's: the cache's folders, no request
+                if cached_near and cached_near(lat, lon, cache_dir):  # the user's "Cached lidar keeps lidar"
+                    return source, (f"the centre is in {where}; {source.id}'s lidar survey {part} could not be read "
+                                    f"today, so the lidar blocks already in the cache are used")
+                # none cached within 2 km: the radar model, with the user's warning for the form, a job and the
+                # command line (Reason.warning: plan_search shows it)
                 return (SOURCES[source.instead_without_data],
-                        f"the centre is in {where}, but {source.id}'s {part} could not be read today")
+                        Reason(f"the centre is in {where}, but {source.id}'s lidar survey {part} could not be read today",
+                               messages.Note(messages.text("error.lidar_survey_not_read", survey=part),
+                                             "lidar_survey_not_read", survey=part)))
             if near is None and source.stop_when_not_known:  # the user's "Stop with a message"
                 raise messages.UserError.web(source.stop_when_not_known)
         return source, f"the centre is in {where}"

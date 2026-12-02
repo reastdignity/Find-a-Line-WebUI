@@ -555,6 +555,8 @@ def plan_search(params: SearchParams, paths: Paths, on_event: Optional[OnEvent] 
         emit("info", line)
     for note in getattr(area, "notes", []):
         emit("warning", note)
+    if getattr(reason, "warning", None):  # the source choice's own (sources.choose.Reason: Alaska's survey not read)
+        emit("warning", reason.warning)
     plan = Plan(params, paths, area, source, grid, resolution, group_distance, nmpt, rigging, layers,
                 emit, crs, (x, y), limits, tiles, core,
                 memory=memory if memory is not None else available_memory() if limits else None,

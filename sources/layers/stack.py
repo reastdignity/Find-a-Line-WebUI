@@ -560,6 +560,13 @@ class Stack(Layer):
                 return near, part if near is None else None
         return False, None
 
+    def cached_near(self, lat: float, lon: float, cache_dir: str) -> bool:
+        """Whether a member (any: the 1 m DEM's blocks count as OPR's do) holds a cached block within 2 km of the point,
+        by its own cached_near (the cache's folders alone, no request); False for members without it. The source
+        choice on a day a survey cannot be measured (choose.choose_source, wave B-3)."""
+        return any(member.cached_near(lat, lon, cache_dir) for member in self.members
+                   if getattr(member, "cached_near", None))
+
     def unavailable(self) -> Optional[str]:
         return self.members[0].unavailable()
 

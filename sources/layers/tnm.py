@@ -111,6 +111,23 @@ class TnmBlocks(IndexedTiles):
     def has_data_near(self, lat: float, lon: float, cache_dir: str, metres: float = 2000) -> Optional[bool]:
         return self.index.versions.has_data_near(self.index, lat, lon, cache_dir, metres)
 
+    def cached_near(self, lat: float, lon: float, cache_dir: str, metres: float = 2000) -> bool:
+        """Whether a cached block of this layer (a file in its folder: a block with data) lies within metres of a point,
+        from the folder alone (no answer read, no request): the blocks the box of metres around the point meets
+        (versions.cached_where, every zone folder there is), each kept when its square in its own CRS lies within
+        metres of the point there, as has_data_near measures a file's extent. Wave B-3: the source choice of a source
+        that stops when it is not known, on a day a survey cannot be measured (choose.choose_source)."""
+        from grid import make_grid, nad83_utm_crs
+        crs = nad83_utm_crs(lat, lon)
+        x, y = rio.warp.transform("EPSG:4326", crs, [lon], [lat])
+        grid = make_grid((x[0] - metres, y[0] - metres, x[0] + metres, y[0] + metres), 10.0, crs)
+        for block in self.index.versions.cached_where(cache_dir, grid, None):
+            block_crs, left, bottom, right, top = self.index.versions.box(block)
+            bx, by = rio.warp.transform("EPSG:4326", block_crs, [lon], [lat])
+            if math.hypot(max(left - bx[0], 0, bx[0] - right), max(bottom - by[0], 0, by[0] - top)) <= metres:
+                return True
+        return False
+
     def used(self, grid: Grid, cache_dir: str, files: Optional[List[str]] = None) -> Dict:
         """With the files the blocks were read from and the years of their surveys (the
         newest year of a block's name may come from a file without data in it). files: IndexedTiles.used's."""
@@ -344,15 +361,15 @@ class OprBlocks(TnmBlocks):
 
     def has_data_near_why(self, lat: float, lon: float, cache_dir: str) -> Tuple[Optional[bool], Optional[str]]:
         """has_data_near's answer and, when it is None because a survey of the answers near the point could not be
-        measured today (SurveyNotRead: its measurement failed, remembered for the day), that survey ("lidar survey
-        <work unit>"); None beside a None: an answer was not had (OPR's index, USGS's table of surveys: the request
+        measured today (SurveyNotRead: its measurement failed, remembered for the day), that survey's work unit
+        (the name the warning and the reason give it); None beside a None: an answer was not had (OPR's index, USGS's table of surveys: the request
         errors versions.has_data_near turns into None). Any other failure (a local fault: the disk, the cache index)
         raises as from has_data_near, for alaska as for usa. The source choice of a source that stops when it is not
         known (choose.choose_source, wave B-3) asks this, every other caller has_data_near."""
         self.index.not_read.workunit = None
         near = self.has_data_near(lat, lon, cache_dir)  # within its 2 km
         workunit = getattr(self.index.not_read, "workunit", None) if near is None else None
-        return near, f"lidar survey {workunit}" if workunit else None
+        return near, workunit
 
     def _item(self, product: Dict) -> Optional[Dict]:
         """A product as cached ({name, url, crs, extent, year, published}): its zone the NAD83 / UTM zone (1-23,

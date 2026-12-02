@@ -422,6 +422,7 @@
   "error.box_too_large": "The search reaches {{width}} by {{height}} km. The limit on this site is {{max}} km on each side. Use a smaller area, or search areas far apart one by one.",
   "error.no_source": "No elevation data can be used here: {{reason}}",
   "error.lidar_not_known": "USGS's index did not answer, so it is not known whether this place has lidar data. Try again later.",
+  "error.lidar_survey_not_read": "USGS's lidar survey {{survey}} could not be read today, so this search uses the 5 m radar model. Try again tomorrow for lidar.",
   "error.resolution_finer_than_data": "Grid size cannot be smaller than the cells of {{source}} ({{native}} m).",
   "error.circle_grid_too_large": "The terrain grid is too large ({{mpx}} million cells, limit {{max}}). Use a smaller Search radius or a larger Grid size.",
   "error.grid_too_large": "The terrain grid is too large ({{mpx}} million cells, limit {{max}}). Use a smaller area, a larger Grid size, or a shorter Longest line.",
