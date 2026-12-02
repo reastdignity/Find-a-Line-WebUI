@@ -376,8 +376,9 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
   request; `alaska` chosen. From the code, the most index tiles per member under the shapes the public site lets
   through to the choice (`area_km2_max` 100 and `bbox_km_max` 75 are checked before it), over positions: a disc of
   100 km² 4 at 58° N, 6 at 70° N; a strip 75 km east-west 14 and 18; north-south 8 and 8; two discs of 50 km² 70 km
-  apart east-west 8 and 8; a diagonal strip across a 75 km box 11 and 14 (by its box, round 3's measure, a 75 km
-  box met 28 at 61° N and 36 at 70° N).
+  apart east-west 8 and 8; a diagonal strip across a 75 km box 11 and 14. These are the brief's shapes, not a bound: an
+  area of many small parts or a comb under 100 km² can still put a piece under every tile of a 75 km box, 28 at
+  58 to 61° N, 32 at 65° N and 36 at 70° N per member (what round 3's box asked for any shape that wide).
 - **The box limit after the choice** (main's `box_mpx_max`, read from the code, not changed): `_check_box_grid` runs
   after the source is chosen, on the chosen source's grid. An Alaskan area with lidar in it now takes `alaska` at
   1 m, so a box over about 13.7 km a side (190 Mpx with its margin) is refused with the advice of a coarser
