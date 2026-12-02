@@ -65,7 +65,7 @@ SOURCES: List[Source] = [
                     "USGS's 1 m DEM once it publishes one there); gaps from the 5 m IfSAR DTM, then the 1/3 arc-second "
                     "DEM; NAD83 / NAVD88",
         # usa's stack: no 1 m DEM in Alaska (2026-12), so OPR gives its lidar; the day USGS publishes a 1 m DEM there
-        # it wins (the stack's first member). auto takes alaska_ifsar where neither has data within 2 km
+        # it wins (the stack's first member). auto takes alaska_ifsar where neither reaches into the search's box
         nmt=USA_TERRAIN, countries=("us",), bbox=ALASKA_BOX, local_crs=nad83_utm_crs, ortho=None,
         fallback="alaska_ifsar", more_fallbacks=("usgs10m",), instead_without_data="alaska_ifsar",
         # auto stops when USGS's index cannot say whether lidar is near (the user's "Stop with a message", wave B-3:

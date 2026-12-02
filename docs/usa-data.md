@@ -299,9 +299,14 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
   in feet differs from the one in metres by only 1.5 to 2.9 m, under the 3 m the rule asks; and `AK_JUNEAU_2013_2014`,
   two mosaic files whose measured windows hold no data. A survey's verdict comes from the first answer that names it
   and is kept: `AK_NativeAKVillages_1_D22` was read ("metre") from another index tile's files.
-- **`--source auto`** takes `alaska` where the stack has data within 2 km of the centre (the 1 m DEM's answer, then
-  OPR's answers, WESM and the surveys' records), `alaska_ifsar` where it has none (most of the State). Two kinds of
-  "not known" have two outcomes (the user's answers 2, 5 and 6 of 2026-12-01):
+- **`--source auto`** takes `alaska` where a lidar file's box of the stack reaches into the search's own extent (the
+  1 m DEM's answers, then OPR's answers, WESM and the surveys' records, of every index tile the extent meets),
+  `alaska_ifsar` where none does (most of the State). The extent is a box: the circle's by its radius, an area's
+  bounding box, not its shape (the user's answer of 2026-12-02, `Source.data_in_extent`; `plan_search` passes it,
+  every other caller and every other source with `instead_without_data` keeps 2 km around the centre). A circle
+  partly on lidar stays `alaska`, its lines only on the lidar part; it goes by the files' boxes, so a circle that
+  only touches a box's empty corner can still take `alaska` and find no line. Two kinds of "not known" have two
+  outcomes (the user's answers 2, 5 and 6 of 2026-12-01):
   - An answer not had (the 1 m DEM's or OPR's index answer; WESM not cached and not fetched, or its lock not got: the
     request errors that end as None): the search stops before any download with the user's sentence,
     the same on the command line, in the form's estimate and as a job's failure: "USGS's index did not answer, so it
@@ -315,14 +320,14 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
     survey's failed measurement stops the search, also at a place with lidar in the cache.
   - A survey near the place whose measurement failed today (`tnm.SurveyNotRead` of a failed measurement,
     remembered for a day; its short cause on the reason line, the command line's and a job's log): no stop
-    (the user's "Cached lidar keeps lidar", 2026-12-02). A place with lidar blocks of the stack (either member)
-    already cached within 2 km keeps `alaska` (the reason: "the centre is in US; alaska's lidar survey <work unit>
+    (the user's "Cached lidar keeps lidar", 2026-12-02). A search with lidar blocks of the stack (either member)
+    already cached in its extent keeps `alaska` (the reason: "the centre is in US; alaska's lidar survey <work unit>
     could not be read today, so the lidar blocks already in the cache are used"): the search reads its cached blocks
     (for the squares whose answers fail, the mosaic places the blocks as they lie in the folder: wave B-1's rule),
     also a cached block of the very survey that failed, as `usa` reads it; the squares not cached yet are filled
-    from the IfSAR model that day, which the warning about coarser terrain shows; its own note on the result (below). A place
-    without any takes `alaska_ifsar`, the reason naming the survey, and warns in the form's estimate, a job's
-    messages and on the command line: "USGS's lidar survey <name> could not be read today, so this search uses the
+    from the IfSAR model that day, which the warning about coarser terrain shows; its own note on the result (below). A search
+    without any takes `alaska_ifsar`, the reason naming the survey, and warns on the command line and in a job's
+    messages, while the form's estimate shows it only as a count ("1 warning"): "USGS's lidar survey <name> could not be read today, so this search uses the
     5 m radar model. Try again tomorrow for lidar." (`error.lidar_survey_not_read`), and the run stores it
     (run.json's and the head's `source_notes`), so the finished result shows it as a note above the coarser
     terrain's (`ui.result.lidar_survey_not_read`, reworded by the user on 2026-12-02: "USGS's lidar survey <name>
@@ -330,18 +335,21 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
     lidar."). The form draws only a count of its warnings, never their texts, so the survey's sentence shows on the
     result and the command line and in the form as "1 warning" until the form's own task (docs/roadmap.md,
     "Priorities (open)", 8). A place kept on its cached lidar stores a note of its own for the result,
-    `lidar_survey_not_read_cached`: "USGS's lidar survey <name> could not be read on the day of this search. It
-    used the lidar already in the cache; the rest of the area comes from the 5 m radar model (IfSAR)." (no text
+    `lidar_survey_not_read_cached`: "USGS's lidar survey <name> could not be read on the day of this search. The
+    search used the lidar already in the cache; the rest of the area comes from the 5 m radar model (IfSAR)." (the
+    user's words of 2026-12-02; no text
     for the form; its reason line says it on the command line). runs.js carries `source_notes` too, as it
-    carries `access_skipped`: meant, the list of runs is the page's view of run.json). "Within 2 km"
-    (`TnmBlocks.cached_near`, as built): the cached blocks' folders over a box of 2 km around the centre, and a
-    block counts when the nearest point of its 1 km square, in its own CRS, lies within 2 km of the centre
-    (a straight distance), whatever its data, its key or its survey (no answer read, no request); so its data
-    may lie up to about 3.4 km away. `has_data_near` measures a file's extent instead, 2 km on each axis.
+    carries `access_skipped`: meant, the list of runs is the page's view of run.json). "In its extent"
+    (`TnmBlocks.cached_near` with the extent): the cached blocks' folders over the extent's box, and a block counts
+    when its 1 km square, in its own CRS, meets the extent's box there (densified), whatever its data, its key or
+    its survey (no answer read, no request); so its data may lie outside the box, within that block's 1 km square.
+    `has_data_near` measures a file's extent against the same box. Without an extent (callers other than
+    `plan_search`) both keep 2 km: a block whose square lies within 2 km of the centre (a straight distance, data up
+    to about 3.4 km away), a file within 2 km on each axis.
     The days: the cache rule and the note hold on a survey's first two failed days. The third failed measurement
     writes a "not read" record and the survey is left out for 28 days: a place only it covers then takes the radar
     model with the plain reason ("has no terrain data near it"), its cached blocks are not read, and nothing on
-    the site names the survey. Other readable lidar within 2 km that is not cached cannot keep `alaska` on a
+    the site names the survey. Other readable lidar in the extent that is not cached cannot keep `alaska` on a
     failing day: a failed measurement fails the whole answer of its index tile (wave B-1's rule, kept), so the
     download could not list it.
   - `usa` keeps its source when it is not known, as before; `--source alaska` given by hand never asks.
@@ -359,10 +367,19 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
   USGS, 10 to 28 hours.
 - **The regression places**: R114 (the head of Gold Creek) is half OPR and half IfSAR, 1,682 lines in 55 spots
   (2,429 in 118 as `alaska_ifsar` at 5 m before): it pins that `auto` takes the lidar; R115 (east of lower Glacier
-  Bay) has no readable lidar within 2 km and runs on the radar model as before, 917 lines in 25 spots: it pins the
-  switch. R24 (Mount Juneau) was removed on 2026-12-01 (the user's "Remove R24"): its circle is all OPR (the 2023
+  Bay): no lidar file reaches into its circle, so it runs on the radar model as before, 917 lines in 25 spots: it
+  pins the switch; R116 (check 4's place, below) pins the extent rule: 4 lines in 2 spots on the radar model. R24 (Mount Juneau) was removed on 2026-12-01 (the user's "Remove R24"): its circle is all OPR (the 2023
   survey at 0.5 m) and holds no line there (lengths 15 to 400 m too), where the radar model gave 80 in 12 spots, and
   the regression harness stores no run that ends without lines; no entry pins a circle that is all lidar in Alaska.
+- **Check 4, measured on 2026-12-02 on the 2 km rule** (an ordinary day, the scratch cache warm): a centre 1.35 km
+  outside the files' boxes of `AK_SELandslides_2_D22` (R114's survey), 58.358254, -134.316439, radius 400, mountain
+  ground. `auto` took `alaska` (readable lidar within 2 km of the centre, none in the circle) on the 1 m grid with
+  0.00 % lidar: 85,595 anchors, 0 with an open direction, 0 lines; the radar model filled the circle on the 1 m grid
+  (NRCan's HRDEM asked, nothing filled). The same circle as `alaska_ifsar` at 5 m: 3,356 anchors, 2,210 open, 6,143
+  pairs checked, 4 lines in 2 spots. R114: 0 of its 1,682 lines has an anchor in its radar-filled region (0.93 km²
+  in run.json's `terrain_sources`), where the control on `main` (c0fb498f, `alaska_ifsar` at 5 m over the same circle)
+  has 2,429 lines in 118 spots. The rule that followed (the user's answer of 2026-12-02): the search's own extent
+  decides (above); the place is R116, `auto` takes `alaska_ifsar` there now: the same 4 lines in 2 spots.
 - **Canada's and British Columbia's results** (both name `alaska` as a neighbour: `filling.fill_from_neighbours` reads
   its terrain, now the stack): where Alaska's lidar reaches the border, a search centred in Canada fills its gaps from
   it. Checked on 2026-12-01 (TNM's OPR answers of the border's index tiles, 9 requests): no OPR product at White Pass,

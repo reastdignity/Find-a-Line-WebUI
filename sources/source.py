@@ -116,12 +116,13 @@ class Source:
     # The working CRS of a centre when crs is None (the USA: NAD83 / UTM, the CRS of the 1 m tiles)
     local_crs: Callable[[float, float], str] = utm_crs
     # The source --source auto takes instead when the terrain layer has no data near the
-    # centre (Alaska: its IfSAR where there is no lidar within 2 km)
+    # centre, within 2 km (Alaska: its IfSAR where no lidar reaches into the search's box: data_in_extent)
     instead_without_data: Optional[str] = None
     # With instead_without_data: the code of the text (locales/en.json "error.<code>") with which --source auto stops
     # when the terrain layer cannot say whether it has data near the centre (an index answer not had): the search
     # does not go on. A part its layer could not read today (Stack.has_data_near_why: a survey whose measurement
-    # failed) keeps the source where its terrain has cached blocks within 2 km (Stack.cached_near), else takes
+    # failed) keeps the source where its terrain has cached blocks within 2 km or, with data_in_extent, in the search's
+    # box (Stack.cached_near), else takes
     # instead_without_data with the warning error.lidar_survey_not_read (choose.Reason). None: the source is kept
     # when it is not known (usa: most of its land has the 1 m DEM). alaska: the user's "Stop with a message" (wave
     # B-3), its own sentence
