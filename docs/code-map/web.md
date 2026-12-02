@@ -226,8 +226,8 @@ takes that head only when its reservation (`_RESERVES`: fixed + per pixel × `jo
 `set_search` in the download phase; NULL the whole room) fits beside those of the jobs this worker computes
 (`_RESERVED`, their sum, which `reserved_bytes` also gives the metrics), or when it computes none (`_FITS`, in the
 same statement; nothing behind the head starts first; the head is the order above, taken anew at every claim, so a
-held job is passed only by one ranking ahead of it then: a user with fewer jobs downloading or computing, or an
-older job), and clears `held_at`; else `_check` calls `hold`, which reads its condition first (`_HELD_HEAD`: the head,
+held job is passed only by one ranking ahead of it then: a user with fewer jobs downloading or computing, or a
+job added earlier), and clears `held_at`; else `_check` calls `hold`, which reads its condition first (`_HELD_HEAD`: the head,
 ready, unmarked, not fitting) and only then marks that head `held_at` with a status event carrying `HELD`
 (`error.memory_wait`), listed by `all` as `held` while the job is ready; the card's line of a waiting job:
 `viewer/src/app/useJobs.ts` `waitingLine`; without a budget the statement is the one of before, word for word; `_publish_budget` writes

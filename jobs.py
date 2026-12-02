@@ -14,7 +14,7 @@ The job queue of the web application and its worker.
   computes), and waits "ready" with a note (Jobs.hold) until then; nothing behind it in the
   claim's order starts first. That order is taken anew at every claim: a held job is passed
   only by one that ranks ahead of it then (a user with fewer jobs downloading or computing, or
-  an older job), which starts if it fits. It holds a
+  a job added earlier), which starts if it fits. It holds a
   lease in the table `workers` and renews it every HEARTBEAT seconds; the running jobs
   of a worker whose lease expired are failed by the next worker that looks (so a
   restart of the web server does not touch the jobs of a separate worker).
@@ -904,7 +904,7 @@ class Jobs:
         of 2026-12-01). The order is this one, taken anew at every claim (the user's answer "As built" of
         2026-12-01): a held job is passed only by a job that ranks ahead of it then, one of a user with
         fewer jobs downloading or computing (so only while the held job's user has another one active) or
-        an older one, as for a free slot, and that job starts if it fits. Its "held" note (Jobs.hold) goes
+        one added earlier, as for a free slot, and that job starts if it fits. Its "held" note (Jobs.hold) goes
         with the claim.
 
         One statement in one write transaction, so two workers never take the same job.

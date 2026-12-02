@@ -103,9 +103,9 @@ daily, section 15).
   beside those computing, or when none computes (a search alone always starts); until then it
   waits "ready" with a note on its card, and no search behind it in the queue starts first. The
   queue's order is the one of every start, taken anew each time (the user with the fewest
-  searches downloading or computing, then the oldest): a held search is passed only by one that
+  searches downloading or computing, then the one added earliest): a held search is passed only by one that
   ranks ahead of it then, of a user with fewer searches active (so only while its own user has
-  another one downloading or computing) or an older one, and that one starts if it fits. So
+  another one downloading or computing) or one added earlier, and that one starts if it fits. So
   `WORKER_COMPUTE_SLOTS=3` admits three small searches at once and one or two large ones; a
   search still gets its slot's share for its tiles, whatever the budget. `none` for either value,
   or one compute slot, claims as before. The metrics show the held searches and the reserved bytes

@@ -204,7 +204,8 @@ function SearchCard({card, runs, jobs, publicSite, highlight, usage, onGone}:
     {st.counts && run ? <>
       <span class="u-small c-card-meta c-card-meta2">{st.meta}</span>
       <span class="u-small c-card-meta c-card-meta2">{[when(card.created), sizeText(run.bytes)].filter(Boolean).join(" · ")}</span>
-    </> : <span class="u-small c-card-meta">{[st.meta, !st.unfinished && when(card.created)].filter(Boolean).join(" · ")}</span>}
+    </> : <span class={`u-small c-card-meta${st.status === "waiting" ? " c-card-wait" : ""}`}>
+      {[st.meta, !st.unfinished && when(card.created)].filter(Boolean).join(" · ")}</span>}
   </>;
   return <article ref={ref} class={`c-card${highlight ? " c-card-new" : ""}`} data-job={job?.id} data-run={run?.id}
                   data-status={st.status}>

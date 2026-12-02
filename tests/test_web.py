@@ -906,6 +906,61 @@ def test_memory_budget_claims(tmp_path):
     assert claim()["id"] == v2  # 8 + 1.1 GB
 
 
+def test_how_a_held_job_is_passed(tmp_path):
+    """The order with a budget is the claim's, taken anew at every claim (the user's "As built" of 2026-12-01): a held
+    job is passed only by a job that ranks ahead of it then. Passed: by another user's job while the held job's user
+    has a search downloading (not only computing), and by a job added earlier that becomes ready later (as many active
+    searches); not passed: by a newer job of a user with as many active searches, nor by a job added after it in the
+    same second (the insert order decides). The jobs' times are set, so the cases do not depend on the clock."""
+    import jobs as jb
+    budget = jb.Budget(room=10e9, fixed=1e9, per_pixel=100.0)  # 50 Mpx: 6 GB (two do not fit), 1 Mpx: 1.1 GB
+
+    def queue(name):
+        jobs = _jobs_in(tmp_path / name)
+        add(jobs, "big", 9, "10:00:00", "computing", 50)  # computing on this worker: the held one does not fit
+        return jobs
+
+    def add(jobs, title, user, created, status="ready", box=1.0):
+        job = jobs.add({"params": {}, "geometry": None}, title, user_id=user)
+        with jobs._db() as db:
+            db.execute("UPDATE jobs SET created = ?, status = ?, box_mpx = ?, worker_id = ? WHERE id = ?",
+                       (f"2026-12-01T{created}+00:00", status, box, "w" if status in jb.ACTIVE else None, job))
+        return job
+
+    def claimed(jobs):
+        job = jobs.claim("ready", "computing", "w", budget=budget)
+        return job and job["title"]
+
+    # Passed by another user's newer job while the held job's user has a search downloading
+    jobs = queue("downloading")
+    held = add(jobs, "held", 1, "10:01:00", box=50)
+    add(jobs, "newer", 2, "10:05:00")
+    assert claimed(jobs) is None and jobs.hold("w", budget) == held  # as many active (0): the held one is the head
+    add(jobs, "download", 1, "10:06:00", "downloading")  # its user starts another search
+    assert claimed(jobs) == "newer"
+
+    # Passed by a job added earlier that becomes ready later (its user then as active as the held one's)
+    jobs = queue("earlier")
+    held = add(jobs, "held", 2, "10:02:00", box=50)
+    earlier = add(jobs, "earlier", 3, "10:01:00", "downloading")
+    assert claimed(jobs) is None and jobs.hold("w", budget) == held
+    jobs.set(earlier, "ready")
+    assert claimed(jobs) == "earlier"
+
+    # Not passed by a newer job of a user with as many active searches
+    jobs = queue("newer")
+    held = add(jobs, "held", 1, "10:01:00", box=50)
+    add(jobs, "newer", 2, "10:05:00")
+    add(jobs, "newer again", 1, "10:06:00")
+    assert claimed(jobs) is None and jobs.hold("w", budget) == held and claimed(jobs) is None
+
+    # Not passed by a job added after it in the same second (`created` has whole seconds: the insert order)
+    jobs = queue("same-second")
+    held = add(jobs, "held", 1, "10:01:00", box=50)
+    add(jobs, "same second", 2, "10:01:00")
+    assert claimed(jobs) is None and jobs.hold("w", budget) == held and claimed(jobs) is None
+
+
 def test_held_job_note(tmp_path):
     """A head that does not fit is marked held (Jobs.hold): its status event "ready" carries the coded note and
     the listing shows it while the job is ready; it is marked once; the claim that starts it clears the mark in

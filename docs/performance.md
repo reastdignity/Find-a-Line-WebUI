@@ -4695,10 +4695,12 @@ lane's grid and the download slots' processes, taken once with the slots' shares
 head of the queue waits while it does not fit, with nothing behind it started ("They wait too", the user's choice
 of 2026-12-01). A small search can then wait behind a large one for up to that one's computing time. The head is
 the claim's order of before, taken anew at every start (the user with the fewest searches downloading or computing,
-then the oldest; the user's answer "As built" of 2026-12-01): a held search is passed only by one that ranks ahead
-of it at that start, a search of a user with fewer active searches (so only while the held one's user has another
-search downloading or computing) or an older one, which starts if it fits; so a held search is never starved by
-small searches of other users, and theirs keep starting while it can be passed.
+then the one added earliest; the user's answer "As built" of 2026-12-01): a held search is passed only by one that
+ranks ahead of it at that start, a search of a user with fewer active searches (so only while the held one's user
+has another search downloading or computing) or one added earlier, which starts if it fits. So new searches of
+users with as many active searches never pass a held search; while its own user keeps another search downloading or
+computing, other users' searches that rank ahead keep starting (bounded by that user's own queue and daily quotas),
+and searches added earlier that become ready later pass it too.
 
 The public values, 1.0 GB and 125 bytes a pixel, were sized from the worker's memory measured on the public site's
 server (the numbers stay with the task's notes). They are
