@@ -407,7 +407,7 @@ def survey_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str], refe
         skipped = old is not None and old.get("retry_after") is not None  # a retry after the skip
         failed = None if skipped else _record_failed_recently(path)
         if failed is not None:  # the code review's F5: a measurement that failed is not repeated for a day
-            raise RuntimeError(f"its measurement failed at {failed['at']:%Y-%m-%d %H:%M} UTC ({failed['error'][:150]});"
+            raise MeasurementFailed(f"its measurement failed at {failed['at']:%Y-%m-%d %H:%M} UTC ({failed['error'][:150]});"
                                f" tried again after {RECORD_FAILED_RETRY_DAYS:g} day")
         try:
             record = make_record(cache_dir, row, urls, reference)
@@ -435,6 +435,7 @@ def survey_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str], refe
             # "at": the last try (the day's wait); "counted_at": the last counted failure (the count's gap)
             _write_json(_failed_path(path), {"at": _now_utc().isoformat(timespec="seconds"), "error": error,
                                              "count": count, "counted_at": counted_at})
+            e.measurement_failed = True  # a measurement that failed (measurement_failed), not a fault of this machine
             raise
         _write_json(path, record)
         with contextlib.suppress(OSError):
@@ -445,6 +446,17 @@ def survey_record(cache_dir: str, row: Dict[str, str], urls: Sequence[str], refe
 RECORD_FAILED_RETRY_DAYS = 1.0  # a survey whose measurement failed is not measured again within this (as the list's)
 RECORD_FAILED_TIMES = 3  # failed measurements in a row (a day apart) before the survey is skipped (the user's 3 days)
 RECORD_SKIP_DAYS = cache.TTL_DAYS["usgs-1m-index"]  # 28: a skipped survey measured again after (tnm.OprBlocks' TTL)
+
+
+class MeasurementFailed(RuntimeError):
+    """survey_record's remembered failure: the survey's measurement failed less than RECORD_FAILED_RETRY_DAYS ago, so it
+    is not measured again yet (the text as before)."""
+
+
+def measurement_failed(error: BaseException) -> bool:
+    """Whether survey_record raised for a failed measurement (today's, or the one remembered for the day), not for a
+    fault of this machine (the record's lock, its write): the source choice names the survey only then (wave B-3)."""
+    return isinstance(error, MeasurementFailed) or getattr(error, "measurement_failed", False) is True
 
 
 class MeasurementNotReached(RuntimeError):

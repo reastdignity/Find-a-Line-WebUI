@@ -415,7 +415,9 @@ def test_the_stand_ins_folders_of_other_sources(settings):
     rows = ar.rows_of(settings)
     assert ar.stand_in_folders("alaska") == ["usa/ifsar-5m"]
     needed, _ = ar.links_of(_row(rows, "united-states-alaska"), _nas(settings))
-    assert _linked(needed, _nas(settings)) == ["usa/3dep-1m", "usa/ifsar-5m"]
+    # alaska's terrain is usa's stack since wave B-3: its row fetches OPR too ("Yes, as usa's rows do")
+    assert ar.layer_folders("alaska") == ["usa/3dep-1m", "usa/3dep-opr"]
+    assert _linked(needed, _nas(settings)) == ["usa/3dep-1m", "usa/3dep-opr", "usa/ifsar-5m"]
     assert ar.stand_in_folders("ontario") == ["canada/hrdem-1m-dtm/live", "canada/hrdem-1m-dsm/live"]
     assert ar.stand_in_folders("geoportal") == [] and ar.stand_in_folders("canada") == []
     for source in ("usa", "alaska", "ontario"):

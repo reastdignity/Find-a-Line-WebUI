@@ -99,7 +99,7 @@ USGS keeps one table of every lidar and IfSAR survey of 3DEP, the "Work unit Ext
 
 **How the OPR DEMs are delivered** (one bucket listing per survey, all 357): 192 come as one or two files; 154 have a file over 1 GB, 62 over 4 GB, the largest 29.6 GB; 3 have no `.tif` under their link. They are tiled, so a window can still be read.
 
-**Alaska's lidar** covers 3.4 to 3.7 % of the state's land (55 216 km² by the boxes of its files, 2026-11-22), and the circle of the regression case at Mount Juneau lies wholly inside a survey of 2023 at 0.5 m. It is published as OPR only: 53 lidar rows with an OPR link, flown 2013 to 2025, at 0.5 m (22), 1 m (13), 3 feet (9) and 1.5 feet (7), two without a pixel size, QL 1 or QL 2 but for three. They cover Anchorage, the Fairbanks borough, the Matanuska-Susitna borough, Juneau and the south-east (Glacier Bay, Prince of Wales Island, the Tongass landslide surveys), blocks of the North Slope, the Yukon-Kuskokwim delta, Lake Peninsula, the west coast after typhoon Merbok, and native villages. Eleven older surveys (2007 to 2012) have no OPR link.
+**Alaska's lidar** covers 3.4 to 3.7 % of the state's land (55 216 km² by the boxes of its files, 2026-11-22), and the circle of the regression case at Mount Juneau (R24, removed 2026-12-01) lies wholly inside a survey of 2023 at 0.5 m. It is published as OPR only: 53 lidar rows with an OPR link, flown 2013 to 2025, at 0.5 m (22), 1 m (13), 3 feet (9) and 1.5 feet (7), two without a pixel size, QL 1 or QL 2 but for three. They cover Anchorage, the Fairbanks borough, the Matanuska-Susitna borough, Juneau and the south-east (Glacier Bay, Prince of Wales Island, the Tongass landslide surveys), blocks of the North Slope, the Yukon-Kuskokwim delta, Lake Peninsula, the west coast after typhoon Merbok, and native villages. Eleven older surveys (2007 to 2012) have no OPR link.
 
 ## OPR read by the app (wave B-1, 2026-11-27)
 
@@ -233,7 +233,8 @@ none of this one's 499 files: `usa_opr` does not see such a survey.
 ## OPR in `usa`'s terrain: the stack (wave B-2, 2026-11-28)
 
 `usa.nmt` is `Stack(USGS_1M, USGS_OPR)` (`sources/layers/stack.py`; the user's D1, "second member of usa's
-terrain"); `alaska.nmt` stays the 1 m DEM alone until wave B-3, and `usa_opr` reads OPR alone as before.
+terrain"); `alaska.nmt` is the same object since wave B-3 ([below](#alaska-on-the-stack-wave-b-3-2026-12-01)),
+and `usa_opr` reads OPR alone as before.
 
 - **The cover:** an OPR block is wanted over a square where the 1 m DEM lists no block, records one `missing`, or
   holds a cached block whose count of valid pixels is below its pixels (`stack.partly_empty`, the user's "Every partly
@@ -281,6 +282,145 @@ terrain"); `alaska.nmt` stays the 1 m DEM alone until wave B-3, and `usa_opr` re
   stack's members: accepted, the code review's C7). A row on an empty cache first makes wave A's list of the 1 m
   files the TNM index does not list: a listing of USGS's bucket and the TNM index, about 1,100 requests (989 and at
   least 118 on 2026-11-28; `FINDALINE_USA_UNLISTED_RENEW=off` skips it, as the tests do).
+
+## Alaska on the stack (wave B-3, 2026-12-01)
+
+`alaska.nmt` is `usa`'s stack, the same object (the user's D7). USGS publishes no 1 m DEM in Alaska, so its lidar
+comes from OPR; the day a 1 m DEM appears there it wins as the stack's first member. The source is named "USGS 3DEP
+(lidar, Alaska)", its row "Alaska, where it has lidar | USGS 3DEP lidar DEMs, 1 m or finer", and it credits OPR beside
+the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% USGS 3DEP (lidar source DEMs, OPR),
+46.4% USGS 3DEP (Alaska IfSAR 5 m)"): the user's answers of 2026-12-01.
+
+- **What is read** (gate B-3a, 2026-12-01, one sampled answer per survey): 48 of Alaska's 53 lidar surveys with an OPR
+  link, 53,478 of their 65,609 files. Units: metres 30, US survey feet 18. Pixels: 0.46 to 0.5 m 28 (averaged), 0.91 m
+  10 (cubic), 1 m 10 (copied). CRS: UTM zones 2 to 8 or Alaska's State Plane zones; none west of 180°. Five are not
+  read, each "its height unit could not be told": four on the flat west coast (`AK_Yukon_Kuskokwim_2016`,
+  `AK_TyphoonMerbokNV5_1_F23` and `_2_F23`, `AK_NativeAKVillages_1_D22`), where the ground is so low that the reading
+  in feet differs from the one in metres by only 1.5 to 2.9 m, under the 3 m the rule asks; and `AK_JUNEAU_2013_2014`,
+  two mosaic files whose measured windows hold no data. A survey's verdict comes from the first answer that names it
+  and is kept: `AK_NativeAKVillages_1_D22` was read ("metre") from another index tile's files.
+- **`--source auto`** takes `alaska` where a lidar file's box of the stack reaches into the search's own circle or
+  area (the 1 m DEM's answers, then OPR's answers, WESM and the surveys' records, of every index tile under it),
+  `alaska_ifsar` where none does (most of the State), with the reason "alaska has no terrain data in the search's
+  area". The measure is the shape itself, not its bounding box: a file's box counts when it overlaps the circle
+  or the area with an area, not when it only touches it (the user's answer of 2026-12-02, `Source.data_in_extent`,
+  `versions.SearchShape`; `plan_search` passes `area.shape_wgs84()`, every other caller and every other source
+  with `instead_without_data` keeps 2 km around the centre and its reason "near it"). A circle partly on lidar
+  stays `alaska`, its lines only on the lidar part; it goes by the files' boxes, so a circle that only reaches
+  into a box's empty corner can still take `alaska` and find no line. Two kinds of "not known" have two
+  outcomes (the user's answers 2, 5 and 6 of 2026-12-01):
+  - An answer not had (the 1 m DEM's or OPR's index answer; WESM not cached and not fetched, or its lock not got: the
+    request errors that end as None): the search stops before any download with the user's sentence,
+    the same on the command line, in the form's estimate and as a job's failure: "USGS's index did not answer, so it
+    is not known whether this place has lidar data. Try again later." (`Source.stop_when_not_known`, the text
+    `error.lidar_not_known`). A machine without a network and without the place's cached answers gets it too; a place
+    whose answers are cached asks nothing. A fault of this machine (the disk, the cache index, a survey record's
+    lock or write) is no "not known": it fails the search as it does for every other source. One exception, left
+    as B-1 built it: USGS's table of surveys that cannot be written (a full disk, no permission) is raised as an
+    index not available (`oprsurveys.fetch_wesm`), so an uncached place then ends in the stop and its sentence
+    (docs/known-bugs.md). The first failure met in the index tiles' order decides: a failed fetch met before a
+    survey's failed measurement stops the search, also at a place with lidar in the cache.
+  - A survey near the place whose measurement failed today (`tnm.SurveyNotRead` of a failed measurement,
+    remembered for a day; its short cause on the reason line, the command line's and a job's log): no stop
+    (the user's "Cached lidar keeps lidar", 2026-12-02). A search with lidar blocks of the stack (either member)
+    already cached in its circle or area keeps `alaska` (the reason: "the centre is in US; alaska's lidar survey <work unit>
+    could not be read today, so the lidar blocks already in the cache are used"): the search reads its cached blocks
+    (for the squares whose answers fail, the mosaic places the blocks as they lie in the folder: wave B-1's rule),
+    also a cached block of the very survey that failed, as `usa` reads it; the squares not cached yet are filled
+    from the IfSAR model that day, which the warning about coarser terrain shows; its own note on the result (below). A search
+    without any takes `alaska_ifsar`, the reason naming the survey, and warns on the command line and in a job's
+    messages, while the form's estimate shows it only as a count ("1 warning"): "USGS's lidar survey <name> could not be read today, so this search uses the
+    5 m radar model. Try again tomorrow for lidar." (`error.lidar_survey_not_read`), and the run stores it
+    (run.json's and the head's `source_notes`), so the finished result shows it as a note above the coarser
+    terrain's (`ui.result.lidar_survey_not_read`, reworded by the user on 2026-12-02: "USGS's lidar survey <name>
+    could not be read on the day of this search, so it ran on the 5 m radar model (IfSAR). A later search may get
+    lidar."). The form draws only a count of its warnings, never their texts, so the survey's sentence shows on the
+    result and the command line and in the form as "1 warning" until the form's own task (docs/roadmap.md,
+    "Priorities (open)", 8). A place kept on its cached lidar stores a note of its own for the result,
+    `lidar_survey_not_read_cached`: "USGS's lidar survey <name> could not be read on the day of this search. The
+    search used the lidar already in the cache; the rest of the area comes from the 5 m radar model (IfSAR)." (the
+    user's words of 2026-12-02; no text
+    for the form; its reason line says it on the command line). runs.js carries `source_notes` too, as it
+    carries `access_skipped`: meant, the list of runs is the page's view of run.json). "In its circle or
+    area" (`TnmBlocks.cached_near` with the shape): the cached blocks' folders under the shape's bounds, and a block
+    counts when its 1 km square, in its own CRS, overlaps the shape there by the same rule as a file's box
+    (`SearchShape.reached_by`), whatever its data, its key or its survey (no answer read, no request); so its data
+    may lie outside the shape, within that block's 1 km square. This measure is the user's answer of 2026-12-02
+    ("The search's circle or area": the same measure as on any other day); it is chosen in one call in `choose.py`.
+    Without a shape (callers other than `plan_search`) both keep 2 km: a block whose square lies within 2 km of the centre (a straight distance, data up
+    to about 3.4 km away), a file within 2 km on each axis.
+    The days: the cache rule and the note hold on a survey's first two failed days. The third failed measurement
+    writes a "not read" record and the survey is left out for 28 days: a place only it covers then takes the radar
+    model with the plain reason ("has no terrain data in the search's area"), its cached blocks are not read, and nothing on
+    the site names the survey. Other readable lidar in the search's area that is not cached cannot keep `alaska` on a
+    failing day: a failed measurement fails the whole answer of its index tile (wave B-1's rule, kept), so the
+    download could not list it.
+  - `usa` keeps its source when it is not known, as before; `--source alaska` given by hand never asks.
+- **A cold source choice** (the gate): 12 to 27 s where the place's index tile lists OPR (WESM, 2.3 MB, and 9 to 75
+  measurement requests), 2 s where it lists none, 0.3 s warm. The public site's quick lane, which runs it for the
+  form's estimate, allows 120 s (`settings.PUBLIC`); not measured on the server. The time to the stop, measured on
+  2026-12-01 against a local stand-in for USGS's index (cold, the command line's path): 2.8 s when it answers 504
+  at once (three attempts with the backoff); 363 s when it accepts the connection and never answers (three
+  attempts of 120 s). Read from the code, not measured: in that case the public form's estimate ends at its 120 s
+  with "No estimate: time limit: stopped after 120 s" (jobs.py's lane limit, the form's "unavailable" state),
+  without the sentence, and a job's download phase (its limit 3600 s) shows the sentence after about 6 minutes.
+- **The choice's cost by the search's shape** (wave B-3, fix round 4): it asks both members' answers of every
+  index tile under the circle or area (OPR's tiles grown by its 5 m reach), WESM and the measurements of every
+  survey those answers list, all of them before any is tested, so a failed answer or a survey that cannot be
+  measured anywhere under the shape decides as the download would meet it. The estimate itself asks USGS nothing
+  for OPR (`estimate_where`: cached answers only), and the download then asks those tiles again only from the
+  cache; where the choice ends on `alaska_ifsar` nothing later asks them. Measured on 2026-12-02 (fresh, empty
+  cache, `search.plan_search` with the public site's limits as the quick lane plans, a drawn disc of 99.9 km² at
+  R114's centre): 2 index tiles per member, 4 surveys measured, 28.1 s cold with 80 USGS requests (TNM's API 4,
+  prd-tnm.s3.amazonaws.com 76: WESM and the measurements) and Nominatim 1; warm, in a new process, 0.4 s and no
+  request; `alaska` chosen. From the code, the most index tiles per member under the shapes the public site lets
+  through to the choice (`area_km2_max` 100 and `bbox_km_max` 75 are checked before it), over positions: a disc of
+  100 km² 4 at 58° N, 6 at 70° N; a strip 75 km east-west 14 and 18; north-south 8 and 8; two discs of 50 km² 70 km
+  apart east-west 8 and 8; a diagonal strip across a 75 km box 11 and 14. These are the shapes counted, not a bound: an
+  area of many small parts or a comb under 100 km² can still put a piece under every tile of a 75 km box, 28 at
+  58 to 61° N, 32 at 65° N and 36 at 70° N per member (what round 3's box asked for any shape that wide).
+- **The box limit after the choice** (main's `box_mpx_max`, read from the code, not changed): `_check_box_grid` runs
+  after the source is chosen, on the chosen source's grid. An Alaskan area with lidar in it now takes `alaska` at
+  1 m, so a box over about 13.7 km a side (190 Mpx with its margin) is refused with the advice of a coarser
+  `--resolution` (`alaska` at 5 m then runs), where before B-3 the same area ran on the radar model at 5 m. Such a
+  refused search has first paid for its cold choice.
+- **The download row** of Alaska fetches the lidar too (the user's "Yes, as usa's rows do"): phase 2 lists OPR over
+  every square, as no 1 m block exists. The gate's estimates, not measured as a row: 5,181 more OPR answers on a first
+  pass (about 180 to 250 MB), about 48,000 to 55,000 blocks of 1 km, 19 to 70 GB in the cache, 0.5 to 1 TB read from
+  USGS, 10 to 28 hours.
+- **The regression places**: R114 (the head of Gold Creek) is half OPR and half IfSAR, 1,682 lines in 55 spots
+  (2,429 in 118 as `alaska_ifsar` at 5 m before): it pins that `auto` takes the lidar; R115 (east of lower Glacier
+  Bay): no lidar file reaches into its circle, so it runs on the radar model as before, 917 lines in 25 spots: it
+  pins the switch; R116 (check 4's place, below) pins the rule of the search's own area: 4 lines in 2 spots on the radar model. R24 (Mount Juneau) was removed on 2026-12-01 (the user's "Remove R24"): its circle is all OPR (the 2023
+  survey at 0.5 m) and holds no line there (lengths 15 to 400 m too), where the radar model gave 80 in 12 spots, and
+  the regression harness stores no run that ends without lines; no entry pins a circle that is all lidar in Alaska.
+- **Check 4, measured on 2026-12-02 on the 2 km rule** (an ordinary day, the scratch cache warm): a centre 1.35 km
+  outside the files' boxes of `AK_SELandslides_2_D22` (R114's survey), 58.358254, -134.316439, radius 400, mountain
+  ground. `auto` took `alaska` (readable lidar within 2 km of the centre, none in the circle) on the 1 m grid with
+  0.00 % lidar: 85,595 anchors, 0 with an open direction, 0 lines; the radar model filled the circle on the 1 m grid
+  (NRCan's HRDEM asked, nothing filled). The same circle as `alaska_ifsar` at 5 m: 3,356 anchors, 2,210 open, 6,143
+  pairs checked, 4 lines in 2 spots. R114: 0 of its 1,682 lines has an anchor in its radar-filled region (0.93 km²
+  in run.json's `terrain_sources`), where the control on `main` (c0fb498f, `alaska_ifsar` at 5 m over the same circle)
+  has 2,429 lines in 118 spots. The rule that followed (the user's answer of 2026-12-02): the search's own circle or
+  area decides (above; round 3 measured its box, round 4 its shape); the place is R116, `auto` takes `alaska_ifsar` there now: the same 4 lines in 2 spots.
+- **Canada's and British Columbia's results** (both name `alaska` as a neighbour: `filling.fill_from_neighbours` reads
+  its terrain, now the stack): where Alaska's lidar reaches the border, a search centred in Canada fills its gaps from
+  it. Checked on 2026-12-01 (TNM's OPR answers of the border's index tiles, 9 requests): no OPR product at White Pass,
+  the Chilkoot Pass, the Haines road, Hyder and Stewart, or at 141° W near Kaktovik; at 141° W by the Taylor Highway
+  `AK_EMRI_3_D24` (read) reaches the border. There a search 0.7 km inside Yukon (64.08, -140.985, radius 1 km, cold,
+  `canada`) took 100 % of its land from that survey instead of NRCan's MRDEM-30 on `main` (HRDEM has nothing there):
+  17,202 anchors instead of 0, no line either way, and USGS asked 140 times instead of 8.
+- **Seen and left** (known, not changed in wave B-3):
+  - A run's data list holds the 1 m DEM with 0 files when only OPR wrote, as `usa`'s does at the Oregon cove (R112's
+    record): as built in wave B-2.
+  - "survey … left out: its height unit could not be told" is printed by the source choice, also before a run that
+    then uses the radar model.
+  - Near Canada the neighbour fill asks NRCan's HRDEM and LidarBC's index before the radar model fills (R114: 9 HRDEM
+    tiles and 2 LidarBC requests, nothing filled).
+  - The part of a run that the radar model fills on the 1 m grid gave no line in both of the gate's observations
+    (R114's radar half; a whole circle filled so), where the radar source at its own 5 m finds lines; the cause was
+    not established.
+  - The cold source choice's seconds in the public site's quick lane (above).
 
 ## Where the 1 m DEM is missing, and what could fill it
 

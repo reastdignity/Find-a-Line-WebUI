@@ -646,33 +646,6 @@
     "notes": "run.json lists both files read (source_files) and the survey years 2018-2020",
     "seconds": 11.7
   },
-  "R24": {
-    "place": "Mount Juneau, Alaska, USA: no 1 m lidar near the centre, so --source auto takes Alaska's IfSAR DTM (5 m, cells in Alaska Albers)",
-    "args": "--lat 58.3093 --lon -134.3890 --radius 600 --min-length 60 --max-length 400",
-    "sets": [
-      "sources",
-      "us"
-    ],
-    "expected": {
-      "anchors": 6797,
-      "open": 5078,
-      "checked": 5494,
-      "lines": 80,
-      "spots": 12,
-      "csv_sha256": "5e7bb1857f2b9a95d95b1707df10f5e00870c92311e8d0e9622f17b1359d4f81",
-      "length_km": 18.346,
-      "clearance_min": 0.01,
-      "clearance_mean": 0.583,
-      "clearance_max": 2.0,
-      "over_trees": 0,
-      "coverage": 100.0,
-      "empty_tiles": 0,
-      "source": "USGS 3DEP (Alaska IfSAR 5 m)",
-      "coastline": "no sea in the area"
-    },
-    "notes": "the reason printed: alaska has no terrain data near it; 5 m by default; first run on an empty cache: 11 s, 2 blocks of 5 km, 4 MB",
-    "seconds": 9.8
-  },
   "R25": {
     "place": "Martinswand near Innsbruck, Austria: BEV's ALS DTM and DSM, 1 m blocks read by HTTP range requests from the 50 km COGs of the 2025 edition, on a working grid in EPSG:3035",
     "args": "--lat 47.2740 --lon 11.3120 --radius 400 --min-length 50 --max-length 400",
@@ -3141,5 +3114,86 @@
     },
     "notes": "added 2026-11-28 (wave B-2 of the USA's OPR task), by name only, in no set, until its data are in the real cache on the user's word",
     "seconds": 4.8
+  },
+  "R114": {
+    "place": "The head of Gold Creek north-east of Mount Juneau, Alaska, USA: --source auto takes alaska (the lidar survey's files reach into the circle); about half the land from the lidar survey's own DEM (OPR, AK_SELandslides_2_D22, 2023, 0.5 m averaged to 1 m), the rest filled from Alaska's IfSAR DTM (5 m), with the warning",
+    "args": "--lat 58.35194 --lon -134.34241 --radius 800",
+    "sets": [
+      "us"
+    ],
+    "expected": {
+      "anchors": 336480,
+      "open": 4288,
+      "checked": 161411,
+      "lines": 1682,
+      "spots": 55,
+      "csv_sha256": "ccbbaf65b529147d376ddba4a953ab645d56abfc6ec4fe7cbd721abb38466b2e",
+      "length_km": 1089.728,
+      "clearance_min": 0.0,
+      "clearance_mean": 0.791,
+      "clearance_max": 4.33,
+      "over_trees": 0,
+      "coverage": 53.57,
+      "empty_tiles": 1,
+      "source": "USGS 3DEP (lidar, Alaska)",
+      "filled_km2": 2.7,
+      "filled_from": "USGS 3DEP (Alaska IfSAR 5 m)",
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-12-01 (wave B-3); OPR 53.57 % of the area; the terrain line 53.6 % OPR, 46.4 % IfSAR 5 m, and the warning; near Canada the neighbour fill asks NRCan's HRDEM (9 tiles, nothing filled) and LidarBC's index (services6.arcgis.com, 2 requests) before the IfSAR fills 2.70 km²; on main's code (c0fb498f) the place ran as alaska_ifsar at 5 m: 2,429 lines in 118 spots",
+    "seconds": 4.6
+  },
+  "R115": {
+    "place": "East of lower Glacier Bay, Alaska, USA: no lidar file reaches into the circle (its index tile lists OPR surveys), so --source auto takes Alaska's IfSAR DTM (5 m, cells in Alaska Albers)",
+    "args": "--lat 58.69269 --lon -135.62109 --radius 400",
+    "sets": [
+      "sources",
+      "us"
+    ],
+    "expected": {
+      "anchors": 1348,
+      "open": 973,
+      "checked": 5682,
+      "lines": 917,
+      "spots": 25,
+      "csv_sha256": "4db59363f7c7072eec2fbe5ea323be577cef757ac9d8711de4a2d034202f1692",
+      "length_km": 95.196,
+      "clearance_min": 0.0,
+      "clearance_mean": 1.382,
+      "clearance_max": 6.13,
+      "over_trees": 0,
+      "coverage": 100.0,
+      "empty_tiles": 0,
+      "source": "USGS 3DEP (Alaska IfSAR 5 m)",
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-12-01 (wave B-3), the radar model's entry since R24 was removed the same day (on lidar R24's circle at Mount Juneau holds no line, and the harness stores no run that ends without lines); the reason printed: alaska has no terrain data in the search's area; 5 m by default; the same lines as on main's code (c0fb498f); a cold source choice reads OPR's answer, WESM and the measurements of the surveys its index tile lists",
+    "seconds": 2.5
+  },
+  "R116": {
+    "place": "North-east of Gold Creek above Juneau, Alaska, USA, 1.35 km outside a lidar survey, the circle holds none: `auto` takes the radar model (the search's own circle decides, not 2 km)",
+    "args": "--lat 58.358254 --lon -134.316439 --radius 400",
+    "sets": [
+      "us"
+    ],
+    "expected": {
+      "anchors": 3356,
+      "open": 2210,
+      "checked": 6143,
+      "lines": 4,
+      "spots": 2,
+      "csv_sha256": "c6b1ade00e7f0305a88d7b5ca85ba1f9bfbb188329e021a036458836247a0ece",
+      "length_km": 1.003,
+      "clearance_min": 0.02,
+      "clearance_mean": 0.088,
+      "clearance_max": 0.22,
+      "over_trees": 0,
+      "coverage": 100.0,
+      "empty_tiles": 0,
+      "source": "USGS 3DEP (Alaska IfSAR 5 m)",
+      "coastline": "no sea in the area"
+    },
+    "notes": "added 2026-12-02 (wave B-3, fix round 3), check 4's place; the reason printed: alaska has no terrain data in the search's area; 5 m by default; on the 2 km rule (dff4a243) the same circle took alaska at 1 m with 0.00 % lidar: 85 595 anchors, 0 lines; a cold source choice reads the 1 m DEM's and OPR's answers of N58.25_W134.50, WESM and the records of the surveys that answer lists (R114's)",
+    "seconds": 4.2
   }
 }

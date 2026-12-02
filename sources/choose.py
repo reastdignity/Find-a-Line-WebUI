@@ -1,11 +1,12 @@
 """Which source a search uses (--source auto: the country of the centre)."""
 
 import os
-from typing import Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import rasterio as rio
 import requests
 
+import messages
 import osm
 
 from .source import MIN_RESOLUTION, Source
@@ -65,12 +66,29 @@ def region_codes(lat: float, lon: float, cache_dir: str, country: str) -> Tuple[
     return ()
 
 
+class Reason(str):
+    """choose_source's reason (a str, as every caller reads it) with what the search does beside it: `warning`, a
+    messages.Note plan_search emits as kind "warning" (the form, a job, the command line), or None; `notes`, the
+    coded notes stored with the run for its result ([{"code", "params"}]: search.Plan.source_notes, drawn from
+    ui.result.<code>), or []."""
+    warning: Optional[messages.Note] = None
+    notes: List[Dict] = []
+
+    def __new__(cls, text: str, warning: Optional[messages.Note] = None, notes: Optional[List[Dict]] = None):
+        reason = super().__new__(cls, text)
+        reason.warning, reason.notes = warning, list(notes or [])
+        return reason
+
+
 def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_file: Optional[str] = None,
-                  surface_file: Optional[str] = None, reach: bool = False) -> Tuple[Source, str]:
+                  surface_file: Optional[str] = None, reach: bool = False,
+                  shape=None) -> Tuple[Source, str]:
     """The source to use and why. reach: also ask whether the servers of a source answer now
     (source_unreachable: the project's data server), a request; only the first planning of a search, an
     estimate (and a country run's main process, itself) do: docs/mirror-hosting/spec.md C.3. A source that does
-    not answer is then unavailable: auto takes the next source of the place, a named one is an error."""
+    not answer is then unavailable: auto takes the next source of the place, a named one is an error.
+    shape (a shapely geometry in lon/lat): the search's own circle or area (plan_search's area.shape_wgs84()), which
+    a source with data_in_extent asks instead of 2 km around the centre (wave B-3); None: 2 km, as before."""
     if elevation_file or name == "files":
         if not elevation_file:
             raise ValueError("--source files needs --elevation-file")
@@ -107,11 +125,54 @@ def choose_source(name: str, lat: float, lon: float, cache_dir: str, elevation_f
             # without its mirror: TINITALY, the country's), else europe
             after = next((s for s in found[1:] if not _held(s) and not _cannot_use(s, reach)), SOURCES["europe"])
             return after, f"the centre is in {where}, but {why}"
-        if source.instead_without_data and source.nmt.has_data_near(lat, lon, cache_dir) is False:
-            return (SOURCES[source.instead_without_data],
-                    f"the centre is in {where}, but {source.id} has no terrain data near it")
+        if source.instead_without_data:
+            # a source with data_in_extent (alaska) asks the search's own circle or area, every other one 2 km
+            # around the centre
+            within = shape if source.data_in_extent else None
+            near, part = _near(source, lat, lon, cache_dir, within)
+            if near is False:
+                where_not = "near it" if within is None else "in the search's area"
+                return (SOURCES[source.instead_without_data],
+                        f"the centre is in {where}, but {source.id} has no terrain data {where_not}")
+            if near is None and part:  # a survey near the place cannot be measured today (wave B-3)
+                # the measurement's short cause, once, on the reason line (the command line, a job's log)
+                cause = f" ({part.cause})" if getattr(part, "cause", None) else ""
+                survey = str(part)
+                cached_near = getattr(source.nmt, "cached_near", None)  # a stack's: the cache's folders, no request
+                # "Cached lidar keeps lidar": the measure is this call's (within: the search's own circle or area,
+                # the user's answer of 2026-12-02; without it 2 km around the centre), the one place it is chosen
+                if cached_near and (cached_near(lat, lon, cache_dir) if within is None else
+                                    cached_near(lat, lon, cache_dir, shape=within)):
+                    # the result's note only (the user's answer 3 of 2026-12-02; no text for the form or a warning)
+                    return source, Reason(f"the centre is in {where}; {source.id}'s lidar survey {survey} could not be "
+                                          f"read today{cause}, so the lidar blocks already in the cache are used",
+                                          notes=[{"code": "lidar_survey_not_read_cached", "params": {"survey": survey}}])
+                # none cached in the search's area (or within 2 km): the radar model, with the user's warning for the form, a job and the
+                # command line (Reason.warning: plan_search shows it)
+                return (SOURCES[source.instead_without_data],
+                        Reason(f"the centre is in {where}, but {source.id}'s lidar survey {survey} could not be read "
+                               f"today{cause}",
+                               messages.Note(messages.text("error.lidar_survey_not_read", survey=survey),
+                                             "lidar_survey_not_read", survey=survey),
+                               notes=[{"code": "lidar_survey_not_read", "params": {"survey": survey}}]))
+            if near is None and source.stop_when_not_known:  # the user's "Stop with a message"
+                raise messages.UserError.web(source.stop_when_not_known)
         return source, f"the centre is in {where}"
     return SOURCES["europe"], f"no national source for {code.upper() if code else 'this place'}"
+
+
+def _near(source: Source, lat: float, lon: float, cache_dir: str,
+          shape=None) -> Tuple[Optional[bool], Optional[str]]:
+    """Whether the source's terrain has data near a point, or with shape reaching into the search's area (None: not
+    known) and, for a source that stops when it is not known (stop_when_not_known), beside a None the part its layer
+    could not read today (has_data_near_why: a stack's); every other source asks has_data_near as before, and keeps
+    itself on None."""
+    why = getattr(source.nmt, "has_data_near_why", None) if source.stop_when_not_known else None
+    if why:
+        return why(lat, lon, cache_dir) if shape is None else why(lat, lon, cache_dir, shape=shape)
+    near = (source.nmt.has_data_near(lat, lon, cache_dir) if shape is None else
+            source.nmt.has_data_near(lat, lon, cache_dir, shape=shape))
+    return near, None
 
 
 def source_unavailable(source: Source) -> Optional[str]:

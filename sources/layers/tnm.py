@@ -4,7 +4,8 @@ survey first."""
 import json
 import math
 import re
-from typing import Dict, List, Optional
+import threading
+from typing import Dict, List, Optional, Tuple
 
 import rasterio as rio
 import rasterio.warp
@@ -15,7 +16,7 @@ from grid import Grid
 
 from ..indexes.cached import CachedIndex, IndexUnavailable, merge_items
 from ..indexes.listings import TnmProducts
-from ..indexes.versions import ComposedBlocks
+from ..indexes.versions import ComposedBlocks, SearchShape
 from ..readers.windows import Windows
 from .indexed import IndexedTiles
 
@@ -107,8 +108,39 @@ class TnmBlocks(IndexedTiles):
         or None if it is not used."""
         raise NotImplementedError
 
-    def has_data_near(self, lat: float, lon: float, cache_dir: str, metres: float = 2000) -> Optional[bool]:
-        return self.index.versions.has_data_near(self.index, lat, lon, cache_dir, metres)
+    def has_data_near(self, lat: float, lon: float, cache_dir: str, metres: float = 2000,
+                      shape=None) -> Optional[bool]:
+        """versions.has_data_near: within metres of the point, or with shape (a search's own circle or area, shapely,
+        lon/lat) a file's box reaching into it."""
+        return self.index.versions.has_data_near(self.index, lat, lon, cache_dir, metres, shape=shape)
+
+    def cached_near(self, lat: float, lon: float, cache_dir: str, metres: float = 2000, shape=None) -> bool:
+        """Whether a cached block of this layer (a file in its folder: a block with data) lies within metres of a point,
+        or with shape (a search's own circle or area, shapely, lon/lat) reaches into it, from the folder alone (no
+        answer read, no request): the blocks the box around the point (or the shape's bounds) meets
+        (versions.cached_where, every zone folder there is), each kept when its square in its own CRS lies within
+        metres of the point there (or reaches into the shape there: versions.SearchShape.reached_by, the rule of a
+        file's extent too). Wave B-3: the source choice of a source that stops when it is not known, on a day a
+        survey cannot be measured (choose.choose_source)."""
+        from grid import make_grid, nad83_utm_crs
+        crs = nad83_utm_crs(lat, lon)
+        search = SearchShape(shape) if shape is not None else None
+        if search is not None:
+            bounds = search.bounds_in(crs)
+        else:
+            x, y = rio.warp.transform("EPSG:4326", crs, [lon], [lat])
+            bounds = (x[0] - metres, y[0] - metres, x[0] + metres, y[0] + metres)
+        grid = make_grid(bounds, 10.0, crs)
+        for block in self.index.versions.cached_where(cache_dir, grid, None):
+            block_crs, left, bottom, right, top = self.index.versions.box(block)
+            if search is not None:
+                if search.reached_by(block_crs, left, bottom, right, top):
+                    return True
+                continue
+            bx, by = rio.warp.transform("EPSG:4326", block_crs, [lon], [lat])
+            if math.hypot(max(left - bx[0], 0, bx[0] - right), max(bottom - by[0], 0, by[0] - top)) <= metres:
+                return True
+        return False
 
     def used(self, grid: Grid, cache_dir: str, files: Optional[List[str]] = None) -> Dict:
         """With the files the blocks were read from and the years of their surveys (the
@@ -207,7 +239,8 @@ class OprIndex(CachedIndex):
     (windows.Windows(opr=)): its factor, its survey's sampled methods, its survey and the sampled horizontal units.
     A survey left out is named once per run; one whose record cannot be made now (its measurement failed, on its
     first and second day) fails the whole answer (SurveyNotRead); after its third failed day it is a survey not read
-    until its retry date (oprsurveys.survey_record). Every reader of the files goes through answers() or read_items():
+    until its retry date (oprsurveys.survey_record); the failing survey is noted for this thread (not_read:
+    OprBlocks.has_data_near_why). Every reader of the files goes through answers() or read_items():
     ComposedBlocks.query, has_data_near, and update_tile (a fresh answer read before it is written)."""
 
     # The 1/3 arc-second DEM's layer against which a survey's unit is told (a DegreeBlocks: its url of a 1° tile);
@@ -221,6 +254,9 @@ class OprIndex(CachedIndex):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.rules: Dict[str, tuple] = {}
+        # This thread's last SurveyNotRead, noted by opr_items for OprBlocks.has_data_near_why (wave B-3): `workunit`
+        # and `cause` (the measurement's short error) when a measurement failed, else `error` (the fault itself)
+        self.not_read = threading.local()
 
     def reference_layer(self):
         if self.reference is not None:
@@ -243,6 +279,17 @@ class OprIndex(CachedIndex):
         the answers read, or None (windows.Windows(opr=); each file is read by its own header's method all the
         same, and left out when its own horizontal unit is not among the sampled ones)."""
         return self.rules.get(url)
+
+
+class SurveyName(str):
+    """A survey's work unit as OprBlocks.has_data_near_why names it, with `cause`: its failed measurement's short
+    error (cache.clean_error, cut), or None."""
+    cause: Optional[str] = None
+
+    def __new__(cls, workunit: str, cause: Optional[str] = None):
+        name = super().__new__(cls, workunit)
+        name.cause = cause
+        return name
 
 
 class SurveyNotRead(IndexUnavailable):
@@ -289,6 +336,10 @@ def opr_items(index: OprIndex, cache_dir: str, items: List[Dict], wesm) -> List[
             record = ops.survey_record(cache_dir, rows[workunit], [i["url"] for i in survey_items], reference,
                                        index.top)
         except Exception as e:  # noqa: BLE001 (any failure: the answer counts as failed, nothing read without it)
+            if ops.measurement_failed(e):  # a measurement that failed today: the choice names the survey
+                index.not_read.workunit, index.not_read.cause = workunit, cache.clean_error(e)[:150]
+            else:  # a fault of this machine (the record's lock, its write): the choice raises it
+                index.not_read.error = e
             raise SurveyNotRead(f"survey {workunit}: its record could not be made ({cache.clean_error(e)[:200]}); "
                                 f"its answer counts as failed until it can") from e
         if not ops.readable(record):
@@ -335,6 +386,32 @@ class OprBlocks(TnmBlocks):
         from ..readers.windows import OPR_REACH_M
         self.index.versions.reach = OPR_REACH_M
         self.reader = Windows(description, opr=self.index.rule_of)
+
+    def has_data_near_why(self, lat: float, lon: float, cache_dir: str,
+                          shape=None) -> Tuple[Optional[bool], Optional[str]]:
+        """has_data_near's answer and, when it is None because a survey of the answers near the point could not be
+        measured today (SurveyNotRead for a failed measurement, remembered for the day), that survey's work unit (the
+        name the warning and the reason give it; a SurveyName: its `cause`, the measurement's short error, for the
+        reason line); None beside a None: an answer was not had (OPR's index, USGS's table of surveys: the request
+        errors versions.has_data_near turns into None). A SurveyNotRead from a fault of this machine (the record's lock
+        or its write) raises its own error here, as any other local fault (the disk, the cache index) raises from
+        has_data_near, for alaska as for usa; has_data_near itself and the reader keep the answer failed. The source
+        choice of a source that stops when it is not known (choose.choose_source, wave B-3) asks this, every other
+        caller has_data_near. shape: has_data_near's (a search's own circle or area; None: within 2 km). The note is cleared
+        once read: no fault outlives the choice."""
+        note = self.index.not_read
+        note.workunit = note.cause = note.error = None
+        try:
+            near = (self.has_data_near(lat, lon, cache_dir) if shape is None else
+                    self.has_data_near(lat, lon, cache_dir, shape=shape))
+            error, name = note.error, SurveyName(note.workunit, note.cause) if note.workunit else None
+        finally:
+            note.workunit = note.cause = note.error = None
+        if near is not None:
+            return near, None
+        if error is not None:
+            raise error
+        return near, name
 
     def _item(self, product: Dict) -> Optional[Dict]:
         """A product as cached ({name, url, crs, extent, year, published}): its zone the NAD83 / UTM zone (1-23,

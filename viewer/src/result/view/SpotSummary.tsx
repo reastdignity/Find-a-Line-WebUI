@@ -10,7 +10,7 @@
 import { t } from "../../i18n";
 import type { SpotView } from "../spots";
 import { count } from "./common";
-import { AccessLegend, CoarserNote, WhyBox } from "./ResultSummary";
+import { AccessLegend, CoarserNote, SourceNotes, WhyBox } from "./ResultSummary";
 import { changePanels, panelState } from "./viewstate";
 
 /** The lines hidden in the headline's words: "5 965 hidden by Top level only" when that chip alone hides lines (every
@@ -49,6 +49,7 @@ export function SpotSummary({view, headline = true}: {view: SpotView; headline?:
     </>}
     {/* the line "Anchors' access not marked: …" only (a run with the mark has its legend on the map) */}
     {!model.hasAccess && <AccessLegend model={model} />}
+    <SourceNotes model={model} />
     <CoarserNote model={model} />
   </div>;
 }

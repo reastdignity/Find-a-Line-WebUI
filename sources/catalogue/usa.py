@@ -35,9 +35,10 @@ USGS_OPR = OprBlocks("3DEP source DEMs, OPR (terrain)",
                      "Original Product Resolution (OPR) Digital Elevation Model (DEM)", "opr", "usa/3dep-opr",
                      native_res=1.0, block_m=1000, bytes_per_tile=2e6)
 USGS_OPR.credit = USGS_OPR_CREDIT
-OPR_NAME = "USGS 3DEP (lidar source DEMs, OPR)"  # usa_opr's name, and what usa's terrain line calls OPR's share
-# usa's terrain: the 1 m DEM, then OPR only where the 1 m DEM leaves a block empty or partly empty (layers/stack.py:
-# the user's D1 "second member of usa's terrain"); alaska keeps the 1 m DEM alone until wave B-3
+OPR_NAME = "USGS 3DEP (lidar source DEMs, OPR)"  # usa_opr's name, and what usa's and alaska's terrain lines call OPR's share
+# usa's and alaska's terrain: the 1 m DEM, then OPR only where the 1 m DEM leaves a block empty or partly empty
+# (layers/stack.py: the user's D1 "second member of usa's terrain"; alaska since wave B-3, its D7). One object for
+# both, as the 1 m layer is: a country prefetch with both as neighbours keeps it once (download_layers)
 USA_TERRAIN = Stack(USGS_1M, USGS_OPR, names=(None, OPR_NAME))
 USGS_13 =DegreeBlocks("3DEP 1/3 arc-second DEM (terrain)", "usa/3dep-13/live",
                        lambda name: f"{USGS_3DEP}/13/TIFF/current/{name}/USGS_13_{name}.tif",
@@ -59,15 +60,28 @@ ALASKA_BOX = (51.0, 71.5, -180.0, -129.9)
 
 SOURCES: List[Source] = [
     Source(
-        id="alaska", name="USGS 3DEP (1 m DEM, Alaska)",
-        description="USGS 3DEP (Alaska): 1 m lidar DEM where there is one, newest survey first; gaps from "
-                    "the 5 m IfSAR DTM, then the 1/3 arc-second DEM; NAD83 / NAVD88",
-        nmt=USGS_1M, countries=("us",), bbox=ALASKA_BOX, local_crs=nad83_utm_crs, ortho=None,
+        id="alaska", name="USGS 3DEP (lidar, Alaska)",
+        description="USGS 3DEP (Alaska): the lidar surveys' own DEMs (OPR) of 1 m or finer, newest survey first (and "
+                    "USGS's 1 m DEM once it publishes one there); gaps from the 5 m IfSAR DTM, then the 1/3 arc-second "
+                    "DEM; NAD83 / NAVD88",
+        # usa's stack: no 1 m DEM in Alaska (2026-12), so OPR gives its lidar; the day USGS publishes a 1 m DEM there
+        # it wins (the stack's first member). auto takes alaska_ifsar where neither reaches into the search's circle or area
+        nmt=USA_TERRAIN, countries=("us",), bbox=ALASKA_BOX, local_crs=nad83_utm_crs, ortho=None,
         fallback="alaska_ifsar", more_fallbacks=("usgs10m",), instead_without_data="alaska_ifsar",
-        credits=(USGS_1M_CREDIT,), note=ALASKA_NOTE, neighbours=("canada", "british_columbia"),
-        listing=ReadmeRow("Alaska, where it has 1 m data", "USGS 3DEP 1 m DEM",
+        # auto stops when USGS's index cannot say whether lidar is near (the user's "Stop with a message", wave B-3:
+        # error.lidar_not_known, the user's sentence); a survey that cannot be measured today: alaska kept where lidar
+        # blocks lie cached in the search's circle or area (the note lidar_survey_not_read_cached), else alaska_ifsar
+        # with the survey named (the warning and the note lidar_survey_not_read)
+        stop_when_not_known="lidar_not_known",
+        # lidar counts only where a file's box reaches into the search's own circle or area (the user, 2026-12-02)
+        data_in_extent=True,
+        # OPR's credit too, as usa's: a run records each only where its files wrote (Stack.used_entries)
+        credits=(USGS_1M_CREDIT, USGS_OPR_CREDIT), note=ALASKA_NOTE, neighbours=("canada", "british_columbia"),
+        listing=ReadmeRow("Alaska, where it has lidar", "USGS 3DEP lidar DEMs, 1 m or finer",
                         "–", "– (USGS's Alaska imagery: licence restrictions)"),
-        offline=(("us", ALASKA_BOX),), sample=None,  # no 1 m DEM in Alaska yet (2026-10)
+        # No sample: the probe tries a stack's first member at it, the 1 m DEM has nothing in Alaska, and usa's row
+        # (the same layer object) would repeat that failure "as alaska"; tools/check_source.py alaska takes a point
+        offline=(("us", ALASKA_BOX),), sample=None,
         # Its IfSAR at 5 m (2012-2019) covers the State, 1 m only where there is lidar: the level of 5 m
         coverage=Coverage(provider="USGS", added="2026-10-30", areas=("us-ak",), rest=(5.0,), level=2,
                           survey="2012–2019", min_length=30)),

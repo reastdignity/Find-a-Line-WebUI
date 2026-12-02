@@ -587,7 +587,7 @@ def test_has_data_near_member_by_member(monkeypatch, tmp_path):
     No request (both members' answers patched)."""
     usa = src.SOURCES["usa"]
     assert isinstance(usa.nmt, st.Stack) and st.members_of(usa.nmt) == [src.USGS_1M, src.catalogue.usa.USGS_OPR]
-    assert src.SOURCES["alaska"].nmt is src.USGS_1M and st.members_of(src.USGS_1M) == [src.USGS_1M]
+    assert src.SOURCES["alaska"].nmt is usa.nmt and st.members_of(src.USGS_1M) == [src.USGS_1M]  # one stack (B-3)
     monkeypatch.setattr(src.choose, "country_code", lambda lat, lon, cache_dir: "us")
     asked = []
     for first, second, expected, chosen in ((True, "boom", True, "usa"), (False, True, True, "usa"),
@@ -694,6 +694,67 @@ def test_a_download_row_with_opr_unavailable(place, tmp_path, monkeypatch, capsy
     place.server.routes.pop(0)
     assert ad.run_pass(area, 2) == ad.EXIT_DONE  # the next pass tries the rest
     assert len(lower.cached_where(grid, None, cache_dir)) == 3
+
+
+def test_alaskas_row_lists_opr_where_no_1m_block_is(place, tmp_path, monkeypatch):
+    """Wave B-3 (A3, A8 point 5): alaska's own terrain (the catalogue's stack, shared with usa) in a download row: phase
+    1 lists the 1 m DEM's one block, phase 2 lists and fetches OPR over the three squares without a 1 m block ("Yes,
+    as usa's rows do"; in Alaska today every square). The 1 m member's listing and reader are made up (one full block),
+    OPR's listing points at the test server; nothing else of the catalogue is changed. (A row of the 1 m DEM alone
+    with no block at all would stop "no tiles under the outline": Alaska's row is not, its stand-in alaska_ifsar's
+    plan lists the IfSAR blocks.)"""
+    stack = src.SOURCES["alaska"].nmt
+    one_m, opr = stack.members
+    monkeypatch.setattr(one_m.index, "listing", LocalListing([_item(500, 4400, "full")]))
+    monkeypatch.setattr(one_m, "reader", LocalReader(UPPER))
+    monkeypatch.setattr(opr.index.listing, "url", place.server.url("/api/v1/products"))
+    grid = make_grid(GRID, 1.0, ZONE)
+    ad, area, cache_dir = _row(tmp_path, monkeypatch, stack, grid, name="alaska-row")
+    assert ad.run_pass(area, 1) == ad.EXIT_DONE
+    state = ad.read_state(area.state_dir, area.name)
+    assert [(r["label"], r["tiles"], r["to_download"]) for r in state["layers"]] == [
+        ("terrain", 1, 1), ("terrain (3DEP source DEMs, OPR)", 3, 3)]
+    assert sorted((b.i, b.j) for b in opr.cached_where(grid, None, cache_dir)) == [(500, 4401), (501, 4400),
+                                                                                   (501, 4401)]
+    assert [p for p in _opr_requests(place.server) if "/OPR/" in p]  # the survey's files were read
+
+
+def test_alaskas_row_with_no_1m_block_plans_opr_and_the_stand_in(place, tmp_path, monkeypatch):
+    """Fix round 1, item 2 (the scope review's F3): Alaska's row as tools/area_download.py plans it (plans_of: the
+    source's plan and its stand-in's, alaska_ifsar) where the 1 m member lists no block at all (Alaska today): the
+    row is not stopped ("no tiles under the outline"), phase 2 lists and fetches OPR over every square, and the
+    stand-in's IfSAR blocks are listed and fetched. The catalogue's own layers; the 1 m and IfSAR listings made up
+    (the 1 m empty, IfSAR complete with a made-up reader), OPR's on the test server."""
+    import types
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+    import area_download as ad
+    stack, ifsar = src.SOURCES["alaska"].nmt, src.SOURCES["alaska_ifsar"].nmt
+    one_m, opr = stack.members
+    monkeypatch.setattr(one_m.index, "listing", LocalListing([]))  # no 1 m DEM in Alaska
+    monkeypatch.setattr(opr.index.listing, "url", place.server.url("/api/v1/products"))
+    monkeypatch.setattr(ifsar.index, "listing", LocalListing([_item(100, 880, "full", size=5000)]))
+    monkeypatch.setattr(ifsar, "reader", LocalReader(0.0))
+    grid = make_grid(GRID, 1.0, ZONE)
+    data, state = tmp_path / "data", tmp_path / "state"
+    (data / "cache").mkdir(parents=True)
+    state.mkdir()
+    cache_dir = str(data / "cache")
+    monkeypatch.setattr(ad, "machine_free_gb", lambda: (1000.0, 2.0))
+    planned = []
+
+    def plan_of(area):  # area_download's planning without plan_search: each source's own terrain over the grid
+        planned.append(area.source)
+        return types.SimpleNamespace(source=src.SOURCES[area.source], layers=[src.SOURCES[area.source].nmt],
+                                     grid=grid, paths=types.SimpleNamespace(cache=cache_dir))
+    monkeypatch.setattr(ad, "plan_of", plan_of)
+    area = ad.Area("ak", "osm:Alaska", "alaska", 1.0, str(data), str(state), min_free_gb=0)
+    assert [p.source.id for p in ad.plans_of(area)] == ["alaska", "alaska_ifsar"]
+    assert ad.run_pass(area, 1) == ad.EXIT_DONE
+    row = ad.read_state(area.state_dir, area.name)
+    assert [(r["label"], r["tiles"], r["to_download"]) for r in row["layers"]] == [
+        ("terrain", 0, 0), ("terrain (alaska_ifsar)", 1, 1), ("terrain (3DEP source DEMs, OPR)", 4, 4)]
+    assert row["failed"] == 0 and "no tiles under the outline" not in (row.get("message") or "")
+    assert len(opr.cached_where(grid, None, cache_dir)) == 4 and len(ifsar.files(grid, cache_dir)) == 1
 
 
 def test_remove_parts_walks_the_members_only(place, tmp_path, monkeypatch):
@@ -1438,13 +1499,13 @@ def test_prepare_data_writes_member_masks_only_for_a_runs_terrain_sources(monkey
 
 
 def test_only_the_stacks_upper_members_are_counted():
-    """The catalogue's counted layers (the count table, A1) are the stacks' upper members only: usa's 1 m DEM, which
-    alaska's terrain shares (the core review's F3, accepted: its blocks are counted too)."""
+    """The catalogue's counted layers (the count table, A1) are the stacks' upper members only: the 1 m DEM of the
+    stack usa's and alaska's terrain share (one object since wave B-3)."""
     counted = {id(m): m for s in src.SOURCES.values() for layer in (s.nmt, s.nmpt) if layer is not None
                for m in st.members_of(layer) if m.counted}
     uppers = {id(m): m for s in src.SOURCES.values() if isinstance(s.nmt, st.Stack) for m in s.nmt.members[:-1]}
     assert set(counted) == set(uppers) == {id(src.USGS_1M)}
-    assert src.SOURCES["alaska"].nmt is src.USGS_1M
+    assert src.SOURCES["alaska"].nmt is src.SOURCES["usa"].nmt
 
 
 # Fix round 2: the texts (user-inputs.md sections 51 and 52; the design review of wave B-2)
