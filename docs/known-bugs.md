@@ -1571,3 +1571,12 @@ has already been charged its area: after a refused search of 4.52 km² the form 
 250 km². Found 2026-11-30 on a running site with a low limit (wave B-2's closing check); of `main`, not of that wave;
 no fix here. The search limits task found one of the same kind (a refused plan still counts as one of the day's
 searches).
+
+## A search whose reach crosses 180° asks an index tile beyond -180°
+
+USGS's index (TNM) is asked by 0.25° tiles of the search's box or shape, grown by the reach of OPR's blocks (and,
+without a shape, by 2 km). Near 180° that box crosses it: a circle 300 m from 180° (51.8, -179.997) asks the tile
+`N51.75_W180.25`, whose box lies beyond -180°. What USGS's index answers for such a box is not checked (no request was
+made for it); if it answers with an error, `auto` at such an Alaskan place always ends in the stop "USGS's index did not answer". Older
+than wave B-3 for OPR's 2 km rule; since B-3 the 1 m member asks it too. `ALASKA_BOX` (-180 to -129.9) keeps the
+Aleutians beyond 180° (east longitudes) out of `alaska`. Found by wave B-3's code review 4 (2026-12-02), by reading; not fixed.

@@ -665,9 +665,10 @@ for a country with a source that has `Source.regions`: every `ISO3166-2-lvl*` co
 worker's `jobs.run_phase` and `run_quick`: auto skips the sources of `catalogue.HELD_SOURCES`, those of
 `HELD_COUNTRIES`, Japan's since 2026-11-28, with "not offered on this site yet", a named one is used;
 `instead_without_data` where the terrain has no data near the centre (within 2 km; with `Source.data_in_extent`,
-`alaska`, in the `extent` `plan_search` passes, the box of the search's circle or area: `versions.ComposedBlocks._data_in`),
+`alaska`, under the `shape` `plan_search` passes, the search's circle or area: `versions.ComposedBlocks._data_under`,
+the index tiles under it, and `versions.SearchShape.reached_by`, the one overlap rule of files and cached blocks),
 and for a source with `stop_when_not_known` (`alaska`, wave B-3: `_near` asks the layer's `has_data_near_why`) a part
-not read today keeps the source where the stack has a block cached within 2 km or in that extent (`Stack.cached_near`,
+not read today keeps the source where the stack has a block cached within 2 km or under that shape (`Stack.cached_near`,
 `TnmBlocks.cached_near`: the folders, no request),
 else takes it too with the warning `lidar_survey_not_read` (`Reason`: a str with `warning`, which `plan_search`
 emits), while an answer not had stops with the field's coded text, `messages.UserError`); layers on the working grid

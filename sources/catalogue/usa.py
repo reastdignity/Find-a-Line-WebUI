@@ -65,11 +65,13 @@ SOURCES: List[Source] = [
                     "USGS's 1 m DEM once it publishes one there); gaps from the 5 m IfSAR DTM, then the 1/3 arc-second "
                     "DEM; NAD83 / NAVD88",
         # usa's stack: no 1 m DEM in Alaska (2026-12), so OPR gives its lidar; the day USGS publishes a 1 m DEM there
-        # it wins (the stack's first member). auto takes alaska_ifsar where neither reaches into the search's box
+        # it wins (the stack's first member). auto takes alaska_ifsar where neither reaches into the search's circle or area
         nmt=USA_TERRAIN, countries=("us",), bbox=ALASKA_BOX, local_crs=nad83_utm_crs, ortho=None,
         fallback="alaska_ifsar", more_fallbacks=("usgs10m",), instead_without_data="alaska_ifsar",
         # auto stops when USGS's index cannot say whether lidar is near (the user's "Stop with a message", wave B-3:
-        # error.lidar_not_known, the user's sentence); a survey that cannot be measured today: alaska_ifsar, named
+        # error.lidar_not_known, the user's sentence); a survey that cannot be measured today: alaska kept where lidar
+        # blocks lie cached in the search's circle or area (the note lidar_survey_not_read_cached), else alaska_ifsar
+        # with the survey named (the warning and the note lidar_survey_not_read)
         stop_when_not_known="lidar_not_known",
         # lidar counts only where a file's box reaches into the search's own circle or area (the user, 2026-12-02)
         data_in_extent=True,

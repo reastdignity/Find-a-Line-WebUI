@@ -116,21 +116,21 @@ class Source:
     # The working CRS of a centre when crs is None (the USA: NAD83 / UTM, the CRS of the 1 m tiles)
     local_crs: Callable[[float, float], str] = utm_crs
     # The source --source auto takes instead when the terrain layer has no data near the
-    # centre, within 2 km (Alaska: its IfSAR where no lidar reaches into the search's box: data_in_extent)
+    # centre, within 2 km (Alaska: its IfSAR where no lidar reaches into the search's circle or area: data_in_extent)
     instead_without_data: Optional[str] = None
     # With instead_without_data: the code of the text (locales/en.json "error.<code>") with which --source auto stops
     # when the terrain layer cannot say whether it has data near the centre (an index answer not had): the search
     # does not go on. A part its layer could not read today (Stack.has_data_near_why: a survey whose measurement
     # failed) keeps the source where its terrain has cached blocks within 2 km or, with data_in_extent, in the search's
-    # box (Stack.cached_near), else takes
+    # circle or area (Stack.cached_near), else takes
     # instead_without_data with the warning error.lidar_survey_not_read (choose.Reason). None: the source is kept
     # when it is not known (usa: most of its land has the 1 m DEM). alaska: the user's "Stop with a message" (wave
     # B-3), its own sentence
     stop_when_not_known: Optional[str] = None
-    # With instead_without_data: --source auto keeps the source only when its terrain has data reaching into the
-    # search's own extent (the box of its circle or area: plan_search's extent), not within 2 km of the centre; a
-    # failing day's cached blocks are counted by the same box (Stack.cached_near). alaska: the user's "Look at the
-    # search's own area" (wave B-3); False: 2 km, as every other source
+    # With instead_without_data: --source auto keeps the source only when a file's box of its terrain reaches into
+    # the search's own circle or area (plan_search's shape, the shape itself: versions.SearchShape), not within 2 km
+    # of the centre; a failing day's cached blocks are counted by the same rule (Stack.cached_near). alaska: the
+    # user's "Look at the search's own area" (wave B-3); False: 2 km, as every other source
     data_in_extent: bool = False
     # Its row in docs/data.md's "Data sources" table (tools/source_docs.py)
     listing: Optional[ReadmeRow] = None

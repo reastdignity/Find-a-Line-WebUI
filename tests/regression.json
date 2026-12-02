@@ -3167,11 +3167,11 @@
       "source": "USGS 3DEP (Alaska IfSAR 5 m)",
       "coastline": "no sea in the area"
     },
-    "notes": "added 2026-12-01 (wave B-3), the radar model's entry since R24 was removed the same day (on lidar R24's circle at Mount Juneau holds no line, and the harness stores no run that ends without lines); the reason printed: alaska has no terrain data near it; 5 m by default; the same lines as on main's code (c0fb498f); a cold source choice reads OPR's answer, WESM and the measurements of the surveys its index tile lists",
+    "notes": "added 2026-12-01 (wave B-3), the radar model's entry since R24 was removed the same day (on lidar R24's circle at Mount Juneau holds no line, and the harness stores no run that ends without lines); the reason printed: alaska has no terrain data in the search's area; 5 m by default; the same lines as on main's code (c0fb498f); a cold source choice reads OPR's answer, WESM and the measurements of the surveys its index tile lists",
     "seconds": 2.5
   },
   "R116": {
-    "place": "North-east of Gold Creek above Juneau, Alaska, USA, 1.35 km outside a lidar survey, the circle holds none: `auto` takes the radar model (the search's own extent decides, not 2 km)",
+    "place": "North-east of Gold Creek above Juneau, Alaska, USA, 1.35 km outside a lidar survey, the circle holds none: `auto` takes the radar model (the search's own circle decides, not 2 km)",
     "args": "--lat 58.358254 --lon -134.316439 --radius 400",
     "sets": [
       "us"
@@ -3193,7 +3193,7 @@
       "source": "USGS 3DEP (Alaska IfSAR 5 m)",
       "coastline": "no sea in the area"
     },
-    "notes": "added 2026-12-02 (wave B-3, fix round 3), check 4's place; the reason printed: alaska has no terrain data near it; 5 m by default; on the 2 km rule (dff4a243) the same circle took alaska at 1 m with 0.00 % lidar: 85 595 anchors, 0 lines; a cold source choice reads the 1 m DEM's and OPR's answers of N58.25_W134.50, WESM and the records of the surveys that answer lists (R114's)",
+    "notes": "added 2026-12-02 (wave B-3, fix round 3), check 4's place; the reason printed: alaska has no terrain data in the search's area; 5 m by default; on the 2 km rule (dff4a243) the same circle took alaska at 1 m with 0.00 % lidar: 85 595 anchors, 0 lines; a cold source choice reads the 1 m DEM's and OPR's answers of N58.25_W134.50, WESM and the records of the surveys that answer lists (R114's)",
     "seconds": 4.2
   }
 }
