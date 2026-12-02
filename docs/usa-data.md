@@ -309,15 +309,30 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
     `error.lidar_not_known`). A machine without a network and without the place's cached answers gets it too; a place
     whose answers are cached asks nothing. A fault of this machine (the disk, the cache index) is no "not known": it
     fails the search as it does for every other source.
-  - A survey near the place whose measurement failed today (`tnm.SurveyNotRead`, remembered for a day): no stop, the
-    place takes `alaska_ifsar` and the reason names the survey ("alaska's lidar survey <work unit> could not be read
-    today"); after its third failed day the survey is skipped for 28 days as any survey not read. Other readable lidar
-    within 2 km does not keep `alaska` on such a day: a failed measurement fails the whole answer of its index tile
-    (wave B-1's rule, kept), so the download could not list the other survey either.
+  - A survey near the place whose measurement failed today (`tnm.SurveyNotRead`, remembered for a day): no stop
+    (the user's "Cached lidar keeps lidar", 2026-12-02). A place with lidar blocks of the stack (either member)
+    already cached within 2 km keeps `alaska` (the reason: "the centre is in US; alaska's lidar survey <work unit>
+    could not be read today, so the lidar blocks already in the cache are used"): the search reads its cached blocks
+    (for the squares whose answers fail, the mosaic places the blocks as they lie in the folder: wave B-1's rule),
+    also a cached block of the very survey that failed, as `usa` reads it; the squares not cached yet are filled
+    from the IfSAR model that day, which the warning about coarser terrain shows; no sentence of its own. A place
+    without any takes `alaska_ifsar`, the reason naming the survey, and warns in the form's estimate, a job's
+    messages and on the command line: "USGS's lidar survey <name> could not be read today, so this search uses the
+    5 m radar model. Try again tomorrow for lidar." (`error.lidar_survey_not_read`; not yet on the finished
+    result: run.json and the result page have no place for it without a change of the viewer). "Within 2 km" is
+    the cached blocks' folders over a box of 2 km around the centre, each block's square in its own CRS within
+    2 km of the point, as `has_data_near` measures a file's extent (no answer read, no request). After its third
+    failed day the survey is skipped for 28 days as any survey not read. Other readable lidar within 2 km that is
+    not cached cannot keep `alaska` on such a day: a failed measurement fails the whole answer of its index tile
+    (wave B-1's rule, kept), so the download could not list it.
   - `usa` keeps its source when it is not known, as before; `--source alaska` given by hand never asks.
 - **A cold source choice** (the gate): 12 to 27 s where the place's index tile lists OPR (WESM, 2.3 MB, and 9 to 75
   measurement requests), 2 s where it lists none, 0.3 s warm. The public site's quick lane, which runs it for the
-  form's estimate, allows 120 s (`settings.PUBLIC`); not measured on the server.
+  form's estimate, allows 120 s (`settings.PUBLIC`); not measured on the server. The time to the stop, measured on
+  2026-12-01 against a local stand-in for USGS's index (cold, the command line's path): 2.8 s when it answers 504
+  at once (three attempts with the backoff); 363 s when it accepts the connection and never answers (three
+  attempts of 120 s). In that case the public form's estimate ends at its 120 s with "No estimate: time limit:
+  stopped after 120 s", without the sentence; a job's download phase shows the sentence after about 6 minutes.
 - **The download row** of Alaska fetches the lidar too (the user's "Yes, as usa's rows do"): phase 2 lists OPR over
   every square, as no 1 m block exists. The gate's estimates, not measured as a row: 5,181 more OPR answers on a first
   pass (about 180 to 250 MB), about 48,000 to 55,000 blocks of 1 km, 19 to 70 GB in the cache, 0.5 to 1 TB read from

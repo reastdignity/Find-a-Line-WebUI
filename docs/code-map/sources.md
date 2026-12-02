@@ -665,8 +665,10 @@ for a country with a source that has `Source.regions`: every `ISO3166-2-lvl*` co
 worker's `jobs.run_phase` and `run_quick`: auto skips the sources of `catalogue.HELD_SOURCES`, those of
 `HELD_COUNTRIES`, Japan's since 2026-11-28, with "not offered on this site yet", a named one is used;
 `instead_without_data` where the terrain has no data near the centre, and for a source with `stop_when_not_known`
-(`alaska`, wave B-3: `_near` asks the layer's `has_data_near_why`) a part not read today takes it too, the reason
-naming it, while an answer not had stops with the field's coded text, `messages.UserError`); layers on the working grid
+(`alaska`, wave B-3: `_near` asks the layer's `has_data_near_why`) a part not read today keeps the source where
+the stack has a block cached within 2 km (`Stack.cached_near`, `TnmBlocks.cached_near`: the folders, no request),
+else takes it too with the warning `lidar_survey_not_read` (`Reason`: a str with `warning`, which `plan_search`
+emits), while an answer not had stops with the field's coded text, `messages.UserError`); layers on the working grid
 (`prepare_layer`, `build_mosaic`: the cached files opened with `GDAL_NUM_THREADS` = `WARP_THREADS`, so their
 compressed blocks decode in parallel (remote reads keep one thread: `net._gdal_http`), a window read once as float32
 (`_read_band`: a float32 band with NaN as its nodata, every cached tile of ours, without GDAL's mask, which decoded

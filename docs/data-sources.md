@@ -342,7 +342,7 @@ SOURCES: List[Source] = [
 | `offline` | The boxes of its countries, for `--source auto` without a network |
 | `sample` | A point with data in every layer, for the checks of [section 4](#4-after-adding-a-source) |
 | `instead_without_data` | The source `--source auto` takes instead where the terrain layer has no data near the centre (`has_data_near`: within 2 km) |
-| `stop_when_not_known` | With `instead_without_data`: the code of the text (`locales/en.json` `error.<code>`) with which `--source auto` stops where the terrain layer cannot say whether it has data near the centre (an index that did not answer); a part the layer could not read that day takes `instead_without_data`. Without it the source is kept (`alaska` has one, `usa` none) |
+| `stop_when_not_known` | With `instead_without_data`: the code of the text (`locales/en.json` `error.<code>`) with which `--source auto` stops where the terrain layer cannot say whether it has data near the centre (an index that did not answer); a part the layer could not read that day keeps the source where its terrain has blocks cached within 2 km, else takes `instead_without_data` with a warning. Without it the source is kept (`alaska` has one, `usa` none) |
 | `note` | A licence or quality note printed at the start |
 | `coverage` | How the coverage map shows it; without it, the source is not on the map |
 

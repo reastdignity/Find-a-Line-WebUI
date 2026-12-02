@@ -121,8 +121,10 @@ class Source:
     # With instead_without_data: the code of the text (locales/en.json "error.<code>") with which --source auto stops
     # when the terrain layer cannot say whether it has data near the centre (an index answer not had): the search
     # does not go on. A part its layer could not read today (Stack.has_data_near_why: a survey whose measurement
-    # failed) takes instead_without_data, the reason naming it. None: the source is kept when it is not known (usa:
-    # most of its land has the 1 m DEM). alaska: the user's "Stop with a message" (wave B-3), its own sentence
+    # failed) keeps the source where its terrain has cached blocks within 2 km (Stack.cached_near), else takes
+    # instead_without_data with the warning error.lidar_survey_not_read (choose.Reason). None: the source is kept
+    # when it is not known (usa: most of its land has the 1 m DEM). alaska: the user's "Stop with a message" (wave
+    # B-3), its own sentence
     stop_when_not_known: Optional[str] = None
     # Its row in docs/data.md's "Data sources" table (tools/source_docs.py)
     listing: Optional[ReadmeRow] = None
