@@ -436,6 +436,14 @@ def test_the_kernel_never_changes_its_callers_points():
     assert wide.tobytes() == kept.tobytes()
 
 
+def test_mapping_alone_imports_no_numba():
+    """The web process imports mapping (through linestore) and never numba: the kernel's module is imported only
+    inside _ward_sectors. A fresh interpreter importing mapping alone has no numba in sys.modules."""
+    code = "import sys, mapping; print(sorted(m for m in sys.modules if m.split('.')[0] in ('numba', 'grouping')))"
+    out = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"
+
+
 # ---------------------------------------------------------------------------------------------
 # The store
 
