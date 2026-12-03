@@ -26,7 +26,7 @@ Every statement carries where it comes from:
 
 ## State
 
-Last change: 2026-12-02 (the 1/9″ DEM (3 m) is not used, [Decisions](#decisions)). Before it, on 2026-11-28, the
+Last change: 2026-12-03 (the user's decision of 2026-12-02: the 1/9″ DEM (3 m) is not used, [Decisions](#decisions)). Before it, on 2026-11-28, the
 window reader's slack: Tokushima's files, 1-2 cm off the 0.5 m grid, read on their own pixels by the user's decision
 ([When a block or a file is read](#when-a-block-or-a-file-is-read-sourcesreaders)). Before that, on 2026-11-27, the user decided where the USA's lidar files are resampled: once, when their cached
 1 m block is made, in the block reader, not in a search's mosaic. Before that, on 2026-11-26: rounds 5 and 6 of
@@ -193,8 +193,8 @@ neighbour's rasters; `tools/border_study.py --resampling` uses it to measure.
 
 The cache holds the data as delivered; the grid is built in every search, and nothing resampled is kept
 ([roadmap.md](roadmap.md), "Resampling to the working resolution", measured 2026-10-26: 0–13 % of a 1 m search's
-time; decided: no cache of resampled tiles). One exception since 2026-11-27: the USA's lidar files (OPR) are
-resampled once, into their cached 1 m blocks ([When a block or a file is read](#when-a-block-or-a-file-is-read-sourcesreaders)).
+time; decided: no cache of resampled tiles). Since 2026-11-27 the USA's lidar files (OPR) are resampled
+once, into their cached 1 m blocks ([When a block or a file is read](#when-a-block-or-a-file-is-read-sourcesreaders)).
 
 ## The methods
 
