@@ -1057,8 +1057,9 @@ def form_estimate_stub(answer: dict, refused: bool = False) -> str:
 # answer of a local app for that disk (the fact shows by the answer's flag alone).
 # "-more": the list's link pressed on a desktop (on a phone the list is in the folded bar: left out there);
 # "-open": a phone's bar unfolded by its first row (the count's row where there is one; a desktop has no such row: left
-# out there); "-open-more": the unfolded bar's link pressed too (the box scrolls); "-focus": the keyboard's focus on
-# that box (from the link one step back); "-refused": "Start search" pressed there and refused (the error's row).
+# out there); "-open-more": the unfolded bar's link pressed too (the box scrolls, its edge fades); "-focus": the
+# keyboard's focus on that link, "Show fewer" (from the summary row one step back; the box holds the link, so it is no
+# Tab stop of its own); "-refused": "Start search" pressed there and refused (the error's row).
 # "small": a phone of 360 x 640; "side": a phone held sideways, 667 x 375 (the tool's phones turned to that viewport)
 FORM_ESTIMATES = {"none": form_estimate(0), "two": form_estimate(2),
                   "four": form_estimate(4, FORM_SURVEY_LONG, at_least=True, work_gb=6.2),
@@ -1066,7 +1067,7 @@ FORM_ESTIMATES = {"none": form_estimate(0), "two": form_estimate(2),
 FORM_USERS = {"none": "admin", "two": "walker", "four": "admin", "local": "admin"}
 FORM_READY = "wait:!!window.FINDALINE_PLACE && !!document.querySelector('.s-panel')"  # the form again after a turn
 FORM_SMALL, FORM_SIDE = ["sideways:360x640", FORM_READY], ["sideways:667x375", FORM_READY]
-FORM_FOCUS = ["js:document.querySelector('.s-bar .s-warn-more').focus()", "key:Shift+Tab"]
+FORM_FOCUS = ["js:document.querySelector('.s-bar .s-sum:not(.s-count)').focus()", "key:Shift+Tab"]
 FORM_REFUSED = [".s-start", "wait:!!document.querySelector('.s-bar .s-bar-error')"]
 FORM_PAGES = {}
 for _state, _user in FORM_USERS.items():

@@ -28,7 +28,8 @@ STATES = {
 def test_the_forms_states():
     """The states are pages of the search family with an estimate answered in the page: none, two and four warnings
     and a local app's answer, the phones' unfolded bar of each, the list's link pressed (a desktop; a phone's unfolded
-    bar), the keyboard's focus on a phone's box, a refused start, a phone of 360 x 640 and one held sideways; the
+    bar), the keyboard's focus on the link in a phone's box (from the summary row), a refused start, a phone of 360 x
+    640 and one held sideways; the
     two-warning states are the limited user's. Each answer is /api/estimate's as jobs.quick_estimate gives it (its
     keys, the notes with their codes and the catalogue's sentences), with `reasons` as a server of before filled it;
     only a "-refused" page answers a start (409, nothing queued); no other request is answered in the page."""
@@ -45,6 +46,7 @@ def test_the_forms_states():
         assert ("status: 409" in script and '"queue_full"' in script and "full = {" in script) == name.endswith("-refused"), name
         assert ("full = null" in script) != name.endswith("-refused"), name
     assert ui_shots.FORM_SMALL[0] == "sideways:360x640" and ui_shots.FORM_SIDE[0] == "sideways:667x375"
+    assert ui_shots.FORM_FOCUS == ["js:document.querySelector('.s-bar .s-sum:not(.s-count)').focus()", "key:Shift+Tab"]
     counts = {state: len(answer["messages"]) for state, answer in ui_shots.FORM_ESTIMATES.items()}
     assert counts == {"none": 0, "two": 2, "four": 4, "local": 0}
     for answer in ui_shots.FORM_ESTIMATES.values():

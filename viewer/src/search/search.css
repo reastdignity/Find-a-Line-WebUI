@@ -243,8 +243,22 @@
 .ui .s-bar.s-compact.s-open .s-unfolded .s-receipt { max-height: none; overflow-y: visible; }
 .ui .s-bar.s-compact.s-open .s-unfolded .s-warnings { padding: 8px 0; }
 .ui .s-unfolded .s-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
-/* the box takes the keyboard's focus (what scrolls must be reachable): its ring inside (around it, it lay over the
-   map's credits and under "Change settings") */
+/* The lower edge of a phone's box that scrolls fades while more lies under it (the user's answer of 2026-12-03: "the
+   box's lower edge fades softly whenever more lies under it"; row 140): the box with warnings and, without them, the
+   summary that scrolls by itself. `s-below` comes from EstimateBar's measure (useOverflow); scrolled to the end, or
+   with nothing under the edge, there is none. 24 px (R7) from clear to the bar's ground over the last lines seen,
+   sticky at the edge, taking no room (its own height as a negative margin) and no press. Forced colours draw no
+   gradient (CSS Color Adjust: a background image that is not a url is none there): the content is cut by the edge.
+   EstimateBar reads its height to keep the link in sight above it */
+.ui .s-bar.s-compact.s-open .s-unfolded::after, .ui .s-bar.s-compact.s-open .s-receipt.s-below::after { content: ""; display: none;
+  position: sticky; bottom: 0; height: 24px; margin-top: -24px; background: linear-gradient(to bottom, transparent, var(--bg));
+  pointer-events: none; }
+.ui .s-bar.s-compact.s-open .s-unfolded.s-below::after, .ui .s-bar.s-compact.s-open .s-receipt.s-below::after { display: block; }
+/* The bar while the next estimate is waited for keeps the height it had (EstimateBar `hold`, as a min-height): its
+   rows stay at its top, the room the facts gave up under them */
+.ui .s-bar.s-held { align-content: flex-start; }
+/* the box takes the keyboard's focus while it scrolls and holds no control (what scrolls must be reachable): its
+   ring inside (around it, it lay over the map's credits and under "Change settings") */
 .ui .s-unfolded:focus-visible { box-shadow: var(--focus-in); }
 @media (forced-colors: active) { .ui .s-unfolded:focus-visible { outline-offset: -2px; } }
 .ui .s-bar .s-change { display: none; }

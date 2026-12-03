@@ -431,9 +431,49 @@ function heldLine(s: SearchState, touch: boolean): string {
   return "";
 }
 
-/** How many warnings the bar writes out before its link "Show N more warnings" (the user, 2026-12-02; a phone's
- *  unfolded bar too: the user, 2026-12-03). */
+/** How many warnings the bar writes out before its link "Show N more warnings": a desktop two (the user, 2026-12-02
+ *  and 2026-12-03); the compact bar of a phone, unfolded, one (the user, 2026-12-03: "A phone writes the first warning
+ *  and "Show 3 more warnings"; the desktop keeps two"). */
 const WARNINGS_SHOWN = 2;
+const WARNINGS_SHOWN_COMPACT = 1;
+
+/** Whether a box that scrolls (`of()`: none, or one that does not scroll, is neither) has more under its lower edge
+ *  (`below`: search.css draws its fade then) and whether it scrolls at all; measured after every render, at its
+ *  scroll and when the box or a child of it changes size (a turn, a font, the list opened). */
+function useOverflow(of: () => HTMLElement | null): {below: boolean; scrolls: boolean} {
+  const [state, setState] = useState({below: false, scrolls: false});
+  const read = useRef(of);
+  read.current = of;
+  const measure = useRef(() => {
+    const box = read.current();
+    const over = box ? box.scrollHeight - box.clientHeight : 0;
+    // (a scroll position is fractional at a phone's pixel ratio: 1 px of slack)
+    const next = {scrolls: over > 1, below: !!box && over - box.scrollTop > 1};
+    setState((was) => was.below === next.below && was.scrolls === next.scrolls ? was : next);
+  }).current;
+  useLayoutEffect(measure);
+  const watched = useRef<{box: HTMLElement; watch: ResizeObserver} | null>(null);
+  useEffect(() => {
+    const box = of();
+    if (watched.current?.box !== box) {
+      if (watched.current) {
+        watched.current.box.removeEventListener("scroll", measure);
+        watched.current.watch.disconnect();
+      }
+      watched.current = box ? {box, watch: new ResizeObserver(measure)} : null;
+      if (box) {
+        box.addEventListener("scroll", measure, {passive: true});
+        watched.current?.watch.observe(box);
+      }
+    }
+    if (box) for (const child of box.children) watched.current?.watch.observe(child);  // (one already watched: nothing)
+  });
+  useEffect(() => () => {
+    watched.current?.box.removeEventListener("scroll", measure);
+    watched.current?.watch.disconnect();
+  }, []);
+  return state;
+}
 
 /** A warning of an estimate: what it is (its code; the text itself of one without a code) and its sentence in the
  *  page's words (a coded one by its code's text). */
@@ -449,10 +489,12 @@ const warningsOf = (messages: Estimate["messages"]): Warning[] => messages.filte
  *  not simply ready, "Start search". The first WARNINGS_SHOWN warnings are written out and a link opens the rest: on
  *  a desktop above everything else in the bar. On a phone (`phone`) the compact bar: one line "<goal or Custom> ·
  *  <lengths> · <rig>" that unfolds the receipt, the source and the grid; with warnings a row of their count above it
- *  unfolds the bar too, where the list stands first (folding the bar folds the list). A screen reader hears every sentence once, from a region that stands
- *  before they come (the visible list is none: a phone's is not displayed while folded). While the next estimate is
- *  asked for, the last one's warnings stay drawn (the bar and the map under it do not move at every change of the
- *  request); they go with an answer that has none, a refusal, no answer or an incomplete request. While an area picker holds
+ *  unfolds the bar too, where the list stands first with WARNINGS_SHOWN_COMPACT sentences (folding the bar folds the
+ *  list); a box that scrolls fades at its lower edge while more lies under it. A screen reader hears every sentence
+ *  once, from a region that stands before they come (the visible list is none: a phone's is not displayed while
+ *  folded). While the next estimate is asked for, the last one's warnings stay drawn and the bar keeps the height it
+ *  had (the bar and the map under it do not move at every change of the request); the warnings go with an answer that
+ *  has none, a refusal, a pause, no answer or an incomplete request. While an area picker holds
  *  a text not yet left the request counts as incomplete (heldLine in place of the receipt, no estimate shown: P4 a,
  *  P5 a). */
 export function EstimateBar({search: s, usage, phone}: {search: SearchState; usage?: Usage | null; phone?: boolean}) {
@@ -468,7 +510,7 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
   const summary = useRef<HTMLButtonElement>(null);
   // the messages of the last estimate, kept while the next one is waited for
   const kept = useRef<Estimate["messages"]>([]);
-  const countId = useId("s-count");
+  const countId = useId("s-count"), sumId = useId("s-sum");
   const limit = withinLimits(usage ?? null, estimate, s.km2);
   const state = status === "ready" ? (limit && !limit.ok ? "warn" : "ok")
     : status === "refused" ? "bad" : status === "paused" || status === "unavailable" ? "warn" : "idle";
@@ -501,15 +543,76 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
   // folding a phone's bar folds its list of warnings too
   const fold = () => { setOpen(false); setOpened(""); };
   const heard = warnings.map((w, i) => <span key={`${i} ${w.code}`} class="s-said">{w.text} </span>);
+  const atRest = phone ? WARNINGS_SHOWN_COMPACT : WARNINGS_SHOWN;
+  const linked = warnings.length > atRest;
+  // A phone with warnings: everything that unfolds but the button (the sentences, the receipt, the facts and, while
+  // the bar is unfolded, its line) scrolls together in one box, so the rows the bar keeps under it are known and
+  // "Start search" stays on the screen (search.css .s-unfolded); folded, a line that must show stands where it did
+  const together = !!phone && warnings.length > 0;
+  const lineInside = together && unfolded;
+  const bar = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null), factsRow = useRef<HTMLDivElement>(null);
+  const receiptBox = useRef<HTMLParagraphElement>(null), link = useRef<HTMLButtonElement>(null);
+  // what lies under the lower edge of the box that scrolls (the box; without warnings the summary of a phone's
+  // unfolded bar, which scrolls by itself): its fade (search.css .s-below) and whether it scrolls at all
+  const inBox = useOverflow(() => together && unfolded ? box.current : null);
+  const inReceipt = useOverflow(() => phone && !together && unfolded ? receiptBox.current : null);
+  // The box's own Tab stop (what scrolls must be reachable: axe-core's scrollable-region-focusable) only while it
+  // scrolls and holds no control (one warning: no link); once it has the focus it keeps the stop until left
+  const stop = together && !linked && (inBox.scrolls || (!!box.current && box.current === document.activeElement));
+  // The bar keeps the height it had when the last estimate was ready while the next one is waited for (no stale
+  // fact is shown: "Estimating…" stands for the source, the tiles and the download, one row less), and a phone's box
+  // its facts' row's (the box's scroll height: a scrolled box stays where it was); forgotten on any other state
+  // (refused, unavailable, paused, incomplete) and not used once the bar's shape changed (folded, the list opened or
+  // closed, a turn) while waiting
+  const shape = `${!!phone} ${unfolded} ${more} ${window.innerWidth}x${window.innerHeight}`;
+  const room = useRef({bar: 0, facts: 0, shape: ""});
+  const [, turned] = useState(0);
+  if (!estimating && status !== "ready") room.current = {bar: 0, facts: 0, shape: ""};
+  const hold = estimating && room.current.bar > 0 && room.current.shape === shape;
+  const measureRoom = () => {
+    if (status !== "ready" || !bar.current) return;
+    room.current = {bar: bar.current.getBoundingClientRect().height, shape,
+                    facts: factsRow.current ? factsRow.current.getBoundingClientRect().height : 0};
+  };
+  useLayoutEffect(measureRoom);
+  const watchRoom = useRef(measureRoom);
+  watchRoom.current = measureRoom;
+  const holding = useRef(hold);
+  holding.current = hold;
+  useEffect(() => {
+    // kept current while ready (the usage's line, a font) and drawn again at a turn while waiting
+    const watch = new ResizeObserver(() => watchRoom.current());
+    if (bar.current) watch.observe(bar.current);
+    const resized = () => { if (holding.current) turned((n) => n + 1); };
+    window.addEventListener("resize", resized);
+    return () => { watch.disconnect(); window.removeEventListener("resize", resized); };
+  }, []);
+  // a press of the link in a phone's box: the link ("Show fewer" or "Show N more warnings" now) is kept in sight,
+  // clear of the fade, by scrolling the box alone
+  const reveal = useRef(false);
+  useLayoutEffect(() => {
+    if (!reveal.current) return;
+    reveal.current = false;
+    const b = box.current, l = link.current;
+    if (!b || !l || !together) return;
+    const edge = b.getBoundingClientRect(), at = l.getBoundingClientRect();
+    const fade = parseFloat(getComputedStyle(b, "::after").height) || 0;
+    if (at.top < edge.top) b.scrollTop -= edge.top - at.top;
+    else if (at.bottom > edge.bottom - fade) b.scrollTop += at.bottom - (edge.bottom - fade);
+  });
   const list = warnings.length > 0 && <ul class="s-warnings">
-    {(more ? warnings : warnings.slice(0, WARNINGS_SHOWN)).map((w, i) =>
+    {(more ? warnings : warnings.slice(0, atRest)).map((w, i) =>
       <li key={`${i} ${w.code}`} class="s-warning"><Icon name="warn" /><span>{w.text}</span></li>)}
-    {warnings.length > WARNINGS_SHOWN && <li class="s-warn-fold">
-      <button type="button" class="u-link s-warn-more" aria-expanded={more} onClick={() => setOpened(more ? "" : key)}>
-        {more ? t("ui.search.warnings_fewer") : t("ui.search.warnings_more", {count: warnings.length - WARNINGS_SHOWN})}
+    {linked && <li class="s-warn-fold">
+      <button type="button" class="u-link s-warn-more" aria-expanded={more} ref={link} onClick={() => {
+        reveal.current = true;
+        setOpened(more ? "" : key);
+      }}>
+        {more ? t("ui.search.warnings_fewer") : t("ui.search.warnings_more", {count: warnings.length - atRest})}
       </button></li>}
   </ul>;
-  const receipt = <p class="s-receipt" aria-live={phone ? undefined : "polite"}>
+  const receipt = <p class={cx("s-receipt", !together && inReceipt.below && "s-below")} ref={receiptBox}
+                     aria-live={phone ? undefined : "polite"}>
     {problem ? <span class="s-problem">{problem}</span> : parts.map((p, i) =>
       <span key={p.field + i} class={cx(p.wide && "s-wide-only")}>{i > 0 && " · "}
         {/* a phone: plain words (one button into Advanced stands under them); a desktop: each part opens its setting */}
@@ -535,15 +638,15 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
     {line}
     {(status === "paused" && !s.estimate.retrying || status === "unavailable") &&
       <>{" "}<button type="button" class="u-link u-inline" onClick={s.estimate.retry}>{t("ui.search.retry")}</button></>}</p>;
-  // A phone with warnings: everything that unfolds but the button (the sentences, the receipt, the facts and, while
-  // the bar is unfolded, its line) scrolls together in one box, so the rows the bar keeps under it are known and
-  // "Start search" stays on the screen (search.css .s-unfolded); folded, a line that must show stands where it did
-  const together = !!phone && !!list;
-  const lineInside = together && unfolded;
-  return <div class={cx("s-bar", `s-${state}`, phone && "s-compact", unfolded && "s-open")} data-estimate={status}>
-    {/* (the box scrolls: a keyboard reaches it, a group named by the count's words, and its arrows scroll it) */}
-    {together ? <div class="s-unfolded" role="group" aria-labelledby={countId} tabIndex={0}>
-      {list}{receipt}<div class="s-facts">{facts}</div>{lineInside && barLine}</div> : list}
+  return <div class={cx("s-bar", `s-${state}`, phone && "s-compact", unfolded && "s-open", hold && "s-held")} ref={bar}
+              style={hold ? {minHeight: `${room.current.bar}px`} : undefined} data-estimate={status}>
+    {/* (while it is the Tab stop, a group named by what it holds: the count's words and the summary row's, and its
+        arrows scroll it) */}
+    {together ? <div class={cx("s-unfolded", inBox.below && "s-below")} ref={box} role={stop ? "group" : undefined}
+                     aria-labelledby={stop ? `${countId} ${sumId}` : undefined} tabIndex={stop ? 0 : undefined}>
+      {list}{receipt}
+      <div class="s-facts" ref={factsRow} style={hold && room.current.facts ? {minHeight: `${room.current.facts}px`} : undefined}>
+        {facts}</div>{lineInside && barLine}</div> : list}
     {/* a phone's row of the count: it unfolds the bar (the summary row under it folds it again, and takes the focus:
         this row is not displayed while the bar is unfolded) */}
     {phone && list && <button type="button" class="s-sum s-count" aria-expanded="false" title={t("basic.receipt.toggle")}
@@ -553,7 +656,7 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
     {phone && <button type="button" class={cx("s-sum", problem && "s-bad")} aria-expanded={unfolded} ref={summary}
                       aria-disabled={problem ? true : undefined} title={t("basic.receipt.toggle")}
                       onClick={() => { if (problem) return; if (open) fold(); else setOpen(true); }}>
-      <span class="u-grow">{problem || receiptShort(s.resolved, goal, s.rigs.inUse)}</span>
+      <span class="u-grow" id={sumId}>{problem || receiptShort(s.resolved, goal, s.rigs.inUse)}</span>
       {/* the side panels' chevron (the tab's of ui/SidePanel.tsx, turned by search.css): it points where the receipt
           goes: up while it is folded, down when it is unfolded above this line */}
       {!problem && <Icon name="next" class="s-sum-mark" />}</button>}
