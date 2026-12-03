@@ -149,7 +149,7 @@ Rules for every step:
      anchors at 45° on these data (the search stops with "Not enough steep terrain"), and Żabi Koń's search at
      35° ends with no line (its anchors and pairs were not recorded).
    - *Done* (2026-12-02): the threshold is unset by default and `search.plan_search` resolves it once the grid is
-     known (`params.with_slope`); R11 re-baselined, R12 (the OpenTopography key) not run. No rule from the
+     known (`params.with_slope`); R11 re-baselined, R12 (NASADEM, with the OpenTopography key) on 2026-12-03. No rule from the
      resolution like the first version's (the study showed it wrong at 2 to 10 m). Stored searches take the new
      default (the user, 2026-12-03): jobs.sqlite's requests are not migrated, so one made before the change holds no
      threshold and, on a grid of 30 m or coarser, runs at 35° when it is searched again or leaves the queue after the
