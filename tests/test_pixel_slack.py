@@ -210,12 +210,14 @@ def test_a_file_within_the_slack_is_read_as_one_on_the_pixels(served, tmp_path, 
     """With the layer's slack a file 0.03 px off takes the path of a file on the pixels at every decision of the read
     (the ranged path's and the group's strips, _read_window's copy): the same requests as the file on the pixels
     (the two files are laid out alike); without the slack the group and the ranged path ask other ranges (GDAL's
-    window two pixels larger, not the strips' tiles)."""
+    window two pixels larger, not the strips' tiles). The requests are compared without their order: GDAL fetches a
+    window's tiles on several threads (the "block" site), so two of them reach the server in either order (CI on
+    Linux, 2026-11-30 and 2026-12-02: the same two ranges swapped)."""
     def ranges(name, slack):
         before = len(served.requests(f"/files/{name}.tif"))
         rasterio.cache.invalidate(served.url(f"/files/{name}.tif"))
         READS[site](monkeypatch, served, slack, _request(served, name, "inside"), tmp_path)
-        return [(r.method, r.headers.get("range")) for r in served.requests(f"/files/{name}.tif")[before:]]
+        return sorted((r.method, r.headers.get("range") or "") for r in served.requests(f"/files/{name}.tif")[before:])
     assert ranges("off", SLACK) == ranges("on", SLACK)
     if site in ("group", "ranged"):
         assert ranges("off", PIXEL_SLACK) != ranges("off", SLACK)
