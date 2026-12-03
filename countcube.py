@@ -1771,6 +1771,13 @@ def cell_request(cube: Cube, band: str, level: int, i: int, j: int) -> Dict:
         raise ValueError(f"level must be one of {', '.join(map(str, cube.levels))}")
     b = found[0]
     params = dict(b.get("params", {}))
+    # A threshold equal to the default of the band's own grid (params.slope_default: 45, 35 at 30 m) is left out, as
+    # the form left out a 45 equal to the field's default before the default went by the grid (2026-12-02): the
+    # cell's search keeps the bytes and the hash of before; a band's own threshold (60, 55) stays
+    if params.get("resolution") is not None and "slope_threshold" in params:
+        import params as pm
+        if params["slope_threshold"] == pm.slope_default(float(params["resolution"])):
+            del params["slope_threshold"]
     reach = float(params.get("max_length", b["lengths"][1]))
     (south, west), _, (north, east), _ = cube.corners(level, np.array([i]), np.array([j]))[0]
     rectangle = shapely.box(west, south, east, north)

@@ -377,7 +377,7 @@ def test_the_estimates_texts(monkeypatch):
     from settings import Limits
     events = []
     plan = SimpleNamespace(limits=Limits(lines_max=5_000_000), memory=None, funnel={},
-                           params=pm.SearchParams(lat=50, lon=19, model="sag", end_zone=5),
+                           params=pm.with_slope(pm.SearchParams(lat=50, lon=19, model="sag", end_zone=5), 1.0),
                            emit=lambda kind, text: events.append((kind, text)))
     search._estimate_check(plan, 3_215_000, 320_000, 0)
     assert [(kind, text.web_text()) for kind, text in events] == [
@@ -451,7 +451,8 @@ def test_the_estimates_texts_in_the_page(tmp_path):
     infos = []
     plan = SimpleNamespace(limits=Limits(lines_max=1_500_000), memory=None, funnel={},
                            emit=lambda kind, text: infos.append(text.info()),
-                           params=pm.SearchParams(lat=50, lon=19, model="sag", end_zone=5, anchor_lift=2))
+                           params=pm.with_slope(pm.SearchParams(lat=50, lon=19, model="sag", end_zone=5, anchor_lift=2),
+                                                1.0))
     for estimate, se in ((1_300_000, 150_000), (42_312, 1_800), (870, 400)):
         search._estimate_check(plan, estimate, se, 0)
     with pytest.raises(search.SearchError) as error:

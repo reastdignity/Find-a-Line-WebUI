@@ -94,6 +94,22 @@ daily, section 15).
   (`NUMBA_NUM_THREADS`), which only its line search uses. Each user's oldest waiting search
   goes first when that user has the fewest searches running, so one user's queue does not hold
   the others back.
+  With more than one compute slot the slots also share one memory budget: the memory they divide
+  (the same room, taken once at the worker's start) is what all computing searches together may
+  reserve, each 1.0 GB plus 125 bytes per pixel of its whole grid
+  (`FINDALINE_LIMIT_MEMORY_FIXED_GB`, `..._MEMORY_PIXEL_BYTES` in `findaline.env`: the public
+  values, sized from the worker's memory measured on this server; docs/performance.md, "The
+  worker's shared memory budget"). The next search starts computing when its reservation fits
+  beside those computing, or when none computes (a search alone always starts); until then it
+  waits "ready" with a note on its card, and no search behind it in the queue starts first. The
+  queue's order is the one of every start, taken anew each time (the user with the fewest
+  searches downloading or computing, then the one added earliest): a held search is passed only by one that
+  ranks ahead of it then, of a user with fewer searches active (so only while its own user has
+  another one downloading or computing) or one added earlier, and that one starts if it fits. So
+  `WORKER_COMPUTE_SLOTS=3` admits three small searches at once and one or two large ones; a
+  search still gets its slot's share for its tiles, whatever the budget. `none` for either value,
+  or one compute slot, claims as before. The metrics show the held searches and the reserved bytes
+  against the room (docs/monitoring.md).
 - **Disk.** The data volume holds the cache of elevation data, orthophotos and OpenStreetMap
   extracts and the saved runs; it grows with every new area searched. The site accepts no new
   searches below 20 GB free (`FINDALINE_LIMIT_FREE_DISK_GB_MIN`), but the cache has no automatic
@@ -870,8 +886,9 @@ so (section 5).
 
 ## 13. Updates
 `sudo deploy/vps.sh update` does the steps below: it checks the CI of the new commits (GitHub's
-check runs of the newest one; a private repository's are not readable without a token, so it
-asks, and `--skip-ci` leaves the check out), pulls them, installs the files of `deploy/` again
+check runs of the newest one, all but the ring's 3D page tests, which CI itself does not count:
+failed or still running, that job is named in the line and the update goes on; a private
+repository's are not readable without a token, so it asks, and `--skip-ci` leaves the check out), pulls them, installs the files of `deploy/` again
 where they changed (nginx reloaded, fail2ban restarted, the blocks of `ufw`'s files replaced and
 `ufw` reloaded), installs the disk image's direct I/O unit when the server has the image (section
 1, Disk), makes the file of every secret added since (empty, so its service or source is off; owned by its container's uid, mode 0400: secrets/README.md), builds the image, restarts the services, downloads the OpenStreetMap data not there yet

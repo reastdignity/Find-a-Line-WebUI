@@ -219,6 +219,7 @@ def main(argv=None) -> int:
         os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(REPO, "locales", "en.json"), encoding="utf-8") as f:
         looking_up = json.load(f)["ui.search.looking_up"]
+    adb_path()      # no SDK: its message, before Playwright (the `ui` group, which a plain `uv sync` and CI leave out)
     from playwright.sync_api import sync_playwright
 
     adb("reverse", f"tcp:{args.port}", f"tcp:{args.port}")

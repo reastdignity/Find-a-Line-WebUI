@@ -104,6 +104,8 @@
 .ui .c-card-meta { overflow-wrap: anywhere; }
 /* a finished run's two fixed lines under its name: the counts, then the time and the size */
 .ui .c-card-meta2 { display: block; }
+/* a waiting card's line (Home.tsx: the held search's note in two sentences) broken into even lines, no word alone */
+.ui .c-card-wait { text-wrap: balance; }
 .ui .c-card-panel { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-2); background: var(--surface-2); }
 /* a card's panel (Share, Delete…, Remove…) under its body; scrolled into view with room to spare (above the phones'
    bottom bar: the page's scroll-padding-bottom) */

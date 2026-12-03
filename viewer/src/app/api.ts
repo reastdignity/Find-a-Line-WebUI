@@ -91,6 +91,7 @@ export interface Job {
   run_id: string | null;
   error: string | null;
   error_info?: ErrorInfo | null;  // the code of the error (jobs.sqlite error_info): its text in the page's language
+  held?: ErrorInfo | null;  // a ready job held for memory (jobs.Jobs.hold): its note; null once it computes
   finished: string | null;
   user_id?: number | null;  // the owner (an administrator sees every job)
   removed_at?: string | null;  // removed by its owner (jobs.sqlite removed_at): only an administrator's list has it

@@ -94,7 +94,8 @@ privacy and about pages of `web.py`; `logo/` the logo: `logo.svg` and `mark.svg`
 also copies the home-screen icons `viewer/home-screen/*.png` (`tools/home_screen_icons.py`; beside `src/`, as tests
 read every file under it as text) and writes `dist/manifest.webmanifest` itself (`homeScreenManifest`: "Find-a-Line",
 standalone, from "/", no orientation, the light `--bg` of `tokens.css` its one colour; written, not copied, so the
-checkout's line endings never reach dist)), `sharelink.ts` (no imports; the 2D and
+checkout's line endings never reach dist) and `dist/THIRD-PARTY-LICENSES.txt` through `viewer/licences.mjs` (the lock
+file's runtime packages, each one's own licence file; its head comment says what stops the build)), `sharelink.ts` (no imports; the 2D and
 3D bundles) a share link's page: its token from the path (`shareToken`: `/s/<token>/<page>`), the header
 `X-Findaline-Share` of every computed request (`computedHeaders`: the result's `fetchProfile`, the 3D view's patch,
 canopy, profile and reach), the 2D page's `#line=` (`lineHash`), and the wait after a 429 of a computed request

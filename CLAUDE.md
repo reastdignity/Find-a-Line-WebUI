@@ -23,6 +23,7 @@ Read the section you need, not the whole file (several are over 200 KB).
   docs/country-precompute/contract.md, docs/truth-check.md.
 - docs/mirror-hosting/spec.md: the project's data server ("the mirror", on the home server): its stack, the
   publishing, the client, the monitoring.
+- docs/search-limits/spec.md: the search-limits task's six builds, specified and not built (2026-12-03).
 - docs/code-map/: what each module and tool holds, in detail, one file per area (table below).
 - [docs/PRODUCT.md](docs/PRODUCT.md) (who the interface is for), [docs/DESIGN.md](docs/DESIGN.md) (the look as
   built, the rules the user picked), [docs/design-review.md](docs/design-review.md) (the design reviewer's checks).
@@ -57,7 +58,7 @@ Read the section you need, not the whole file (several are over 200 KB).
 | A run's files, grouping, terrain statistics | `mapping.py`, `grouping.py`, `runs.py`, `linestore.py`, `hypsometry.py` | run-files, source-notes | search.md |
 | Data sources, cache, mosaic, filling | `sources/`, `cache.py`, `update.py`, `orthophoto.py` | sources, providers, providers-japan | sources.md |
 | OSM, coastline | `osm.py`, `osmextract.py`, `coast.py` | osm | sources.md |
-| Web app, job queue, accounts, limits, texts | `web.py`, `jobs.py`, `accounts.py`, `audit.py`, `settings.py`, `messages.py`, `locales/` | web-app | web.md |
+| Web app, job queue, accounts, limits, texts | `web.py`, `jobs.py`, `accounts.py`, `audit.py`, `settings.py`, `messages.py`, `locales/` | web-app, job-queue | web.md |
 | Metrics, monitoring | `metrics.py`, `servicecounts.py`, `deploy/monitoring/` | metrics | web.md, deploy.md |
 | Viewer (TypeScript, Preact, Leaflet), 3D view | `viewer/src/`, `viewer/dist/` (committed) | viewer, view3d, browser-tests, ui-design, place-map | viewer.md |
 | Coverage map | `viewer/src/coverage/`, `tools/coverage_*.py` | coverage-map | viewer.md, tools.md |

@@ -69,6 +69,7 @@ import sag as sg
 import samelines
 import sources as src
 from settings import Limits
+import params as pm
 from params import SearchParams
 from progress import progress
 
@@ -490,6 +491,9 @@ def plan_search(params: SearchParams, paths: Paths, on_event: Optional[OnEvent] 
         emit("info", f"Note: {source.name} has no surface model (trees/buildings), NMPT check is off")
         nmpt = None
     resolution = params.resolution or source.default_resolution
+    # the slope threshold not given: the default of this grid (45°, 35° at 30 m); every reader from here on (the
+    # limits, the printed line, step 2, the advice, run.json, the hash) sees the number
+    params = pm.with_slope(params, resolution)
     _check_params(limits, params, resolution)  # the source's resolution when none was given
     group_distance = params.group_distance or max(20.0, 2 * resolution)
     native = source.nmt.native_res
@@ -811,6 +815,18 @@ def slot_memory(limits: Limits, total: Optional[int] = None) -> Optional[int]:
     total = available_memory() if total is None else total
     reserve = memory_needed(MAX_MEASURED_PX ** 2, 0) + limits.download_slots * DOWNLOAD_PROCESS_BYTES
     return max(0, int((total - reserve) // limits.compute_slots))
+
+
+def compute_room(limits: Limits, total: Optional[int] = None) -> Optional[int]:
+    """The memory the compute slots share, in bytes: what slot_memory divides among them (`total` less the
+    quick lane's and the download slots' reserve), for the worker's shared budget (Jobs.claim: a search starts
+    when what it reserves fits beside the searches computing). None with one compute slot, as slot_memory. It
+    sizes nothing of a search: each still gets slot_memory's share, so its tiles never follow the queue."""
+    if limits.compute_slots <= 1:
+        return None
+    total = available_memory() if total is None else total
+    reserve = memory_needed(MAX_MEASURED_PX ** 2, 0) + limits.download_slots * DOWNLOAD_PROCESS_BYTES
+    return max(0, int(total - reserve))
 
 
 def line_threads(params: SearchParams) -> Optional[int]:

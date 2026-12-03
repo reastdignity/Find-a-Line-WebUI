@@ -16,7 +16,7 @@ import typing
 import unicodedata
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator, model_validator
 from pydantic_core import PydanticUndefined
 
 import settings
@@ -51,10 +51,20 @@ ANCHOR_LIFT_MAX = 3  # metres of --anchor-lift
 # --same-line-square (samelines.py), when not 0: a square of one pixel joins nothing, and squares of 10 m
 # already leave lines without a kept line within 8 m (docs/roadmap.md, the line volume study)
 SAME_LINE_SQUARE_MIN, SAME_LINE_SQUARE_MAX = 2, 20
+# --slope-threshold when none is given, resolved once the working grid is known (slope_default, search.plan_search):
+# a pixel of 30 m averages a wall with the ground beside it, so few reach 45° (the slope study of 2026-11-23 found
+# 20 % of the true spots at 45°, 26 % at 35°). The user's decision of 2026-12-02 (docs/roadmap.md): 35° on any grid
+# of 30 m or coarser, whatever the source, 45° on every other. Spelled as the default of before was (with_slope):
+# run.json and the hash of a tiled search on a finer grid stay as they were
+SLOPE_DEFAULT, SLOPE_DEFAULT_COARSE = 45, 35
+SLOPE_COARSE_RESOLUTION = 30  # metres: a working grid this coarse or coarser takes SLOPE_DEFAULT_COARSE
 
 
 class SearchParams(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)  # no NaN or Inf anywhere
+    # Made by parse_cli: argparse gave every default as a value, which validated as a float (45.0, where a model
+    # made without the field keeps the int 45); with_slope spells a resolved default the same way
+    _from_cli: bool = PrivateAttr(False)
 
     # Search centre
     lat: Optional[float] = field(None, "latitude, WGS84 (e.g. 49.2320)", "centre")
@@ -112,7 +122,10 @@ class SearchParams(BaseModel):
     max_anchor_diff: float = field(5, "maximum height difference of the anchors in % of the line length",
                                    "search")
     max_anchor_diff_m: float = field(50, "maximum height difference of the anchors in metres", "search")
-    slope_threshold: float = field(45, "minimum terrain slope in degrees for a pixel to be an anchor", "search")
+    slope_threshold: Optional[float] = field(None, "minimum terrain slope in degrees for a pixel to be an anchor",
+                                             "search",
+                                             default_text=f"{SLOPE_DEFAULT}, {SLOPE_DEFAULT_COARSE} on 30 m data: a "
+                                                          f"working grid of {SLOPE_COARSE_RESOLUTION} m or coarser")
     min_elevation: Optional[float] = field(None, "keep only lines whose anchors both lie at least this many "
                                                  "metres above sea level (in the height system of the data "
                                                  "source)", "search")
@@ -273,7 +286,7 @@ class SearchParams(BaseModel):
         if self.within and not self.within.startswith("osm:"):
             from area import box_bounds
             box_bounds(self.within)  # a box S,W,N,E in range
-        if not 0 < self.slope_threshold <= 90:
+        if self.slope_threshold is not None and not 0 < self.slope_threshold <= 90:
             raise UserError("--slope-threshold is more than 0 and at most 90 degrees", "slope_range")
         if (self.min_elevation is not None and self.max_elevation is not None
                 and self.min_elevation > self.max_elevation):
@@ -296,6 +309,23 @@ class SearchParams(BaseModel):
                                 field=name)
         _check_rigging({name: getattr(self, name) for name in RIG_FIELDS})
         return self
+
+
+def slope_default(resolution: float) -> int:
+    """The slope threshold of a search that gives none, on a working grid of `resolution` metres."""
+    return SLOPE_DEFAULT_COARSE if resolution >= SLOPE_COARSE_RESOLUTION else SLOPE_DEFAULT
+
+
+def with_slope(params: SearchParams, resolution: float) -> SearchParams:
+    """`params` with its slope threshold resolved on a working grid of `resolution` metres: a given one
+    as it is (also 45 on a 30 m grid), else slope_default (search.plan_search: every reader after it sees
+    a number), a float when the command line made `params` (45.0, as its argparse default validated before;
+    elsewhere the int 45 of the field's default before): the hash of a tiled search and run.json keep their
+    bytes."""
+    if params.slope_threshold is not None:
+        return params
+    value = slope_default(resolution)
+    return params.model_copy(update={"slope_threshold": float(value) if params._from_cli else value})
 
 
 # The values of a rig (the web app's saved rigs, jobs.Jobs.rigs): the sag model's rigging, in the order of the
@@ -450,6 +480,13 @@ def _point(text: str) -> dict:
     return point
 
 
+def _cli_params(values: dict) -> SearchParams:
+    """SearchParams of the command line's values, marked as such (SearchParams._from_cli)."""
+    params = SearchParams(**values)
+    params._from_cli = True
+    return params
+
+
 def parse_cli(argv=None, description: str = "") -> tuple:
     """([SearchParams, one per point], CliOptions) from the command line; errors end in parser.error."""
     parser = build_parser(description)
@@ -459,13 +496,13 @@ def parse_cli(argv=None, description: str = "") -> tuple:
         options = CliOptions(**given(CliOptions))
         common = given(SearchParams)
         if not options.point:
-            return [SearchParams(**common)], options
+            return [_cli_params(common)], options
         if any(k in common for k in ("lat", "lon", "northing", "easting", "area")):
             raise ValueError("give the search centre as either --point or --lat/--lon or --northing/--easting, "
                              "or an --area")
         if "name" in common and len(options.point) > 1:
             raise ValueError("--name is for a single point; give each point its name: --point LAT,LON,NAME")
-        return [SearchParams(**{**common, **_point(text)}) for text in options.point], options
+        return [_cli_params({**common, **_point(text)}) for text in options.point], options
     except ValidationError as e:
         error = e.errors()[0]
         parser.error(str(error.get("ctx", {}).get("error") or error["msg"]))

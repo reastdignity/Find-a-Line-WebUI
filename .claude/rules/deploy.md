@@ -22,6 +22,9 @@ loads with `deploy/monitoring/` too.
   tests), `pip-audit` and `npm audit`, and `docker`: the image built, a search and both services run in it,
   `docker compose config`, the source address of the published port, nginx and fail2ban through
   `tests/nginx_check.sh`); keep its steps in line with these commands.
+- ci.yml's part with `continue-on-error` (the ring's) is the one check run `vps.sh update` does not count
+  (`CI_NOT_COUNTED`, the check run's name): change the part's name, its runner or which part it is in both
+  (`tests/test_deploy.py::test_ci_check_*`).
 - `.github/workflows/mirror-watch.yml`: monthly `tools/mirror_watch.py check` on the runner's python3 (standard library
   only, no `uv sync`); the previous result's look-up never ends the job; `test_the_monthly_workflow` pins it.
 - Docker (the public site): `Dockerfile` (uv build stage, python-slim runtime without uv, uid 10001; base images

@@ -49,7 +49,7 @@
 
   "field.slope_threshold.label": "Anchor steepness",
   "field.slope_threshold.unit": "°",
-  "field.slope_threshold.help": "The terrain must be at least this steep for an anchor. A higher value keeps only edges of walls and gives fewer anchors. Default 45°.",
+  "field.slope_threshold.help": "The terrain must be at least this steep for an anchor. A higher value keeps only edges of walls and gives fewer anchors. Default 45°, 35° on 30 m data.",
   "field.min_elevation.label": "Anchor elevation, at least",
   "field.min_elevation.unit": "m a.s.l.",
   "field.min_elevation.help": "Keeps lines whose two anchors both lie at least this high above sea level (in the elevation data's heights). Use it to search only a valley's upper walls, or to leave out the crags near its floor.",
@@ -474,6 +474,7 @@
   "error.reach_anchor": "That point is outside the terrain of the 3D view or has no elevation data.",
   "error.job_not_cancelled": "Only a cancelled search can be removed.",
   "error.no_worker": "The search service does not run now. Your searches wait in the queue until it starts.",
+  "error.memory_wait": "Waiting for other searches to finish. It starts by itself.",
   "error.no_worker_local": "The search service does not run now. Your searches wait in the queue until it starts. Start it with: findaline.py worker",
   "error.busy": "The search service is busy: no answer in {{seconds}} s. Try again later.",
   "error.place_name": "Type a place name of 1 to {{n}} characters.",

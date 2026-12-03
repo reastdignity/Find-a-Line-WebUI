@@ -349,6 +349,10 @@ CARD_LAST_LOW = ("(() => { const all = [...document.querySelectorAll('.c-card[da
                  "b.setAttribute('data-shot-last', ''); })()")
 CARD_MENU_LOW = ["wait:document.querySelectorAll('.c-card[data-run] .c-card-menu').length >= 6", "js:" + CARD_LAST_LOW,
                  "[data-shot-last]", "wait:document.querySelector('.c-card[data-run] [role=menu]')"]
+# The search limits task (G2, the worker's shared memory budget): Home's cards of two searches waiting with their data
+# ready (their jobs answered in the page: HOME_WAITING_JOBS), the first held for memory (its note under its name), the
+# second not; drawn once both cards are there
+CARD_WAITING = ["wait:document.querySelectorAll('.c-card[data-job^=\"job-shots-ready\"]').length === 2"]
 # line volume's round 7 (PG): a run's page that cannot load its store or still downloads it (RunLoading.tsx: the box
 # .c-result-wait with the way back, the sentence and "Try again", or the loading line and its bar), each made by an init
 # script of its page (PAGE_SCRIPTS: RUN_STORE_MISSING, RUN_STORE_LOADING). Its result is never drawn: these pages are a
@@ -378,6 +382,7 @@ PAGES = {
     "c-card-menu": ("c", "", CARD_MENU),
     "c-card-menu-search": ("c", "", CARD_MENU_SEARCH),
     "c-card-menu-low": ("c", "", CARD_MENU_LOW),
+    "c-card-waiting": ("c", "", CARD_WAITING),  # two searches with their data ready, the first held for memory
     "c-card-rename": ("c", "", CARD_MENU + CARD_RENAME),
     "c-card-rename-refused": ("c", "", CARD_MENU + CARD_RENAME + CARD_RENAME_REFUSED),
     "c-menu": ("c", "", ".c-account-btn"),        # the account menu (desktop: a popover)
@@ -993,6 +998,17 @@ HOME_MORE_RUNS = ("(() => { const f = window.fetch, names = %s; window.fetch = (
                   "+ k + '_0000000000000f' + k, name, shared: false, demo: false}))); "
                   "return new Response(JSON.stringify({...d, runs}), {status: r.status, headers: {'content-type': 'application/json'}}); "
                   "})); })();") % json.dumps(["Sample ridge", "Sample massif", "Sample coast", "Sample gorge", "Sample tower"])
+# c-card-waiting: two searches of the user with their data ready (jobs.Jobs.all's listing), the first held for memory
+# (its "held": jobs.HELD's info), the second not; the site's own runs stay as they are (only GET /api/jobs answered)
+HOME_WAITING_JOBS = ("(() => { const f = window.fetch, now = new Date().toISOString(), job = (id, title, held) => "
+                     "({id, created: now, status: 'ready', title, run_id: null, error: null, error_info: null, "
+                     "finished: null, own: true, held}); window.fetch = (url, init) => "
+                     "new URL(String(url), location.href).pathname !== '/api/jobs' || (init && init.method && init.method !== 'GET') "
+                     "? f(url, init) : Promise.resolve(new Response(JSON.stringify({jobs: ["
+                     "job('job-shots-ready-held', 'Held search', {code: 'memory_wait', params: {}}), "
+                     "job('job-shots-ready-plain', 'Ready search', null)], seq: 1, worker: true}), "
+                     "{headers: {'content-type': 'application/json'}})); })();")
+PAGE_SCRIPTS.update({"c-card-waiting": HOME_WAITING_JOBS})
 PAGE_SCRIPTS.update({"c-view-rename": VIEW_JOB_STUB, "c-view-rename-refused": VIEW_JOB_STUB,
                      "c-view-rename-focus": VIEW_JOB_STUB,
                      "c-view-compare-causes": COMPARE_CAUSES_RUNS + VIEW_JOB_STUB,

@@ -60,7 +60,9 @@ bands' longest line): the rectangle less the exact part inside, clipped to the o
 cube's CRS, `_reach_zone` (simplified by `ZONE_SIMPLIFY_M` first); a whole part not listed; kept per cell)),
 `cell_request` (the search of one cell for the app's form: the level's rectangle buffered by the band's `max_length`,
 not cut by the outline, a cell farther than that from it refused: a partner row's cell beyond the border is searched
-too); numpy, pyproj and shapely only (the web process imports it: no numba)
+too; a band's threshold equal to the default of its grid, `params.slope_default`, left out, as the form left out a
+default 45 before 2026-12-02, so the cell's search keeps its bytes and hash); numpy, pyproj and shapely only, and
+`params` in `cell_request` (the web process imports it: no numba)
 
 ## `country.py`
 
