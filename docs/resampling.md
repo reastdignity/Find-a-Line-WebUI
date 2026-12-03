@@ -780,7 +780,7 @@ edges, for files turned 0, 2 and 10 degrees against the zone.
   where is not measured.
 - Closed on 2026-12-02 ([Decisions](#decisions)): how 3 m data enter a 1 m search (the 1/9″ DEM, then the last
   step of the USA's order): resampled they find almost nothing away from cliffs, on their own grid they invent on
-  some ground. The user chose not to use the 1/9″ DEM; the measurement and when to look again:
+  some ground. The user chose not to use the 1/9″ DEM; the measurement and when to look again (proposed):
   [usa-data.md](usa-data.md#why-the-19-arc-second-dem-3-m-is-not-used).
 - **The warp's error threshold**: whether the exact transform changes a search's results, and what it costs in time.
 - **Why nearest invents at 3° in the check cells and hardly at 4.4° in the Tatras.**
