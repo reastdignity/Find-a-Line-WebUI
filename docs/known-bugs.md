@@ -1525,12 +1525,25 @@ by the user's answers or as named:
 ## The search form's bar: what its warnings left (2026-12-03)
 
 The bar of a new search writes its warnings out (docs/roadmap.md, "Priorities (open)", 8). Known and left:
-- **A phone's unfolded bar at rest on a small screen.** The user's rule: at rest nothing is cut, and the summary,
-  the source and the download stay in sight. It holds on 412 x 839, and on 390 x 664 with one or two warnings. Once
-  the link "Show 2 more warnings" shows, the box is short on 390 x 664 by 28 px (two ordinary sentences: the facts'
-  rows lie under its edge) to 48 px (a 40-character survey name: the summary's second line too), and on 360 x 640 by
-  84 px. The box scrolls there; nothing shows that it does. Measured in Edge
-  (`tests/test_form_warnings.py::test_phone_rest_state_at_three_sizes`, `REST_HIDDEN`). What to give up is the user's.
+- **A phone's unfolded bar at rest.** A phone writes one sentence and the link (the user's answer of 2026-12-03);
+  where more lies under the box's lower edge, the edge fades. Measured in Edge on 412 x 839, 390 x 664 and 360 x 640,
+  with the pictures' survey name and a 40-character one, with and without the daily limit's line, with one, two and
+  four warnings (`tests/test_form_warnings.py::test_phone_rest_state`, `REST_HIDDEN`): all of it in sight but the
+  daily limit's line under the 40-character name with the link (two or four warnings): 3 px of it on 390 x 664 (the
+  iPhone 13), 19 px on 360 x 640. The box scrolls there and its edge fades.
+- **A phone held sideways at rest** (667 x 375, the bar unfolded): the box gets 50 px, one sentence or less fits. With
+  two warnings the link, the summary and the facts lie under its edge (94 px; 113 px with the daily limit's line);
+  the edge fades.
+- **The form's tabs while a phone's bar is unfolded with warnings.** The bar takes the room the screen leaves under
+  the map (row 140), and the form's column gets what is left: on 412 x 839 148 to 196 px, the tabs (52 px) whole; on
+  390 x 664 80 px with one warning (the tabs whole) but 32 px (the column's padding) with two or four, where the top
+  16 px of the tabs show as a cut sliver, and 37 px after a refused start with a one-line error (21 px of the tabs: the
+  design review's C; 2 px with a two-line error); on 360 x 640 64 px with one warning (the tabs' last 4 px cut) and
+  none with two or four; held sideways none. Measured in Edge, 2026-12-03 (fix round 2's probe). The covered form's
+  controls stay in the Tab order. Not one rule: the box would take its whole room whenever the bar is unfolded with
+  warnings (a min-height equal to its two max-height rules: the tabs then always covered, with empty room under a
+  short box's content on a tall phone), or the column would be hidden while it is thinner than its tabs (a measure in
+  code). Either changes the layout the user saw; left for the user.
 - **A phone held sideways after a refused start** (667 x 375, the bar unfolded): the start's error takes a row of
   the bar, the box above it is at its least height (40 px, about two lines) and "Start search" ends at the screen's
   very edge (0.3 px under it with four warnings opened). The summary alone leaves it the same.
@@ -1547,8 +1560,9 @@ The bar of a new search writes its warnings out (docs/roadmap.md, "Priorities (o
   | 1400 px | 72 → 72 | 72 → 72 | 93 → 89 |
 
   With a short source name ("test"): 1024 px 89 → 89, 89 → 145, 116 → 169; 1280 px 72 → 72, 72 → 72, 93 → 89; 1400 px
-  72 → 72, 72 → 72, 93 → 72. The facts are the current estimate's (the warnings are kept while the next estimate is
-  asked for, the facts are not), so where they add a row the bar still moves by it at every change of the request.
+  72 → 72, 72 → 72, 93 → 72. While the next estimate is asked for the bar keeps the height it had (since fix round 2,
+  2026-12-03; `test_bar_keeps_its_height_while_asking`), so the row the facts add moves nothing then; it moves the bar
+  when an answer brings a fact the last one did not have, or takes one away.
 
 ## On the iPhone the scale lies over the "Coarser terrain" chip
 

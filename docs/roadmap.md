@@ -221,15 +221,17 @@ Rules for every step:
    Effort low to medium (two states, desktop and both phones, light and dark).
 8. **The search form's warnings** (the user, 2026-12-02: "Own task, mock-up first"; found by wave B-3's design
    review). **Closed 2026-12-03** (branch `form-warnings`; the mock-up's ten proposals: the user's "1-10 ok" of
-   2026-12-02, and three answers after the reviews, 2026-12-03). The
+   2026-12-02, three answers after the reviews and one after the second reviews, 2026-12-03). The
    form drew only the count of its warnings ("1 warning"), never their texts, since 2026-11-04, and counted the
    command line's cost lines among them. Built:
    - *Desktop*: the estimate's warnings written out above the bar's line and facts, each a plain line with the
      warn icon; the first two shown, the rest opened in place by "Show N more warnings" and closed by "Show fewer";
      no count.
    - *Phone*: a row of the count (44 px, "2 warnings") above the summary row; a tap unfolds the bar, where the same
-     list stands at the top (two sentences, then the link: the user, 2026-12-03), above the summary, the facts and
-     "Change settings"; with the rest opened the unfolded part scrolls in one box and "Start search" stays on the
+     list stands at the top (one sentence, then the link: the user's answer of 2026-12-03, "A phone writes the first
+     warning and "Show 3 more warnings"; the desktop keeps two"), above the summary, the facts and "Change settings";
+     where it holds more than its room the unfolded part scrolls in one box, its lower edge fades while more lies
+     under it ("the box's lower edge fades softly whenever more lies under it"), and "Start search" stays on the
      screen.
    - *Cost lines are facts, not warnings*: "about 310 MB" with "to download" from 1 MB on, "at least 310 MB" where
      the estimate knows a lower bound (the user, 2026-12-03: "the number is a floor, not an estimate"); "6.2 GB" with
@@ -237,14 +239,14 @@ Rules for every step:
      "nobody on the public site sees it, administrators included"). `/api/estimate` sends `at_least` and
      `disk_shown`; of the command line's lines (`reasons`, one of them with the work folder's path) it sends none:
      the key stays, always empty, for a page loaded before the change.
-   - The last estimate's warnings stay drawn while the next one is asked for, so the bar and the map keep their
-     place at every change of the request. A screen reader hears every sentence once. The choices are rows 139 to
-     141 of docs/DESIGN.md, "The pilot's look".
-   - *Open*: on a phone of 390 x 664 the unfolded bar at rest is 28 to 48 px short once the link shows (the facts'
-     rows lie under the box's edge), on 360 x 640 84 px: the user's "at rest nothing is cut" holds on 412 x 839 and
-     with one or two warnings; what to give up there is the user's. The facts (source, tiles, download) are still
-     the current estimate's, so their row can change the bar's height while an estimate is asked for; the three
-     leftovers in docs/known-bugs.md ("The search form's bar: ...").
+   - The last estimate's warnings stay drawn while the next one is asked for, and the bar keeps the height it had
+     when that estimate was ready (the planner's decision after the second code review: no stale fact, "Estimating…"
+     stands for the facts), so the bar and the map keep their place at every change of the request. A screen reader
+     hears every sentence once. The choices are rows 139 to 141 of docs/DESIGN.md, "The pilot's look".
+   - *Left*: at rest, measured on 412 x 839, 390 x 664 and 360 x 640, everything is in sight but the daily limit's
+     line under a 40-character survey name with the link (3 px of it on 390 x 664, 19 px on 360 x 640: the edge
+     fades there); held sideways one sentence fits. These and the other leftovers in docs/known-bugs.md ("The search
+     form's bar: ...").
 
 ## Line volume: too many lines (2026-11-10 to 2026-11-14, branch `line-volume`)
 

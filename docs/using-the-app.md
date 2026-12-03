@@ -59,7 +59,7 @@ A new search opens on *Basic*: a goal, a place and a rig. *Advanced* has every o
 | *Where* | A point (the centre of a circle whose radius starts at 500 m), a drawn or named area, the cliffs or coast of an area, or a GeoJSON, KML or GPX file |
 | Rigs | You can keep up to 10 and choose the one in use, which the browser remembers. On the public site a rig's no-fall zone and A-frames stay within the site's limits. |
 | The size word in the bar | Apart from the rigging, it goes up for lines that span 900 m or more, or else for an area above 3.2 km² |
-| Warnings in the bar | Notes on this search before it starts, such as data that could not be read today or parts left outside the area. A phone shows their count: tap it to read them. Beyond two, *Show 2 more warnings* opens the rest. |
+| Warnings in the bar | Notes on this search before it starts, such as data that could not be read today or parts left outside the area. On a desktop the first two are written out; beyond them, *Show 2 more warnings* opens the rest. A phone shows their count: tap it to read the first one, and *Show 1 more warning* or *Show 3 more warnings* opens the rest. Where more lies below the bottom edge of the opened bar, that edge fades: scroll it to read on. |
 | *to download* in the bar | What the search still has to fetch. "at least" means the full size is known only once the download runs. |
 | *of disk while it runs* in the bar | Shown only in the local app, for a search whose working files take more than 4 GB |
 
