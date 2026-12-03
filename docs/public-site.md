@@ -96,7 +96,7 @@ Each user sees only their own searches and runs; an administrator sees every sea
 
 Every user opens the [*Highline layer*](highline-layer.md) from the account menu (within `LAYER_RATE`), unless `FINDALINE_LAYER=admins` keeps it for the administrators.
 
-The time limits, `QUEUE_MAX` and `FREE_DISK_GB_MIN` apply to everyone. The source `nasadem` (it uses the server's OpenTopography key) is offered to administrators only.
+The time limits, `QUEUE_MAX` and `FREE_DISK_GB_MIN` apply to everyone. The sources `nasadem` (it uses the server's OpenTopography key) and `usa_opr` (USGS's lidar surveys' own DEMs alone) are offered to administrators only.
 
 Japan's sources (every source of Japan in [*Data sources*](data.md#data-sources)) are held off the public site for now: there `--source auto` takes the global 30 m data in Japan, the form offers them to administrators only, only administrators compute profiles and 3D views of their runs, and the coverage map leaves Japan out; the local app and the command line use them as before.
 
@@ -174,7 +174,7 @@ Other rules of the public site:
 
 | Rule | Good to know |
 | --- | --- |
-| A profile computed on a map | Must lie in the run's area (with a margin of its `--max-length`) and be at most `--max-length` long. On runs from `nasadem` (example runs) only administrators compute profiles. |
+| A profile computed on a map | Must lie in the run's area (with a margin of its `--max-length`) and be at most `--max-length` long. On runs from `nasadem` (example runs) and `usa_opr` only administrators compute profiles. |
 | The access mark | With a compute slot's 4.95 GB, the mark is left out where the box around the area is larger than about 34 by 34 km at 1 m data, about 69 km at 2 m (computed) |
 
 ## What the site stores
