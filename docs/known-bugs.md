@@ -646,8 +646,6 @@ Found in the reviews of the line-volume task's round 3 (store waves 1-2 and the 
   `--access`, would fail its `access_ends` on a PC too short of memory for its grid (not seen).
 - **Without a test:** the disk estimate of a search whose mark was left out; Compare of a run without the mark
   (left out) with a marked run (read as correct).
-- **The search form shows an estimate's notes only as a count** ("1 warning", by the count since step 3d G5); the
-  note that the anchors' access will not be marked reads in the receipt.
 
 ## Line volume, round 4: known and left (2026-11-17)
 
@@ -1524,12 +1522,47 @@ by the user's answers or as named:
   part of that name (the credits are under *Data credits* at the bottom of the map). Left, because the sentence is
   a licence statement kept word for word.
 
-## The new-search page counts warnings that cannot be opened
+## The search form's bar: what its warnings left (2026-12-03)
 
-Before a search starts, the new-search page shows its estimate's warnings only as a count, "2 warnings", which
-cannot be opened to read them (`viewer/src/search/SearchPanel.tsx`, the estimate's line; a USA search's "at least" reason is one of
-the two). Found 2026-11-29 by the design review of wave B-2 (its M1, pictures estimate-at-least-*); of `main`, not
-of the branch; no fix here (the search page's next round).
+The bar of a new search writes its warnings out (docs/roadmap.md, "Priorities (open)", 8). Known and left:
+- **A phone's unfolded bar at rest.** A phone writes one sentence and the link (the user's answer of 2026-12-03);
+  where more lies under the box's lower edge, the edge fades. Measured in Edge on 412 x 839, 390 x 664 and 360 x 640,
+  with the pictures' survey name and a 40-character one, with and without the daily limit's line, with one, two and
+  four warnings (`tests/test_form_warnings.py::test_phone_rest_state`, `REST_HIDDEN`): all of it in sight but the
+  daily limit's line under the 40-character name with the link (two or four warnings): 3 px of it on 390 x 664 (the
+  iPhone 13), 19 px on 360 x 640. The box scrolls there and its edge fades.
+- **A phone held sideways at rest** (667 x 375, the bar unfolded): the box gets 50 px, one sentence or less fits. With
+  two warnings the link, the summary and the facts lie under its edge (94 px; 113 px with the daily limit's line);
+  the edge fades.
+- **The form's column above a phone's unfolded bar.** The bar takes the room the screen leaves under the map (row
+  140), and the form's column gets what is left. Since fix round 3 (the user's answer of 2026-12-03, "Hide a strip too
+  thin for the tabs") the column is hidden while less than its first row, the tabs (68 px from its top), would show:
+  the iPhone 13 with two or four warnings (32 px) and after a refused start (37 px), 360 x 640 with one warning (64 px)
+  or more, and a phone held sideways show a plain band of the ground, or nothing, between the map and the bar, and
+  none of the column's controls is reachable then. A taller strip stays as the user chose it, cut by the bar's edge:
+  on 412 x 839 with two or four warnings (148 px) the heading "What are you looking for?" under the tabs is cut through
+  (`c-form-four-open-pixel-*`), as cards are cut when the bar is folded. Measured in Edge, 2026-12-03
+  (`tests/test_form_warnings.py::test_form_strip_hidden_when_thinner_than_tabs`; fix round 2's probe in
+  `local/form-warnings-2026-12-02/worker2/`).
+- **A phone held sideways after a refused start** (667 x 375, the bar unfolded): the start's error takes a row of
+  the bar, the box above it is at its least height (40 px, about two lines) and "Start search" ends at the screen's
+  very edge (0.3 px under it with four warnings opened). The summary alone leaves it the same.
+- **A screen reader in browse mode meets each shown sentence twice on a desktop**: in the list, and in the polite
+  copy that announces the warnings (`p.u-sr`, `.s-said`). The announcement itself comes once.
+- **The download fact adds a row to the bar on a narrow desktop window**: the facts and the summary no longer share
+  one row with "Start search". The bar's height in Edge, before (312d191e) and now, Basic and Advanced alike, a
+  circle's estimate with a source named "USGS 3DEP (Alaska IfSAR 5 m)":
+
+  | Window | No download | A download | A download and the disk (the local app; before: a line "1 warning") |
+  | --- | --- | --- | --- |
+  | 1024 px | 113 → 113 | 113 → 169 | 140 → 122 |
+  | 1280 px | 72 → 72 | 72 → 89 | 93 → 145 |
+  | 1400 px | 72 → 72 | 72 → 72 | 93 → 89 |
+
+  With a short source name ("test"): 1024 px 89 → 89, 89 → 145, 116 → 169; 1280 px 72 → 72, 72 → 72, 93 → 89; 1400 px
+  72 → 72, 72 → 72, 93 → 72. While the next estimate is asked for the facts keep their room (empty boxes of their
+  sizes, since fix round 3, 2026-12-03; `test_bar_keeps_its_height_while_asking`), so neither the map's edge nor
+  "Start search" moves then. The bar moves when an answer brings a fact the last one did not have, or takes one away.
 
 ## On the iPhone the scale lies over the "Coarser terrain" chip
 

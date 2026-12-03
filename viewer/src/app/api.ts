@@ -69,9 +69,13 @@ export interface AreaUsage {
 
 export interface Estimate {
   messages: ([string, string] | [string, string, ErrorInfo])[];  // [kind, text, its code (jobs._message)]
-  reasons: string[];
-  download_mb: number;
+  /** Always empty, and not read here: sent for a page loaded before 2026-12-02, whose bundle spreads it (jobs.py). */
+  reasons?: string[];
+  download_mb: number;   // whole MB
+  at_least: boolean;     // download_mb is a lower bound (search.Estimate.at_least): "at least", not "about"
   work_gb: number;
+  /** The form shows work_gb: it passes the command line's bound (search.CONFIRM_DISK_GB) and the app is no public site. */
+  disk_shown: boolean;
   source: string;
   tiles: number;
   resolution: number;

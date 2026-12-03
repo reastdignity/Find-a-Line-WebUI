@@ -438,13 +438,15 @@ def test_receipt_of_a_search_too_wide_for_the_mark(tmp_path):
     """An estimate whose messages carry the code "access_skipped" (the area too wide for the access grid: the search
     runs without the mark): the receipt's part reads "access not marked: area too wide" on a desktop, "access not
     marked" on a phone, still opens the field in Advanced (ticked: the request asks for the mark as before), and the
-    note counts among the estimate's warnings; without the code the part reads "access marked"."""
+    note is one of the estimate's warnings: its sentence written out in the bar on a desktop, counted in a phone's row
+    ("1 warning") and written out once that row unfolded the bar; without the code the part reads "access marked"."""
     from playwright.sync_api import sync_playwright
     from test_web import POINT_JS, SEARCH_STUBS, _ready
     stubs = SEARCH_STUBS.replace("messages: []", "messages: window.TEST_MESSAGES || []")
     assert stubs != SEARCH_STUBS
     _search_page(tmp_path, "", stubs=stubs, folder_name="basictest")
-    receipt = """() => [document.querySelector('.s-receipt').innerText, document.querySelector('.s-bar-line')?.textContent ?? '',
+    receipt = """() => [document.querySelector('.s-receipt').innerText,
+                       [...document.querySelectorAll('.s-bar .s-warning span')].map((e) => e.textContent),
                        window.FINDALINE_SEARCH.request.params.access]"""
     wide = {"viewport": {"width": 1280, "height": 900}}
     r = {}
@@ -459,8 +461,9 @@ def test_receipt_of_a_search_too_wide_for_the_mark(tmp_path):
                 page.evaluate(POINT_JS)
                 _ready(page)
                 if name == "phone":
-                    page.click(".s-sum")
-                    page.wait_for_function("() => getComputedStyle(document.querySelector('.s-receipt')).display !== 'none'",
+                    r["count"] = page.inner_text(".s-bar .s-count").strip()
+                    page.click(".s-bar .s-count")
+                    page.wait_for_function("() => document.querySelector('.s-bar.s-open .s-receipt')?.getClientRects().length > 0",
                                            timeout=WAIT)
                 r[name] = page.evaluate(receipt)
                 if name == "desktop":  # the part still opens its field
@@ -473,9 +476,10 @@ def test_receipt_of_a_search_too_wide_for_the_mark(tmp_path):
     assert r["desktop"][0].endswith("no A-frames · access not marked: area too wide"), r
     assert r["phone"][0].endswith("no A-frames · access not marked"), r
     assert r["marked"][0].endswith("no A-frames · access marked, no line filtered out"), r
-    # "1 warning" by the count (the user's answer of 2026-11-21, step 3d G5)
-    assert all("1 warning" in r[name][1] and "warning(s)" not in r[name][1] and r[name][2] is True
-               for name in ("desktop", "phone", "marked")), r
+    # the note's sentence, written out (the user's "1-10 ok" of 2026-12-02); a phone's row says "1 warning" by the
+    # count (the user's answer of 2026-11-21, step 3d G5)
+    assert r["desktop"][1] == r["phone"][1] == [SKIPPED_NOTE[1]] and r["marked"][1] == ["another note"], r
+    assert r["count"] == "1 warning" and all(r[name][2] is True for name in ("desktop", "phone", "marked")), r
     assert r["field"] == ["advanced", True], r
 
 

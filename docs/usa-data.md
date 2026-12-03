@@ -329,15 +329,13 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
     (for the squares whose answers fail, the mosaic places the blocks as they lie in the folder: wave B-1's rule),
     also a cached block of the very survey that failed, as `usa` reads it; the squares not cached yet are filled
     from the IfSAR model that day, which the warning about coarser terrain shows; its own note on the result (below). A search
-    without any takes `alaska_ifsar`, the reason naming the survey, and warns on the command line and in a job's
-    messages, while the form's estimate shows it only as a count ("1 warning"): "USGS's lidar survey <name> could not be read today, so this search uses the
+    without any takes `alaska_ifsar`, the reason naming the survey, and warns on the command line, in a job's
+    messages and in the form's bar, which writes the estimate's warnings out: "USGS's lidar survey <name> could not be read today, so this search uses the
     5 m radar model. Try again tomorrow for lidar." (`error.lidar_survey_not_read`), and the run stores it
     (run.json's and the head's `source_notes`), so the finished result shows it as a note above the coarser
     terrain's (`ui.result.lidar_survey_not_read`, reworded by the user on 2026-12-02: "USGS's lidar survey <name>
     could not be read on the day of this search, so it ran on the 5 m radar model (IfSAR). A later search may get
-    lidar."). The form draws only a count of its warnings, never their texts, so the survey's sentence shows on the
-    result and the command line and in the form as "1 warning" until the form's own task (docs/roadmap.md,
-    "Priorities (open)", 8). A place kept on its cached lidar stores a note of its own for the result,
+    lidar."). A place kept on its cached lidar stores a note of its own for the result,
     `lidar_survey_not_read_cached`: "USGS's lidar survey <name> could not be read on the day of this search. The
     search used the lidar already in the cache; the rest of the area comes from the 5 m radar model (IfSAR)." (the
     user's words of 2026-12-02; no text

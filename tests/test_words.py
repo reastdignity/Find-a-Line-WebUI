@@ -162,6 +162,8 @@ PLURALS = [  # (key, the call that passes the count (its file and the code), {co
     ("page.examples.lines", "web.py", "counted('page.examples.lines', lines)", {1: "1 line", 2: "2 lines"}),
     ("ui.search.warnings", "viewer/src/search/SearchPanel.tsx", 't("ui.search.warnings", {count:',
      {1: "1 warning", 3: "3 warnings"}),
+    ("ui.search.warnings_more", "viewer/src/search/SearchPanel.tsx", 't("ui.search.warnings_more", {count:',
+     {1: "Show 1 more warning", 2: "Show 2 more warnings"}),
 ]
 
 

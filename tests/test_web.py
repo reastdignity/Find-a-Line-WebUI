@@ -2933,7 +2933,9 @@ BEST = {"min_length": 30, "max_length": 300, "max_anchor_diff_m": 10, "max_ancho
 FIRST = {**BEST, "min_length": 15, "max_length": 60, "max_anchor_diff_m": 3, "nmpt": "reject"}
 
 # The search panel's demo page (?ui=kit-search): no event stream; the estimates are answered here and
-# recorded (their bodies), RATE_LIMITED of them answered with 429 first, SLOW_FIRST delays the first one
+# recorded (their bodies), RATE_LIMITED of them answered with 429 first, SLOW_FIRST delays the first one. (The
+# answers of this file stand for a server of before 2026-12-02: `reasons`, no `at_least` or `disk_shown`; today's
+# keys are pinned by test_public.py::test_estimate_answer_for_the_form and used by test_form_warnings.py.)
 SEARCH_STUBS = CSP_STUB + """
 window.EventSource = class { constructor() {} close() {} };
 window.ESTIMATES = [];
@@ -3805,6 +3807,11 @@ def test_basic_form_sea_cliffs_fills_the_limit(tmp_path):
         browser = p.chromium.launch(channel="msedge", headless=True)
         try:
             page = _basic_page(tmp_path, port, browser, **DESKTOP)
+            # the view is read once the bar's row is laid out and the map has taken its size (read before, the view
+            # was 72 px taller than the map the goal's click then saw: 1 run in 20 on a loaded machine, 2026-12-02)
+            page.wait_for_function("""() => { const m = window.FINDALINE_PLACE?.map, bar = document.querySelector('.s-bar');
+                return !!m && !!bar && bar.getBoundingClientRect().height > 0 && m.getSize().y === m.getContainer().clientHeight; }""",
+                                   timeout=WAIT)
             r["view"] = page.evaluate("() => window.FINDALINE_PLACE.viewBox()")
             page.click(".s-card[data-goal=sea]")
             page.wait_for_function("() => window.FINDALINE_SEARCH.mode === 'cliffs'", timeout=WAIT)

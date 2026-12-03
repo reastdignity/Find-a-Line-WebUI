@@ -345,7 +345,15 @@ a job stub); the page family "run-wait" (`RUN_WAITS`, drawn once the box shows a
 known amount): `map-failed`, `map-failed-shared`, `map-too-large`, `c-run-failed` (the app's view of a run whose
 store the server answers with 404), `c-run-loading`, `c-run-loading-gb` (a store that keeps loading, of a total in MB or GB). They set,
 share, delete or store nothing; only the two `-refused` states send a name, one the server refuses
-(`tests/test_ui_shots_round7.py`).
+(`tests/test_ui_shots_round7.py`). The search form's bar with an estimate (the form's warnings, 2026-12-02 and its fix
+round): `c-form-<state>` and `c-form-<state>-open` (a phone's bar unfolded) for the states none, two (the limited
+user), four and local, with `/api/estimate` answered in the page (`form_estimate`: the notes with their codes, 310 MB
+to download, `disk_shown` as the server says it: never on the tool's public site, in "local" as a local app's answer;
+`reasons` filled as a server of before did, so the same pages show a bundle of before); `c-form-four-more` (the list's
+link pressed on a desktop), `c-form-four-open-more`, `-open-focus` (a `key:` step from the summary row: the ring of the link "Show fewer" in the box) and `-open-refused`
+(a start answered in the page as a full queue: nothing is queued); `c-form-four-small`, `-small-open` (the tool's
+phones turned to 360 x 640 by the "sideways:" step) and `c-form-two-side-open`, `-side-refused` (667 x 375)
+(`tests/test_ui_shots_form.py`).
 
 ## `tools/home_screen_icons.py`
 

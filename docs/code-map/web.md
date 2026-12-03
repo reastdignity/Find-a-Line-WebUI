@@ -62,7 +62,11 @@ country without a readable cube 404; only countcube imported), the requests the 
 (`sse-starlette`: keep-alive, send timeout; `EventHub`: one poller per process, while a stream is open, reads the new
 events of all jobs with their owners (`Jobs.owned_events`) and `worker_alive` once per `TICK` and hands each stream
 its user's (`seen_by`); a stream reads by itself only from its start or `Last-Event-ID` to where the hub stood when it
-subscribed, `Jobs.events(until=)`), `/api/estimate`, `/api/profile` (a line's profile computed again; `/api/patch`:
+subscribed, `Jobs.events(until=)`), `/api/estimate` (`jobs.quick_estimate`'s answer: the notes with their codes, the
+source, grid, tiles, area, `download_mb` with `at_least` (a lower bound), `work_gb` with `disk_shown` (over
+`search.CONFIRM_DISK_GB` and not a public site's lane, compared there: the form shows the disk by it); never the
+command line's cost lines, `Estimate.reasons`, one of which names the work folder: the answer's `reasons` is always
+empty, kept for a page loaded before 2026-12-02), `/api/profile` (a line's profile computed again; `/api/patch`:
 the 3D view's heights around a line from the quick lane, `patch_body` frames them as uint32 N | N bytes of JSON meta |
 the deflated heights after checking their sha256, rate `patch_rate`, its own nginx route group `patch`; with
 `part=canopy` the block of trees and buildings of the same grid (up to about 0.2 MB), `search.canopy_of_line`, 400
