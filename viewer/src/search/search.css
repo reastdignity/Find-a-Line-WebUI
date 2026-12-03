@@ -228,11 +228,14 @@
   max-height: max(40px, calc(100dvh - 34vh - 212px)); }
 /* With warnings (the user's "1-10 ok" of 2026-12-02; row 140) everything that unfolds but the button scrolls together
    in one box, .s-unfolded, in the summary's place: the sentences first, each whole, then the summary (it no longer
-   scrolls by itself), the facts' row and the bar's line. Its room is the summary's rule made exact: under the top bar
-   (52 px) and the map (34vh) the bar keeps the rows that never wrap (its rule 1 px, "Change settings", the summary's
-   line and the size's row, 44 px each, its 8 px and the screen's inset at the bottom: 141 px), with the 4 px the
-   form's column never gives up and 1 px to spare: 198 px */
-.ui .s-bar.s-compact.s-open .s-unfolded { display: block; flex: 1 1 100%; order: -3; min-width: 0; overflow-y: auto; overscroll-behavior: contain;
+   scrolls by itself), the facts' row and the bar's line. Its room is the summary's rule counted out (measured in
+   Edge and in WebKit, 2026-12-03): under the top bar (61 px, of which it gives up 4 when the page is full) and the
+   map (34vh) the bar keeps the rows that never wrap (its rule 1 px, "Change settings", the summary's line and the
+   size's row, 44 px each, its 8 px and the screen's inset at the bottom: 141 px): 198 px. The form's column is
+   then under the bar. The box is 4 px wider than its words at each side (its keyboard ring, drawn inside, clear of
+   them and of what lies around the box) */
+.ui .s-bar.s-compact.s-open .s-unfolded { display: block; flex: 1 1 calc(100% + 8px); order: -3; min-width: 0; margin: 0 -4px; padding: 0 4px;
+  overflow-y: auto; overscroll-behavior: contain;
   max-height: max(40px, calc(100dvh - 34vh - 198px - env(safe-area-inset-bottom, 0px))); }
 /* after a refused start its error stands on a row of its own in the bar: the box gives up three lines for it */
 .ui .s-bar.s-compact.s-open:has(.s-bar-error) .s-unfolded {
@@ -240,8 +243,10 @@
 .ui .s-bar.s-compact.s-open .s-unfolded .s-receipt { max-height: none; overflow-y: visible; }
 .ui .s-bar.s-compact.s-open .s-unfolded .s-warnings { padding: 8px 0; }
 .ui .s-unfolded .s-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
-/* (the box takes the keyboard's focus, as what scrolls must be reachable: the kit's ring around it, which nothing
-   clips: the bar's 12 px at its sides, the bar's own layer above the form) */
+/* the box takes the keyboard's focus (what scrolls must be reachable): its ring inside (around it, it lay over the
+   map's credits and under "Change settings") */
+.ui .s-unfolded:focus-visible { box-shadow: var(--focus-in); }
+@media (forced-colors: active) { .ui .s-unfolded:focus-visible { outline-offset: -2px; } }
 .ui .s-bar .s-change { display: none; }
 .ui .s-bar.s-compact.s-open .s-change { display: inline-flex; order: -2; margin-left: auto; min-height: 44px; }
 .ui .s-bar.s-compact.s-open .s-change .u-ic { width: 16px; height: 16px; }
