@@ -657,12 +657,16 @@ def test_the_stop_without_a_line_limit_compares_the_memory(tmp_path, offline, mo
     gc.collect()
 
 
-def test_a_stopped_tiled_estimate_computes_no_later_tile(tmp_path, offline, monkeypatch):
+@pytest.mark.parametrize("where", ["between-tiles", "inside-a-tile"])
+def test_a_stopped_tiled_estimate_computes_no_later_tile(tmp_path, offline, monkeypatch, where):
     """A tiled search whose estimate stops: the tiles after the stop are never given to _anchors, the tile loop never
-    starts, and the work folder holds no sample<k> folder afterwards."""
+    starts, and the work folder holds no sample<k> folder afterwards. Between tiles: at the sizes of linesearch each
+    tile's sample is one part, so the sum of the tiles done stops the pass before the next tile; inside a tile: with
+    many parts, the part after the crossing."""
     import search
     from settings import Limits
-    _small_parts(monkeypatch)
+    if where == "inside-a-tile":
+        _small_parts(monkeypatch)
     monkeypatch.setattr(search, "SAMPLE_FRACTION", 1.0)
     plan = _plan(tmp_path, Limits(lines_max=1), **TILES, **SAG)
     assert len(plan.tiles) > 4
@@ -671,10 +675,21 @@ def test_a_stopped_tiled_estimate_computes_no_later_tile(tmp_path, offline, monk
     lines_of = search._lines
     loop = []
     monkeypatch.setattr(search, "_lines", lambda *a, **k: (loop.append(1), lines_of(*a, **k))[1])
+    sample, inside = search.sample_estimate, []
+
+    def sampled(*a, **k):
+        try:
+            return sample(*a, **k)
+        except search._EstimateStopped:
+            inside.append(True)
+            raise
+
+    monkeypatch.setattr(search, "sample_estimate", sampled)
     with pytest.raises(search.SearchError) as error:
         search.search_lines(plan)
     assert error.value.code == "too_many_lines_estimate_stopped", error.value
     assert 0 < len(tiles) < len(plan.tiles) and all(t.startswith("Estimate, tile ") for t in tiles) and not loop
+    assert inside == ([] if where == "between-tiles" else [True]), inside  # where the stop fired
     assert not [name for name in os.listdir(plan.paths.work) if name.startswith("sample")]
     gc.collect()
 
