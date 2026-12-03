@@ -240,9 +240,8 @@
 .ui .s-bar.s-compact.s-open .s-unfolded .s-receipt { max-height: none; overflow-y: visible; }
 .ui .s-bar.s-compact.s-open .s-unfolded .s-warnings { padding: 8px 0; }
 .ui .s-unfolded .s-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
-/* the box takes the keyboard's focus (what scrolls must be reachable): its ring inside, where nothing clips it */
-.ui .s-unfolded:focus-visible { box-shadow: var(--focus-in); }
-@media (forced-colors: active) { .ui .s-unfolded:focus-visible { outline-offset: -2px; } }
+/* (the box takes the keyboard's focus, as what scrolls must be reachable: the kit's ring around it, which nothing
+   clips: the bar's 12 px at its sides, the bar's own layer above the form) */
 .ui .s-bar .s-change { display: none; }
 .ui .s-bar.s-compact.s-open .s-change { display: inline-flex; order: -2; margin-left: auto; min-height: 44px; }
 .ui .s-bar.s-compact.s-open .s-change .u-ic { width: 16px; height: 16px; }

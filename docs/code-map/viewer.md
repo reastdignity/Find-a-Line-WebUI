@@ -172,11 +172,13 @@ layout (localStorage `findaline.layout`, `sanitize`, `fitColumns` and `maxColumn
 `?ui=kit-result`), `search/` the new search panel (`useSearch`: the tabs Basic and Advanced, Basic's goal and the
 rig in use, Advanced's values, Where's modes, the live estimate; `SearchPanel.tsx` the tabs, Where, Advanced (the goal
 cards, a dot and "reset" for a value that differs from Basic's, "Save into" / "Save as a new rig" in Clearance
-model) and `EstimateBar`, the bar of both tabs (the estimate's warnings written out: a desktop the first `WARNINGS_SHOWN`
-with a link for the rest, a phone a row of their count that unfolds the bar, and a polite region that says each
-once; the size word; the facts: area, source and grid, tiles, the download from 1 MB on, the working disk for a user
-without limits when the estimate's `disk_over` says so; the receipt; Start; a phone's compact bar, whose unfolded
-part with warnings scrolls in the box `.s-unfolded`: search.css counts the rows the bar keeps under it);
+model) and `EstimateBar`, the bar of both tabs (the estimate's warnings written out: the first `WARNINGS_SHOWN` with a link
+for the rest, folded by the warnings' codes; a desktop above everything else, a phone behind a row of their count
+that unfolds the bar; the last estimate's messages kept while the next is asked for (`kept`); a polite region that
+says each once; the size word; the facts: area, source and grid, tiles, the download from 1 MB on, the working disk
+when the estimate's `disk_shown` says so; the receipt; Start; a phone's compact bar, whose unfolded part with
+warnings stands in the box `.s-unfolded`, which scrolls once the rest is opened: search.css counts the rows the bar
+keeps under it);
 `BasicPane.tsx` the Basic tab (with "Reaching the anchors": the access mark is on in every Basic search, `basic.ts`
 `BASIC_ACCESS`, where the site's schema has the field; the schema's and the command line's default stays off, so
 the form sends `access: true` as a changed value and Advanced, filled from Basic, shows it ticked; Advanced's field

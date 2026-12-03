@@ -460,7 +460,7 @@ def test_start_stays_on_the_screen(tmp_path):
     top bar and the map), which ends above Start; scrolled to its end, the summary's last line shows. A keyboard
     reaches the box (from the summary row back over the link: a group named by the count's words, with the focus
     ring) and scrolls it. After a refused start, whose error takes a row of the bar,
-    Start is still whole on the upright phones. Without the change: no such box."""
+    Start is still whole on the upright phones (on the one held sideways it ends at the screen's edge). Without the change: no such box."""
     from playwright.sync_api import sync_playwright
     _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
     found = estimate(4, 310, ui_shots.FORM_SURVEY_LONG, at_least=True)
@@ -510,9 +510,10 @@ def test_start_stays_on_the_screen(tmp_path):
                 page.context.close()
         finally:
             browser.close()
-    for size in ("390x664", "412x839", "360x640"):  # (on its side a phone has no room for that row: Start's foot is cut)
+    for size in ("390x664", "412x839", "360x640", "667x375"):
         s, (w, h) = r[size, "refused"]["start"], r[size, "refused"]["viewport"]
-        assert s[1] >= 0 and s[3] <= h and r[size, "refused"]["reaches"], (size, r[size, "refused"])
+        # (on its side the box is at its least height and Start ends at the screen's very edge: 0.3 px under it)
+        assert s[1] >= 0 and s[3] <= h + (0.5 if size == "667x375" else 0) and r[size, "refused"]["reaches"], (size, r[size, "refused"])
     for size in ("390x664", "412x839", "360x640", "667x375"):
         at, bar = r[size], r[size, "bar"]
         s, (w, h) = at["start"], at["viewport"]
@@ -526,6 +527,8 @@ def test_start_stays_on_the_screen(tmp_path):
         receipt_bottom, box_bottom, scrolled = r[size, "end"]
         assert receipt_bottom <= box_bottom + 1 and scrolled > 0 and r[size, "errors"] == [], (size, r[size, "end"])
     print("the fullest bar: " + json.dumps({k: r[k] for k in ("390x664", "412x839", "360x640", "667x375")}))
+    print("after a refused start: " + json.dumps({k: [r[k, "refused"]["start"], r[k, "refused"]["viewport"]]
+                                                  for k in ("390x664", "412x839", "360x640", "667x375")}))
 
 
 @pytest.mark.parametrize("word", [ui_shots.FORM_SURVEY_LONG, LONG_WORD], ids=["40-characters", "89-characters"])
