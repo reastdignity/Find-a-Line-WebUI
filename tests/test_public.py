@@ -3950,41 +3950,61 @@ def test_box_grid_limit(tmp_path, monkeypatch):
 
 
 def test_estimate_answer_for_the_form(tmp_path, monkeypatch):
-    """/api/estimate's answer (jobs.quick_estimate) with the public site's limits and texts: the facts the form's bar
-    draws and two flags, `at_least` (search.Estimate's: the download is a lower bound) and `disk_over` (the working
-    disk passes the command line's bound, search.CONFIRM_DISK_GB, compared in Python); no `reasons` (the command
-    line's cost lines, which the form counted as warnings until 2026-12-02): the Estimate still has them for the
-    command line's question, one naming the work folder, and no part of that folder's path is in the answer."""
+    """/api/estimate's answer (jobs.quick_estimate): the facts the form's bar draws and two flags, `at_least`
+    (search.Estimate's: the download is a lower bound) and `disk_shown` (the form shows the working disk). The disk is
+    shown only where it passes the command line's bound (search.CONFIRM_DISK_GB: over it, not at it, as the command
+    line's own question) and only off a public site: a public site's lane says no for its limits and for a task
+    without limits (an administrator's, an account's set unlimited) alike (the user, 2026-12-03). `reasons` is there
+    and always empty: the command line's cost lines (which the form counted as warnings until 2026-12-02, one naming
+    the work folder) stay in search.Estimate for the command line's question, and no part of that folder's path is in
+    the answer; the key stays for a page loaded before, whose bundle spreads it."""
+    import math
+
     import jobs as jb
     import search
     from settings import Limits
     limits = Limits.load(public=True)
-    monkeypatch.setattr(jb, "PUBLIC_TEXTS", True)
+    monkeypatch.setattr(jb, "PUBLIC_TEXTS", True)  # a public site's lane (run_quick's `public`)
     request = {"params": {**CLIP}, "geometry": SQUARE}
     answer = jb.quick_estimate(str(tmp_path), request, limits)
-    assert set(answer) == {"messages", "download_mb", "at_least", "work_gb", "disk_over", "source", "tiles", "resolution",
-                           "km2", "area"}
-    assert answer["at_least"] is False and answer["disk_over"] is False and answer["download_mb"] == 0, answer
-    assert answer["work_gb"] < search.CONFIRM_DISK_GB and answer["tiles"] == 1 and round(answer["km2"], 2) == 0.18, answer
+    assert set(answer) == {"messages", "reasons", "download_mb", "at_least", "work_gb", "disk_shown", "source", "tiles",
+                           "resolution", "km2", "area"}
+    assert answer["reasons"] == [] and answer["at_least"] is False and answer["disk_shown"] is False, answer
+    assert answer["download_mb"] == 0 and answer["work_gb"] < search.CONFIRM_DISK_GB and answer["tiles"] == 1, answer
+    assert round(answer["km2"], 2) == 0.18, answer
     seen = {}
     estimate_search = search.estimate_search
 
     def lower_bound(plan):
         estimate = estimate_search(plan)
-        seen["reasons"], seen["work"] = list(estimate.reasons), plan.paths.work
+        seen["reasons"], seen["work"], seen["work_gb"] = list(estimate.reasons), plan.paths.work, estimate.work_gb
         estimate.at_least, estimate.download_mb = True, 310.4
         return estimate
     monkeypatch.setattr(search, "estimate_search", lower_bound)
     monkeypatch.setattr(search, "CONFIRM_DISK_GB", 0)  # the clip's working grids pass it
-    answer = jb.quick_estimate(str(tmp_path), request, limits)
-    assert answer["at_least"] is True and answer["disk_over"] is True and answer["download_mb"] == 310, answer
-    # the command line's lines: an area is always asked about; the disk's line names the work folder
-    assert len(seen["reasons"]) == 2 and seen["reasons"][0].startswith("area of 0.18 km² in 1 tile(s)"), seen
-    assert seen["reasons"][1].startswith("working grids take about") and seen["reasons"][1].endswith(seen["work"]), seen
-    text = json.dumps(answer)
-    assert "reasons" not in answer and "working grids" not in text and "tile(s)" not in text, answer
-    folder = os.path.basename(seen["work"])  # work/estimates/<a name per request>
-    assert len(folder) == 32 and folder not in text and "estimates" not in text and str(tmp_path.name) not in text, text
+    # a public site: nobody sees the disk, whatever the task's limits
+    for task_limits in (limits, None):
+        answer = jb.quick_estimate(str(tmp_path), request, task_limits)
+        assert answer["disk_shown"] is False and answer["at_least"] is True and answer["download_mb"] == 310, answer
+        assert answer["reasons"] == [], answer
+        # the command line's lines: an area is always asked about; the disk's line names the work folder
+        assert len(seen["reasons"]) == 2 and seen["reasons"][0].startswith("area of 0.18 km² in 1 tile(s)"), seen
+        assert seen["reasons"][1].startswith("working grids take about") and seen["reasons"][1].endswith(seen["work"]), seen
+        text = json.dumps(answer)
+        assert "working grids" not in text and "tile(s)" not in text, answer
+        folder = os.path.basename(seen["work"])  # work/estimates/<a name per request>
+        assert len(folder) == 32 and folder not in text and "estimates" not in text and str(tmp_path.name) not in text, text
+    # the local app: the disk over the bound is shown; exactly at the bound it is not (nor asked about)
+    monkeypatch.setattr(jb, "PUBLIC_TEXTS", False)
+    local = jb.quick_estimate(str(tmp_path), request, None)
+    assert local["disk_shown"] is True and local["reasons"] == [] and local["work_gb"] == round(seen["work_gb"], 2), local
+    work = seen["work_gb"]
+    assert work > 0
+    monkeypatch.setattr(search, "CONFIRM_DISK_GB", work)
+    assert jb.quick_estimate(str(tmp_path), request, None)["disk_shown"] is False and len(seen["reasons"]) == 1, seen
+    monkeypatch.setattr(search, "CONFIRM_DISK_GB", math.nextafter(work, 0))
+    assert jb.quick_estimate(str(tmp_path), request, None)["disk_shown"] is True and len(seen["reasons"]) == 2, seen
+    assert jb.quick_estimate(str(tmp_path), request, Limits.load())["disk_shown"] is True  # local limits change nothing
 
 
 def test_older_size_refusals_read_over_their_limit(tmp_path):

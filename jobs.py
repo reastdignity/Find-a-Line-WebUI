@@ -1851,9 +1851,11 @@ def run_phase(data_dir: str, job_id: str, phase: str, limits: Optional[Limits] =
 
 def quick_estimate(data_dir: str, request: Dict, limits: Optional[Limits] = None) -> Dict:
     """The estimate of a search request (/api/estimate); a request over the limits is refused. `at_least`: the
-    download is a lower bound (search.Estimate.at_least); `disk_over`: the working disk passes the bound the command
-    line asks at (search.CONFIRM_DISK_GB: the form shows the disk as a fact then, to a user without limits). The
-    command line's own cost lines (Estimate.reasons, one naming the work folder) stay out of the answer."""
+    download is a lower bound (search.Estimate.at_least); `disk_shown`: the form shows the working disk as a fact: it
+    passes the bound the command line asks at (search.CONFIRM_DISK_GB) and this is no public site's lane (the user,
+    2026-12-03: "nobody on the public site sees it, administrators included"; PUBLIC_TEXTS is run_quick's `public`). The
+    command line's own cost lines (Estimate.reasons, one naming the work folder) stay out of the answer: `reasons`
+    is always empty."""
     import search
     from area import Polygon, size_km2
     notes = []
@@ -1867,8 +1869,12 @@ def quick_estimate(data_dir: str, request: Dict, limits: Optional[Limits] = None
         search.check_estimate(plan, result)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-    return {"messages": notes, "download_mb": round(result.download_mb), "at_least": result.at_least,
-            "work_gb": round(result.work_gb, 2), "disk_over": result.work_gb > search.CONFIRM_DISK_GB,
+    # "reasons": no text and no folder, but the key stays: a page loaded before 2026-12-02 runs a bundle that spreads
+    # it, and without the key every estimate of that page throws (its bar stays on "Estimating…", and the page
+    # breaks when a search is started), until the page is loaded again. Today's form does not read it
+    return {"messages": notes, "reasons": [], "download_mb": round(result.download_mb), "at_least": result.at_least,
+            "work_gb": round(result.work_gb, 2),
+            "disk_shown": result.work_gb > search.CONFIRM_DISK_GB and not PUBLIC_TEXTS,
             "source": plan.source.name,
             "tiles": len(plan.tiles) if plan.tiles else 1, "resolution": plan.resolution,
             "km2": size_km2(plan.area.geometry) if isinstance(plan.area, Polygon) else None,
