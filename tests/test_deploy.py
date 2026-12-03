@@ -402,6 +402,59 @@ def test_cache_migrate_step():
     assert steps.index("start\n") < steps.index("cache_migrate\n") < steps.index("monitoring\n")
 
 
+def _ci_not_counted():
+    return re.search(r'^CI_NOT_COUNTED="([^"]+)"$', _read("vps.sh"), re.M).group(1)
+
+
+def test_ci_check_names_the_job_ci_does_not_count():
+    """vps.sh's CI_NOT_COUNTED is the check run's name of ci.yml's one part with continue-on-error (the ring's): a
+    renamed part, a moved runner or a second such part changes both."""
+    import yaml
+    with open(os.path.join(ROOT, ".github", "workflows", "ci.yml"), encoding="utf-8") as f:
+        jobs = yaml.safe_load(f)["jobs"]
+    assert [name for name, job in jobs.items() if "continue-on-error" in job] == ["tests"]
+    tests = jobs["tests"]
+    assert tests["name"] == "${{ matrix.part }} (${{ matrix.os }})"
+    part = re.fullmatch(r"\$\{\{ matrix\.part == '([^']+)' \}\}", tests["continue-on-error"]).group(1)
+    names = [f"{m['part']} ({m['os']})" for m in tests["strategy"]["matrix"]["include"] if m["part"] == part]
+    assert names == [_ci_not_counted()]
+
+
+def _ci_passed(tmp_path, check_runs):
+    """ci_passed's Python (cut out of vps.sh) on made-up check runs in place of GitHub's answer: (exit code, text)."""
+    body = re.search(r"\nci_passed\(\) \{\n.*?<<'PY'\n(.*?)\nPY\n", _read("vps.sh"), re.S).group(1)
+    script = tmp_path / "ci_passed.py"
+    script.write_text("import io, json, sys, urllib.request\n"
+                      f"urllib.request.urlopen = lambda *a, **k: io.BytesIO(json.dumps({{'check_runs': {check_runs!r}}}).encode())\n"
+                      + body, encoding="utf-8")
+    done = subprocess.run([sys.executable, str(script), "https://github.com/someone/repo.git", "0123abcd",
+                           _ci_not_counted()], capture_output=True, text=True, encoding="utf-8")
+    return done.returncode, (done.stdout + done.stderr).strip()
+
+
+def test_ci_check_counts_every_job_but_the_ring(tmp_path):
+    """The check before an update: every check run must have passed, except the one CI itself does not count: failed
+    or still running it is named and the update goes on; any other job failed or running stops it, with the ring's
+    state or without; the ring alone is no CI."""
+    ring = _ci_not_counted()
+    run = lambda name, conclusion: {"name": name, "status": "completed" if conclusion else "in_progress",  # noqa: E731
+                                    "conclusion": conclusion}
+    green = [run("tests (ubuntu-latest)", "success"), run("docker", "success"), run("audit", "skipped")]
+    assert _ci_passed(tmp_path, green + [run(ring, "success")]) == (0, "3 check runs passed")
+    assert _ci_passed(tmp_path, green) == (0, "3 check runs passed")
+    assert _ci_passed(tmp_path, green + [run(ring, "failure")]) == (0, f"3 check runs passed; not counted: {ring} (failure)")
+    assert _ci_passed(tmp_path, green + [run(ring, "cancelled")]) == (0, f"3 check runs passed; not counted: {ring} (cancelled)")
+    assert _ci_passed(tmp_path, green + [run(ring, None)]) == (0, f"3 check runs passed; not counted: {ring} (still running)")
+    code, text = _ci_passed(tmp_path, green + [run(ring, "failure"), run("tests (windows-latest)", "failure")])
+    assert code == 1 and text == "failed: tests (windows-latest)"
+    code, text = _ci_passed(tmp_path, green + [run(ring, "success"), run("view3d (windows-latest)", None)])
+    assert code == 1 and text == "still running: view3d (windows-latest)"
+    code, text = _ci_passed(tmp_path, [run("docker", "timed_out"), run("monitoring", None)])
+    assert code == 1 and text == "still running: monitoring failed: docker"
+    assert _ci_passed(tmp_path, [run(ring, "success")]) == (1, "no check runs (yet)")
+    assert _ci_passed(tmp_path, []) == (1, "no check runs (yet)")
+
+
 def _bash():
     """bash for a test of vps.sh's functions: Git's on Windows (`bash` there may be WSL's)"""
     if sys.platform == "win32":

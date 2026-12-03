@@ -47,6 +47,10 @@ DATA_ROOT=
 DISK_IMAGE=
 IMAGE_FILE=/srv/findaline-docker.img
 SKIP_CI=0
+# The CI job whose result does not decide the workflow's run (ci.yml: the part with continue-on-error, the ring's
+# 3D page tests, which stall on some hosted runners: docs/known-bugs.md), as GitHub names its check run: ci_passed
+# reports it and does not count it. tests/test_deploy.py holds the name to ci.yml's
+CI_NOT_COUNTED="view3d ring (windows-latest)"
 YES=0
 PULLED=0
 CHANGED=0
@@ -1356,13 +1360,14 @@ check_monitoring() {
 
 # --- Updates (section 13) ----------------------------------------------------------------------
 
-# GitHub's check runs of a commit (the CI of .github/workflows/ci.yml) must have passed
+# GitHub's check runs of a commit (the CI of .github/workflows/ci.yml) must have passed; the one of
+# CI_NOT_COUNTED is named when it failed or still runs, and decides nothing (as in the workflow's own result)
 ci_passed() {
     local remote result
     remote=$(as_owner git -C "$REPO" remote get-url origin)
-    result=$(python3 - "$remote" "$1" <<'PY'
+    result=$(python3 - "$remote" "$1" "$CI_NOT_COUNTED" <<'PY'
 import json, re, sys, urllib.request
-remote, commit = sys.argv[1:]
+remote, commit, not_counted = sys.argv[1:]
 match = re.match(r"(?:https://github\.com/|git@github\.com:)([^/]+/[^/]+?)(?:\.git)?/?$", remote)
 if not match:
     sys.exit(f"not a GitHub remote: {remote}")
@@ -1375,11 +1380,17 @@ except OSError as e:
     sys.exit(f"GitHub's API: {e} (a private repository needs a look at its Actions page)")
 if not runs:
     sys.exit("no check runs (yet)")
+aside = [r for r in runs if r["name"] == not_counted]
+runs = [r for r in runs if r["name"] != not_counted]
+if not runs:
+    sys.exit("no check runs (yet)")
 waiting = [r["name"] for r in runs if r["status"] != "completed"]
 failed = [r["name"] for r in runs if r["status"] == "completed" and r["conclusion"] not in ("success", "skipped", "neutral")]
 if waiting or failed:
     sys.exit("still running: " * bool(waiting) + ", ".join(waiting) + " failed: " * bool(failed) + ", ".join(failed))
-print(f"{len(runs)} check runs passed")
+noted = ["still running" if r["status"] != "completed" else r["conclusion"] for r in aside
+         if r["status"] != "completed" or r["conclusion"] not in ("success", "skipped", "neutral")]
+print(f"{len(runs)} check runs passed" + f"; not counted: {not_counted} ({', '.join(noted)})" * bool(noted))
 PY
     ) && { note "CI: $result"; return 0; }
     warn "CI of ${1:0:8}: $result"
