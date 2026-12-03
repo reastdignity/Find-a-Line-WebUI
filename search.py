@@ -1645,7 +1645,8 @@ def _anchors(plan: Plan, data: Data, quiet: bool = False, deferred: bool = False
 def _pair_search(plan: Plan, data: Data, found: Anchors, core: Optional[tuple], sag_table,
                  check: Optional[Callable[[int], None]] = None,
                  sink: Optional[Callable[[sh.LineTable], None]] = None,
-                 first: Optional[np.ndarray] = None, directions: Optional[tuple] = None) -> Optional[sh.LineTable]:
+                 first: Optional[np.ndarray] = None, directions: Optional[tuple] = None,
+                 no_values: bool = False) -> Optional[sh.LineTable]:
     """Step 3's line search (linesearch.find_valid_lines) with the arguments of the plan: with
     core (bounds), pairs only from the anchors in it (the overlap is for partners); with first (a
     boolean per anchor, not with Data.partner), pairs only from those anchors instead, each line from
@@ -1659,7 +1660,9 @@ def _pair_search(plan: Plan, data: Data, found: Anchors, core: Optional[tuple], 
     the country's anchors outside the core: a partner pairs only with the country's anchors in the
     core, so the tile whose core holds a line's anchor in the country finds it, once. directions:
     _open_directions of these anchors (the estimate's sample), handed to find_valid_lines instead of
-    computing them again."""
+    computing them again. no_values: when step 2 left prominence and drop out (found.prominence None),
+    the lines carry none (find_valid_lines' anchor_values None): the estimate's sample, which only counts
+    lines and never reads them."""
     import linesearch as ls
 
     p, grid = plan.params, plan.grid
@@ -1687,6 +1690,8 @@ def _pair_search(plan: Plan, data: Data, found: Anchors, core: Optional[tuple], 
     values = (ls.LazyAnchorValues(lambda idx: np.column_stack(_anchor_values(plan, data, anchors[idx], crop=True)),
                                   len(anchors))
               if found.prominence is None else np.column_stack([found.prominence, found.drop]))
+    if no_values and found.prominence is None:  # a sample counts lines: their values are never computed
+        values = None
     # With an end zone or A-frames the buckets of the zone and the core, from which the A-frame heights
     # each line needs follow (helpers.lift_values: the columns END_VALUES, in the table and in each part
     # handed to a sink); the margins are dropped then. At 0 / 0 no buckets: the columns of before
@@ -2139,7 +2144,8 @@ def sample_estimate(plan: Plan, data: Data, found: Anchors, core: Optional[tuple
     quiet = dataclasses.replace(plan, emit=_no_event, funnel={})
     try:
         with contextlib.redirect_stdout(io.StringIO()):  # find_valid_lines' summary of the sample, not the search's
-            _pair_search(quiet, data, found, core, sag_table, sink=count, first=first, directions=directions)
+            _pair_search(quiet, data, found, core, sag_table, sink=count, first=first, directions=directions,
+                         no_values=True)
     except _EstimateStopped:
         progress.compute.finish("stopped")  # the bar of the sample's pairs is still open
         raise
@@ -2231,7 +2237,11 @@ def _estimate_tiles(plan: Plan, area: Data):
     inside a tile's sample (sample_estimate's stop) or, when a tile's whole estimate took the sum over the
     limit, before the next tile's window and anchors. The tile in work is cleaned up as a finished one
     (its grids closed, its sample<k> folder removed), then the stopped refusal is raised
-    (_refuse_stopped). A pass that crosses only with its last part ends as before (_estimate_check)."""
+    (_refuse_stopped). A pass that crosses only with its last part ends as before (_estimate_check).
+
+    Its anchors leave prominence and drop out unless a limit needs them (_anchors(deferred=True), the
+    switch of the country layer's count mode; the one place that decides): the sample counts lines
+    and never reads the values (_pair_search(no_values=True)). The tile loop computes them as before."""
     p = plan.params
     table = _sag_table(dataclasses.astuple(plan.rigging), p.min_length, p.max_length) if p.model == "sag" else None
     quiet = dataclasses.replace(plan, emit=_no_event, funnel={})
@@ -2249,7 +2259,7 @@ def _estimate_tiles(plan: Plan, area: Data):
         tile_plan = dataclasses.replace(quiet, grid=tile, paths=Paths(plan.paths.data, work), tiles=None,
                                         tile_label=f"Estimate, tile {k + 1}/{len(plan.tiles)} · ")
         data = _tile_data(area, plan.grid, tile, work, None)
-        found = _anchors(tile_plan, data, quiet=True)
+        found = _anchors(tile_plan, data, quiet=True, deferred=True)  # values only when a limit needs them
         if found is not None:
             progress.set_step(f"{tile_plan.tile_label}Step 3/{STEPS}: estimating the lines")
             try:

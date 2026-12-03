@@ -694,6 +694,48 @@ def test_the_lower_bound_is_rounded_down():
         ["2 million", "2.2 million", "1.9 million", "2 million", "43 000", "1 000"]
 
 
+@pytest.mark.parametrize("limit", [{}, {"min_prominence": 3}, {"min_drop": 2}], ids=["none", "prominence", "drop"])
+def test_the_estimates_pass_leaves_prominence_and_drop_out(tmp_path, offline, monkeypatch, limit):
+    """A tiled search with the estimate: without a limit on prominence or drop the estimate's pass computes neither
+    (terrain.prominence runs once per tile, the tile loop's), with one it computes them as before (twice per tile);
+    the CSV export, the funnel and the messages equal those of the same search with the estimate's pass made to
+    compute the values."""
+    import clip_runs
+    import search
+    import terrain
+    from settings import Limits
+    calls, real = [], terrain.prominence
+    monkeypatch.setattr(terrain, "prominence", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    anchors = search._anchors
+    found = {}
+    for name in ("deferred", "computed"):
+        if name == "computed":  # the estimate's pass made to compute the values (the code before)
+            monkeypatch.setattr(search, "_anchors", lambda *a, deferred=False, **k: anchors(*a, **k))
+        calls.clear()
+        events = []
+        paths = search.Paths(str(tmp_path / name), str(tmp_path / name / "work"))
+        os.makedirs(paths.work, exist_ok=True)
+        from params import SearchParams
+        params = SearchParams(**{"elevation_file": CLIP, "water": "off", "fill_gaps": "off", "ortho": "never",
+                                 **TILES, **SAG, **limit})
+        plan = search.plan_search(params, paths, lambda kind, text: events.append((kind, str(text))), limits=Limits())
+        lines, run = search.search_lines(plan)
+        result = search.save_run(plan, lines, run)
+        del lines
+        gc.collect()
+        events = [e for e in events if " saved to " not in e[1]]  # the run's folder: its own path, time and hash
+        found[name] = (clip_runs.export_text(result.run["path"]), dict(plan.funnel), events, len(calls))
+    tiles = len(plan.tiles)
+    deferred, computed = found["deferred"], found["computed"]
+    assert deferred[0] == computed[0] and len(deferred[0]) > 1000
+    assert deferred[1] == computed[1] and deferred[1]["estimate"] > 0
+    assert deferred[2] == computed[2], [(a, b) for a, b in zip(deferred[2], computed[2]) if a != b][:3]
+    if limit:  # computed by both passes, as before
+        assert deferred[3] == computed[3], (deferred[3], computed[3])
+    else:  # the tile loop's only: half of the pass that computes them in both
+        assert 0 < deferred[3] <= tiles and computed[3] == 2 * deferred[3], (deferred[3], computed[3], tiles)
+
+
 def test_the_worker_tells_a_stopped_estimate(tmp_path, offline, monkeypatch):
     """The web worker (jobs.run_phase on the public site): a job whose estimate stopped fails with the stopped
     refusal, its page's text and code; job_funnel holds the one row "refused_estimate_at_least" (the lower bound) and
