@@ -86,6 +86,8 @@ APP_METRICS = {
     **{f"findaline_compute_stage_{what}_{part}": {"stage"} for what in ("seconds", "cpu_seconds")
        for part in ("sum", "count")},
     "findaline_line_funnel_total": {"level"},
+    # the searches refused for too many lines by step (search limits, E1 with C1)
+    "findaline_line_refusals_total": {"step"},
 }
 # The measurements of the host's files (phase 1; ssh.json phase 3): findaline_facts_*,
 # findaline_check_*, findaline_backup_*, findaline_ssh_*

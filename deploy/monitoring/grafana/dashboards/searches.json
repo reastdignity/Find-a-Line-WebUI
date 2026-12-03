@@ -1,7 +1,7 @@
 {
   "uid": "searches",
   "title": "Searches",
-  "description": "The work of the application: the queue and the worker, the searches finished and their errors, the quick lane and the housekeeping (docs/monitoring.md, rows F1-F5, F13).",
+  "description": "The work of the application: the queue and the worker, the searches finished and their errors, the searches refused for too many lines, the quick lane and the housekeeping (docs/monitoring.md, rows F1-F5, F13, F19).",
   "tags": [
     "findaline"
   ],
@@ -1477,13 +1477,77 @@
       }
     },
     {
+      "id": 34,
+      "type": "timeseries",
+      "title": "Refused for too many lines per day by step (F19)",
+      "description": "The searches refused for too many lines in each day (UTC) of the last 30 days, by the step at which they were refused: refused_estimate (the estimate from a sample before the pairs, after its whole pass), refused_estimate_at_least (the estimate stopped as soon as the refusal was certain: a lower bound), refused_after_estimate and refused_lines (the estimate let the search go on and the line checks refused it later, after computing: two rows of the same searches, so their two series count the same searches). Counts of searches, not of lines.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "victoriametrics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "victoriametrics"
+          },
+          "refId": "A",
+          "expr": "sum by (step) (increase(findaline_line_refusals_total[1d]))",
+          "legendFormat": "{{step}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "interval": "1d",
+      "maxDataPoints": 31,
+      "timeFrom": "30d"
+    },
+    {
       "id": 103,
       "type": "row",
       "title": "Quick lane (F5)",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 39,
+        "y": 47,
         "w": 24,
         "h": 1
       },
@@ -1500,7 +1564,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 40,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -1607,7 +1671,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 40,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -1667,7 +1731,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 48,
+        "y": 56,
         "w": 12,
         "h": 8
       },
@@ -1723,7 +1787,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 56,
+        "y": 64,
         "w": 24,
         "h": 1
       },
@@ -1740,7 +1804,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 57,
+        "y": 65,
         "w": 4,
         "h": 8
       },
@@ -1812,7 +1876,7 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 57,
+        "y": 65,
         "w": 12,
         "h": 8
       },
@@ -1873,7 +1937,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 57,
+        "y": 65,
         "w": 8,
         "h": 8
       },

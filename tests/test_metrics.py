@@ -85,6 +85,7 @@ CONTRACT = {
     "findaline_compute_stage_cpu_seconds_sum": {"stage"},
     "findaline_compute_stage_cpu_seconds_count": {"stage"},
     "findaline_line_funnel_total": {"level"},
+    "findaline_line_refusals_total": {"step"},
     **{f"{name}_total": {"layer", "role"} for name in metrics.LAYER_COUNTS},
 }
 # A square of about 1 km (0.009 degrees of latitude) in the cell of 50.00 N, 19.75 E
@@ -344,7 +345,7 @@ def test_no_personal_data_in_labels(data):
         "route": re.compile(r"/[\w/{}.-]*|unmatched"), "method": re.compile(r"[A-Z]+|other"),
         "what": re.compile(r"parts|events|quick|usage|audit|work"), "lat": re.compile(r"-?\d+\.\d\d"),
         "lon": re.compile(r"-?\d+\.\d\d"), "layer": re.compile(r"[a-z0-9_.-]+(/[a-z0-9_.-]+)*"),
-        "role": re.compile("|".join(servicecounts.ROLES)), "step": re.compile("|".join(jb.STEP_KEYS)),
+        "role": re.compile("|".join(servicecounts.ROLES)), "step": re.compile("|".join(jb.STEP_KEYS + jb.REFUSED_STEPS)),
         "resolution": re.compile("|".join(metrics.RESOLUTIONS)),
         "stage": re.compile("|".join(jb.STAGE_KEYS)), "level": re.compile("|".join(jb.FUNNEL_STEPS)),
     }
@@ -690,6 +691,36 @@ def test_stage_keys_are_compute_bars():
     for stage in jb.STAGE_KEYS:
         assert f'progress.compute.start("{stage}"' in code, stage
     assert len(set(jb.STAGE_KEYS)) == len(jb.STAGE_KEYS) and len(set(jb.FUNNEL_STEPS)) == len(jb.FUNNEL_STEPS)
+
+
+def test_refused_searches_are_counted_by_step(tmp_path):
+    """findaline_line_refusals_total{step}: the searches refused for too many lines by the step of jobs.REFUSED_STEPS
+    their job_funnel rows name (counted rows, not the sums of their counts), every step 0 too; the two rows of a
+    search the line checks refused after the estimate count the same searches. The failed searches' error label
+    shows the stopped codes apart from the whole pass's."""
+    import messages
+    jobs = jb.Jobs(str(tmp_path), public=True)
+    by_step = lambda found: {dict(k)["step"]: v for (n, k), v in found.items()  # noqa: E731
+                             if n == "findaline_line_refusals_total"}
+    assert by_step(samples(scrape(tmp_path))) == dict.fromkeys(jb.REFUSED_STEPS, 0)
+
+    def refused(code, counts):
+        job = jobs.add({"params": {}}, "a search", None)
+        jobs.set_funnel(job, counts)
+        jobs.set(job, "failed", error=messages.UserError.web(code, n=20, max=10))
+
+    refused("too_many_lines_estimate", {"refused_estimate": 40_000})
+    for n in (30_000, 50_000):
+        refused("too_many_lines_estimate_stopped", {"refused_estimate_at_least": n})
+    for n in (9, 900, 90_000):
+        refused("too_many_lines_early", {"refused_after_estimate": n, "refused_lines": n + 2})
+    done = jobs.add({"params": {}}, "a search", None)  # a finished search's funnel is not a refusal
+    jobs.set_funnel(done, {"estimate": 70, "lines": 60})
+    found = samples(scrape(tmp_path))
+    assert by_step(found) == {"refused_estimate": 1, "refused_estimate_at_least": 2, "refused_after_estimate": 3,
+                              "refused_lines": 3}
+    assert value(found, "findaline_jobs_finished_total", status="failed", error="too_many_lines_estimate_stopped") == 2
+    assert value(found, "findaline_jobs_finished_total", status="failed", error="too_many_lines_estimate") == 1
 
 
 def test_migration_16_and_its_rows(tmp_path):
