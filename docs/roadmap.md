@@ -556,7 +556,7 @@ next step after this session". Nothing started.
 - **First step:** a wide box in the worker's container under a slot's limit, to see what happens today; then the
   choice among the candidates.
 
-### The public site's search limits (the user, 2026-11-28; open)
+### The public site's search limits (the user, 2026-11-28; specified 2026-12-03, six builds open)
 The task checks the limits of `settings.PUBLIC` against measurements and looks for what would raise them. Decided
 so far by the user: `anchors_max` 3 → 6 million (2026-11-29) and `area_km2_max` 50 → 100 km² (2026-11-30;
 docs/performance.md, "The public site's `anchors_max`" and "The public site's `area_km2_max`"). Open from both: a
@@ -576,6 +576,21 @@ computing, so only while its own user has another one downloading or computing, 
 slots return with it. Its first values (1.0 GB, 125 bytes a pixel) are
 asked again once the storage question (direct I/O) is settled ("Set them after direct I/O").
 **Specified, not built** (2026-12-03): [search-limits/spec.md](search-limits/spec.md), six builds in a fixed order.
+**Kept for later, the user's choices of 2026-12-03** (the specification's sections 8 and 9 have the reasons): a
+search handing back the memory of the files it has written as it goes ("Keep for later": looked at only after
+the build that removes step 1's own files is measured on the server); `box_mpx_max` and the budget's two values
+asked again after that build's deploy; `lines_max` asked again after the memory a line takes is measured anew,
+the sectors' clustering is built in place and the user has tried a run of about 3 million lines on a phone.
+**Not built and not specified** (never offered at the gate; each would need its own measurement first): a search
+of one grid keeping the estimate's free directions for its own pairs (0.4 to 3 s a circle, indicative; about 72
+bytes an open anchor held through the access stage); prominence and drop left out of a one-grid estimate too (the
+work is moved, not removed); the tile loop reading the free directions the estimate's pass computed (an estimate
+of 1.7 s on the coast case and 9.4 s on the steep square; a file per tile). **Seen while measuring, not
+followed** (the development PC, indicative): the estimate's pass copies every grid of a tile, water and coverage
+too, which its sample never reads, and `helpers.downslope` is computed in both passes; the numpy part of
+`linesearch.evaluate_lines` runs on the main thread (about 5 s of the steep square's step 3); the flushes of step
+1's memory-mapped grids take about 3.3 s of the coast case's step 1. What was found and is a fault:
+docs/known-bugs.md, "The search limits task: found on the way".
 
 ### Parked ideas of the line-volume task
 Written down, not evaluated: 153 ideas parked at gate 2 (2026-11-13) and the items parked at gate 3 (2026-11-14). Each
