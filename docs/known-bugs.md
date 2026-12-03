@@ -1541,7 +1541,9 @@ The bar of a new search writes its warnings out (docs/roadmap.md, "Priorities (o
   390 x 664 80 px with one warning (the tabs whole) but 32 px (the column's padding) with two or four, where the top
   16 px of the tabs show as a cut sliver, and 37 px after a refused start with a one-line error (21 px of the tabs: the
   design review's C; 2 px with a two-line error); on 360 x 640 64 px with one warning (the tabs' last 4 px cut) and
-  none with two or four; held sideways none. Measured in Edge, 2026-12-03 (fix round 2's probe). The covered form's
+  none with two or four; held sideways none. Measured in Edge, 2026-12-03 (fix round 2's probe:
+  `local/form-warnings-2026-12-02/worker2/`); in the iPhone's pictures (WebKit) the 390 x 664 strip is a plain band of
+  about 12 px with no tabs in it. The covered form's
   controls stay in the Tab order. Not one rule: the box would take its whole room whenever the bar is unfolded with
   warnings (a min-height equal to its two max-height rules: the tabs then always covered, with empty room under a
   short box's content on a tall phone), or the column would be hidden while it is thinner than its tabs (a measure in
@@ -1563,8 +1565,10 @@ The bar of a new search writes its warnings out (docs/roadmap.md, "Priorities (o
 
   With a short source name ("test"): 1024 px 89 → 89, 89 → 145, 116 → 169; 1280 px 72 → 72, 72 → 72, 93 → 89; 1400 px
   72 → 72, 72 → 72, 93 → 72. While the next estimate is asked for the bar keeps the height it had (since fix round 2,
-  2026-12-03; `test_bar_keeps_its_height_while_asking`), so the row the facts add moves nothing then; it moves the bar
-  when an answer brings a fact the last one did not have, or takes one away.
+  2026-12-03; `test_bar_keeps_its_height_while_asking`), so the map's edge does not move then; inside the held bar its
+  rows stay at its top and "Start search", in the last row, rises by the row the facts gave up while "Estimating…"
+  stands for them (45 to 57 px at 1024 and 1280 px with a download fact; it stood still before, when the whole bar
+  moved). The bar moves when an answer brings a fact the last one did not have, or takes one away.
 
 ## On the iPhone the scale lies over the "Coarser terrain" chip
 
