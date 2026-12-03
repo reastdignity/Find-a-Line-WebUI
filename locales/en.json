@@ -49,7 +49,7 @@
 
   "field.slope_threshold.label": "Anchor steepness",
   "field.slope_threshold.unit": "°",
-  "field.slope_threshold.help": "The terrain must be at least this steep for an anchor. A higher value keeps only edges of walls and gives fewer anchors. Default 45°.",
+  "field.slope_threshold.help": "The terrain must be at least this steep for an anchor. A higher value keeps only edges of walls and gives fewer anchors. Default 45°, 35° on 30 m data.",
   "field.min_elevation.label": "Anchor elevation, at least",
   "field.min_elevation.unit": "m a.s.l.",
   "field.min_elevation.help": "Keeps lines whose two anchors both lie at least this high above sea level (in the elevation data's heights). Use it to search only a valley's upper walls, or to leave out the crags near its floor.",

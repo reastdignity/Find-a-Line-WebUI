@@ -281,22 +281,22 @@
       "sources"
     ],
     "expected": {
-      "anchors": 257,
-      "open": 257,
-      "checked": 886,
-      "lines": 447,
-      "spots": 83,
-      "csv_sha256": "71fd46bbeb3a1aeda21ed485635f5cf22eb6e920781dd69315149ee608110bff",
-      "length_km": 238.49,
-      "clearance_min": 0.07,
-      "clearance_mean": 12.09,
+      "anchors": 692,
+      "open": 692,
+      "checked": 4717,
+      "lines": 1619,
+      "spots": 281,
+      "csv_sha256": "71f8e32688ca45538dd38d69121a49511e4710bc9aa18ea0b8326b7d17bdf7d4",
+      "length_km": 870.562,
+      "clearance_min": 0.0,
+      "clearance_mean": 9.348,
       "clearance_max": 39.63,
-      "over_trees": 30,
+      "over_trees": 177,
       "coverage": 100.0,
       "empty_tiles": 0,
       "coastline": "no sea in the area"
     },
-    "notes": "grouping distance 60 m",
+    "notes": "grouping distance 60 m; re-baselined on 2026-12-02 for the 35° default of a 30 m grid (at 45°: 257 anchors, 447 lines, 83 spots; `--slope-threshold 45` gives them still)",
     "seconds": 2.0
   },
   "R12": {

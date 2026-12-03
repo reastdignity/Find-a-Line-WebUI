@@ -455,10 +455,11 @@ def test_search_hash_without_the_ends():
     the two fields, abc807e), so an unfinished tiled search resumes; with either set it differs."""
     import types
     import search
-    from params import SearchParams
+    from params import SearchParams, with_slope
 
     def hash_of(owner=None, **values):
         params = SearchParams(lat=50.1559508, lon=19.7562722, radius=300, max_length=150, **values)
+        params = with_slope(params, 1.0)  # the slope threshold as plan_search resolves it on the 1 m grid
         return search._search_hash(types.SimpleNamespace(params=params, source=types.SimpleNamespace(id="geoportal"),
                                                          resolution=1.0, owner=owner))
     assert hash_of() == hash_of(end_zone=0, anchor_lift=0) == "e8dc08d333d941ab"

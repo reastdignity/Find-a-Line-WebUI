@@ -4139,7 +4139,8 @@ def test_lines_refused_for_memory(tmp_path, monkeypatch):
     # A circle keeps the profile of every line: 10 lines fit without their profiles, 5 with them (each profile as
     # large as its line: 5 lines and their profiles take 2 x 5 x LINE_BYTES and the sectors' 8 B x 5², less than
     # 10 lines and 8 B x 10²; 6 lines more)
-    plan = SimpleNamespace(limits=None, memory=int(search.memory_needed(0, 10)), params=pm.SearchParams(lat=50, lon=19))
+    plan = SimpleNamespace(limits=None, memory=int(search.memory_needed(0, 10)),
+                           params=pm.with_slope(pm.SearchParams(lat=50, lon=19), 1.0))  # as plan_search resolves it
     search._check_lines(plan, 10)
     points = 10 * (search.LINE_BYTES // search.PROFILE_POINT_BYTES)  # each profile as large as its line
     assert plan.memory == 10 * search.LINE_BYTES + search.WARD_SPOT_BYTES * 10 ** 2

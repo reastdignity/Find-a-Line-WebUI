@@ -65,7 +65,7 @@ Check every line on the spot before you rig it.
 
 | Step | What happens |
 | --- | --- |
-| 1. Anchors | Every pixel steeper than a limit (45° by default) can hold an anchor. |
+| 1. Anchors | Every pixel steeper than a limit (45° by default, 35° on 30 m data) can hold an anchor. |
 | 2. Pairs | Every two anchors within the wanted length are a possible line. |
 | 3. Clearance | A line stays when the ground under it is low enough: by the simple *maximum elevation formula*, or by the *sag estimator*, which works out how far your webbing hangs with an athlete on it at your tension. |
 | 4. Trees and buildings | Where a surface model exists, a line that clears the ground but not the trees is marked, or left out. |

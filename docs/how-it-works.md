@@ -52,7 +52,7 @@ Two options let the terrain come closer to the webbing, with either model: `--en
 
 The search first downloads the elevation data of the search area in tiles from the data source (see [Data sources](data.md#data-sources)) and resamples it to the working resolution (`--resolution`). Tiles are cached, so a second run over the same area does not download anything. Then:
 
-1. Anchors. Slope is computed from the terrain model, or read from your own slope raster (`--slope-file`). Pixels steeper than `--slope-threshold` degrees (45 by default) become possible anchors.
+1. Anchors. Slope is computed from the terrain model, or read from your own slope raster (`--slope-file`). Pixels steeper than `--slope-threshold` degrees become possible anchors: by default 45, and 35 on 30 m data (a working grid of 30 m or coarser, whatever the source), where a pixel averages a wall with the ground beside it and few reach 45°. A threshold you give always holds.
 2. Pairs. Two anchors are a possible line when they are at the right distance (`--min-length`, `--max-length`). They may differ in elevation by at most 5 % of the line's length, and never more than 50 m (`--max-anchor-diff`, `--max-anchor-diff-m`).
 3. Clearance. Every pixel under the line is compared with the formula or the sag estimator ([below](#the-clearance-of-a-line)).
 4. Trees and buildings. The same check is repeated against the surface model ([below](#trees-and-buildings)).

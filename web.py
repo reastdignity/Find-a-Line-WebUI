@@ -1645,7 +1645,9 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
 
     @app.post("/api/jobs/{job_id}/again")
     def run_again(job: Dict = Depends(own_job), user: ac.User = Depends(current_user)):
-        """Queue a finished job again with the same request (a tiled area resumes where it stopped)."""
+        """Queue a finished job again with the same request (a tiled area resumes where it stopped; one on a grid of
+        30 m or coarser stored before 2026-12-03 without a slope threshold runs at the new default, 35°, and, tiled,
+        starts anew: the user's choice of 2026-12-03, no migration)."""
         if job["status"] not in ("done", "failed", "cancelled"):
             raise HTTPException(409, "the job is still waiting or running")
         title = re.sub(r"( \(again\))+$", "", job["title"]) + " (again)"
