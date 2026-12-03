@@ -175,8 +175,10 @@ cards, a dot and "reset" for a value that differs from Basic's, "Save into" / "S
 model) and `EstimateBar`, the bar of both tabs (the estimate's warnings written out: the first `WARNINGS_SHOWN` (a
 desktop, 2) or `WARNINGS_SHOWN_COMPACT` (a phone, 1) with a link for the rest, folded by the warnings' codes; a desktop
 above everything else, a phone behind a row of their count that unfolds the bar; the last estimate's messages kept
-while the next is asked for (`kept`), and the bar's height at the last "ready" kept as a min-height while waiting
-(`room`, `hold`, class `s-held`; a phone's box keeps its facts' row's height), forgotten on any other state or shape;
+while the next is asked for (`kept`), and the facts' room at the last "ready" kept while waiting (`room`, `spare`:
+empty boxes `.s-room` of the facts', the area's and the limit's line's sizes, the size word's width), forgotten on any
+other state; the form's column hidden while less than its tabs would show above a phone's unfolded bar (`hidesForm`,
+class `s-hides-form`);
 a polite region that says each once; the size word; the facts: area, source and grid, tiles, the download from 1 MB
 on, the working disk when the estimate's `disk_shown` says so; the receipt; Start; a phone's compact bar, whose
 unfolded part with warnings stands in the box `.s-unfolded`, which scrolls when it holds more than its room: search.css

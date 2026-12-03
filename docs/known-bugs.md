@@ -1534,20 +1534,16 @@ The bar of a new search writes its warnings out (docs/roadmap.md, "Priorities (o
 - **A phone held sideways at rest** (667 x 375, the bar unfolded): the box gets 50 px, one sentence or less fits. With
   two warnings the link, the summary and the facts lie under its edge (94 px; 113 px with the daily limit's line);
   the edge fades.
-- **The form's tabs while a phone's bar is unfolded with warnings.** The bar takes the room the screen leaves under
-  the map (row 140), and the form's column gets what is left: on 412 x 839 148 to 196 px, the tabs (52 px) whole, but
-  with two or four warnings the heading "What are you looking for?" is cut through by the bar's edge (the pictures
-  `c-form-two-open-pixel-*`, `c-form-four-open-pixel-*` of fix round 2); on
-  390 x 664 80 px with one warning (the tabs whole) but 32 px (the column's padding) with two or four, where the top
-  16 px of the tabs show as a cut sliver, and 37 px after a refused start with a one-line error (21 px of the tabs: the
-  design review's C; 2 px with a two-line error); on 360 x 640 64 px with one warning (the tabs' last 4 px cut) and
-  none with two or four; held sideways none. Measured in Edge, 2026-12-03 (fix round 2's probe:
-  `local/form-warnings-2026-12-02/worker2/`); in the iPhone's pictures (WebKit) the 390 x 664 strip is a plain band of
-  about 12 px with no tabs in it. The covered form's
-  controls stay in the Tab order. Not one rule: the box would take its whole room whenever the bar is unfolded with
-  warnings (a min-height equal to its two max-height rules: the tabs then always covered, with empty room under a
-  short box's content on a tall phone), or the column would be hidden while it is thinner than its tabs (a measure in
-  code). Either changes the layout the user saw; left for the user.
+- **The form's column above a phone's unfolded bar.** The bar takes the room the screen leaves under the map (row
+  140), and the form's column gets what is left. Since fix round 3 (the user's answer of 2026-12-03, "Hide a strip too
+  thin for the tabs") the column is hidden while less than its first row, the tabs (68 px from its top), would show:
+  the iPhone 13 with two or four warnings (32 px) and after a refused start (37 px), 360 x 640 with one warning (64 px)
+  or more, and a phone held sideways show a plain band of the ground, or nothing, between the map and the bar, and
+  none of the column's controls is reachable then. A taller strip stays as the user chose it, cut by the bar's edge:
+  on 412 x 839 with two or four warnings (148 px) the heading "What are you looking for?" under the tabs is cut through
+  (`c-form-four-open-pixel-*`), as cards are cut when the bar is folded. Measured in Edge, 2026-12-03
+  (`tests/test_form_warnings.py::test_form_strip_hidden_when_thinner_than_tabs`; fix round 2's probe in
+  `local/form-warnings-2026-12-02/worker2/`).
 - **A phone held sideways after a refused start** (667 x 375, the bar unfolded): the start's error takes a row of
   the bar, the box above it is at its least height (40 px, about two lines) and "Start search" ends at the screen's
   very edge (0.3 px under it with four warnings opened). The summary alone leaves it the same.
@@ -1564,11 +1560,9 @@ The bar of a new search writes its warnings out (docs/roadmap.md, "Priorities (o
   | 1400 px | 72 → 72 | 72 → 72 | 93 → 89 |
 
   With a short source name ("test"): 1024 px 89 → 89, 89 → 145, 116 → 169; 1280 px 72 → 72, 72 → 72, 93 → 89; 1400 px
-  72 → 72, 72 → 72, 93 → 72. While the next estimate is asked for the bar keeps the height it had (since fix round 2,
-  2026-12-03; `test_bar_keeps_its_height_while_asking`), so the map's edge does not move then; inside the held bar its
-  rows stay at its top and "Start search", in the last row, rises by the row the facts gave up while "Estimating…"
-  stands for them (45 to 57 px at 1024 and 1280 px with a download fact; it stood still before, when the whole bar
-  moved). The bar moves when an answer brings a fact the last one did not have, or takes one away.
+  72 → 72, 72 → 72, 93 → 72. While the next estimate is asked for the facts keep their room (empty boxes of their
+  sizes, since fix round 3, 2026-12-03; `test_bar_keeps_its_height_while_asking`), so neither the map's edge nor
+  "Start search" moves then. The bar moves when an answer brings a fact the last one did not have, or takes one away.
 
 ## On the iPhone the scale lies over the "Coarser terrain" chip
 
