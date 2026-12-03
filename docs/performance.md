@@ -4771,7 +4771,7 @@ The stop armed and not firing (an accepted estimate just under its limit: the st
 limit and every later part compacts the keys): two pairs in both orders gave the same estimate, the same later
 refusal by the early check at 689 306 lines, and the sample 22.2 and 21.9 s on the base against 12.8 and 12.7 s
 with the build (the estimate's pass 31.7 and 31.2 against 16.2 and 15.7 s). The CSV export of the coast at 1 and 2
-threads and of the steep square at 2 equals the one at 7.
+threads and of the steep square at 1 and 2 equals the one at 7.
 
 The truth check (docs/truth-check.md, section 4; `find_valid_lines` changed), a pass of its 1 024 clusters from
 the cache before and after, the network blocked: the same status, lines and anchors in every cluster (412 with
