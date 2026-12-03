@@ -1,7 +1,7 @@
 """The search form's bar writes its warnings out (the user's "1-10 ok" of 2026-12-02; search/SearchPanel.tsx
 EstimateBar, search/search.css): on a desktop the sentences above the bar's line and facts, two shown and a link for
-the rest; on a phone a count's row that unfolds the bar, every sentence at the top; the download and the working disk
-as facts; a screen reader's copy said once. The new search (#new of C) in Playwright's Edge over the app's page with
+the rest; on a phone a count's row that unfolds the bar, the same list at the top; the download and the working disk
+as facts; a screen reader's copy said once; the last warnings kept while the next estimate is asked for. The new search (#new of C) in Playwright's Edge over the app's page with
 test_web's stubs, the estimate and the usage answered in the page (window.TEST_ESTIMATE, window.TEST_USAGE). Every wait
 is an event with a deadline; a finger's taps keep test_shell_c_view_map's spacing."""
 
@@ -31,7 +31,8 @@ SMALL_ANDROID = {"viewport": {"width": 360, "height": 640}, **TOUCH}
 SIDE_PHONE = {"viewport": {"width": 667, "height": 375}, **TOUCH}
 PHONES = (("iphone", IPHONE), ("pixel", PIXEL))
 
-# No event stream; /api/estimate answered with window.TEST_ESTIMATE (each request's body kept), /api/usage with
+# No event stream; /api/estimate answered with window.TEST_ESTIMATE (each request's body kept) after window.TEST_DELAY
+# ms (50), or refused with the status window.TEST_FAIL when it is set (400: refused; 503: no answer); /api/usage with
 # window.TEST_USAGE when it is set ("fail": no answer, so the form has no usage)
 STUBS = CSP_STUB + """
 window.EventSource = class { constructor() {} close() {} };
@@ -45,8 +46,10 @@ window.fetch = (url, init) => {
   }
   if (path !== "/api/estimate") return realFetch(url, init);
   ESTIMATES.push(JSON.parse(init.body));
-  const body = window.TEST_ESTIMATE;
-  return new Promise((resolve) => setTimeout(() => resolve(answer(body)), 50));
+  const body = window.TEST_ESTIMATE, fail = window.TEST_FAIL;
+  const made = fail ? new Response(JSON.stringify({detail: "refused for the test"}), {status: fail, headers: {"content-type": "application/json"}})
+    : answer(body);
+  return new Promise((resolve) => setTimeout(() => resolve(made), window.TEST_DELAY || 50));
 };
 """
 # /api/usage of a user with the site's limits (jobs.Jobs.usage), nothing used yet
@@ -55,6 +58,7 @@ LIMITED = {"limited": True, "hours": 24, "usage": {
     "nominatim": {"used": 0, "limit": 100}, "jobs_day": {"used": 0, "limit": 20}, "jobs_active": {"used": 0, "limit": 2},
     "runs_gb": {"used": 0, "limit": 5}}, "search": {"area_km2": 100, "radius_m": 5000, "max_length_m": 1000, "bbox_km": 50,
                                                  "box_mpx": 190}}
+NB = chr(0xA0)  # the no-break space between a number and its unit
 LONG_WORD = "AK_" + "KenaiPeninsulaBorough_Lidar_2018_D18A_" * 2 + "x" * 10  # 89 characters without a space
 
 
@@ -134,12 +138,39 @@ def _form(browser, port, context: dict, found: dict, usage=None):
     return page
 
 
-def _again(page, found: dict):
-    """Another estimate for a changed request (the radius: no part of the summary): waits until it is ready."""
+CHANGE_JS = """([found, delay, fail]) => { window.TEST_ESTIMATE = found; window.TEST_DELAY = delay; window.TEST_FAIL = fail;
+  window.FINDALINE_SEARCH.setRadius(window.FINDALINE_SEARCH.radius + 50); }"""
+
+
+def _again(page, found: dict, fail: int = 0, state: str = "ready"):
+    """Another estimate for a changed request (the radius: no part of the summary): waits until it is ready (or, with
+    `fail`, the status the server refuses with, in the `state` that makes)."""
     asked = page.evaluate("() => ESTIMATES.length")
-    page.evaluate("(found) => { window.TEST_ESTIMATE = found; window.FINDALINE_SEARCH.setRadius(window.FINDALINE_SEARCH.radius + 50); }", found)
-    page.wait_for_function(f"() => ESTIMATES.length > {asked} && document.querySelector('.s-bar').dataset.estimate === 'ready'",
+    page.evaluate(CHANGE_JS, [found, 50, fail])
+    page.wait_for_function(f"() => ESTIMATES.length > {asked} && document.querySelector('.s-bar').dataset.estimate === '{state}'",
                            timeout=WAIT)
+
+
+def _asking(page, found: dict) -> int:
+    """The request changed and its estimate asked for, the answer (`found`) held back: returns once the bar says
+    "loading"; `_answered` then waits for the answer."""
+    asked = page.evaluate("() => ESTIMATES.length")
+    page.evaluate(CHANGE_JS, [found, 1500, 0])
+    page.wait_for_function(f"() => ESTIMATES.length > {asked} && document.querySelector('.s-bar').dataset.estimate === 'loading'",
+                           timeout=WAIT)
+    return asked
+
+
+def _answered(page):
+    page.wait_for_function("() => document.querySelector('.s-bar').dataset.estimate === 'ready'", timeout=WAIT)
+
+
+def renumbered(found: dict, need: float) -> dict:
+    """`found` with another number in its fourth warning (the access mark's memory, which moves with the area)."""
+    import messages
+    params = {"need": need, "have": 4.6}
+    notes = [*found["messages"][:3], ["warning", messages.text("error.access_skipped", **params), {"code": "access_skipped", "params": params}]]
+    return {**found, "messages": notes}
 
 
 def _browser(p):
@@ -200,12 +231,15 @@ def test_desktop_writes_the_warnings_out(tmp_path):
 
 
 def test_desktop_list_folds_again_for_another_set(tmp_path):
-    """The opened list (four warnings) stays open when the same warnings come again with another estimate, and is
-    folded again once the set of warnings changes (three: two shown, "Show 1 more warning"); back to the four, folded.
-    Without the change: no link to open."""
+    """The opened list (four warnings) stays open when the same warnings come again with another estimate, also with
+    another number inside one of them (the access mark's GiB: the fold goes by the warnings' codes, not their words);
+    it is folded once the set of warnings changes (three: two shown, "Show 1 more warning"), and stays folded back at
+    the four; opened again, an estimate without warnings between two equal sets folds it. Without the change: no link
+    to open."""
     from playwright.sync_api import sync_playwright
     _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
-    four, three = estimate(4, 310), estimate(3, 310)
+    four, three, none = estimate(4, 310), estimate(3, 310), estimate(0, 310)
+    moved = renumbered(four, 7.9)
     r = {}
     with _server(tmp_path) as port, sync_playwright() as p:
         browser = _browser(p)
@@ -215,19 +249,31 @@ def test_desktop_list_folds_again_for_another_set(tmp_path):
             page.wait_for_function("() => document.querySelectorAll('.s-bar .s-warning').length === 4", timeout=WAIT)
             _again(page, four)
             r["same"] = page.evaluate(BAR_JS)
+            _again(page, moved)
+            r["moved"] = page.evaluate(BAR_JS)
             _again(page, three)
             r["other"] = page.evaluate(BAR_JS)
             _again(page, four)
             r["back"] = page.evaluate(BAR_JS)
+            page.click(".s-warn-more")
+            page.wait_for_function("() => document.querySelectorAll('.s-bar .s-warning').length === 4", timeout=WAIT)
+            _again(page, none)
+            r["none"] = page.evaluate(BAR_JS)
+            _again(page, four)
+            r["after_none"] = page.evaluate(BAR_JS)
             r["errors"] = page.errors
             page.context.close()
         finally:
             browser.close()
     assert r["same"]["sentences"] == sentences(four) and r["same"]["more"]["text"] == "Show fewer", r["same"]
+    assert r["moved"]["sentences"] == sentences(moved) and "7.9 GiB" in r["moved"]["sentences"][3], r["moved"]
+    assert r["moved"]["more"]["text"] == "Show fewer" and r["moved"]["more"]["expanded"] == "true", r["moved"]
     assert r["other"]["sentences"] == sentences(three)[:2] and r["other"]["more"]["text"] == "Show 1 more warning", r["other"]
     assert r["other"]["more"]["expanded"] == "false", r["other"]
     assert r["back"]["sentences"] == sentences(four)[:2] and r["back"]["more"]["text"] == "Show 2 more warnings", r["back"]
     assert r["back"]["more"]["expanded"] == "false", r["back"]
+    assert r["none"]["sentences"] == [] and r["none"]["more"] is None, r["none"]
+    assert r["after_none"]["sentences"] == sentences(four)[:2] and r["after_none"]["more"]["expanded"] == "false", r["after_none"]
     assert r["errors"] == [], r
 
 
@@ -257,15 +303,19 @@ def test_order_in_the_bar(tmp_path):
 def test_cost_facts(tmp_path):
     """The download fact: absent at 0 MB; "about 310 MB" with the label "to download" from 1 MB on (number and unit
     joined by a no-break space), "at least 310 MB" where the estimate knows a lower bound; it stands after the tiles.
-    The disk fact "6.2 GB" with "of disk while it runs": only for a user without limits whose estimate says the working
-    disk passes the bound (`disk_over`): absent under the bound, absent for a user with limits, absent while the usage
-    is not known. No minutes, no folder. Without the change: none of the two facts exists."""
+    The disk fact "6.2 GB" with "of disk while it runs": by the estimate's flag alone (`disk_shown`: the bound and the
+    site are the server's): shown with it whatever the usage says (no limits, limits, not known), absent without it
+    also for a user without limits (a public site's administrator). No minutes, no folder. Without the change: none
+    of the two facts exists."""
     from playwright.sync_api import sync_playwright
     _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
+    local = estimate(0, 310, work_gb=6.2, public=False)
     cases = {"none": (estimate(0, 0), None), "one": (estimate(0, 1), None), "about": (estimate(0, 310), None),
              "least": (estimate(0, 310, at_least=True), None),
-             "disk": (estimate(0, 310, work_gb=6.2), None), "under": (estimate(0, 310, work_gb=3.9), None),
-             "limited": (estimate(0, 310, work_gb=6.2), LIMITED), "unknown": (estimate(0, 310, work_gb=6.2), "fail")}
+             "disk": (local, None), "under": (estimate(0, 310, work_gb=3.9, public=False), None),
+             "public": (estimate(0, 310, work_gb=6.2), None),  # over the bound on a public site, a user without limits
+             "limited": (local, LIMITED), "unknown": (local, "fail")}
+    assert local["disk_shown"] is True and cases["public"][0]["disk_shown"] is False and cases["under"][0]["disk_shown"] is False
     r = {}
     with _server(tmp_path) as port, sync_playwright() as p:
         browser = _browser(p)
@@ -285,15 +335,16 @@ def test_cost_facts(tmp_path):
             browser.close()
     assert all(r[name, "errors"] == [] for name in cases), r
     assert r["none"]["download"] is None and r["none"]["disk"] is None, r["none"]
-    assert r["one"]["download"]["parts"] == ["about 1\u00a0MB", "to download"], r["one"]
-    assert r["about"]["download"]["parts"] == ["about 310\u00a0MB", "to download"] and r["about"]["disk"] is None, r["about"]
-    assert r["least"]["download"]["parts"] == ["at least 310\u00a0MB", "to download"], r["least"]
-    assert r["disk"]["disk"]["parts"] == ["6.2\u00a0GB", "of disk while it runs"], r["disk"]
-    assert r["under"]["disk"] is None and r["limited"]["disk"] is None and r["unknown"]["disk"] is None, r
-    assert r["limited"]["download"]["parts"] == ["about 310\u00a0MB", "to download"], r["limited"]
+    assert r["one"]["download"]["parts"] == [f"about 1{NB}MB", "to download"], r["one"]
+    assert r["about"]["download"]["parts"] == [f"about 310{NB}MB", "to download"] and r["about"]["disk"] is None, r["about"]
+    assert r["least"]["download"]["parts"] == [f"at least 310{NB}MB", "to download"], r["least"]
+    disk = [f"6.2{NB}GB", "of disk while it runs"]
+    assert r["disk"]["disk"]["parts"] == r["limited"]["disk"]["parts"] == r["unknown"]["disk"]["parts"] == disk, r
+    assert r["under"]["disk"] is None and r["public"]["disk"] is None, r
+    assert r["limited"]["download"]["parts"] == [f"about 310{NB}MB", "to download"], r["limited"]
     # beside the tiles: the source, the tiles, the download, the disk, in one row
     stats = [s["parts"] for s in r["disk"]["stats"]]
-    assert stats[-3:] == [["4", "tiles"], ["about 310\u00a0MB", "to download"], ["6.2\u00a0GB", "of disk while it runs"]], stats
+    assert stats[-3:] == [["4", "tiles"], [f"about 310{NB}MB", "to download"], disk], stats
     tops = {round(s["box"][1]) for s in r["disk"]["stats"][-3:]}
     assert len(tops) == 1, r["disk"]["stats"]
     # "Start search" at the bar's right edge (its 24 px), also on a row of its own under the facts and the summary
@@ -304,16 +355,24 @@ def test_cost_facts(tmp_path):
         assert "working grids" not in r[name]["text"] and "folder" not in r[name]["text"], (name, r[name]["text"])
 
 
+BOX_JS = """() => { const box = document.querySelector('.s-bar .s-unfolded'), b = box.getBoundingClientRect();
+  return {top: b.top, bottom: b.bottom, scrollHeight: box.scrollHeight, clientHeight: box.clientHeight, scrollTop: box.scrollTop}; }"""
+
+
 @pytest.mark.parametrize("device,context", PHONES, ids=[d for d, _ in PHONES])
 def test_phone_count_row_and_unfolded_bar(tmp_path, device, context):
-    """A phone, folded: with one, two and four warnings a row of its own above the summary row: at least 44 px high,
-    the warn icon and "1 warning" / "N warnings" in --warn, the summary row's chevron, aria-expanded "false", the
-    summary row's title; no sentence shows and the bar is that row higher than without a warning. A tap on it unfolds
-    the bar: every sentence in order at the top, none cut, then the summary, then the source with the download fact and
-    "Change settings"; the count's row is gone, the focus on the summary row (expanded), which folds the bar again. The
-    page never scrolls sideways. Without the change: no row of the count, no sentence."""
+    """A phone, folded: with one to four warnings a row of its own above the summary row: at least 44 px high, the warn
+    icon and "1 warning" / "N warnings" in --warn, the summary row's chevron, aria-expanded "false", the summary row's
+    title; no sentence shows and the bar is that row higher than without a warning. A tap on it unfolds the bar: the
+    desktop's list at the top (the user, 2026-12-03): the first two sentences whole and, with three and four, the link
+    "Show 1 more warning" / "Show 2 more warnings" (a finger's target, 44 px), then the summary, the source with the
+    download fact and "Change settings"; at rest nothing is cut (the box does not scroll; but on the iPhone's 390 x
+    664 with the link's row: 28 px, the facts' rows); the count's row is gone, the focus on the summary row (expanded). The link opens the rest ("Show fewer") and closes them; the summary row
+    folds the bar, and with it the list: unfolded again, two are written. The page never scrolls sideways. Without
+    the change: no row of the count, no sentence."""
     from playwright.sync_api import sync_playwright
     _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
+    shown = "(n) => document.querySelectorAll('.s-bar .s-warning').length === n"
     r = {}
     with _server(tmp_path) as port, sync_playwright() as p:
         browser = _browser(p)
@@ -321,22 +380,34 @@ def test_phone_count_row_and_unfolded_bar(tmp_path, device, context):
             page = _form(browser, port, context, estimate(0, 310))
             r[0] = page.evaluate(BAR_JS)
             page.context.close()
-            for n in (1, 2, 4):
+            for n in (1, 2, 3, 4):
                 page = _form(browser, port, context, estimate(n, 310))
                 r[n] = page.evaluate(BAR_JS)
                 _tap_on(page, ".s-count")
                 page.wait_for_function("() => document.querySelector('.s-bar.s-open')", timeout=WAIT)
-                r[n, "open"] = page.evaluate(BAR_JS)
+                r[n, "open"], r[n, "box"] = page.evaluate(BAR_JS), page.evaluate(BOX_JS)
+                if n >= 3:
+                    _tap_on(page, ".s-warn-more")
+                    page.wait_for_function(shown, arg=n, timeout=WAIT)
+                    r[n, "more"] = page.evaluate(BAR_JS)
+                    _tap_on(page, ".s-warn-more")
+                    page.wait_for_function(shown, arg=2, timeout=WAIT)
+                    r[n, "fewer"] = page.evaluate(BAR_JS)
+                    _tap_on(page, ".s-warn-more")
+                    page.wait_for_function(shown, arg=n, timeout=WAIT)
                 _tap_on(page, ".s-sum:not(.s-count)")
                 page.wait_for_function("() => !document.querySelector('.s-bar.s-open')", timeout=WAIT)
                 r[n, "folded"] = page.evaluate(BAR_JS)
+                _tap_on(page, ".s-count")
+                page.wait_for_function("() => document.querySelector('.s-bar.s-open')", timeout=WAIT)
+                r[n, "again"] = page.evaluate(BAR_JS)
                 r[n, "errors"] = page.errors
                 page.context.close()
         finally:
             browser.close()
     plain = r[0]
     assert plain["count"] is None and plain["sentences"] == [] and plain["download"] is None, plain
-    for n in (1, 2, 4):
+    for n in (1, 2, 3, 4):
         folded, opened, again, said = r[n], r[n, "open"], r[n, "folded"], sentences(estimate(n))
         count = folded["count"]
         assert count["text"] == ("1 warning" if n == 1 else f"{n} warnings") and count["expanded"] == "false", (n, count)
@@ -346,31 +417,49 @@ def test_phone_count_row_and_unfolded_bar(tmp_path, device, context):
         assert count["box"][3] <= folded["sum"]["box"][1] + 0.5 and folded["sentences"] == [] and not folded["open"], (n, folded)
         height = lambda found: found["bar"][3] - found["bar"][1]  # noqa: E731
         assert abs(height(folded) - height(plain) - (count["box"][3] - count["box"][1])) <= 0.5, (n, height(folded), height(plain))
-        assert folded["line"] is None and folded["download"] is None, (n, folded)
-        # unfolded: every sentence, whole, at the top; then the summary, the source with the download fact, the button
-        assert opened["sentences"] == said and opened["count"] is None and opened["more"] is None, (n, opened)
+        assert folded["line"] is None and folded["download"] is None and folded["more"] is None, (n, folded)
+        # unfolded: two sentences whole at the top and the link; the summary, the source with the download, the button
+        assert opened["sentences"] == said[:2] and opened["count"] is None, (n, opened)
         assert opened["sum"]["expanded"] == "true" and "s-sum" in opened["focus"].split() and "s-count" not in opened["focus"], (n, opened)
         assert all(b[0] >= opened["bar"][0] and b[2] <= opened["bar"][2] + 0.5 for b in opened["boxes"]), (n, opened)
         assert opened["boxes"][0][1] >= opened["bar"][1] and opened["list"][3] <= opened["receipt"][1] + 0.5, (n, opened)
         assert opened["receipt"][3] <= opened["source"]["box"][1] + 0.5, (n, opened)
-        assert opened["download"]["parts"] == ["about 310\u00a0MB", "to download"], (n, opened)
-        # (four sentences are more than an iPhone's room: the facts are then further down the box that scrolls)
-        assert opened["download"]["box"][1] >= opened["receipt"][3] - 0.5, (n, opened)
-        assert opened["change"] and opened["change"][3] <= opened["sum"]["box"][1] + 0.5, (n, opened)
-        assert opened["change"][1] >= min(opened["download"]["box"][3], opened["sum"]["box"][1] - 44) - 0.5, (n, opened)
+        assert opened["download"]["parts"] == [f"about 310{NB}MB", "to download"], (n, opened)
+        box = r[n, "box"]
+        hidden = box["scrollHeight"] - box["clientHeight"]
+        if device == "iphone" and n >= 3:
+            # the measured exception (390 x 664, 2026-12-03): with the link's row the box holds 28 px more than its
+            # room: the sentences, the link and the summary are whole, the facts' rows lie under its edge (it scrolls)
+            assert 0 < hidden <= 29 and opened["receipt"][3] <= box["bottom"] + 0.5 < opened["download"]["box"][3], (n, box, opened)
+        else:  # nothing cut at rest: the box holds all of it, and every part lies inside the box
+            assert hidden <= 0 and opened["download"]["box"][3] <= box["bottom"] + 0.5, (n, box, opened)
+        assert opened["change"] and opened["change"][1] >= box["bottom"] - 0.5 and opened["change"][3] <= opened["sum"]["box"][1] + 0.5, (n, opened)
         s, (_, w, h) = opened["start"], opened["page"]
         assert s[0] >= 0 and s[2] <= w and s[3] <= h, (n, opened)
+        if n <= 2:
+            assert opened["more"] is None, (n, opened)
+        else:
+            rest, link = n - 2, opened["more"]
+            assert link["text"] == ("Show 1 more warning" if rest == 1 else f"Show {rest} more warnings"), (n, link)
+            assert link["expanded"] == "false" and "u-link" in link["cls"].split() and link["box"][3] - link["box"][1] >= 43.5, (n, link)
+            assert link["box"][1] >= opened["boxes"][1][3] - 0.5 and link["box"][3] <= opened["receipt"][1] + 0.5, (n, opened)
+            more, fewer = r[n, "more"], r[n, "fewer"]
+            assert more["sentences"] == said and more["more"]["text"] == "Show fewer" and more["more"]["expanded"] == "true", (n, more)
+            assert fewer["sentences"] == said[:2] and fewer["more"]["text"] == link["text"], (n, fewer)
+            # folded with the rest opened, then unfolded again: the list is folded too
+            assert r[n, "again"]["sentences"] == said[:2] and r[n, "again"]["more"]["expanded"] == "false", (n, r[n, "again"])
         assert again["count"] == count and again["sentences"] == [] and again["sum"]["expanded"] == "false", (n, again)
         assert all(found["page"][0] <= found["page"][1] for found in (folded, opened, again)) and r[n, "errors"] == [], (n, r)
 
 
 def test_start_stays_on_the_screen(tmp_path):
-    """The phone's unfolded bar at its fullest (four warnings, the first with a 40-character survey name; the daily
-    limit's line; the download fact; the longest summary the form makes) at 390 x 664, 412 x 839, 360 x 640 and on its
-    side (667 x 375): "Start search" lies whole inside the viewport and a tap at its middle reaches it; the sentences
-    and the summary scroll together inside their box (search.css: the room under the top bar and the map), which ends
-    above Start; scrolled to its end, the summary's last line shows. A keyboard reaches the box (a group named by the
-    count's words, with the focus ring) and scrolls it. After a refused start, whose error takes a row of the bar,
+    """The phone's unfolded bar at its fullest (four warnings, the first with a 40-character survey name, the rest
+    opened by the link; the daily limit's line; the download fact; the longest summary the form makes) at 390 x 664,
+    412 x 839, 360 x 640 and on its side (667 x 375): "Start search" lies whole inside the viewport and a tap at its
+    middle reaches it; the sentences and the summary scroll together inside their box (search.css: the room under the
+    top bar and the map), which ends above Start; scrolled to its end, the summary's last line shows. A keyboard
+    reaches the box (from the summary row back over the link: a group named by the count's words, with the focus
+    ring) and scrolls it. After a refused start, whose error takes a row of the bar,
     Start is still whole on the upright phones. Without the change: no such box."""
     from playwright.sync_api import sync_playwright
     _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
@@ -390,10 +479,18 @@ def test_start_stays_on_the_screen(tmp_path):
                                        f"&& window.FINDALINE_SEARCH.request.params?.name === {json.dumps(LONG_NAME)}", timeout=WAIT)
                 _tap_on(page, ".s-count")
                 page.wait_for_function("() => document.querySelector('.s-bar.s-open')", timeout=WAIT)
+                page.evaluate("() => document.querySelector('.s-bar .s-warn-more').scrollIntoView({block: 'center'})")
+                _tap_on(page, ".s-warn-more")
+                page.wait_for_function("() => document.querySelectorAll('.s-bar .s-warning').length === 4", timeout=WAIT)
+                page.evaluate("() => { document.querySelector('.s-bar .s-unfolded').scrollTop = 0; }")
                 r[size] = page.evaluate(START_JS)
                 r[size, "bar"] = page.evaluate(BAR_JS)
-                # a keyboard: from the summary row (the tap's focus) one step back is the box, whose arrows scroll it
+                # a keyboard: from the summary row one step back is the link, one more the box, whose arrows scroll it
+                page.focus(".s-bar .s-sum:not(.s-count)")
                 page.keyboard.press("Shift+Tab")
+                r[size, "link"] = page.evaluate("() => document.activeElement.className")
+                page.keyboard.press("Shift+Tab")
+                page.evaluate("() => { document.querySelector('.s-bar .s-unfolded').scrollTop = 0; }")
                 r[size, "box"] = page.evaluate("""() => { const a = document.activeElement;
                     return [a.className, a.getAttribute('role'), document.getElementById(a.getAttribute('aria-labelledby'))?.textContent,
                             getComputedStyle(a).boxShadow !== 'none']; }""")
@@ -422,8 +519,9 @@ def test_start_stays_on_the_screen(tmp_path):
         assert s[0] >= 0 and s[1] >= 0 and s[2] <= w and s[3] <= h and at["reaches"], (size, at)
         top, bottom, height, room, overflow = at["box"]
         assert bottom <= s[1] + 0.5 and top >= 0 and overflow == "auto" and height > room, (size, at)
-        assert bar["line"]["text"].startswith("Within your daily limit") and bar["download"]["parts"][0] == "at least 310\u00a0MB", (size, bar)
+        assert bar["line"]["text"].startswith("Within your daily limit") and bar["download"]["parts"][0] == f"at least 310{NB}MB", (size, bar)
         assert bar["page"][0] <= bar["page"][1], (size, bar["page"])
+        assert "s-warn-more" in r[size, "link"].split(), (size, r[size, "link"])
         assert r[size, "box"] == ["s-unfolded", "group", "4 warnings", True], (size, r[size, "box"])
         receipt_bottom, box_bottom, scrolled = r[size, "end"]
         assert receipt_bottom <= box_bottom + 1 and scrolled > 0 and r[size, "errors"] == [], (size, r[size, "end"])
@@ -499,14 +597,13 @@ def test_no_warning_the_bar_as_before(tmp_path):
 
 def test_warnings_are_said_once(tmp_path):
     """A screen reader's copy: a polite region that stands in the bar before any warning comes holds every sentence
-    of the estimate (all three where the desktop shows two and the phone none), each a node of its own; the visible
+    of the estimate (all four where the desktop shows two and the phone none), each a node of its own; the visible
     list is no live region. Another estimate with the same warnings changes nothing in the region (said once: the copy
-    stays while the next estimate is asked for); another set changes it; none empties it. (Three, not four: the
-    fourth, the access mark left out, changes the summary's own words while an estimate is asked for, as before.)
-    Without the change: no copy (the count's line was not announced at all)."""
+    stays while the next estimate is asked for, and so does the summary's "access not marked"); another set changes
+    it; none empties it. Without the change: no copy (the count's line was not announced at all)."""
     from playwright.sync_api import sync_playwright
     _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
-    first, other, none = estimate(3, 310), estimate(2, 310), estimate(0, 310)
+    first, other, none = estimate(4, 310), estimate(3, 310), estimate(0, 310)
     watch = """() => { window.SAID = []; const region = document.querySelector('.s-bar [aria-live=polite].u-sr');
       new MutationObserver((list) => window.SAID.push(...list.map((m) => m.type))).observe(region, {childList: true, subtree: true, characterData: true}); }"""
     r = {}
@@ -539,3 +636,191 @@ def test_warnings_are_said_once(tmp_path):
         assert r[name, "same"] == [0, sentences(first)], (name, r[name, "same"])
         assert r[name, "other"][0] > 0 and r[name, "other"][1] == sentences(other), (name, r[name, "other"])
         assert r[name, "none"] == [], (name, r[name, "none"])
+
+
+HELD_JS = """() => { const $$ = (s) => [...document.querySelectorAll(s)], bar = document.querySelector('.s-bar').getBoundingClientRect();
+  const map = document.querySelector('.c-placemap').getBoundingClientRect();
+  return {estimate: document.querySelector('.s-bar').dataset.estimate, height: bar.height, mapBottom: map.bottom,
+          sentences: $$('.s-bar .s-warning span').map((e) => e.textContent), marks: $$('.s-bar .s-warning').map((e) => e.dataset.mark ?? null),
+          list: document.querySelector('.s-bar .s-warnings')?.dataset.mark ?? null, said: $$('.s-bar .s-said').length,
+          receipt: document.querySelector('.s-bar .s-receipt').innerText}; }"""
+MARK_JS = """() => { document.querySelector('.s-bar .s-warnings').dataset.mark = 'list';
+  document.querySelectorAll('.s-bar .s-warning').forEach((e, i) => { e.dataset.mark = String(i); }); }"""
+
+
+@pytest.mark.parametrize("size", [(1280, 900), (1024, 768)], ids=["1280x900", "1024x768"])
+def test_warnings_stay_while_the_next_estimate_is_asked_for(tmp_path, size):
+    """While the next estimate is asked for (the radius changed: "loading", its answer held back) the last estimate's
+    warnings stay drawn: the same list and the same lines (the nodes marked before the change), the summary's "access
+    not marked" too, so the bar keeps its height and the map its bottom edge from "ready" over "loading" to "ready"
+    (1280 x 900 and 1024 x 768; an estimate with nothing to download: a download fact is a row's width of its own).
+    They go when the next answer has no warning, when the estimate is refused (400), when no answer comes (503) and
+    when the request is incomplete (the place cleared). Without the change: the list left at every change and the
+    bar jumped by its height."""
+    from playwright.sync_api import sync_playwright
+    _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
+    # (a circle's estimate with a source as short as "Estimating…": the facts' own row keeps its width while asking)
+    plain = {"source": "test", "tiles": 1, "km2": None, "resolution": 1}
+    found, none = {**estimate(4, 0), **plain}, {**estimate(0, 0), **plain}
+    r = {}
+    with _server(tmp_path) as port, sync_playwright() as p:
+        browser = _browser(p)
+        try:
+            page = _form(browser, port, {"viewport": {"width": size[0], "height": size[1]}}, found)
+            page.evaluate(MARK_JS)
+            r["ready"] = page.evaluate(HELD_JS)
+            _asking(page, found)
+            r["loading"] = page.evaluate(HELD_JS)
+            _answered(page)
+            r["again"] = page.evaluate(HELD_JS)
+            _again(page, none)
+            r["none"] = page.evaluate(HELD_JS)
+            _again(page, found)
+            _again(page, found, fail=400, state="refused")
+            r["refused"] = page.evaluate(HELD_JS)
+            _again(page, found)
+            _again(page, found, fail=503, state="unavailable")
+            r["unavailable"] = page.evaluate(HELD_JS)
+            _again(page, found)
+            r["back"] = page.evaluate(HELD_JS)
+            page.evaluate("() => window.FINDALINE_SEARCH.clear()")
+            page.wait_for_function("() => document.querySelector('.s-bar').dataset.estimate === 'incomplete'", timeout=WAIT)
+            r["incomplete"] = page.evaluate(HELD_JS)
+            r["errors"] = page.errors
+            page.context.close()
+        finally:
+            browser.close()
+    ready, loading, again = r["ready"], r["loading"], r["again"]
+    assert ready["sentences"] == sentences(found)[:2] and ready["marks"] == ["0", "1"] and ready["said"] == 4, ready
+    assert loading["estimate"] == "loading" and loading["sentences"] == ready["sentences"], loading
+    assert loading["marks"] == ["0", "1"] and loading["list"] == "list" and loading["said"] == 4, loading  # the same nodes
+    assert again["marks"] == ["0", "1"] and again["list"] == "list" and again["sentences"] == ready["sentences"], again
+    assert "access not marked" in ready["receipt"] and loading["receipt"] == ready["receipt"] == again["receipt"], r
+    assert ready["height"] == loading["height"] == again["height"], (ready["height"], loading["height"], again["height"])
+    assert ready["mapBottom"] == loading["mapBottom"] == again["mapBottom"], r
+    for name in ("none", "refused", "unavailable", "incomplete"):
+        assert r[name]["sentences"] == [] and r[name]["list"] is None and r[name]["said"] == 0, (name, r[name])
+    assert r["back"]["sentences"] == ready["sentences"] and r["errors"] == [], r
+    print("the bar's height at %dx%d: " % size + json.dumps({k: [r[k]["height"], r[k]["mapBottom"]] for k in ("ready", "loading", "again", "none")}))
+
+
+def test_phone_box_keeps_its_place_while_asking(tmp_path):
+    """A phone's unfolded bar with the rest of four warnings opened and its box scrolled: while the next estimate is
+    asked for and when it comes with the same warnings, the box is the same element (marked before), still scrolled
+    where it was, the list still open. Without the change: the box was made again at every change, at its top."""
+    from playwright.sync_api import sync_playwright
+    _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
+    found = estimate(4, 310, ui_shots.FORM_SURVEY_LONG)
+    state = """() => { const box = document.querySelector('.s-bar .s-unfolded');
+      return box ? [box.dataset.mark ?? null, box.scrollTop, document.querySelectorAll('.s-bar .s-warning').length,
+                    document.querySelector('.s-bar .s-warn-more')?.textContent.trim(), document.querySelector('.s-bar').dataset.estimate,
+                    box.scrollHeight - box.clientHeight] : null; }"""
+    r = {}
+    with _server(tmp_path) as port, sync_playwright() as p:
+        browser = _browser(p)
+        try:
+            page = _form(browser, port, IPHONE, found)
+            _tap_on(page, ".s-count")
+            page.wait_for_function("() => document.querySelector('.s-bar.s-open')", timeout=WAIT)
+            page.evaluate("() => document.querySelector('.s-bar .s-warn-more').scrollIntoView({block: 'center'})")
+            _tap_on(page, ".s-warn-more")
+            page.wait_for_function("() => document.querySelectorAll('.s-bar .s-warning').length === 4", timeout=WAIT)
+            page.evaluate("() => { const box = document.querySelector('.s-bar .s-unfolded'); box.dataset.mark = 'box'; box.scrollTop = 30; }")
+            r["ready"] = page.evaluate(state)
+            _asking(page, found)
+            r["loading"] = page.evaluate(state)
+            _answered(page)
+            r["again"] = page.evaluate(state)
+            r["errors"] = page.errors
+            page.context.close()
+        finally:
+            browser.close()
+    assert r["ready"][:4] == ["box", 30, 4, "Show fewer"] and r["ready"][5] > 60, r  # it scrolls well past 30 px
+    assert r["loading"][:5] == ["box", 30, 4, "Show fewer", "loading"], r
+    assert r["again"][:5] == ["box", 30, 4, "Show fewer", "ready"] and r["errors"] == [], r
+
+
+# The rest state of a phone's unfolded bar (the user, 2026-12-03: "At rest nothing is cut and the summary, the source
+# and the download stay in sight"): px of the box's content under its lower edge, measured (0: all of it in sight)
+REST_HIDDEN = {"412x839": 0, "390x664": 48, "360x640": 84}
+
+
+def test_phone_rest_state_at_three_sizes(tmp_path):
+    """Four warnings unfolded at rest, the two written out long ones (the 40-character survey name; the cliffs'
+    sentence) with the link under them, and the download fact, at 390 x 664, 412 x 839 and 360 x 640: no sentence is
+    cut, "Change settings" is in sight and "Start search" on the screen at every size; where the screen has the room
+    (REST_HIDDEN 0) the summary, the source's row and the download fact are in sight too and the box does not scroll;
+    where it has not, the box scrolls by the measured px: at 390 x 664 the summary's second line and the facts' two
+    rows lie under its edge (48 px), at 360 x 640 the summary and the facts (84 px); the printed line names them."""
+    from playwright.sync_api import sync_playwright
+    _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
+    found = estimate(4, 310, ui_shots.FORM_SURVEY_LONG)
+    parts = """() => { const box = document.querySelector('.s-bar .s-unfolded'), b = box.getBoundingClientRect();
+      const of = (s) => { const e = document.querySelector('.s-bar ' + s), r = e.getBoundingClientRect(); return [r.top, r.bottom]; };
+      const start = document.querySelector('.s-start').getBoundingClientRect(), change = document.querySelector('.s-change').getBoundingClientRect();
+      return {box: [b.top, b.bottom, box.scrollHeight, box.clientHeight],
+              sentences: [...document.querySelectorAll('.s-bar .s-warning')].map((e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; }),
+              link: of('.s-warn-more'), summary: of('.s-receipt'), source: of('.s-stat-source'), download: of('.s-stat-download'),
+              change: [change.top, change.bottom], start: [start.top, start.bottom], viewport: innerHeight}; }"""
+    r = {}
+    with _server(tmp_path) as port, sync_playwright() as p:
+        browser = _browser(p)
+        try:
+            for size, context in (("390x664", IPHONE), ("412x839", PIXEL), ("360x640", SMALL_ANDROID)):
+                page = _form(browser, port, context, found)
+                _tap_on(page, ".s-count")
+                page.wait_for_function("() => document.querySelector('.s-bar.s-open')", timeout=WAIT)
+                r[size] = page.evaluate(parts)
+                page.context.close()
+        finally:
+            browser.close()
+    measured = {}
+    for size, at in r.items():
+        top, bottom, height, room = at["box"]
+        hidden = max(0, height - room)
+        under = [name for name in ("link", "summary", "source", "download") if at[name][1] > bottom + 0.5]
+        measured[size] = [hidden, under, round(bottom - top)]
+        assert len(at["sentences"]) == 2 and all(t >= top - 0.5 and b <= bottom + 0.5 for t, b in at["sentences"]), (size, at)
+        assert at["change"][0] >= bottom - 0.5 and at["start"][1] <= at["viewport"] and at["change"][1] <= at["start"][0] + 0.5, (size, at)
+        assert at["link"][1] <= bottom + 0.5, (size, at)  # the link whole in sight
+        if REST_HIDDEN[size] == 0:
+            assert hidden == 0 and under == [], (size, measured[size], at)
+    print("the rest state: " + json.dumps(measured))
+    for size, expected in REST_HIDDEN.items():
+        assert abs(measured[size][0] - expected) <= 1, (size, measured[size])
+
+
+OVER = {**LIMITED, "usage": {**LIMITED["usage"], "mpx": {"used": 2500, "limit": 2500}}}  # the day's area used up
+
+
+def test_phone_limit_line_with_warnings(tmp_path):
+    """A user with limits, two warnings, on a phone. Folded: the daily limit's "Within your daily limit" line is put
+    away (as without warnings), the count's row shows; unfolded it stands in the box, under the facts. Over the limit
+    the line shows folded too, in the warning colour, beside the count's row. (Before, a warning kept the "within"
+    line in the folded bar, with the count in it.)"""
+    from playwright.sync_api import sync_playwright
+    _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
+    found = estimate(2, 310)
+    r = {}
+    with _server(tmp_path) as port, sync_playwright() as p:
+        browser = _browser(p)
+        try:
+            for name, usage in (("within", LIMITED), ("over", OVER)):
+                page = _form(browser, port, IPHONE, found, usage)
+                page.wait_for_selector(".s-bar .s-bar-line", state="attached", timeout=WAIT)  # the usage has come
+                r[name] = page.evaluate(BAR_JS)
+                _tap_on(page, ".s-count")
+                page.wait_for_function("() => document.querySelector('.s-bar.s-open')", timeout=WAIT)
+                r[name, "open"], r[name, "box"] = page.evaluate(BAR_JS), page.evaluate(BOX_JS)
+                r[name, "colour"] = page.evaluate("() => getComputedStyle(document.querySelector('.s-bar .s-bar-line')).color")
+                page.context.close()
+        finally:
+            browser.close()
+    within, opened, box = r["within"], r["within", "open"], r["within", "box"]
+    assert within["line"] is None and within["count"]["text"] == "2 warnings", within
+    assert opened["line"]["text"] == "Within your daily limit (12.4 of 62500 km² at 5 m)", opened["line"]
+    assert opened["line"]["box"][1] >= opened["download"]["box"][3] - 0.5 and opened["line"]["box"][3] <= box["bottom"] + 0.5, (opened, box)
+    over = r["over"]
+    assert over["line"]["text"].startswith("Over your daily limit") and over["count"]["text"] == "2 warnings", over
+    assert r["over", "colour"] == rgb(over["tokens"]["warn"]) and r["over", "open"]["line"]["text"] == over["line"]["text"], r
+

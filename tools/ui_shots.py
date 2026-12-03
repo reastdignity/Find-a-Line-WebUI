@@ -1003,9 +1003,10 @@ PAGE_SCRIPTS.update({"c-view-rename": VIEW_JOB_STUB, "c-view-rename-refused": VI
 # --- The search form's bar with an estimate that carries warnings and cost facts (the form's warnings, 2026-12-02;
 # search/SearchPanel.tsx EstimateBar). The site's own estimate of the clip's place has neither, so /api/estimate is
 # answered in the page (an init script, as the stubs above): an "Along cliffs" search near Juneau, Alaska, as
-# jobs.quick_estimate answers one (the messages with their codes; `at_least`, `disk_over`). `reasons` is what a server
+# jobs.quick_estimate answers one (the messages with their codes; `at_least`, `disk_shown`). `reasons` is what a server
 # before that change sent beside them (the command line's cost lines, which the form counted as warnings and never
-# drew): kept so that the same pages show the bar of a commit before it; today's form does not read it.
+# drew; today's server sends it empty): kept so that the same pages show the bar of a commit before it; today's form
+# does not read it.
 FORM_SURVEY, FORM_SURVEY_LONG = "AK_SELandslides_2_D22", "AK_KenaiPeninsulaBorough_Lidar_2018_D18A"  # the long one: 40 characters
 FORM_WARNINGS = [  # (code, params): the notes of sources/choose.py, area.py, coast.py and search.py's access check
     ("lidar_survey_not_read", {"survey": FORM_SURVEY}),
@@ -1015,10 +1016,12 @@ FORM_WARNINGS = [  # (code, params): the notes of sources/choose.py, area.py, co
 ]
 
 
-def form_estimate(warnings: int, survey: str = FORM_SURVEY, at_least: bool = False, work_gb: float = 1.2) -> dict:
+def form_estimate(warnings: int, survey: str = FORM_SURVEY, at_least: bool = False, work_gb: float = 1.2,
+                  public: bool = True) -> dict:
     """The answer of /api/estimate the form's pages show: the first `warnings` of FORM_WARNINGS (the survey named
-    `survey`), 310 MB to download (a lower bound with `at_least`), `work_gb` of working disk (over the command line's
-    bound of 4 GB: `disk_over`)."""
+    `survey`), 310 MB to download (a lower bound with `at_least`), `work_gb` of working disk; `disk_shown` as the
+    server says it: over the command line's bound of 4 GB and not on a public site (`public`: the tool's site is one;
+    False: the answer of a local app)."""
     import messages
     notes = []
     for code, params in FORM_WARNINGS[:warnings]:
@@ -1029,33 +1032,59 @@ def form_estimate(warnings: int, survey: str = FORM_SURVEY, at_least: bool = Fal
     if work_gb > 4:
         reasons.append(f"working grids take about {work_gb:.1f} GB of disk in the work folder")
     return {"messages": notes, "reasons": reasons, "download_mb": 310, "at_least": at_least, "work_gb": work_gb,
-            "disk_over": work_gb > 4, "source": "USGS 3DEP (Alaska IfSAR 5 m)", "tiles": 4, "resolution": 5,
+            "disk_shown": work_gb > 4 and not public, "source": "USGS 3DEP (Alaska IfSAR 5 m)", "tiles": 4, "resolution": 5,
             "km2": 12.4, "area": None}
 
 
-def form_estimate_stub(answer: dict) -> str:
-    """The init script that answers the page's /api/estimate with `answer` (every other request goes on)."""
-    return ("(() => { const f = window.fetch, answer = %s; window.fetch = (url, init) => "
-            "new URL(String(url), location.href).pathname !== '/api/estimate' ? f(url, init) "
-            ": Promise.resolve(new Response(JSON.stringify(answer), {headers: {'content-type': 'application/json'}})); "
-            "})();" % json.dumps(answer))
+def form_estimate_stub(answer: dict, refused: bool = False) -> str:
+    """The init script that answers the page's /api/estimate with `answer` (every other request goes on); with
+    `refused` a search's start (POST /api/jobs) is answered as a full queue (409, coded "queue_full"): nothing is
+    queued on the site."""
+    full = {"detail": {"message": "The queue is full (50 searches). Try again later.", "code": "queue_full",
+                       "params": {"n": 50}}}
+    return ("(() => { const f = window.fetch, answer = %s, full = %s, json = {'content-type': 'application/json'}; "
+            "window.fetch = (url, init) => { const path = new URL(String(url), location.href).pathname; "
+            "if (full && path === '/api/jobs' && init && init.method === 'POST') "
+            "return Promise.resolve(new Response(JSON.stringify(full), {status: 409, headers: json})); "
+            "return path !== '/api/estimate' ? f(url, init) "
+            ": Promise.resolve(new Response(JSON.stringify(answer), {headers: json})); }; "
+            "})();" % (json.dumps(answer), json.dumps(full if refused else None)))
 
 
 # The states: no warning (the download fact alone); two warnings for a user with the site's limits (the daily limit's
-# line under them; no disk fact for that user); four warnings, the first with a survey name of 40 characters, the
-# download a lower bound and the working disk over the bound (the administrator has no limits: the disk fact shows).
-# "-more": the desktop's link pressed (the phones have none: left out there); "-open": a phone's bar unfolded by its
-# first row (the count's row where there is one; a desktop has no such row: left out there)
+# line under them); four warnings, the first with a survey name of 40 characters, the download a lower bound and the
+# working disk over the bound (no disk fact: the tool's site is a public one, where nobody sees it); "local": the
+# answer of a local app for that disk (the fact shows by the answer's flag alone).
+# "-more": the list's link pressed on a desktop (on a phone the list is in the folded bar: left out there);
+# "-open": a phone's bar unfolded by its first row (the count's row where there is one; a desktop has no such row: left
+# out there); "-open-more": the unfolded bar's link pressed too (the box scrolls); "-focus": the keyboard's focus on
+# that box (from the link one step back); "-refused": "Start search" pressed there and refused (the error's row).
+# "small": a phone of 360 x 640; "side": a phone held sideways, 667 x 375 (the tool's phones turned to that viewport)
 FORM_ESTIMATES = {"none": form_estimate(0), "two": form_estimate(2),
-                  "four": form_estimate(4, FORM_SURVEY_LONG, at_least=True, work_gb=6.2)}
-FORM_USERS = {"none": "admin", "two": "walker", "four": "admin"}
+                  "four": form_estimate(4, FORM_SURVEY_LONG, at_least=True, work_gb=6.2),
+                  "local": form_estimate(0, work_gb=6.2, public=False)}
+FORM_USERS = {"none": "admin", "two": "walker", "four": "admin", "local": "admin"}
+FORM_READY = "wait:!!window.FINDALINE_PLACE && !!document.querySelector('.s-panel')"  # the form again after a turn
+FORM_SMALL, FORM_SIDE = ["sideways:360x640", FORM_READY], ["sideways:667x375", FORM_READY]
+FORM_FOCUS = ["js:document.querySelector('.s-bar .s-warn-more').focus()", "key:Shift+Tab"]
+FORM_REFUSED = [".s-start", "wait:!!document.querySelector('.s-bar .s-bar-error')"]
 FORM_PAGES = {}
 for _state, _user in FORM_USERS.items():
     FORM_PAGES[f"c-form-{_state}"] = ("c", "#new", [POINT, READY], _user)
     FORM_PAGES[f"c-form-{_state}-open"] = ("c", "#new", [POINT, READY, ".s-sum"], _user)
-FORM_PAGES["c-form-four-more"] = ("c", "#new", [POINT, READY, ".s-warn-more"], "admin")
+FORM_PAGES.update({
+    "c-form-four-more": ("c", "#new", [POINT, READY, ".s-warn-more"], "admin"),
+    "c-form-four-open-more": ("c", "#new", [POINT, READY, ".s-sum", ".s-warn-more"], "admin"),
+    "c-form-four-open-focus": ("c", "#new", [POINT, READY, ".s-sum", ".s-warn-more"] + FORM_FOCUS, "admin"),
+    "c-form-four-open-refused": ("c", "#new", [POINT, READY, ".s-sum", ".s-warn-more"] + FORM_REFUSED, "admin"),
+    "c-form-four-small": ("c", "#new", FORM_SMALL + [POINT, READY], "admin"),
+    "c-form-four-small-open": ("c", "#new", FORM_SMALL + [POINT, READY, ".s-sum"], "admin"),
+    "c-form-two-side-open": ("c", "#new", FORM_SIDE + [POINT, READY, ".s-sum"], "walker"),
+    "c-form-two-side-refused": ("c", "#new", FORM_SIDE + [POINT, READY, ".s-sum"] + FORM_REFUSED, "walker"),
+})
 PAGES.update(FORM_PAGES)
-PAGE_SCRIPTS.update({name: form_estimate_stub(FORM_ESTIMATES[name.split("-")[2]]) for name in FORM_PAGES})
+PAGE_SCRIPTS.update({name: form_estimate_stub(FORM_ESTIMATES[name.split("-")[2]], refused=name.endswith("-refused"))
+                     for name in FORM_PAGES})
 # Not here: the gate's 1024 x 768 pictures (G9's desktop column, X3: the list's heads with a mouse and on touch) need a
 # device ui_shots does not have (DEVICES); X2 is a sheet of c-view-line's pictures beside the mock-up
 PAGES.update(VIEW_STATES)

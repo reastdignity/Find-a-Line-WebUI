@@ -231,12 +231,12 @@
    scrolls by itself), the facts' row and the bar's line. Its room is the summary's rule made exact: under the top bar
    (52 px) and the map (34vh) the bar keeps the rows that never wrap (its rule 1 px, "Change settings", the summary's
    line and the size's row, 44 px each, its 8 px and the screen's inset at the bottom: 141 px), with the 4 px the
-   form's column never gives up and 3 px to spare: 200 px */
+   form's column never gives up and 1 px to spare: 198 px */
 .ui .s-bar.s-compact.s-open .s-unfolded { display: block; flex: 1 1 100%; order: -3; min-width: 0; overflow-y: auto; overscroll-behavior: contain;
-  max-height: max(40px, calc(100dvh - 34vh - 200px - env(safe-area-inset-bottom, 0px))); }
+  max-height: max(40px, calc(100dvh - 34vh - 198px - env(safe-area-inset-bottom, 0px))); }
 /* after a refused start its error stands on a row of its own in the bar: the box gives up three lines for it */
 .ui .s-bar.s-compact.s-open:has(.s-bar-error) .s-unfolded {
-  max-height: max(40px, calc(100dvh - 34vh - 260px - env(safe-area-inset-bottom, 0px))); }
+  max-height: max(40px, calc(100dvh - 34vh - 258px - env(safe-area-inset-bottom, 0px))); }
 .ui .s-bar.s-compact.s-open .s-unfolded .s-receipt { max-height: none; overflow-y: visible; }
 .ui .s-bar.s-compact.s-open .s-unfolded .s-warnings { padding: 8px 0; }
 .ui .s-unfolded .s-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }

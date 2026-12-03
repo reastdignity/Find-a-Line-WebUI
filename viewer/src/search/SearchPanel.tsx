@@ -431,22 +431,28 @@ function heldLine(s: SearchState, touch: boolean): string {
   return "";
 }
 
-/** How many warnings a desktop's bar writes out before its link "Show N more warnings" (the user, 2026-12-02). */
+/** How many warnings the bar writes out before its link "Show N more warnings" (the user, 2026-12-02; a phone's
+ *  unfolded bar too: the user, 2026-12-03). */
 const WARNINGS_SHOWN = 2;
 
-/** The estimate's warnings in the page's words: its messages of kind "warning" (a coded one by its code's text). */
-const warningsOf = (estimate: Estimate | null): string[] => estimate
-  ? estimate.messages.filter(([kind]) => kind === "warning").map(([, text, info]) => info ? errorText(info, text) : text)
-  : [];
+/** A warning of an estimate: what it is (its code; the text itself of one without a code) and its sentence in the
+ *  page's words (a coded one by its code's text). */
+interface Warning { code: string; text: string }
+
+/** The warnings among an estimate's messages: those of kind "warning". */
+const warningsOf = (messages: Estimate["messages"]): Warning[] => messages.filter(([kind]) => kind === "warning")
+  .map(([, text, info]) => ({code: info?.code ?? text, text: info ? errorText(info, text) : text}));
 
 /** The bottom bar (both tabs): the estimate's warnings written out, the size word, km², the data source and grid of
  *  the estimate, what it downloads and (without limits, over the command line's bound) the working disk, the receipt
  *  (each part opens its field in Advanced; a Where problem or a refusal replaces it), the estimate's state when it is
- *  not simply ready, "Start search". A desktop writes the first WARNINGS_SHOWN warnings above everything else and
- *  opens the rest by a link. On a phone (`phone`) the compact bar: one line "<goal or Custom> · <lengths> · <rig>"
- *  that unfolds the receipt, the source and the grid; with warnings a row of their count above it unfolds the bar
- *  too, where every sentence stands first. A screen reader hears every sentence once, from a region that stands
- *  before they come (the visible list is none: a phone's is not displayed while folded). While an area picker holds
+ *  not simply ready, "Start search". The first WARNINGS_SHOWN warnings are written out and a link opens the rest: on
+ *  a desktop above everything else in the bar. On a phone (`phone`) the compact bar: one line "<goal or Custom> ·
+ *  <lengths> · <rig>" that unfolds the receipt, the source and the grid; with warnings a row of their count above it
+ *  unfolds the bar too, where the list stands first (folding the bar folds the list). A screen reader hears every sentence once, from a region that stands
+ *  before they come (the visible list is none: a phone's is not displayed while folded). While the next estimate is
+ *  asked for, the last one's warnings stay drawn (the bar and the map under it do not move at every change of the
+ *  request); they go with an answer that has none, a refusal, no answer or an incomplete request. While an area picker holds
  *  a text not yet left the request counts as incomplete (heldLine in place of the receipt, no estimate shown: P4 a,
  *  P5 a). */
 export function EstimateBar({search: s, usage, phone}: {search: SearchState; usage?: Usage | null; phone?: boolean}) {
@@ -456,11 +462,12 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
   const estimate = held ? null : s.estimate.estimate;
   const message = held || s.estimate.message;
   const [open, setOpen] = useState(false);
-  // the set of warnings the desktop's list was opened for: another set is folded again (the same set of the next
-  // estimate stays open)
+  // the set of warnings the list was opened for (their codes, in order: a number that changes inside a
+  // sentence is the same warning): any other set, or none, folds it for good
   const [opened, setOpened] = useState("");
   const summary = useRef<HTMLButtonElement>(null);
-  const said = useRef<string[]>([]);
+  // the messages of the last estimate, kept while the next one is waited for
+  const kept = useRef<Estimate["messages"]>([]);
   const countId = useId("s-count");
   const limit = withinLimits(usage ?? null, estimate, s.km2);
   const state = status === "ready" ? (limit && !limit.ok ? "warn" : "ok")
@@ -472,28 +479,32 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
     : status === "paused" ? t("ui.search.paused", {message}) + (s.estimate.retrying ? ` ${t("ui.search.retrying")}` : "")
     : status === "unavailable" ? t("ui.search.no_estimate", {message})
     : limit ? limit.text : "";
-  const warnings = warningsOf(estimate);
-  const key = warnings.join("\n");
+  // The warnings drawn (and said: the polite copy) are the last estimate's until the next answer: the same warnings
+  // coming again are the same nodes (said once, the list and a phone's box as they were); gone once there is no
+  // estimate to wait for
+  if (estimate || !estimating) kept.current = estimate ? estimate.messages : [];
+  const warnings = warningsOf(kept.current);
+  const key = warnings.map((w) => w.code).join("\n");
   const more = key !== "" && opened === key;
-  useEffect(() => { if (key && opened && opened !== key) setOpened(""); }, [key]);  // another set: folded for good
-  // what a screen reader hears: the estimate's warnings, kept while the next estimate is asked for (the same
-  // sentences coming again are the same nodes: said once), gone once there is no estimate to wait for
-  if (estimate || !estimating) said.current = warnings;
+  useEffect(() => { if (opened && opened !== key) setOpened(""); }, [key]);
   const goal = s.tab === "basic" ? s.goalOf(s.goal)?.label ?? null
     : s.preset && s.preset !== "custom" ? s.goalOf(s.preset)?.label ?? null : null;
   // an estimate that says the area is too wide for the access grid: the receipt's part says the mark is left out
-  const parts = receiptParts(s.resolved, s.defaults, s.rigs.inUse, s.name, accessSkipped(estimate?.messages));
+  // (while its warning is drawn: with the kept messages)
+  const parts = receiptParts(s.resolved, s.defaults, s.rigs.inUse, s.name, accessSkipped(kept.current));
   const unfolded = open && !problem;
   // the daily limit's "within" text folds away on a phone; a refusal or an error always shows
   const quiet = state === "ok";
-  // the working disk: a fact only for a user without limits (the local app, the command line's twin), and only
-  // over the command line's bound, which the estimate counts (jobs.quick_estimate `disk_over`)
-  const disk = !!estimate && !!estimate.disk_over && !!usage && !usage.limited;
-  const heard = said.current.map((text, i) => <span key={`${i} ${text}`} class="s-said">{text} </span>);
+  // the working disk: a fact only in the local app and only over the command line's bound; the estimate says so
+  // (jobs.quick_estimate `disk_shown`: the bound and the site are Python's)
+  const disk = !!estimate && !!estimate.disk_shown;
+  // folding a phone's bar folds its list of warnings too
+  const fold = () => { setOpen(false); setOpened(""); };
+  const heard = warnings.map((w, i) => <span key={`${i} ${w.code}`} class="s-said">{w.text} </span>);
   const list = warnings.length > 0 && <ul class="s-warnings">
-    {(phone || more ? warnings : warnings.slice(0, WARNINGS_SHOWN)).map((text, i) =>
-      <li key={`${i} ${text}`} class="s-warning"><Icon name="warn" /><span>{text}</span></li>)}
-    {!phone && warnings.length > WARNINGS_SHOWN && <li class="s-warn-fold">
+    {(more ? warnings : warnings.slice(0, WARNINGS_SHOWN)).map((w, i) =>
+      <li key={`${i} ${w.code}`} class="s-warning"><Icon name="warn" /><span>{w.text}</span></li>)}
+    {warnings.length > WARNINGS_SHOWN && <li class="s-warn-fold">
       <button type="button" class="u-link s-warn-more" aria-expanded={more} onClick={() => setOpened(more ? "" : key)}>
         {more ? t("ui.search.warnings_fewer") : t("ui.search.warnings_more", {count: warnings.length - WARNINGS_SHOWN})}
       </button></li>}
@@ -541,7 +552,7 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
       <Icon name="next" class="s-sum-mark" /></button>}
     {phone && <button type="button" class={cx("s-sum", problem && "s-bad")} aria-expanded={unfolded} ref={summary}
                       aria-disabled={problem ? true : undefined} title={t("basic.receipt.toggle")}
-                      onClick={() => { if (!problem) setOpen(!open); }}>
+                      onClick={() => { if (problem) return; if (open) fold(); else setOpen(true); }}>
       <span class="u-grow">{problem || receiptShort(s.resolved, goal, s.rigs.inUse)}</span>
       {/* the side panels' chevron (the tab's of ui/SidePanel.tsx, turned by search.css): it points where the receipt
           goes: up while it is folded, down when it is unfolded above this line */}
@@ -558,7 +569,7 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
     {phone && !problem && <button type="button" class="u-btn s-change" onClick={(e) => {
       // Advanced at its top, also when the form was scrolled (the form's column beside this bar)
       const form = e.currentTarget.closest(".c-newsearch, .s-kit")?.querySelector<HTMLElement>(".c-form, .s-c-form");
-      setOpen(false);
+      fold();
       s.toAdvanced();
       setTimeout(() => form?.scrollTo({top: 0}));
     }}>
