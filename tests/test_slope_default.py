@@ -169,7 +169,7 @@ def test_a_cells_search_keeps_its_bytes(tmp_path, offline):
     schema's default is dropped; draw mode adds the buffer) plans as before 2026-12-02, when the form dropped the 45 of
     the field's default; a band's own threshold (60, 55) stays. Pinned: the sha256 of run.json's params of each band
     of country.PROFILE, computed on main 2b785542 with the same request and made-up data
-    (local/opr-usa-2026-11-22/slope-30m/worker/cellhash.py); the hash of a tiled search was equal there too."""
+    (a real plan_search on that commit, 2026-12-03); the hash of a tiled search was equal there too."""
     from types import SimpleNamespace
 
     import shapely

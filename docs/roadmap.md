@@ -140,12 +140,14 @@ Rules for every step:
      | --- | --- | --- | --- | --- |
      | Meteora (R11: radius 2000 m, lines 60-1000 m) | 257 → 692 | 886 → 4717 | 447 → 1619 | 83 → 281 |
      | Sella towers (R30: 400 m, 50-400 m) | 130 → 209 | 80 → 134 | 9 → 11 | 4 → 6 |
-     | Żabi Koń (R1: 1000 m, 30-1000 m) | 0 → 7 | 0 → 1 | 0 → 0 | 0 → 0 |
-     | Adršpach (R44: 600 m, 50-400 m) | 0 → 9 | 0 → 6 | 0 → 3 | 0 → 1 |
+     | Żabi Koń (R1: 1000 m, 30-1000 m) | fewer than 2 → not recorded | none → not recorded | 0 → 0 | 0 → 0 |
+     | Adršpach (R44: 600 m, 50-400 m) | fewer than 2 → 9 | none → 6 | 0 → 3 | 0 → 1 |
 
      Counts only: these places have no 1 m truth here, so no share found or real; each place has its own settings,
      so the rows are not pooled and give no rate. Meteora's pairs grew 5.3 times (its lines 3.6 times) where the
-     study's table above says 1.6 times the pairs; the two small-rock places have no anchor at 45° on these data.
+     decision above quotes 1.6 times the pairs from the study; the two small-rock places have fewer than two
+     anchors at 45° on these data (the search stops with "Not enough steep terrain"), and Żabi Koń's search at
+     35° ends with no line (its anchors and pairs were not recorded).
    - *Done* (2026-12-02): the threshold is unset by default and `search.plan_search` resolves it once the grid is
      known (`params.with_slope`); R11 re-baselined, R12 (the OpenTopography key) not run. No rule from the
      resolution like the first version's (the study showed it wrong at 2 to 10 m). Stored searches take the new
