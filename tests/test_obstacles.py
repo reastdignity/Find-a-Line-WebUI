@@ -166,8 +166,8 @@ def _rough(seed, shape=(83, 47)):
 
 def test_obstacle_surface_the_same_on_threads(monkeypatch):
     """Blocks side by side on threads give the arrays of one thread and of one pass over the
-    whole grid: with a wall, bare pixels, holes, and blocks smaller (rows 3 against a halo of
-    up to 6) and larger than the halo, so every block boundary lies inside another block's halo."""
+    whole grid: with a wall, bare pixels, holes, and blocks smaller (rows 3 against halos of 3,
+    5 and 7 rows) and larger than the halo, so every block boundary lies inside another block's halo."""
     dtm, dsm, bare = _rough(11)
     names = set()
     block = obstacles._block

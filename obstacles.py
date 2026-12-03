@@ -35,7 +35,8 @@ from scipy import ndimage
 
 RADIUS = 2          # pixels of the terrain envelope (5 x 5; the user's choice, 2026-11-02)
 MIN_HEIGHT = 1.0    # metres above the envelope from which the surface counts (the user's choice, 2026-11-02)
-BLOCK_ROWS = 512    # rows computed at once: about 14 B a pixel of a block held, once a thread (64 Mpx: 0.9 s, 58 MB)
+BLOCK_ROWS = 512    # rows computed at once: about 14 B per pixel of a block held (64 Mpx: 0.9 s, 58 MB),
+#                     per thread when the blocks run side by side (threads > 1)
 # The rule a search applies (search.Plan.obstacles, recorded in run.json so that a profile computed
 # again uses its run's rule); None: the surface model as it is (the runs before it)
 RULE: Optional[dict] = {"radius": RADIUS, "min_height": MIN_HEIGHT}
