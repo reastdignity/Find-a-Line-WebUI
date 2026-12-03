@@ -676,6 +676,186 @@ def test_a_failed_grid_lets_its_masks_go(tmp_path, monkeypatch, where):
     assert os.listdir(work) == ["access.npy"]
 
 
+# --- The blocks side by side (docs/search-limits/spec.md 5.5: block_grid's workers, access_grid's blocks from memory) ---
+
+@pytest.mark.parametrize("case", list(GRID_CASES))
+def test_side_by_side_gives_one_grids_answers(tmp_path, monkeypatch, case):
+    """Blocks side by side at 2 and 3 workers, in files (access.block_grid) and from memory (access.access_grid with
+    block_px: the grid-wide judgements held in memory), give access.access_grid's pixels on the grids where a
+    grid-wide judgement decides answers (the test above: blocks of 60 pixels, the pass in strips of 64 rows, few flat
+    heights gathered at a time), and the work folder holds the grid only."""
+    z = GRID_CASES[case]()
+    res = 5.0
+    one = access.access_grid(z, None, res, alpine=True)
+    monkeypatch.setattr(access, "STRIP_PX", 1)
+    monkeypatch.setattr(access, "GATHER_PX", 5_000)
+    for workers in (2, 3):
+        work = tmp_path / f"work{workers}"
+        done = access.block_grid(z, None, res, None, str(work / "access.npy"), str(work), 60, alpine=True,
+                                 workers=workers)
+        blocks = np.array(np.load(work / "access.npy", mmap_mode="r"))
+        assert done["blocks"] > 50 and np.array_equal(blocks, one), (workers, int((blocks != one).sum()))
+        assert os.listdir(work) == ["access.npy"]
+        memory = access.access_grid(z, None, res, alpine=True, block_px=60, workers=workers)
+        assert np.array_equal(memory, one), (workers, int((memory != one).sum()))
+
+
+def _triangle(h: int, w: int) -> np.ndarray:
+    """A triangle in the grid's south-west half (a polygon area in a wide box: many blocks hold none of it)."""
+    rr, cc = np.mgrid[0:h, 0:w]
+    return (rr > h // 8) & (cc > w // 10) & (rr * w > cc * h + h * w // 6)
+
+
+def test_the_grid_is_the_same_for_any_number_of_workers(tmp_path):
+    """One block side, 1, 2, 4 and 7 workers: the same file (access.block_grid, every byte of access.npy, with the
+    search area and without it) and the same grid from memory, on whole metres (the smoothed open ground) and on float
+    heights with lakes held as data."""
+    for whole in (False, True):
+        z = _lakes(_hills(400, 420, 5.0, 8))
+        z = (np.round(z) if whole else z).astype(np.float32)
+        area = _triangle(*z.shape)
+        files, memory = {}, {}
+        for workers in (1, 2, 4, 7):
+            for name, needed in (("area", area), ("every", None)):
+                work = tmp_path / f"w{int(whole)}{workers}{name}"
+                access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 50, alpine=True,
+                                  needed=needed, workers=workers)
+                files.setdefault(name, []).append((work / "access.npy").read_bytes())
+                memory.setdefault(name, []).append(access.access_grid(z, None, 5.0, alpine=True, block_px=50,
+                                                                      workers=workers, needed=needed))
+        for name in files:
+            assert all(f == files[name][0] for f in files[name]), (whole, name)
+            assert all(np.array_equal(m, memory[name][0]) for m in memory[name]), (whole, name)
+        assert (memory["area"][0] == access.NOT_COMPUTED).any() and not (memory["every"][0] == access.NOT_COMPUTED).any()
+
+
+def test_blocks_side_by_side_leave_no_area_pixel_out(tmp_path):
+    """An area in a wide box (a triangle): at every worker count, in files and from memory, every pixel of the area
+    is computed and is the grid at once's, the blocks without a pixel of it are left out (access.NOT_COMPUTED), and
+    the blocks' count and the blocks left out are those of the area's blocks' table."""
+    z = _hills(400, 420, 5.0, 3).astype(np.float32)
+    h, w = z.shape
+    one = access.access_grid(z, None, 5.0, alpine=True)
+    area = _triangle(h, w)
+    table = access._blocks_needed(area, h, w, 40)
+    computed = np.kron(table, np.ones((40, 40), bool))[:h, :w]
+    assert 0 < table.sum() < table.size
+    for workers in (1, 2, 4, 7):
+        work = tmp_path / f"work{workers}"
+        done = access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 40, alpine=True,
+                                 needed=area, workers=workers)
+        assert done["blocks"] == table.sum() and done["left_out"] == table.size - table.sum()
+        files = np.array(np.load(work / "access.npy", mmap_mode="r"))
+        memory = access.access_grid(z, None, 5.0, alpine=True, block_px=40, workers=workers, needed=area)
+        for got in (files, memory):
+            assert not (got[area] == access.NOT_COMPUTED).any() and np.array_equal(got[area], one[area]), workers
+            assert np.array_equal(got[computed], one[computed]) and (got[~computed] == access.NOT_COMPUTED).all()
+
+
+def test_no_parallel_kernel_from_a_worker_thread(tmp_path, monkeypatch):
+    """With access._stands_near (the one numba parallel kernel) made to raise when a thread other than the main one
+    calls it, blocks at 3 workers in files and from memory pass and give the grid at once: the workers' walks take
+    the one-thread twin _stands_near_one, and only they do; one worker (and the grid at once) keeps the parallel
+    kernel on the caller's thread."""
+    import threading
+    z = _lakes(_hills(300, 320, 5.0, 5)).astype(np.float32)
+    one = access.access_grid(z, None, 5.0, alpine=True)
+    calls = {"parallel": set(), "one": set()}
+    real_parallel, real_one = access._stands_near, access._stands_near_one
+
+    def parallel(*a):
+        if threading.current_thread() is not threading.main_thread():
+            raise AssertionError("a numba parallel region started from a worker thread")
+        calls["parallel"].add(threading.get_ident())
+        return real_parallel(*a)
+
+    def one_thread(*a):
+        calls["one"].add(threading.get_ident())
+        return real_one(*a)
+
+    monkeypatch.setattr(access, "_stands_near", parallel)
+    monkeypatch.setattr(access, "_stands_near_one", one_thread)
+    work = tmp_path / "work"
+    access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 60, alpine=True, workers=3)
+    assert np.array_equal(np.array(np.load(work / "access.npy", mmap_mode="r")), one)
+    assert np.array_equal(access.access_grid(z, None, 5.0, alpine=True, block_px=60, workers=3), one)
+    main = threading.main_thread().ident
+    assert calls["one"] and main not in calls["one"] and not calls["parallel"], calls
+    access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 60, alpine=True, workers=1)
+    assert calls["parallel"] == {main}
+
+
+WORKQUEUE_SCRIPT = r"""
+import sys, os, tempfile
+sys.path.insert(0, sys.argv[1])
+import numpy as np, numba
+import access
+from test_access_search import _hills, _lakes
+z = _lakes(_hills(300, 320, 5.0, 5)).astype(np.float32)
+one = access.access_grid(z, None, 5.0, alpine=True)  # the parallel kernel on the main thread: the layer starts
+assert numba.threading_layer() == "workqueue", numba.threading_layer()
+work = tempfile.mkdtemp(dir=sys.argv[2])
+access.block_grid(z, None, 5.0, None, os.path.join(work, "access.npy"), work, 60, alpine=True, workers=3)
+assert np.array_equal(np.load(os.path.join(work, "access.npy")), one)
+assert np.array_equal(access.access_grid(z, None, 5.0, alpine=True, block_px=60, workers=3), one)
+access.block_grid(z, None, 5.0, None, os.path.join(work, "access.npy"), work, 60, alpine=True, workers=1)
+print("ok", numba.threading_layer())
+"""
+
+
+def test_access_blocks_under_workqueue(tmp_path):
+    """Under numba's workqueue layer (which ends the process when two threads start a parallel region at once): the
+    grid at once (its parallel kernel on the main thread, the layer checked), then blocks at 3 workers in files and
+    from memory, then one worker again, in a subprocess: exit code 0 and the grid at once's pixels."""
+    env = {**os.environ, "NUMBA_THREADING_LAYER": "workqueue", "NUMBA_NUM_THREADS": "4"}
+    result = subprocess.run([sys.executable, "-c", WORKQUEUE_SCRIPT, REPO, str(tmp_path)],
+                            cwd=os.path.join(REPO, "tests"), capture_output=True, text=True, encoding="utf-8",
+                            timeout=900, env=env)
+    assert result.returncode == 0 and "ok workqueue" in result.stdout, result.stdout + result.stderr
+
+
+def test_a_failed_block_surfaces_and_lets_its_masks_go(tmp_path, monkeypatch):
+    """A block that fails at 3 workers: the failure surfaces from access.block_grid (and from the blocks from memory),
+    the blocks not started are dropped (fewer blocks begun than the grid has), and while the exception is still held
+    every mask file of the work folder and access.npy can be removed (on Windows an open handle would refuse it); a
+    second grid at 3 workers into the same folder then leaves only its access.npy."""
+    import threading
+    z = _lakes(_hills(300, 260, 5.0, 8)).astype(np.float32)
+
+    class Boom(Exception):
+        pass
+
+    begun, lock, real = [], threading.Lock(), access._answers
+
+    def failing(*a, **k):
+        with lock:
+            begun.append(1)
+            first = len(begun) == 1
+        if first:
+            raise Boom
+        return real(*a, **k)
+
+    monkeypatch.setattr(access, "STRIP_PX", 1)
+    work = tmp_path / "work"
+    blocks = len(access._grid_blocks(*z.shape, 40)[0])
+    with monkeypatch.context() as patch:
+        patch.setattr(access, "_answers", failing)
+        with pytest.raises(Boom) as held:
+            access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 40, alpine=True, workers=3)
+        assert len(begun) < blocks, (len(begun), blocks)
+        names = os.listdir(work)
+        assert "access.npy" in names and any(p.startswith("access_") for p in names), names
+        for name in names:  # the exception (and its frames) still held
+            os.remove(work / name)
+        assert held.value is not None and os.listdir(work) == []
+        begun.clear()
+        with pytest.raises(Boom):
+            access.access_grid(z, None, 5.0, alpine=True, block_px=40, workers=3)
+        assert len(begun) < blocks
+    access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 40, alpine=True, workers=3)
+    assert os.listdir(work) == ["access.npy"]
+
+
 def test_a_polygon_in_a_wide_box(tmp_path, offline, monkeypatch):
     """E through the search: a triangle in the made-up box of 3 km at 5 m, the access grid in blocks of 300 m with
     the blocks outside the triangle left out: the lines and their marks are those of the grid at once, and the blocks
