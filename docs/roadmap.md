@@ -75,7 +75,8 @@ Rules for every step:
    rock*, below): the rule stays A2 on the averaged surface model, no CHMv2 layer for it, no height cap.
 2. **A slope threshold for the resolution** (added by the user, 2026-11-02; a task of its own, found while
    preparing the coverage map's 30 m vs 1 m contrast).
-   - *What is seen*: `--slope-threshold` defaults to 45° at every resolution. At 30 m the slope comes from
+   - *What was seen* (until 2026-12-02, when the default went by the grid: *Decided* below):
+     `--slope-threshold` defaulted to 45° at every resolution. At 30 m the slope comes from
      30 m blocks averaged from the data and is computed over 60 m (two pixels), so a 30 m wall gives about 27°: at
      Żabi Koń no 30 m pixel reaches 45° (the steepest 41.8°), so a 30 m search finds nothing there. The first
      version (4a99074, NASADEM 30 m) took anchors above `pixel * 1.15 + 6` degrees, 40.5° at 30 m, with lines of
@@ -125,14 +126,33 @@ Rules for every step:
      real share falling from 55 to 45 %). Resampled to a 1 m grid the same data loses spots: 74 % found
      from 2 m and 66 % from 3 m, every spot real.
    - *Decided* (the user, 2026-11-23): "A lower default only at 30 m"; the value and its reach (the user,
-     2026-12-02): **35°** on any working grid of 30 m or coarser, whatever the source (the 30 m sources `europe`,
-     `copernicus`, `nasadem`, and `--resolution 30` over finer data: what the study measured, grids of 30 m),
-     45° on every other grid; a threshold given always holds, 45 too. 35° was picked for most of the gain on
+     2026-12-02): **35°** on any working grid of 30 m or coarser, whatever the source (the sources whose default
+     grid is 30 m: `europe`, `copernicus`, `nasadem`, `mrdem30`, `queensland_demh`; `--resolution 30` or coarser over
+     finer data; a file of `--elevation-file` whose pixel rounds to 30 m or more: what the study measured, grids of
+     30 m), 45° on every other grid; a threshold given always holds, 45 too. 35° was picked for most of the gain on
      small rocks (7 % to 20 % found, 95 % of them real) for the smallest loss on walls (real 62 % to 50 %) and 1.6
-     times the pairs. The form's help: "Default 45°, 35° on 30 m data."
+     times the pairs. The form's help: "Default 45°, 35° on 30 m data." Kept at 35° after the real-data counts
+     below (the user, 2026-12-03).
+   - *Real 30 m data* (2026-12-02; four places of the regression set, the Europe source's FABDEM and Copernicus DEM
+     on their own 30 m grid, each place with its own entry's line settings, 45° given against the 35° default):
+
+     | Place (entry's settings) | Anchors | Pairs checked | Lines | Spots |
+     | --- | --- | --- | --- | --- |
+     | Meteora (R11: radius 2000 m, lines 60-1000 m) | 257 → 692 | 886 → 4717 | 447 → 1619 | 83 → 281 |
+     | Sella towers (R30: 400 m, 50-400 m) | 130 → 209 | 80 → 134 | 9 → 11 | 4 → 6 |
+     | Żabi Koń (R1: 1000 m, 30-1000 m) | 0 → 7 | 0 → 1 | 0 → 0 | 0 → 0 |
+     | Adršpach (R44: 600 m, 50-400 m) | 0 → 9 | 0 → 6 | 0 → 3 | 0 → 1 |
+
+     Counts only: these places have no 1 m truth here, so no share found or real; each place has its own settings,
+     so the rows are not pooled and give no rate. Meteora's pairs grew 5.3 times (its lines 3.6 times) where the
+     study's table above says 1.6 times the pairs; the two small-rock places have no anchor at 45° on these data.
    - *Done* (2026-12-02): the threshold is unset by default and `search.plan_search` resolves it once the grid is
      known (`params.with_slope`); R11 re-baselined, R12 (the OpenTopography key) not run. No rule from the
-     resolution like the first version's (the study showed it wrong at 2 to 10 m).
+     resolution like the first version's (the study showed it wrong at 2 to 10 m). Stored searches take the new
+     default (the user, 2026-12-03): jobs.sqlite's requests are not migrated, so one made before the change holds no
+     threshold and, on a grid of 30 m or coarser, runs at 35° when it is searched again or leaves the queue after the
+     update (a tiled one starts anew); a saved run keeps its number. A cell's search of the highline layer leaves a
+     band's threshold out when it equals its grid's default (`countcube.cell_request`), so it keeps its bytes.
    - *To do*: perhaps longer default lines at 30 m; the threshold measured on more places of real 30 m data
      (FABDEM, Copernicus).
 3. **"Nothing found" is the commonest failed search on the public site** (seen 2026-11-10 while measuring the

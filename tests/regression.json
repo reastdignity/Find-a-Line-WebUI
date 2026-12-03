@@ -296,7 +296,7 @@
       "empty_tiles": 0,
       "coastline": "no sea in the area"
     },
-    "notes": "grouping distance 60 m",
+    "notes": "grouping distance 60 m; re-baselined on 2026-12-02 for the 35° default of a 30 m grid (at 45°: 257 anchors, 447 lines, 83 spots; `--slope-threshold 45` gives them still)",
     "seconds": 2.0
   },
   "R12": {
