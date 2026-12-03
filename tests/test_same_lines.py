@@ -330,6 +330,7 @@ def test_a_full_queue_makes_the_caller_wait():
         assert entered.wait(WAIT)  # part 1 is in the sink's hands
         caller = _aside(lambda: hand(range(2, depth + 5)))
         assert _until(lambda: len(handed) >= depth + 1)  # the queue takes DEPTH parts without waiting
+        assert _until(lambda: behind.given >= depth + 2)  # the caller is at its next hand-in
         time.sleep(0.3)
         assert handed == list(range(1, depth + 2)) and caller.is_alive()  # the next one waits with the caller
         assert seen == [] and behind.given == depth + 2  # numbered, not yet in the queue
@@ -597,9 +598,11 @@ def test_the_reducers_modules_never_import_numba():
     assert json.loads(result.stdout.strip().splitlines()[-1]) == []
 
 
-# The numba kernels a search can start from Python, as "module.name": ONE tuple. A build that gives a search
-# another such kernel adds its name here (and to test_public.test_numba_warm_up's set). Only kernels that
-# Python calls by their module's name: one that another kernel calls would not compile under the guard.
+# The numba kernels a search can start from Python, as "module.name": ONE tuple (the kernels that
+# test_public.test_numba_warm_up's set names, access.py's two, and linesearch's three small ones that set leaves
+# out: _sector_masks, _open_masks, _cell_open). A build that gives a search another such kernel adds its name
+# here. Only kernels that Python calls by their module's name: one that another kernel calls would not compile
+# under the guard.
 KERNELS = ("linesearch._sector_masks", "linesearch._free_rings", "linesearch._open_masks", "linesearch._cell_open",
            "linesearch._pairs", "linesearch._copy_buffered", "linesearch._evaluate", "linesearch._covered_pixels",
            "lineprofiles._profiles", "lineprofiles._compact", "terrain._prominence", "terrain._window",

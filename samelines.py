@@ -49,7 +49,9 @@ class Behind:
     sees what it would see when called directly: the same merges, the same check at the same part. With the
     queue full the caller waits, so at most DEPTH + 2 parts exist beyond the sink's own rows (the queue's,
     one in the sink's hands, one in the caller's). The kernels release the GIL in their parallel regions, so
-    the sink's numpy runs while the search's thread finds the next pairs.
+    the sink's numpy runs while the search's thread finds the next pairs. A part belongs to the sink from
+    the moment it is handed in (the reducer changes it in place, later): the caller neither reads nor writes
+    it afterwards, nor an array one of its columns shares memory with.
 
     **Nothing behind the queue may start a numba kernel, parallel or not; the thread wraps the square rule's
     reducer and its end values only, never a sink handed in by a caller.** numba's workqueue layer ends the
