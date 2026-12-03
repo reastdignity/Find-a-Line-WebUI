@@ -1535,7 +1535,9 @@ The bar of a new search writes its warnings out (docs/roadmap.md, "Priorities (o
   two warnings the link, the summary and the facts lie under its edge (94 px; 113 px with the daily limit's line);
   the edge fades.
 - **The form's tabs while a phone's bar is unfolded with warnings.** The bar takes the room the screen leaves under
-  the map (row 140), and the form's column gets what is left: on 412 x 839 148 to 196 px, the tabs (52 px) whole; on
+  the map (row 140), and the form's column gets what is left: on 412 x 839 148 to 196 px, the tabs (52 px) whole, but
+  with two or four warnings the heading "What are you looking for?" is cut through by the bar's edge (the pictures
+  `c-form-two-open-pixel-*`, `c-form-four-open-pixel-*` of fix round 2); on
   390 x 664 80 px with one warning (the tabs whole) but 32 px (the column's padding) with two or four, where the top
   16 px of the tabs show as a cut sliver, and 37 px after a refused start with a one-line error (21 px of the tabs: the
   design review's C; 2 px with a two-line error); on 360 x 640 64 px with one warning (the tabs' last 4 px cut) and
