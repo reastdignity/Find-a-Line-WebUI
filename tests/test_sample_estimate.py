@@ -578,8 +578,8 @@ def test_the_stop_refuses_only_what_the_whole_pass_refuses(tmp_path, offline, mo
                 assert search.REFUSE_FACTOR * lines_max < stopped[2]["n"] <= whole
         if lines_max == edge:  # just under the limit: the stop is armed and does not fire
             assert search._stop_limit(plan, 0) == search.REFUSE_FACTOR * edge >= whole
-            assert stopped == today and stopped[0] == "accepted" or stopped[1] in ("too_many_lines",
-                                                                                   "too_many_lines_early"), stopped
+            assert stopped == today and (stopped[0] == "accepted" or stopped[1] in ("too_many_lines",
+                                                                                    "too_many_lines_early")), stopped
     assert any(lines_max < edge for lines_max in ladder) and any(lines_max >= edge for lines_max in ladder)
     del data
     gc.collect()
@@ -587,22 +587,31 @@ def test_the_stop_refuses_only_what_the_whole_pass_refuses(tmp_path, offline, mo
 
 def test_the_stop_is_the_same_for_any_number_of_threads(tmp_path, offline, monkeypatch):
     """The place of a stop and its number do not depend on the number of threads, with and without the square
-    rule."""
+    rule: at 1, 2 and 7 threads, each at most numba's NUMBA_NUM_THREADS (find_valid_lines clamps to it, so a runner
+    with fewer cores compares fewer counts; with one thread there is nothing to compare and the test is skipped)."""
+    import numba
     import search
     from settings import Limits
+    most = numba.config.NUMBA_NUM_THREADS
+    if most < 2:
+        pytest.skip("one thread: no other number of threads to compare with")
+    counts = sorted({1, 2, min(7, most)})
     for square in (0, 5):
         plan, data, seen, events = _one_grid(tmp_path / str(square), monkeypatch, square=square)
         parts = _parts(monkeypatch)
         whole = _whole_estimate(search, plan, data, monkeypatch)
         plan.limits = Limits(lines_max=int(whole / search.REFUSE_FACTOR / 2))
         found = []
-        for threads in (1, 2, 7):
-            parts.clear()
-            plan.params = plan.params.model_copy(update={"threads": threads})
-            result = _outcome(search, plan, data, seen, events)
-            assert result[1] == "too_many_lines_estimate_stopped", result
-            found.append((result[2], list(parts)))
-        assert found[0] == found[1] == found[2], found
+        try:
+            for threads in counts:
+                parts.clear()
+                plan.params = plan.params.model_copy(update={"threads": threads})
+                result = _outcome(search, plan, data, seen, events)
+                assert result[1] == "too_many_lines_estimate_stopped", result
+                found.append((result[2], list(parts)))
+        finally:
+            numba.set_num_threads(most)
+        assert len(found) > 1 and all(other == found[0] for other in found[1:]), found
         del data
         gc.collect()
 
@@ -627,6 +636,44 @@ def test_the_stop_with_the_square_rule_counts_distinct_keys(tmp_path, offline, m
     plan.limits = Limits(lines_max=int(whole / search.REFUSE_FACTOR / 2))
     result = _outcome(search, plan, data, seen, events)
     assert result[1] == "too_many_lines_estimate_stopped" and result[2]["n"] <= whole, result
+    del data
+    gc.collect()
+
+
+@pytest.mark.parametrize("square", [0, 5])
+def test_the_stop_is_strictly_over_its_limit(tmp_path, offline, monkeypatch, square):
+    """A running estimate that lands exactly on the stop's limit has not crossed it (strict >, as _estimate_check's):
+    the pass goes on and stops at the next part that adds lines (keys), with that part's running estimate; with the
+    limit one line under, the same part crosses and is the stop's number. REFUSE_FACTOR is made 1, so the limit is
+    the line limit itself and any running count can be one (with 1.25 only multiples of 5 can)."""
+    import search
+    from settings import Limits
+    plan, data, seen, events = _one_grid(tmp_path, monkeypatch, square=square)
+    monkeypatch.setattr(search, "REFUSE_FACTOR", 1.0)
+    running, real = [], search._KeySet.add
+    if square:  # the distinct keys so far after each part that brings keys (what the stop compares after compacting)
+        keys = set()
+
+        def add(self, a, b):
+            keys.update(zip(a.tolist(), b.tolist()))
+            running.append(len(keys))
+            return real(self, a, b)
+
+        monkeypatch.setattr(search._KeySet, "add", add)
+        _whole_estimate(search, plan, data, monkeypatch)
+    else:  # the lines so far after each part (n / k is 1)
+        parts = _parts(monkeypatch)
+        _whole_estimate(search, plan, data, monkeypatch)
+        running = np.cumsum(parts).tolist()
+    # a part a third in that adds lines, a later one that adds more, and a part after that (work left)
+    at = next(i for i in range(len(running) // 3, len(running)) if running[i] > running[i - 1])
+    later = next(j for j in range(at + 1, len(running)) if running[j] > running[at])
+    assert later + 1 < len(running), (at, later, len(running))
+    for lines_max, crossing in ((running[at], running[later]), (running[at] - 1, running[at])):
+        plan.limits = Limits(lines_max=int(lines_max))
+        result = _outcome(search, plan, data, seen, events)
+        assert result[:2] == ("refused", "too_many_lines_estimate_stopped"), result
+        assert result[2]["n"] == crossing, (lines_max, result[2]["n"], crossing)
     del data
     gc.collect()
 
@@ -715,20 +762,24 @@ def test_the_lower_bound_is_rounded_down():
 def test_the_estimates_pass_leaves_prominence_and_drop_out(tmp_path, offline, monkeypatch, limit):
     """A tiled search with the estimate: without a limit on prominence or drop the estimate's pass computes neither
     (terrain.prominence runs once per tile, the tile loop's), with one it computes them as before (twice per tile);
-    the CSV export, the funnel and the messages equal those of the same search with the estimate's pass made to
-    compute the values."""
+    every tile's estimate and variance (sample_estimate's result as repr), the CSV export, the funnel and the
+    messages equal those of the same search with the estimate's pass made to compute the values."""
     import clip_runs
     import search
     import terrain
     from settings import Limits
     calls, real = [], terrain.prominence
     monkeypatch.setattr(terrain, "prominence", lambda *a, **k: (calls.append(1), real(*a, **k))[1])
+    estimates, sample = [], search.sample_estimate  # every tile's (lines, variance, k, n), compared as repr
+    monkeypatch.setattr(search, "sample_estimate", lambda *a, **k: (lambda out: (estimates.append(repr(out)), out)[1])(
+        sample(*a, **k)))
     anchors = search._anchors
     found = {}
     for name in ("deferred", "computed"):
         if name == "computed":  # the estimate's pass made to compute the values (the code before)
             monkeypatch.setattr(search, "_anchors", lambda *a, deferred=False, **k: anchors(*a, **k))
         calls.clear()
+        estimates.clear()
         events = []
         paths = search.Paths(str(tmp_path / name), str(tmp_path / name / "work"))
         os.makedirs(paths.work, exist_ok=True)
@@ -741,9 +792,11 @@ def test_the_estimates_pass_leaves_prominence_and_drop_out(tmp_path, offline, mo
         del lines
         gc.collect()
         events = [e for e in events if " saved to " not in e[1]]  # the run's folder: its own path, time and hash
-        found[name] = (clip_runs.export_text(result.run["path"]), dict(plan.funnel), events, len(calls))
+        found[name] = (clip_runs.export_text(result.run["path"]), dict(plan.funnel), events, len(calls),
+                       list(estimates))
     tiles = len(plan.tiles)
     deferred, computed = found["deferred"], found["computed"]
+    assert deferred[4] == computed[4] and 1 < len(deferred[4]) <= tiles, (deferred[4], computed[4])
     assert deferred[0] == computed[0] and len(deferred[0]) > 1000
     assert deferred[1] == computed[1] and deferred[1]["estimate"] > 0
     assert deferred[2] == computed[2], [(a, b) for a, b in zip(deferred[2], computed[2]) if a != b][:3]

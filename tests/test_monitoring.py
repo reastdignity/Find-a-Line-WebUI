@@ -670,8 +670,8 @@ def test_dashboards():
 
 def test_the_refusals_panel():
     """The dashboard Searches shows the searches refused for too many lines per day by step (F19,
-    findaline_line_refusals_total), every step of jobs.REFUSED_STEPS as a series of its own, not stacked (the last two
-    count the same searches)."""
+    findaline_line_refusals_total), every step of jobs.REFUSED_STEPS as a series of its own in a fixed colour of its
+    own, not stacked (the last two count the same searches)."""
     panels = [p for p in _dashboards()["searches.json"]["panels"]
               if any("findaline_line_refusals_total" in t.get("expr", "") for t in p.get("targets", []))]
     assert len(panels) == 1, panels
@@ -680,6 +680,15 @@ def test_the_refusals_panel():
     assert target["expr"] == "sum by (step) (increase(findaline_line_refusals_total[1d]))", target
     assert target["legendFormat"] == "{{step}}" and panel["interval"] == "1d"
     assert panel["fieldConfig"]["defaults"]["custom"]["stacking"]["mode"] == "none"
+    colours = {}  # a fixed colour per step, so that crossing series are told apart without the tooltip
+    for override in panel["fieldConfig"]["overrides"]:
+        assert override["matcher"]["id"] == "byName", override
+        for prop in override["properties"]:
+            if prop["id"] == "color":
+                assert prop["value"]["mode"] == "fixed", override
+                colours[override["matcher"]["options"]] = prop["value"]["fixedColor"]
+    steps = {"refused_estimate", "refused_estimate_at_least", "refused_after_estimate", "refused_lines"}  # REFUSED_STEPS
+    assert set(colours) == steps and len(set(colours.values())) == len(colours), colours
 
 
 def test_overview():

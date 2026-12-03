@@ -711,8 +711,8 @@ def test_refused_searches_are_counted_by_step(tmp_path):
         jobs.set(job, "failed", error=messages.UserError.web(code, n=20, max=10))
 
     refused("too_many_lines_estimate", {"refused_estimate": 40_000})
-    for n in (30_000, 50_000):
-        refused("too_many_lines_estimate_stopped", {"refused_estimate_at_least": n})
+    refused("too_many_lines_estimate_stopped", {"refused_estimate_at_least": 30_000})
+    refused("too_many_lines_memory_estimate_stopped", {"refused_estimate_at_least": 50_000})
     for n in (9, 900, 90_000):
         refused("too_many_lines_early", {"refused_after_estimate": n, "refused_lines": n + 2})
     done = jobs.add({"params": {}}, "a search", None)  # a finished search's funnel is not a refusal
@@ -720,8 +720,9 @@ def test_refused_searches_are_counted_by_step(tmp_path):
     found = samples(scrape(tmp_path))
     assert by_step(found) == {"refused_estimate": 1, "refused_estimate_at_least": 2, "refused_after_estimate": 3,
                               "refused_lines": 3}
-    assert value(found, "findaline_jobs_finished_total", status="failed", error="too_many_lines_estimate_stopped") == 2
-    assert value(found, "findaline_jobs_finished_total", status="failed", error="too_many_lines_estimate") == 1
+    for code in ("too_many_lines_estimate_stopped", "too_many_lines_memory_estimate_stopped",
+                 "too_many_lines_estimate"):
+        assert value(found, "findaline_jobs_finished_total", status="failed", error=code) == 1, code
 
 
 def test_migration_16_and_its_rows(tmp_path):
