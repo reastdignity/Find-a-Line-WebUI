@@ -546,6 +546,7 @@ search is passed only by one that ranks ahead of it then, a search of a user wit
 computing, so only while its own user has another one downloading or computing, or one added earlier), and three
 slots return with it. Its first values (1.0 GB, 125 bytes a pixel) are
 asked again once the storage question (direct I/O) is settled ("Set them after direct I/O").
+**Specified, not built** (2026-12-03): [search-limits/spec.md](search-limits/spec.md), six builds in a fixed order.
 
 ### Parked ideas of the line-volume task
 Written down, not evaluated: 153 ideas parked at gate 2 (2026-11-13) and the items parked at gate 3 (2026-11-14). Each

@@ -23,6 +23,7 @@ Read the section you need, not the whole file (several are over 200 KB).
   docs/country-precompute/contract.md, docs/truth-check.md.
 - docs/mirror-hosting/spec.md: the project's data server ("the mirror", on the home server): its stack, the
   publishing, the client, the monitoring.
+- docs/search-limits/spec.md: the search-limits task's six builds, specified and not built (2026-12-03).
 - docs/code-map/: what each module and tool holds, in detail, one file per area (table below).
 - [docs/PRODUCT.md](docs/PRODUCT.md) (who the interface is for), [docs/DESIGN.md](docs/DESIGN.md) (the look as
   built, the rules the user picked), [docs/design-review.md](docs/design-review.md) (the design reviewer's checks).
