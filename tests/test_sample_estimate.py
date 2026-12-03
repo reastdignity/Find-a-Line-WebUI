@@ -158,7 +158,8 @@ def test_directions_of_other_anchors_are_refused(tmp_path, offline):
     useful, rings, slot = search._open_directions(plan, data, found, table)
     for wrong in (slot[:-1], np.concatenate([slot, slot[:1]])):
         with pytest.raises(ValueError, match="directions of"):
-            search._pair_search(plan, data, found, None, table, sink=lambda part: None, directions=(useful, rings, wrong))
+            search._pair_search(plan, data, found, None, table, sink=lambda part: None,
+                                directions=(useful, rings, wrong))
     del data
     gc.collect()
 
@@ -569,7 +570,8 @@ def test_the_stop_refuses_only_what_the_whole_pass_refuses(tmp_path, offline, mo
         if today[0] == "accepted" or today[1] != "too_many_lines_estimate":
             assert stopped == today, (lines_max, stopped, today)  # the same outcome, estimate and messages
         else:
-            assert stopped[0] == "refused" and stopped[1] in ("too_many_lines_estimate", "too_many_lines_estimate_stopped")
+            assert stopped[0] == "refused" and stopped[1] in ("too_many_lines_estimate",
+                                                              "too_many_lines_estimate_stopped")
             if stopped[1] == "too_many_lines_estimate":
                 assert stopped == today
             else:
@@ -785,8 +787,9 @@ def test_the_worker_tells_a_stopped_estimate(tmp_path, offline, monkeypatch):
     params = info["params"]
     assert params["n"] > 12 and params["max"] == 10 and params["limit"] == "10" and params["advice"], params
     assert params["more"] == search._lines_text_down(params["n"])
+    advice = row["error"].split("To find fewer lines")[1]
     assert row["error"] == (f"More than {params['more']} lines with these settings, at most 10 on this site: the "
-                            "estimate stopped there. To find fewer lines" + row["error"].split("To find fewer lines")[1])
+                            "estimate stopped there. To find fewer lines" + advice)
     assert funnel == {"refused_estimate_at_least": params["n"]}, funnel
     assert "refused_estimate_at_least" in jb.REFUSED_STEPS and not set(funnel) & set(jb.FUNNEL_STEPS)
     gc.collect()
@@ -878,7 +881,8 @@ def test_the_estimates_texts(monkeypatch):
     assert error.value.code == "too_many_lines_memory_estimate_stopped" and error.value.params == {
         "n": 2_671_000, "more": "2.6 million", "max": 2_000_000, "limit": "2 million", "advice": advice}
     assert error.value.web_text() == ("More than 2.6 million lines with these settings, at most 2 million fit into the "
-                                      f"memory of this site: the estimate stopped there. {messages.advice_text(advice)}")
+                                      "memory of this site: the estimate stopped there. "
+                                      + messages.advice_text(advice))
     assert str(error.value) == ("more than 2671000 lines with these settings, at most 2000000 fit into the memory of "
                                 f"this site: the estimate stopped there; {messages.advice_cli(advice)}")
 

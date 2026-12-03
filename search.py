@@ -1446,6 +1446,10 @@ def _lines(plan: Plan, data: Data, core: Optional[tuple] = None, before: int = 0
     of every line (the map shows each) while they fit into CIRCLE_PROFILES_BYTES; areas (and
     larger circles) only that of the line shown for each group, as the profiles of millions
     of lines would take long and fill the memory.
+
+    One grid with the estimate (_samples) estimates its lines after step 2 (sample_estimate,
+    _estimate_check); its pass stops as soon as the refusal is certain and work is left
+    (_stop_limit), refused with _refuse_stopped's codes.
     """
     # The kernels (numba) only inside the functions that run them (here, _anchors, _pair_search,
     # count_tile and line_coordinates): the download phase and the quick lane, which import this
@@ -1540,7 +1544,8 @@ def at_seams(gaps: np.ndarray, anchors: np.ndarray) -> np.ndarray:
 @dataclass
 class Anchors:
     """Step 2's results: the anchors ([row, col]), their prominence and drop (terrain.py; None: not
-    computed, _pair_search leaves them to the lines: linesearch.LazyAnchorValues), and the mask of the strong ones
+    computed: the count mode's and the tiled estimate's, _anchors(deferred=True); _pair_search leaves them to the
+    lines, linesearch.LazyAnchorValues, or with no_values to none), and the mask of the strong ones
     (--min-prominence; None: every anchor)."""
     anchors: np.ndarray
     prominence: Optional[np.ndarray]
@@ -1578,7 +1583,8 @@ def _anchors(plan: Plan, data: Data, quiet: bool = False, deferred: bool = False
     Too few anchors: None when quiet (a tile, a count), else SearchError. limits.anchors_max
     refuses too many either way. deferred: prominence and drop left to the
     lines when no limit needs them (a count: most tiles of a country have no line, and most anchors of
-    one with lines are in none; _pair_search computes those of the lines' anchors)."""
+    one with lines are in none; _pair_search computes those of the lines' anchors; the estimate's pass
+    of a tiled search, _estimate_tiles, whose sample never reads them: _pair_search(no_values=True))."""
     p, grid, emit = plan.params, plan.grid, plan.emit
     _step(plan, 2, "finding significant slopes")
     area = plan.area.mask(grid) if data.mask is None else data.mask
@@ -2038,7 +2044,8 @@ def _refuse_stopped(plan: Plan, lower: float, pixels: int):
                           n=n, more=_lines_text_down(n), max=lines_max, limit=_lines_text(lines_max), advice=advice)
     fits = lines_fitting(plan.memory, pixels)
     raise SearchError(f"more than {n} lines with these settings, at most {fits} fit into the memory of this site: the "
-                      f"estimate stopped there; {messages.advice_cli(advice)}", "too_many_lines_memory_estimate_stopped",
+                      f"estimate stopped there; {messages.advice_cli(advice)}",
+                      "too_many_lines_memory_estimate_stopped",
                       n=n, more=_lines_text_down(n), max=fits, limit=_lines_text(fits), advice=advice)
 
 

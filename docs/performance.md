@@ -4756,8 +4756,9 @@ the heavy lane (indicative), the medians:
 | the coast | 83.4 → 79.1 s (−5.2 %) | 10.9 → 6.5 s | 6.5 → 3.7 s | 5.0 → 3.5 s | 5.5 → 2.7 s | 7.60 → 7.65 s |
 | the circle | 9.96 → 9.63 s | 0.79 → 0.45 s | 0.62 → 0.65 s | 1.03 → 0.69 s | 0.59 → 0.61 s | 0.66 → 0.64 s |
 
-The spread of the three unchanged runs was 0.75, 0.81 and 0.22 s. The stages that did not move are not touched by
-the build (a circle's step 2 and its values, the tile loop's pairs); their few hundredths are the lane's noise. The
+The spread of the three unchanged runs was 0.75, 0.81 and 0.22 s. Three stages that the build does not change came out a few
+hundredths slower in their medians, beyond their spread of 0.01 to 0.02 s: the circle's step 2 (0.62 → 0.65 s)
+and its values (0.59 → 0.61 s), the coast's tile loop's pairs (7.60 → 7.65 s); the exclusive pairs decide them. The
 refused requests, once each, the unchanged code against the build: the square with the goal "everything" 186.7 →
 37.2 s, the square with lines up to 2000 m 589.0 → 57.2 s, the 2.5 km circle with lines up to 2000 m 59.0 → 29.0 s;
 their lower bounds (the stopped `n`, its words rounded down) 1 967 743 ("More than 1.9 million"), 2 167 327 ("2.1

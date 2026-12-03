@@ -502,8 +502,8 @@ harness, `cache status` and `tools/record_check.py` compare by it. Known and lef
 
 Found 2026-12-03 (the search limits task, by reading the code): `search._estimate_tiles` gives `_estimate_check` the
 pixels of the last tile (`plan.tiles[-1]`), and the estimate's stop (`_stop_limit`) the same, so the lines that fit
-into the memory are counted with the grids of that tile, not of the largest one. The tiles of an area differ in size
-at its edges (the last one is often smaller), so a tiled search without a line limit may be let through by the
+into the memory are counted with the grids of that tile, not of the largest one. The tiles of an area may differ in size
+at its edges (the last one may be smaller than the largest), so a tiled search without a line limit may be let through by the
 estimate with more lines than fit beside its largest tile; the full search's checks (`_early_check`, `_check_lines`
 with each tile's own pixels) still refuse it, later. Kept as it is by the user's choice of 2026-12-03 ("Not now, a
 known bug"). A fix gives both the largest tile's pixels; a search the estimate let through might then be refused at

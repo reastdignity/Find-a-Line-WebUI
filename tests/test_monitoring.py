@@ -668,6 +668,20 @@ def test_dashboards():
     assert location == {"mode": "coords", "latitude": "latitude", "longitude": "longitude"}
 
 
+def test_the_refusals_panel():
+    """The dashboard Searches shows the searches refused for too many lines per day by step (F19,
+    findaline_line_refusals_total), every step of jobs.REFUSED_STEPS as a series of its own, not stacked (the last two
+    count the same searches)."""
+    panels = [p for p in _dashboards()["searches.json"]["panels"]
+              if any("findaline_line_refusals_total" in t.get("expr", "") for t in p.get("targets", []))]
+    assert len(panels) == 1, panels
+    (panel,) = panels
+    (target,) = panel["targets"]
+    assert target["expr"] == "sum by (step) (increase(findaline_line_refusals_total[1d]))", target
+    assert target["legendFormat"] == "{{step}}" and panel["interval"] == "1d"
+    assert panel["fieldConfig"]["defaults"]["custom"]["stacking"]["mode"] == "none"
+
+
 def test_overview():
     """The dashboard Overview is Grafana's home page and shows a tile for every row with an alert rule
     (and G1, healthchecks.io's: the heartbeat timer), each opening a dashboard that exists, next to

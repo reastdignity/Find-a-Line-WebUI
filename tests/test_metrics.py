@@ -345,7 +345,8 @@ def test_no_personal_data_in_labels(data):
         "route": re.compile(r"/[\w/{}.-]*|unmatched"), "method": re.compile(r"[A-Z]+|other"),
         "what": re.compile(r"parts|events|quick|usage|audit|work"), "lat": re.compile(r"-?\d+\.\d\d"),
         "lon": re.compile(r"-?\d+\.\d\d"), "layer": re.compile(r"[a-z0-9_.-]+(/[a-z0-9_.-]+)*"),
-        "role": re.compile("|".join(servicecounts.ROLES)), "step": re.compile("|".join(jb.STEP_KEYS + jb.REFUSED_STEPS)),
+        "role": re.compile("|".join(servicecounts.ROLES)), "step": re.compile(
+            "|".join(jb.STEP_KEYS + jb.REFUSED_STEPS)),
         "resolution": re.compile("|".join(metrics.RESOLUTIONS)),
         "stage": re.compile("|".join(jb.STAGE_KEYS)), "level": re.compile("|".join(jb.FUNNEL_STEPS)),
     }
