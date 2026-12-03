@@ -7,6 +7,7 @@ which on a finer grid stays as it was. The form shows the field unset (the kit's
 values."""
 
 import gc
+import hashlib
 import json
 import os
 import sys
@@ -136,6 +137,114 @@ def test_the_plan_resolves_it(tmp_path, offline):
     assert given.params.slope_threshold == 45 and search._run_params(given)["slope_threshold"] == 45
 
 
+def test_the_spelling_through_the_plan(tmp_path, offline):
+    """A resolved default is spelled through plan_search as the default of before: a float from the command line
+    (45.0, its argparse default validated), the int from a request (45, the field's default kept as written), on a
+    finer grid and at 30 m; run.json's JSON spells it so too. A given value keeps the spelling it was given in."""
+    path = valley(tmp_path)
+    paths = search.Paths(str(tmp_path / "data"), str(tmp_path / "data" / "work"))
+    os.makedirs(paths.work, exist_ok=True)
+    where = {"northing": TOP - SIZE * PIXEL / 2, "easting": LEFT + SIZE * PIXEL / 2, "radius": 450}
+    common = {**where, "elevation_file": path, "nmpt": "off", "water": "off", "fill_gaps": "off", "ortho": "never",
+              "name": "valley"}
+    found = {}
+    for res, value in ((10.0, 45), (30.0, 35)):
+        argv = [a for k, v in {**common, "resolution": res}.items() for a in ("--" + k.replace("_", "-"), str(v))]
+        [cli], _ = pm.parse_cli(argv)
+        request = jb.search_params({"params": {**common, "resolution": res}})
+        for kind, params in (("cli", cli), ("web", request)):
+            plan = search.plan_search(params, paths, lambda kind, text: None)
+            found[kind, res] = (plan.params.slope_threshold, type(plan.params.slope_threshold),
+                                json.dumps(search._run_params(plan)["slope_threshold"]))
+    assert found == {("cli", 10.0): (45, float, "45.0"), ("web", 10.0): (45, int, "45"),
+                     ("cli", 30.0): (35, float, "35.0"), ("web", 30.0): (35, int, "35")}
+    given = jb.search_params({"params": {**common, "resolution": 30.0, "slope_threshold": 45}})
+    plan = search.plan_search(given, paths, lambda kind, text: None)
+    assert json.dumps(plan.params.slope_threshold) == "45.0"  # a request's 45, validated as a float, as before
+
+
+def test_a_cells_search_keeps_its_bytes(tmp_path, offline):
+    """"Search a cell" of the highline layer (countcube.cell_request): a band's threshold equal to the default of its
+    own grid is left out of the request, so what the form queues from it (request.ts fromRequest: a value equal to the
+    schema's default is dropped; draw mode adds the buffer) plans as before 2026-12-02, when the form dropped the 45 of
+    the field's default; a band's own threshold (60, 55) stays. Pinned: the sha256 of run.json's params of each band
+    of country.PROFILE, computed on main 2b785542 with the same request and made-up data
+    (local/opr-usa-2026-11-22/slope-30m/worker/cellhash.py); the hash of a tiled search was equal there too."""
+    from types import SimpleNamespace
+
+    import shapely
+
+    import countcube as cc
+    import country
+    lat, lon, cell = 50.1559508, 19.7562722, 1 / 120
+    s, w = lat - cell / 2, lon - cell / 2
+    corners = np.array([[[s, w], [s, w + cell], [s + cell, w + cell], [s + cell, w]]])
+    home = SimpleNamespace(source="europe", options={}, tension=country.PROFILE.tension, rig=country.PROFILE.rig)
+    schema = {f["name"]: f for f in web.schema()}
+    path = str(tmp_path / "dem.tif")
+    with rio.open(path, "w", driver="GTiff", width=800, height=800, count=1, dtype="float32", crs="EPSG:2180",
+                  transform=from_origin(546000, 266000, 50, 50)) as dst:
+        dst.write(np.full((800, 800), 300.0, dtype=np.float32), 1)
+    paths = search.Paths(str(tmp_path / "data"), str(tmp_path / "data" / "work"))
+    os.makedirs(paths.work, exist_ok=True)
+    pinned = {"S": "01f21654b03d8a09", "M": "9241afac9a27abbb", "L1": "1ece7c7a51e3a56e", "L2": "69ff1fe8b76310a4"}
+    for band in country.PROFILE.bands:
+        params = country.form_params(home, band)
+        cube = SimpleNamespace(info={"bands": [{"name": band.name, "layer": True, "lengths": list(band.lengths),
+                                                "params": params}]},
+                               levels=[1], corners=lambda level, i, j: corners,
+                               outline=lambda: shapely.box(lon - 1, lat - 1, lon + 1, lat + 1))
+        request = cc.cell_request(cube, band.name, 1, 0, 0)
+        assert request["params"].get("slope_threshold") == (None if band.slope_threshold == 45 else
+                                                            band.slope_threshold), band
+        sent = {k: v for k, v in request["params"].items() if k in schema and k not in (
+            "lat", "lon", "northing", "easting", "area", "buffer", "within", "radius", "name")
+                and v != schema[k]["default"]}
+        sent.update(buffer=100, elevation_file=path, nmpt="off", water="off", fill_gaps="off", ortho="never")
+        plan = search.plan_search(jb.search_params(json.loads(json.dumps({"params": sent,
+                                                                          "geometry": request["geometry"]}))),
+                                  paths, lambda kind, text: None)
+        run = json.dumps(search._run_params(plan), sort_keys=True)
+        assert hashlib.sha256(run.encode()).hexdigest()[:16] == pinned[band.name], band.name
+    # the rule at 30 m: a band of 30 m with 35 leaves it out, one with 45 keeps its 45
+    for value, kept in ((35, None), (45, 45)):
+        params = {"max_length": 300, "resolution": 30.0, "slope_threshold": value}
+        cube = SimpleNamespace(info={"bands": [{"name": "C", "layer": True, "lengths": [30, 300], "params": params}]},
+                               levels=[1], corners=lambda level, i, j: corners,
+                               outline=lambda: shapely.box(lon - 1, lat - 1, lon + 1, lat + 1))
+        assert cc.cell_request(cube, "C", 1, 0, 0)["params"].get("slope_threshold") == kept
+
+
+def test_search_again_takes_the_new_default(tmp_path, offline):
+    """"Search again" (POST /api/jobs/<id>/again) queues the stored request as it is (no migration, the user's
+    choice of 2026-12-03): one stored without a threshold plans at 35° on a 30 m grid, as a new search; one holding 45
+    keeps it (a value given holds)."""
+    from fastapi.testclient import TestClient
+    jobs = jb.Jobs(str(tmp_path))
+    where = {"northing": TOP - SIZE * PIXEL / 2, "easting": LEFT + SIZE * PIXEL / 2, "radius": 450, "resolution": 30}
+    stored = {"none": {"params": dict(where), "geometry": None},
+              "45": {"params": {**where, "slope_threshold": 45}, "geometry": None}}
+    ids = {}
+    for name, request in stored.items():
+        ids[name] = jobs.add(request, name)
+        jobs.set(ids[name], "done")
+    token = "t" * 32
+    with TestClient(web.create_app(str(tmp_path), token=token, start_scheduler=False),
+                    base_url="http://127.0.0.1:8765") as client:
+        again = {name: client.post(f"/api/jobs/{job}/again", headers={"x-findaline-token": token}).json()["id"]
+                 for name, job in ids.items()}
+    path = valley(tmp_path)
+    paths = search.Paths(str(tmp_path / "data"), str(tmp_path / "data" / "work"))
+    os.makedirs(paths.work, exist_ok=True)
+    found = {}
+    for name, job in again.items():
+        request = json.loads(jobs.get(job)["request"])
+        assert request == stored[name]
+        request["params"].update(elevation_file=path, nmpt="off", water="off", fill_gaps="off", ortho="never")
+        found[name] = search.plan_search(jb.search_params(request), paths, lambda kind, text: None).params.slope_threshold
+    assert found == {"none": 35, "45": 45}
+
+
 def test_the_limit_checks_the_resolved_value(tmp_path, offline):
     """The public site's smallest threshold (Limits.slope_threshold_min) is checked on the resolved value: an unset
     one passes the request's check and is then the grid's default."""
@@ -171,7 +280,7 @@ def test_the_form_and_the_help():
     values; the command line's help says them too."""
     field = {f["name"]: f for f in web.schema()}["slope_threshold"]
     assert field["default"] is None and field["optional"] is True and field["type"] == "number"
-    assert field["help"].endswith(f"Default {pm.SLOPE_DEFAULT}°, {pm.SLOPE_DEFAULT_COARSE}° on "
-                                  f"{pm.SLOPE_COARSE_RESOLUTION} m data.")
+    assert field["help"].endswith(" Default 45°, 35° on 30 m data.")  # the user's sentence (2026-12-02), as written
+    assert (pm.SLOPE_DEFAULT, pm.SLOPE_DEFAULT_COARSE, pm.SLOPE_COARSE_RESOLUTION) == (45, 35, 30)
     text = pm.build_parser("").format_help()
     assert "(default: 45, 35 on 30 m data: a working grid of 30 m or coarser)" in " ".join(text.split())

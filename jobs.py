@@ -96,7 +96,8 @@ FINISHED = ("done", "failed", "cancelled")
 PHASE_STATUS = {"download": "downloading", "compute": "computing"}  # the status each phase works in
 VISIBILITIES = ("private", "demo")  # runs.visibility: the owner's (and administrators'), or everyone's
 INTERRUPTED = ("interrupted: the app was closed (a tiled area resumes where it stopped when it is "
-               "started again)")
+               "started again; one on a grid of 30 m or coarser stored before 2026-12-03 without a slope threshold "
+               "runs at 35° and starts anew)")
 # The schema of jobs.sqlite, one step per version (cache.migrate; never change a released step).
 # Version 1 is the schema from before the versions: such a database (user_version 0)
 # already has these tables, so the step only marks it, and its jobs stay.
