@@ -84,8 +84,9 @@ Commands:
   seconds and CPU seconds, the grid-wide part (until the blocks begin) and the blocks apart (seconds, peak working
   set and private bytes above the stage's start, sampled; the OS's lifetime peaks when the blocks begin and at the
   end), every block's window, thread, start and seconds (through access._answers), and its grid by rule (a) against
-  the reference (--ref, default <fixture>/ref_once.npy; --save-ref: a "once" way saves it when there is none), the
-  pixels left out and the grid's sha256. No findaline.py options.
+  the reference (--ref, default <fixture>/ref_once.npy; --save-ref: when there is none, a "once" way runs first and
+  saves it, so the order of --ways does not matter), the pixels left out and the grid's sha256. No findaline.py
+  options.
 
 Measure one command at a time under the test lock's --exclusive (docs/workflow.md): the working sets follow what else
 the machine holds.
@@ -2104,6 +2105,11 @@ def run_ways(args) -> Dict:
         raise SystemExit("ways: give --fixture DIR and --ways")
     ways = [parse_way(w)["text"] for w in args.ways.split(",") if w]
     ref = args.ref or os.path.join(args.fixture, "ref_once.npy")
+    if args.save_ref and not os.path.exists(ref):  # the reference first, so every way listed is compared
+        if "once" not in ways:
+            raise SystemExit("ways: --save-ref without a reference needs a 'once' way in --ways")
+        ways.remove("once")
+        ways.insert(0, "once")
     out = {"command": "ways", "fixture": args.fixture, "ref": ref, "runs": []}
     with open(os.path.join(args.fixture, "meta.json"), encoding="utf-8") as f:
         out["meta"] = json.load(f)
@@ -2301,8 +2307,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--fixture", help="fixture, ways: the fixture's folder")
     p.add_argument("--ways", help="ways: a comma list of once, blocks:SIDE:WORKERS, memory:SIDE:WORKERS")
     p.add_argument("--ref", help="ways: the grid at once to compare with (default <fixture>/ref_once.npy)")
-    p.add_argument("--save-ref", action="store_true", help="ways: a 'once' way saves its grid as the reference "
-                                                           "when there is none")
+    p.add_argument("--save-ref", action="store_true", help="ways: when there is no reference, the first 'once' way "
+                                                           "runs first and saves its grid as it (refused without "
+                                                           "a 'once' way), so the order of --ways does not matter")
     p.epilog = "after the tool's options: -- and findaline.py's options, with --data-dir"
     return p
 

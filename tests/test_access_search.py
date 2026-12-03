@@ -856,6 +856,124 @@ def test_a_failed_block_surfaces_and_lets_its_masks_go(tmp_path, monkeypatch):
     assert os.listdir(work) == ["access.npy"]
 
 
+def test_two_blocks_run_at_the_same_time(tmp_path, monkeypatch):
+    """At 3 workers, in files and from memory, the first two blocks meet inside access._answers at a barrier of two
+    (timed out after 60 s): it passes only when two blocks are inside at once, so a pool that runs one block at a
+    time fails with a broken barrier, not by a measured time. The grid is still the grid at once."""
+    import threading
+    z = _lakes(_hills(300, 260, 5.0, 8)).astype(np.float32)
+    one = access.access_grid(z, None, 5.0, alpine=True)
+    real = access._answers
+
+    def run(make):
+        meet, lock, calls = threading.Barrier(2, timeout=60), threading.Lock(), []
+
+        def meeting(*a, **k):
+            with lock:
+                calls.append(threading.get_ident())
+                waits = len(calls) <= 2
+            if waits:
+                meet.wait()  # BrokenBarrierError when no second block comes in
+            return real(*a, **k)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(access, "_answers", meeting)
+            grid = make()
+        assert len(set(calls[:2])) == 2, calls
+        return grid
+
+    work = tmp_path / "work"
+    run(lambda: access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 60, alpine=True,
+                                  workers=3))
+    assert np.array_equal(np.array(np.load(work / "access.npy", mmap_mode="r")), one)
+    assert np.array_equal(run(lambda: access.access_grid(z, None, 5.0, alpine=True, block_px=60, workers=3)), one)
+
+
+def test_every_use_of_a_masks_handle_holds_its_lock(tmp_path):
+    """access._Mask's handle is shared by the blocks side by side: a stand-in handle records, at every seek, read,
+    write, flush and close, whether the mask's lock is held, and fails on one that is not; driven through write,
+    rows, window, flush and close (and a read after close, which opens the file again)."""
+    path = str(tmp_path / "mask.npy")
+    mask = access._Mask(path, (37, 21))
+    seen = []
+
+    class Handle:
+        def __init__(self, f):
+            self._f = f
+
+        def __getattr__(self, name):
+            real = getattr(self._f, name)
+            if name not in ("seek", "readinto", "read", "write", "flush", "close"):
+                return real
+
+            def call(*a, **k):
+                seen.append((name, mask._lock.locked()))
+                assert mask._lock.locked(), f"_Mask's handle: {name} without its lock"
+                return real(*a, **k)
+            return call
+
+    real_open = access._Mask._file
+
+    def wrapped(self):
+        if self._f is None:
+            self._f = Handle(open(self.path, "r+b"))
+        return real_open(self)
+
+    rows = np.random.default_rng(3).random((37, 21)) > 0.5
+    access._Mask._file = wrapped
+    try:
+        mask.write(0, 37, rows)
+        assert np.array_equal(mask.rows(5, 30), rows[5:30])
+        assert np.array_equal(mask.window(2, 20, 3, 17), rows[2:20, 3:17])
+        mask.flush()
+        mask.close()
+        assert np.array_equal(mask.rows(0, 37), rows)  # opened again through the stand-in
+        mask.remove()
+    finally:
+        access._Mask._file = real_open
+    names = {n for n, _ in seen}
+    assert {"seek", "write", "readinto", "flush", "close"} <= names, seen
+    assert all(held for _, held in seen), seen
+
+
+def test_the_one_thread_kernel_answers_as_the_parallel_one():
+    """access._stands_near_one (the worker threads') against access._stands_near (the parallel one) on the same
+    arrays: several shapes and resolutions, random ground with heights on whole metres (so a difference falls on
+    the band's bounds exactly), the answer only at the window's rim, nothing walkable, everything walkable and
+    reached. They must stay in step: a drift of either fails here by name."""
+    rng = np.random.default_rng(11)
+    below, above = access.STAND_BELOW_M, access.STAND_ABOVE_M
+    cases = []
+    for h, w in ((1, 1), (2, 9), (7, 13), (40, 33), (97, 64)):
+        z = rng.integers(-6, 7, (h, w)).astype(np.float32)
+        cases.append((f"random {h}x{w}", rng.random((h, w)) > 0.4, rng.random((h, w)) > 0.3, z))
+        cases.append((f"none {h}x{w}", np.zeros((h, w), bool), np.zeros((h, w), bool), z))
+        cases.append((f"all {h}x{w}", np.ones((h, w), bool), np.ones((h, w), bool), z))
+        rim = np.zeros((h, w), bool)
+        rim[0, :] = rim[-1, :] = rim[:, 0] = rim[:, -1] = True
+        cases.append((f"rim {h}x{w}", rim, rim.copy(), z))
+    # the band's lower bound exactly: flat ground whose only reached ground within reach lies -below under it (rows
+    # of -below) or past the band (columns of above + 0.5)
+    z = np.zeros((30, 30), np.float32)
+    z[::3, :] = -below
+    z[:, ::4] = above + 0.5
+    reached = (z == -below) | (z == above + 0.5)
+    cases.append(("bounds", np.ones((30, 30), bool), reached, z))
+    for res in (1.0, 2.0, 5.0):
+        odr, odc = access._offsets(res)
+        for name, walk, reached, z in cases:
+            walk, reached, z = (np.ascontiguousarray(a) for a in (walk, reached, z))
+            par = access._stands_near(reached, walk, z, odr, odc, below, above)
+            one = access._stands_near_one(reached, walk, z, odr, odc, below, above)
+            assert np.array_equal(par, one), (name, res, int((par != one).sum()))
+    # not trivial: in the bounds case at 5 m (only the pixel itself in reach) the flat ground stands on nothing,
+    # at 1 m on the ground just -below under it
+    for res, flat in ((5.0, False), (1.0, True)):
+        odr, odc = access._offsets(res)
+        par = access._stands_near(reached, np.ones((30, 30), bool), z, odr, odc, below, above)
+        assert bool(par[2, 1]) is flat, res
+
+
 def test_a_polygon_in_a_wide_box(tmp_path, offline, monkeypatch):
     """E through the search: a triangle in the made-up box of 3 km at 5 m, the access grid in blocks of 300 m with
     the blocks outside the triangle left out: the lines and their marks are those of the grid at once, and the blocks
