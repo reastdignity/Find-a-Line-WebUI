@@ -88,7 +88,7 @@ radius the farthest anchor plus `MARGIN_M` (50 m), at least `RADIUS_MIN` (200 m)
 the shortest and the longest over the lines' stated and geodesic lengths (the stated one alone on a length
 mismatch), the source what `sources.choose_source("auto")` gives at the centre (`--country-from-lines`: the lines'
 own country, Nominatim only for the regions of a country with regional sources), and everything else the search's
-defaults (slope threshold 45°, since 2026-12-02 35° on a grid of 30 m or coarser, height difference at most 5 % of the length and 50 m, the surface model "mark", the
+defaults (slope threshold 45°, since 2026-12-03 35° on a grid of 30 m or coarser, height difference at most 5 % of the length and 50 m, the surface model "mark", the
 source's default resolution, no end zone, no A-frames). The first pass added `--extra "--model sag"`.
 
 On SlackMap's data of 2026-11-08: 1 912 known lines (1 333 highlines, 579 midlines) in 20 countries, 1 024 clusters,
