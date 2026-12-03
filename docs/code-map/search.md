@@ -151,7 +151,8 @@ join of the tiles (`samelines.reduce_table`); `_check_lines` and the early check
 `_early_check` checks (`_samples`: the web worker; never the command line or the regression set) `_lines` (one
 grid) after step 2 and `search_lines` (a tiled area: `_estimate_tiles`, every tile's window, its anchors and its
 sample before the first tile's step 3, in `work/sample<k>/`) estimate the lines with `sample_estimate` (the useful
-anchors of the core, `_open_anchors`: `free_directions` with `find_valid_lines`' set-up repeated, ordered by
+anchors of the core, `_open_directions`: `free_directions` with `find_valid_lines`' set-up repeated, asked for once
+and handed to the sample's pair search (`_pair_search(directions=)`, `find_valid_lines(directions=)`), ordered by
 `default_rng([first 8 hex digits of _search_hash, tile])`, the first `max(1, round(SAMPLE_FRACTION N))`; without
 the square rule anchors, `_pair_search(first=)` with a counting sink, lines x N/k; with it the rule's squares, the
 distinct `samelines.square_keys` seen from their first square x M/k, the lines kept; Horvitz-Thompson variance;
@@ -161,7 +162,15 @@ with the advice (`messages.py`: `--same-line-square 5` first while it is off, it
 where measured; then the other changes in their order as measured on 15 refused searches) and the page's words,
 `_lines_text`/`_shown`: two digits, plain under a million, else millions),
 from `ACCEPT_FACTOR` (0.8) the warning `estimate_close`, else the note `estimate_lines`; the funnel's `estimate`
-(a search refused for its lines: `jobs._write_refusal`'s rows); the full search's checks stay; the progress labels
+(a search refused for its lines: `jobs._write_refusal`'s rows); the pass stops as soon as its refusal is certain
+and work is left (docs/search-limits/spec.md 5.1: `_stop_limit`, `REFUSE_FACTOR` times `lines_max`, without one
+times the lines that fit; `sample_estimate(stop=)` notes the crossing when a part is counted, with the square rule
+on the distinct keys after a compaction, and raises the private `_EstimateStopped` when the next part arrives;
+`_estimate_tiles` also tests the sum before each next tile and cleans the tile up first; `_refuse_stopped`:
+`too_many_lines_estimate_stopped` or `too_many_lines_memory_estimate_stopped`, `n` and `more`, the lower bound
+rounded down by `_lines_text_down`; a pass that crosses with its last part ends as before); the estimate's pass of
+a tiled search leaves prominence and drop out (`_anchors(deferred=True)`, `_pair_search(no_values=True)`) unless a
+limit needs them; the full search's checks stay; the progress labels
 "Step 3/5: estimating the lines" and "Estimate, tile k/n · ..." are a phase of their own on the job page (`useJobs.ts`
 `jobProgress`); `count_tile` without a sag table takes `_sag_table`'s of the process; the access mark (`--access`,
 docs/line-volume/spec-search.md 3): `_access_grid` (the alpine variant on, from step 1's filled terrain, water

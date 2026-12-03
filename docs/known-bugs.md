@@ -498,6 +498,17 @@ harness, `cache status` and `tools/record_check.py` compare by it. Known and lef
   `--slope-file` is not checked; a resumed run marked because earlier tiles exist keeps its mark even if the
   marking session stopped before its own first tile.
 
+## The estimate's memory check of a tiled search reads the last tile's pixels
+
+Found 2026-12-03 (the search limits task, by reading the code): `search._estimate_tiles` gives `_estimate_check` the
+pixels of the last tile (`plan.tiles[-1]`), and the estimate's stop (`_stop_limit`) the same, so the lines that fit
+into the memory are counted with the grids of that tile, not of the largest one. The tiles of an area differ in size
+at its edges (the last one is often smaller), so a tiled search without a line limit may be let through by the
+estimate with more lines than fit beside its largest tile; the full search's checks (`_early_check`, `_check_lines`
+with each tile's own pixels) still refuse it, later. Kept as it is by the user's choice of 2026-12-03 ("Not now, a
+known bug"). A fix gives both the largest tile's pixels; a search the estimate let through might then be refused at
+the estimate.
+
 ## The square rule: a tiled search's line limit counts a pair of squares twice
 
 Seen 2026-11-14 (the line-volume task, confirmed by a run): with `--same-line-square`, a tiled search checks the

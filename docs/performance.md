@@ -4720,3 +4720,54 @@ word (`test_claim_without_budget_as_before`). No search code changes, so no regr
 
 The values against the server after the deploy (the held searches and the reserved bytes are metrics:
 `findaline_jobs_held`, `findaline_compute_reserved_bytes` against `findaline_compute_room_bytes`).
+
+## The estimate's pass: its stop, its directions, its anchors' values (2026-12-03, the search limits task)
+
+The first build of docs/search-limits/spec.md (section 5.1, "E1 with C1"). The web worker's estimate before the
+pairs (docs/line-volume/spec-search.md 2) now asks for its free directions once (`search._open_directions`, handed
+to `find_valid_lines(directions=)`), stops as soon as its refusal is certain and work is left (`_stop_limit`,
+`sample_estimate(stop=)`, `_refuse_stopped`), and a tiled estimate's anchors leave prominence and drop out
+(`_anchors(deferred=True)`). Nothing of the command line, the regression set or the country layer runs it.
+
+### How it was measured
+
+The development PC only. The reference cases of the task (a steep 50 km² square in 4 tiles, the coast of Gozo in 6
+tiles, a 1 km circle; three refused requests: the square with the goal "everything", the square with lines up to
+2000 m, a 2.5 km circle with lines up to 2000 m), each planned and run as the public worker's compute phase
+(the public limits, a compute slot's budget of 5.63 GB, `grid_mpx_max` 64, 7 threads, the network blocked), on the
+base commit cb0b820c and on the build, one after the other on the test lock's heavy lane (tamed, beside other
+agents' work: indicative seconds). The equality is complete; the seconds are not the user's measure ("Medians; noise
+passes"), which runs in the exclusive lane.
+
+### Step by step
+
+| Step | What | Equal | What it removes |
+|---|---|---|---|
+| 1 | the sample's free directions asked once | CSV sha256, every tile's estimate and variance (`repr`), `_estimate_check`'s arguments, the funnel and the messages of the three cases; `lines.arrow` every column row by row and `profiles.arrow` of the steep square; the CSV sha256 of the steep square and the circle also in the repository's image (Linux), and of the circle at 1, 2 and 7 threads | one `free_directions` per sample |
+| 2 | the stop | an accepted search does not reach it (the same proofs); a refused request: the same reason, its lower bound equal at 1, 2 and 7 threads | the rest of a refused request's pass |
+| 3 | the tiled estimate without prominence and drop | as step 1 | the estimate's `terrain.prominence` and `terrain.drop` |
+
+The accepted cases, three pairs each in both orders (base, build; build, base; base, build), one after the other on
+the heavy lane (indicative), the medians:
+
+| Case | Whole search | The estimate's pass | Step 2 of both passes | Free directions, all | Prominence and drop, all | The tile loop's pairs |
+|---|---:|---:|---:|---:|---:|---:|
+| the steep square | 158.2 → 142.9 s (−9.6 %) | 31.1 → 15.7 s | 13.5 → 7.2 s | 28.4 → 19.0 s | 12.4 → 6.1 s | 92.6 → 92.5 s |
+| the coast | 83.4 → 79.1 s (−5.2 %) | 10.9 → 6.5 s | 6.5 → 3.7 s | 5.0 → 3.5 s | 5.5 → 2.7 s | 7.60 → 7.65 s |
+| the circle | 9.96 → 9.63 s | 0.79 → 0.45 s | 0.62 → 0.65 s | 1.03 → 0.69 s | 0.59 → 0.61 s | 0.66 → 0.64 s |
+
+The spread of the three unchanged runs was 0.75, 0.81 and 0.22 s. The stages that did not move are not touched by
+the build (a circle's step 2 and its values, the tile loop's pairs); their few hundredths are the lane's noise. The
+refused requests, once each, the unchanged code against the build: the square with the goal "everything" 186.7 →
+37.2 s, the square with lines up to 2000 m 589.0 → 57.2 s, the 2.5 km circle with lines up to 2000 m 59.0 → 29.0 s;
+their lower bounds (the stopped `n`, its words rounded down) 1 967 743 ("More than 1.9 million"), 2 167 327 ("2.1
+million") and 2 043 641 ("2 million") lines, against the whole passes' 14.9, 31.2 and 6.1 million. At 1 and 2 threads
+the same `n`, in 76.5 and 54.2 s, 179.1 and 110.8 s, 95.5 and 56.6 s. The user's measure (the exclusive lane, both
+orders, the day's spread) is run before `main`.
+
+The truth check (docs/truth-check.md, section 4; `find_valid_lines` changed), a pass of its 1 024 clusters from
+the cache before and after, the network blocked: the same status, lines and anchors in every cluster (412 with
+lines, 607 without, 5 failed for a service key not set in both; 2 402 421 lines, 10 313 471 anchors), and
+`analyse`'s matched known lines equal over the 623 clusters it reached before it stopped on the same cluster in
+both passes (an error of `tools/end_zone_study.line_detail`, the code before the build too). The command line
+never samples, so this is a control, as the regression entries R13, R1, R14, R16, R83 and R65.
