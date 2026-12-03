@@ -709,7 +709,8 @@ def test_phone_box_keeps_its_place_while_asking(tmp_path):
     """A phone's unfolded bar with the rest of four warnings opened and its box scrolled: while the next estimate is
     asked for and when it comes with the same warnings, the box is the same element (marked before), still scrolled
     where it was, the list still open; scrolled to its end, it stays there while asking (the facts' row keeps its
-    room: the code review's N2 saw it clamped from 176 to 153 px). The bar folded while asking keeps no height.
+    room: the code review's N2 saw it clamped from 176 to 153 px). Folded while asking, the bar is as high as folded and
+    ready.
     Without the change: the box was made again at every change, at its top."""
     from playwright.sync_api import sync_playwright
     _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
@@ -740,15 +741,18 @@ def test_phone_box_keeps_its_place_while_asking(tmp_path):
             _asking(page, found)
             r["end loading"] = page.evaluate(state)
             _answered(page)
-            # folded while asking: the unfolded bar's height is not kept
+            # folded while asking: the folded bar is as high as when it is folded and ready (the facts' room is in
+            # the box, folded away)
             asked = page.evaluate("() => ESTIMATES.length")
             page.evaluate(CHANGE_JS, [found, 4000, 0])
             page.wait_for_function(f"() => ESTIMATES.length > {asked} && document.querySelector('.s-bar').dataset.estimate === 'loading'", timeout=WAIT)
-            r["held"] = page.evaluate("() => document.querySelector('.s-bar').style.minHeight")
+            r["rooms"] = page.evaluate("() => document.querySelectorAll('.s-bar .s-room').length")
             _tap_on(page, ".s-sum:not(.s-count)")
             page.wait_for_function("() => !document.querySelector('.s-bar.s-open')", timeout=WAIT)
-            r["folded"] = page.evaluate("() => [document.querySelector('.s-bar').dataset.estimate, document.querySelector('.s-bar').style.minHeight]")
+            height = "() => [document.querySelector('.s-bar').dataset.estimate, document.querySelector('.s-bar').getBoundingClientRect().height]"
+            r["folded"] = page.evaluate(height)
             _answered(page)
+            r["folded ready"] = page.evaluate(height)
             r["errors"] = page.errors
             page.context.close()
         finally:
@@ -757,7 +761,7 @@ def test_phone_box_keeps_its_place_while_asking(tmp_path):
     assert r["loading"][:5] == ["box", 30, 4, "Show fewer", "loading"], r
     assert r["again"][:5] == ["box", 30, 4, "Show fewer", "ready"] and r["errors"] == [], r
     assert r["end"][1] > 60 and r["end loading"][4] == "loading" and abs(r["end loading"][1] - r["end"][1]) <= 1, r
-    assert r["held"].endswith("px") and r["folded"] == ["loading", ""], r
+    assert r["rooms"] == 3 and r["folded"][0] == "loading" and abs(r["folded"][1] - r["folded ready"][1]) <= 0.5, r
 
 
 # The rest state of a phone's unfolded bar (the user's answer of 2026-12-03: "A phone writes the first warning and
@@ -1035,61 +1039,154 @@ def test_box_tab_stop_only_when_needed(tmp_path):
     assert all(r[name, "errors"] == [] for name in ("side", "pixel", "iphone")), r
 
 
-HOLD_JS = """() => { const bar = document.querySelector('.s-bar'), map = document.querySelector('.c-placemap').getBoundingClientRect();
-  const first = document.querySelector('.s-bar .s-warning'), start = document.querySelector('.s-bar .s-start').getBoundingClientRect();
-  return {estimate: bar.dataset.estimate, mapBottom: map.bottom, height: bar.getBoundingClientRect().height, minHeight: bar.style.minHeight,
-          held: bar.classList.contains('s-held'), first: first ? first.getBoundingClientRect().top : null, start: start.top,
-          sentences: document.querySelectorAll('.s-bar .s-warning').length}; }"""
-# The code review's table (2026-12-03, T2): an estimate with two warnings and no facts of its own (source "test", one
-# tile, nothing to download), two warnings with 4 tiles and 310 MB, no warning with 4 tiles and 310 MB
-HOLD_CASES = {"two, no facts": {**estimate(2, 0), "source": "test", "tiles": 1, "km2": None, "resolution": 1},
-              "two, 4 tiles, 310 MB": estimate(2, 310), "none, 4 tiles, 310 MB": estimate(0, 310)}
+# The form's column above a phone's bar: hidden or not, the strip that would show (the bar's top less the column's),
+# its first row as laid out (the tabs' bottom from the column's top), the map's lower edge, the bar's top, the
+# column's controls a keyboard or a finger could reach, and what a tap in the strip's middle meets
+STRIP_JS = """() => { const column = document.querySelector('.c-form'), c = column.getBoundingClientRect();
+  const bar = document.querySelector('.s-bar').getBoundingClientRect(), tabs = document.querySelector('.c-form .s-tabs').getBoundingClientRect();
+  const controls = [...column.querySelectorAll('button, input, select, a[href], [tabindex]')].filter((e) => e.getClientRects().length
+    && getComputedStyle(e).visibility === 'visible');
+  const y = (c.top + bar.top) / 2, hit = bar.top - c.top > 1 ? document.elementFromPoint(c.left + c.width / 2, y) : null;
+  return {hidden: getComputedStyle(column).visibility === 'hidden', strip: bar.top - c.top, row: tabs.bottom - c.top + column.scrollTop,
+          map: document.querySelector('.c-placemap').getBoundingClientRect().bottom, bar: bar.top, controls: controls.length,
+          hit: hit ? !!hit.closest('.c-form') : null, cls: document.querySelector('.s-bar').className}; }"""
+# The element a keyboard reaches by Shift+Tab from `selector`, and whether it lies in the form's column
+BACK_JS = """() => { const a = document.activeElement; return [a.className, !!a.closest('.c-form')]; }"""
+# The map's lower edge and the bar's top with the column hidden and, for a moment, shown (the class taken off)
+PLACES_JS = """() => { const bar = document.querySelector('.s-bar'), at = () => [document.querySelector('.c-placemap').getBoundingClientRect().bottom,
+  bar.getBoundingClientRect().top]; const hidden = at(); bar.classList.remove('s-hides-form'); const shown = at();
+  bar.classList.add('s-hides-form'); return [hidden, shown]; }"""
 
 
-@pytest.mark.parametrize("size", [(1280, 900), (1024, 768)], ids=["1280x900", "1024x768"])
-def test_bar_keeps_its_height_while_asking(tmp_path, size):
-    """The map's lower edge does not move from "ready" over "loading" to "ready" (the next estimate held back), for
-    the code review's three estimates: while waiting, the bar keeps the height it had when the last estimate was
-    ready (a min-height; its rows from its top: the first warning stays where it was); "Estimating…" stands for the
-    facts (no stale fact). A refusal after that releases the height (no min-height, the bar its own height), and so
-    does a pause (429), whose kept warnings go. Without the change: the map's edge moved by 33 to 56 px."""
+def test_form_strip_hidden_when_thinner_than_tabs(tmp_path):
+    """While a phone's bar is unfolded, the form's column is hidden whenever less than its first row (the tabs) would
+    show above the bar (the user's answer of 2026-12-03, "Hide a strip too thin for the tabs"): the iPhone 13 with one
+    sentence and the link (a strip of about 12 to 32 px), the iPhone after a refused start with the rest opened, and a
+    phone held sideways: hidden, none of its controls reachable (a Shift+Tab from the bar's first control leaves the
+    column out; a tap in the strip meets no part of it), the map and the bar where they were. The Pixel with four
+    warnings (the tabs and the heading above the bar): shown, as before. Folding the bar brings the column back, and
+    a Shift+Tab from the count's row reaches its last control. Without the change: the column is never hidden."""
     from playwright.sync_api import sync_playwright
     _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
     r = {}
     with _server(tmp_path) as port, sync_playwright() as p:
         browser = _browser(p)
         try:
-            for name, found in HOLD_CASES.items():
-                page = _form(browser, port, {"viewport": {"width": size[0], "height": size[1]}}, found)
+            for name, context, n in (("iphone", IPHONE, 4), ("pixel", PIXEL, 4), ("side", SIDE_PHONE, 2)):
+                page = _form(browser, port, context, estimate(n, 310))
+                r[name, "folded"] = page.evaluate(STRIP_JS)
+                _tap_on(page, ".s-count")
+                page.wait_for_function("() => document.querySelector('.s-bar.s-open')", timeout=WAIT)
+                page.wait_for_function(FRAMES, timeout=WAIT)
+                r[name] = page.evaluate(STRIP_JS)
+                r[name, "places"] = page.evaluate(PLACES_JS)
+                if name == "iphone":
+                    page.focus(".s-bar .s-warn-more")
+                    page.keyboard.press("Shift+Tab")
+                    r["back hidden"] = page.evaluate(BACK_JS)
+                    _tap_on(page, ".s-sum:not(.s-count)")
+                    page.wait_for_function("() => !document.querySelector('.s-bar.s-open')", timeout=WAIT)
+                    page.wait_for_function(FRAMES, timeout=WAIT)
+                    r["iphone", "again"] = page.evaluate(STRIP_JS)
+                    page.focus(".s-bar .s-count")
+                    page.keyboard.press("Shift+Tab")
+                    r["back shown"] = page.evaluate(BACK_JS)
+                r[name, "errors"] = page.errors
+                page.context.close()
+            # a refused start with the rest opened (the error's row: about 21 px of the tabs before)
+            page = _rest(browser, port, IPHONE, estimate(4, 310, ui_shots.FORM_SURVEY_LONG))
+            _tap_on(page, ".s-warn-more")
+            page.wait_for_function("() => document.querySelectorAll('.s-bar .s-warning').length === 4", timeout=WAIT)
+            page.route("**/api/jobs", lambda route: route.fulfill(status=409, content_type="application/json", body=json.dumps(QUEUE_FULL))
+                       if route.request.method == "POST" else route.continue_())
+            _tap(page, *page.evaluate(START_JS)["middle"])
+            page.wait_for_selector(".s-bar-error", timeout=WAIT)
+            page.wait_for_function(FRAMES, timeout=WAIT)
+            r["refused"] = page.evaluate(STRIP_JS)
+            r["refused", "errors"] = page.errors
+            page.context.close()
+        finally:
+            browser.close()
+    for name in ("iphone", "side", "refused"):
+        at = r[name]
+        assert at["hidden"] and at["strip"] < at["row"] and at["controls"] == 0 and at["hit"] in (None, False), (name, at)
+        assert "s-hides-form" in at["cls"].split() and r[name, "errors"] == [], (name, at)
+    for name in ("iphone", "side"):  # hiding moves neither the map nor the bar
+        assert r[name, "places"][0] == r[name, "places"][1] and not r[name, "folded"]["hidden"], (name, r[name, "places"], r[name, "folded"])
+    pixel = r["pixel"]
+    assert not pixel["hidden"] and pixel["strip"] >= pixel["row"] and pixel["controls"] > 0, pixel
+    assert not r["back hidden"][1], r["back hidden"]
+    again = r["iphone", "again"]
+    assert not again["hidden"] and again["controls"] > 0 and r["back shown"][1], (again, r["back shown"])
+    print("the strip: " + json.dumps({k: [r[k]["hidden"], round(r[k]["strip"], 1), round(r[k]["row"], 1)] for k in ("iphone", "pixel", "side", "refused")}))
+
+
+HOLD_JS = """() => { const bar = document.querySelector('.s-bar'), map = document.querySelector('.c-placemap').getBoundingClientRect();
+  const first = document.querySelector('.s-bar .s-warning'), start = document.querySelector('.s-bar .s-start').getBoundingClientRect();
+  return {estimate: bar.dataset.estimate, mapBottom: map.bottom, height: bar.getBoundingClientRect().height, minHeight: bar.style.minHeight,
+          first: first ? first.getBoundingClientRect().top : null, start: start.top, rooms: document.querySelectorAll('.s-bar .s-room').length,
+          facts: [...document.querySelectorAll('.s-bar .s-stat-source')].map((e) => e.textContent),
+          sentences: document.querySelectorAll('.s-bar .s-warning').length}; }"""
+# The code review's table (2026-12-03, T2): an estimate with two warnings and no facts of its own (source "test", one
+# tile, nothing to download), two warnings with 4 tiles and 310 MB, no warning with 4 tiles and 310 MB; and the second
+# for a user with the site's limits (the daily limit's line, which needs an estimate)
+HOLD_CASES = {"two, no facts": ({**estimate(2, 0), "source": "test", "tiles": 1, "km2": None, "resolution": 1}, None),
+              "two, 4 tiles, 310 MB": (estimate(2, 310), None), "none, 4 tiles, 310 MB": (estimate(0, 310), None),
+              "two, 4 tiles, 310 MB, limits": (estimate(2, 310), LIMITED)}
+
+
+@pytest.mark.parametrize("size", [(1280, 900), (1024, 768)], ids=["1280x900", "1024x768"])
+def test_bar_keeps_its_height_while_asking(tmp_path, size):
+    """Neither the map's lower edge nor "Start search" moves from "ready" over "loading" to "ready" (the next estimate
+    held back), for the code review's three estimates and one with the daily limit's line: while waiting, the facts
+    keep the room they had (empty boxes of their sizes, "Estimating…" in the first: no stale fact) and so does the
+    limit's line (an empty line of its height); the first warning stays where it was; the bar has no min-height of
+    its own. After a refusal, and after a pause (429, whose kept warnings go), the next wait keeps no room
+    ("Estimating…" alone). Without the change: the map's edge moved by 33 to 56 px (round 1), Start by 45 to 57 px
+    (round 2)."""
+    from playwright.sync_api import sync_playwright
+    _search_page(tmp_path, "", stubs=STUBS, folder_name="basictest")
+    r = {}
+    with _server(tmp_path) as port, sync_playwright() as p:
+        browser = _browser(p)
+        try:
+            for name, (found, usage) in HOLD_CASES.items():
+                page = _form(browser, port, {"viewport": {"width": size[0], "height": size[1]}}, found, usage)
+                if usage:
+                    page.wait_for_selector(".s-bar .s-bar-line", timeout=WAIT)  # the usage has come
                 r[name, "ready"] = page.evaluate(HOLD_JS)
                 _asking(page, found)
                 r[name, "loading"] = page.evaluate(HOLD_JS)
-                r[name, "facts"] = page.evaluate("() => [...document.querySelectorAll('.s-bar .s-stat-source')].map((e) => e.textContent)")
                 _answered(page)
                 r[name, "again"] = page.evaluate(HOLD_JS)
                 _again(page, found, fail=400, state="refused")
                 r[name, "refused"] = page.evaluate(HOLD_JS)
-                _again(page, found)
+                _asking(page, found)
+                r[name, "after refused"] = page.evaluate(HOLD_JS)
+                _answered(page)
                 _again(page, found, fail=429, state="paused")
                 r[name, "paused"] = page.evaluate(HOLD_JS)
+                _asking(page, found)
+                r[name, "after paused"] = page.evaluate(HOLD_JS)
                 r[name, "errors"] = page.errors
                 page.context.close()
         finally:
             browser.close()
     table = {}
-    for name in HOLD_CASES:
+    for name, (found, usage) in HOLD_CASES.items():
         ready, loading, again = r[name, "ready"], r[name, "loading"], r[name, "again"]
-        table[name] = [ready["mapBottom"], loading["mapBottom"], again["mapBottom"], ready["start"], loading["start"]]
-        assert loading["estimate"] == "loading" and loading["held"] and loading["minHeight"].endswith("px"), (name, ready, loading)
-        assert abs(float(loading["minHeight"][:-2]) - ready["height"]) <= 0.5, (name, ready, loading)
+        table[name] = [ready["mapBottom"], loading["mapBottom"], again["mapBottom"], ready["start"], loading["start"], again["start"]]
+        assert loading["estimate"] == "loading" and loading["rooms"] == len(ready["facts"]) + (1 if usage else 0), (name, ready, loading)
         assert abs(loading["mapBottom"] - ready["mapBottom"]) <= 0.5 and abs(again["mapBottom"] - ready["mapBottom"]) <= 0.5, (name, table[name])
+        assert abs(loading["start"] - ready["start"]) <= 0.5 and abs(again["start"] - ready["start"]) <= 0.5, (name, table[name])
         assert loading["first"] == ready["first"] and loading["sentences"] == ready["sentences"], (name, ready, loading)
-        assert r[name, "facts"] == ["Estimating…"], (name, r[name, "facts"])  # no stale fact
-        assert not again["held"] and again["minHeight"] == "", (name, again)
-        for state in ("refused", "paused"):
-            assert not r[name, state]["held"] and r[name, state]["minHeight"] == "", (name, state, r[name, state])
+        assert loading["facts"] == ["Estimating…"] + [""] * (len(ready["facts"]) - 1), (name, loading["facts"])  # no stale fact
+        assert "" == ready["minHeight"] == loading["minHeight"] and again["rooms"] == 0, (name, loading, again)
+        for state in ("after refused", "after paused"):
+            assert r[name, state]["estimate"] == "loading" and r[name, state]["rooms"] == 0, (name, state, r[name, state])
+            assert r[name, state]["facts"] == ["Estimating…"], (name, state, r[name, state])
         assert r[name, "paused"]["sentences"] == 0 and r[name, "errors"] == [], (name, r[name, "paused"])
-    print("the map's lower edge at %dx%d (ready, loading, ready; Start's top ready, loading): " % size + json.dumps(table))
+    print("at %dx%d: the map's lower edge (ready, loading, ready); Start's top (ready, loading, ready): " % size + json.dumps(table))
 
 
 OVER = {**LIMITED, "usage": {**LIMITED["usage"], "mpx": {"used": 2500, "limit": 2500}}}  # the day's area used up

@@ -402,11 +402,11 @@ function AdvancedBottom({s, onRig}: {s: SearchState; onRig(ask: RigAsk): void}) 
 
 /** The size word with its "?": the causes, the measured factors (part M3: kept lines, a leash fall space of 6 m,
  *  the square rule), the example, "a rough guide". */
-function SizeWord({s, phone}: {s: SearchState; phone?: boolean}) {
+function SizeWord({s, phone, keep}: {s: SearchState; phone?: boolean; keep?: number}) {
   const size = sizeOf(s.resolved, s.km2);
   const why = size.causes.length ? t("basic.size.why", {word: size.word, causes: size.causes.join(", ")})
     : t("basic.size.why_none", {word: size.word});
-  return <div class="s-size">
+  return <div class="s-size" style={keep ? {minWidth: `${keep}px`} : undefined}>
     <span class={`sz sz-${size.level}`} data-size={size.level}>{size.word}</span>
     <Hint label={t("basic.size.label")}>
       <span class="s-tip-p">{why}</span>
@@ -492,8 +492,8 @@ const warningsOf = (messages: Estimate["messages"]): Warning[] => messages.filte
  *  unfolds the bar too, where the list stands first with WARNINGS_SHOWN_COMPACT sentences (folding the bar folds the
  *  list); a box that scrolls fades at its lower edge while more lies under it. A screen reader hears every sentence
  *  once, from a region that stands before they come (the visible list is none: a phone's is not displayed while
- *  folded). While the next estimate is asked for, the last one's warnings stay drawn and the bar keeps the height it
- *  had (the bar and the map under it do not move at every change of the request); the warnings go with an answer that
+ *  folded). While the next estimate is asked for, the last one's warnings stay drawn and the facts keep their room
+ *  (nothing in the bar, nor the map under it, moves at every change of the request); the warnings go with an answer that
  *  has none, a refusal, a pause, no answer or an incomplete request. While an area picker holds
  *  a text not yet left the request counts as incomplete (heldLine in place of the receipt, no estimate shown: P4 a,
  *  P5 a). */
@@ -550,7 +550,7 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
   // "Start search" stays on the screen (search.css .s-unfolded); folded, a line that must show stands where it did
   const together = !!phone && warnings.length > 0;
   const lineInside = together && unfolded;
-  const bar = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null), factsRow = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
   const receiptBox = useRef<HTMLParagraphElement>(null), link = useRef<HTMLButtonElement>(null);
   // what lies under the lower edge of the box that scrolls (the box; without warnings the summary of a phone's
   // unfolded bar, which scrolls by itself): its fade (search.css .s-below) and whether it scrolls at all
@@ -559,31 +559,51 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
   // The box's own Tab stop (what scrolls must be reachable: axe-core's scrollable-region-focusable) only while it
   // scrolls and holds no control (one warning: no link); once it has the focus it keeps the stop until left
   const stop = together && !linked && (inBox.scrolls || (!!box.current && box.current === document.activeElement));
-  // The bar keeps the height it had when the last estimate was ready while the next one is waited for (no stale
-  // fact is shown: "Estimating…" stands for the source, the tiles and the download, one row less), and a phone's box
-  // its facts' row's (the box's scroll height: a scrolled box stays where it was); forgotten on any other state
-  // (refused, unavailable, paused, incomplete) and not used once the bar's shape changed (folded, the list opened or
-  // closed, a turn) while waiting
-  const shape = `${!!phone} ${unfolded} ${more} ${window.innerWidth}x${window.innerHeight}`;
-  const room = useRef({bar: 0, facts: 0, shape: ""});
-  const [, turned] = useState(0);
-  if (!estimating && status !== "ready") room.current = {bar: 0, facts: 0, shape: ""};
-  const hold = estimating && room.current.bar > 0 && room.current.shape === shape;
-  const measureRoom = () => {
+  // While the next estimate is waited for, the facts keep the room they had when the last one was ready (the
+  // planner's decision, fix round 3): each fact a box of its measured size, empty but the first, where
+  // "Estimating…" stands (no stale fact is shown), the area an empty box where only the estimate knew it (an area
+  // search), the size word at least its width and the daily limit's line (it needs an estimate) an empty line of its
+  // height; so neither the bar nor anything in it moves, "Start search" too. Measured at every render while
+  // ready (a fact not displayed, as in a folded phone's bar, keeps no room); forgotten on any other state (refused,
+  // unavailable, paused, incomplete): the next wait shows "Estimating…" alone
+  const room = useRef<{facts: {w: number; h: number}[]; line: {h: number; cls: string} | null;
+                       area: {w: number; h: number} | null; size: number} | null>(null);
+  if (!estimating && status !== "ready") room.current = null;
+  useLayoutEffect(() => {
     if (status !== "ready" || !bar.current) return;
-    room.current = {bar: bar.current.getBoundingClientRect().height, shape,
-                    facts: factsRow.current ? factsRow.current.getBoundingClientRect().height : 0};
+    const size = (e: Element) => { const r = e.getBoundingClientRect(); return {w: r.width, h: r.height}; };
+    const shown = [...bar.current.querySelectorAll(".s-stat-source")].filter((e) => e.getClientRects().length);
+    const line = bar.current.querySelector(".s-bar-line"), area = bar.current.querySelector(".s-stat-area");
+    const word = bar.current.querySelector(".s-size");
+    room.current = {facts: shown.map(size),
+                    line: line && line.getClientRects().length ? {h: size(line).h, cls: line.className} : null,
+                    area: area && area.getClientRects().length ? size(area) : null, size: word ? size(word).w : 0};
+  });
+  const spare = estimating ? room.current : null;
+  // While the bar of a phone is unfolded, the form's column above it is hidden whenever less than its first row
+  // (the tabs) would show (the user's answer of 2026-12-03, "Hide a strip too thin for the tabs"): search.css hides
+  // it by the class `s-hides-form` (nothing of it drawn, none of its controls focused or pressed); a taller strip
+  // stays as it is, cut by the bar's edge. Measured at every render, when the bar changes size and at a resize
+  const [hidesForm, setHidesForm] = useState(false);
+  const measureStrip = () => {
+    const b = bar.current;
+    const column = phone && unfolded && b ? b.closest(".c-newsearch, .s-kit")?.querySelector<HTMLElement>(".c-form, .s-c-form") : null;
+    const tabs = column?.querySelector<HTMLElement>(".s-tabs");
+    let thin = false;
+    if (b && column && tabs) {
+      const top = column.getBoundingClientRect().top;
+      const firstRow = tabs.getBoundingClientRect().bottom - top + column.scrollTop;  // as laid out, not as scrolled
+      thin = b.getBoundingClientRect().top - top < firstRow - 0.5;
+    }
+    setHidesForm((was) => was === thin ? was : thin);
   };
-  useLayoutEffect(measureRoom);
-  const watchRoom = useRef(measureRoom);
-  watchRoom.current = measureRoom;
-  const holding = useRef(hold);
-  holding.current = hold;
+  useLayoutEffect(measureStrip);
+  const strip = useRef(measureStrip);
+  strip.current = measureStrip;
   useEffect(() => {
-    // kept current while ready (the usage's line, a font) and drawn again at a turn while waiting
-    const watch = new ResizeObserver(() => watchRoom.current());
+    const watch = new ResizeObserver(() => strip.current());
     if (bar.current) watch.observe(bar.current);
-    const resized = () => { if (holding.current) turned((n) => n + 1); };
+    const resized = () => strip.current();
     window.addEventListener("resize", resized);
     return () => { watch.disconnect(); window.removeEventListener("resize", resized); };
   }, []);
@@ -625,7 +645,10 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
   const facts = <>
     {estimate && <div class="s-stat s-stat-source"><b>{estimate.source}</b>
       <span>{textParts("ui.search.stat_grid", {res: estimate.resolution})}</span></div>}
-    {estimating && <div class="s-stat s-stat-source s-estimating"><span>{t("ui.search.estimating")}</span></div>}
+    {estimating && (spare && spare.facts.length ? spare.facts.map((r, i) =>
+      <div key={`room ${i}`} class={cx("s-stat s-stat-source s-room", i === 0 && "s-estimating")} style={{width: `${r.w}px`, height: `${r.h}px`}}>
+        {i === 0 && <span>{t("ui.search.estimating")}</span>}</div>)
+      : <div class="s-stat s-stat-source s-estimating"><span>{t("ui.search.estimating")}</span></div>)}
     {estimate && estimate.tiles > 1 && <div class="s-stat s-stat-source"><b>{estimate.tiles}</b>
       <span>{t("ui.search.stat_tiles")}</span></div>}
     {estimate && estimate.download_mb >= 1 && <div class="s-stat s-stat-source s-stat-download">
@@ -634,19 +657,20 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
     {estimate && disk && <div class="s-stat s-stat-source s-stat-disk">
       <b>{t("ui.search.stat_disk_gb", {gb: fmt(estimate.work_gb)})}</b><span>{t("ui.search.stat_disk")}</span></div>}
   </>;
-  const barLine = line && <p class={cx("s-bar-line", state === "warn" && "s-warn", quiet && "s-quiet")}>
+  const barLine = line ? <p class={cx("s-bar-line", state === "warn" && "s-warn", quiet && "s-quiet")}>
     {line}
     {(status === "paused" && !s.estimate.retrying || status === "unavailable") &&
-      <>{" "}<button type="button" class="u-link u-inline" onClick={s.estimate.retry}>{t("ui.search.retry")}</button></>}</p>;
-  return <div class={cx("s-bar", `s-${state}`, phone && "s-compact", unfolded && "s-open", hold && "s-held")} ref={bar}
-              style={hold ? {minHeight: `${room.current.bar}px`} : undefined} data-estimate={status}>
+      <>{" "}<button type="button" class="u-link u-inline" onClick={s.estimate.retry}>{t("ui.search.retry")}</button></>}</p>
+    // (the limit's line while waiting: its room, empty, with the classes it had)
+    : spare?.line ? <p class={cx(spare.line.cls, "s-room")} style={{height: `${spare.line.h}px`}} aria-hidden="true" /> : "";
+  return <div class={cx("s-bar", `s-${state}`, phone && "s-compact", unfolded && "s-open", hidesForm && "s-hides-form")} ref={bar}
+              data-estimate={status}>
     {/* (while it is the Tab stop, a group named by what it holds: the count's words and the summary row's, and its
         arrows scroll it) */}
     {together ? <div class={cx("s-unfolded", inBox.below && "s-below")} ref={box} role={stop ? "group" : undefined}
                      aria-labelledby={stop ? `${countId} ${sumId}` : undefined} tabIndex={stop ? 0 : undefined}>
       {list}{receipt}
-      <div class="s-facts" ref={factsRow} style={hold && room.current.facts ? {minHeight: `${room.current.facts}px`} : undefined}>
-        {facts}</div>{lineInside && barLine}</div> : list}
+      <div class="s-facts">{facts}</div>{lineInside && barLine}</div> : list}
     {/* a phone's row of the count: it unfolds the bar (the summary row under it folds it again, and takes the focus:
         this row is not displayed while the bar is unfolded) */}
     {phone && list && <button type="button" class="s-sum s-count" aria-expanded="false" title={t("basic.receipt.toggle")}
@@ -665,8 +689,9 @@ export function EstimateBar({search: s, usage, phone}: {search: SearchState; usa
     <p class="u-sr" aria-live="polite">
       {heard}{phone && (problem || parts.filter((p) => !p.wide).map((p) => p.text).join(" · "))}</p>
     {s.error && <p class="s-problem s-bar-error" role="alert">{s.error}</p>}
-    <SizeWord s={s} phone={phone} />
-    {s.km2 !== null && <div class="s-stat s-stat-area"><b>{fmt(s.km2)} km²</b>{!phone && <span>{t("ui.search.stat_area")}</span>}</div>}
+    <SizeWord s={s} phone={phone} keep={spare?.size} />
+    {s.km2 !== null ? <div class="s-stat s-stat-area"><b>{fmt(s.km2)} km²</b>{!phone && <span>{t("ui.search.stat_area")}</span>}</div>
+      : spare?.area && <div class="s-stat s-stat-area s-room" style={{width: `${spare.area.w}px`, height: `${spare.area.h}px`}} />}
     {!together && facts}
     {!together && receipt}
     {phone && !problem && <button type="button" class="u-btn s-change" onClick={(e) => {

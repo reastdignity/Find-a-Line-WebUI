@@ -254,9 +254,12 @@
   position: sticky; bottom: 0; height: 24px; margin-top: -24px; background: linear-gradient(to bottom, transparent, var(--bg));
   pointer-events: none; }
 .ui .s-bar.s-compact.s-open .s-unfolded.s-below::after, .ui .s-bar.s-compact.s-open .s-receipt.s-below::after { display: block; }
-/* The bar while the next estimate is waited for keeps the height it had (EstimateBar `hold`, as a min-height): its
-   rows stay at its top, the room the facts gave up under them */
-.ui .s-bar.s-held { align-content: flex-start; }
+/* While a phone's bar is unfolded and less than the tabs' row of the form's column would show above it, the column
+   is hidden (the user's answer of 2026-12-03, "Hide a strip too thin for the tabs"; EstimateBar measures it and sets
+   `s-hides-form`): nothing of it is drawn and none of its controls takes the focus or a press; the map and the bar
+   keep their places. (While the next estimate is waited for, the facts' empty boxes `.s-room` keep their room:
+   EstimateBar sizes them.) */
+:is(.ui .c-newsearch, .ui.s-kit):has(.s-bar.s-hides-form) :is(.c-form, .s-c-form) { visibility: hidden; }
 /* the box takes the keyboard's focus while it scrolls and holds no control (what scrolls must be reachable): its
    ring inside (around it, it lay over the map's credits and under "Change settings") */
 .ui .s-unfolded:focus-visible { box-shadow: var(--focus-in); }
