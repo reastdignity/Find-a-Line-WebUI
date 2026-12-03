@@ -891,6 +891,153 @@ def test_work_estimate_counts_the_grids_written(tmp_path, monkeypatch):
     del tile, data
 
 
+MOSAICS = ("gap*_nmt.npy", "gap*_nmpt.npy", "border*_nmt.npy", "border*_nmpt.npy")  # the gap filling's input grids
+
+
+def _grid_tif(path, grid, band):
+    """A float32 GeoTIFF of band on the grid (NaN as nodata), for a local file layer."""
+    with rio.open(path, "w", driver="GTiff", width=band.shape[1], height=band.shape[0], count=1, dtype="float32",
+                  crs=grid.crs, nodata=-9999.0, transform=from_origin(grid.left, grid.top, grid.res, grid.res)) as dst:
+        dst.write(np.where(np.isnan(band), -9999.0, band).astype(np.float32), 1)
+    return str(path)
+
+
+def _mosaics_in(folder) -> list:
+    return sorted(os.path.basename(p) for pattern in MOSAICS for p in glob.glob(os.path.join(glob.escape(str(folder)),
+                                                                                             pattern)))
+
+
+def _gap_fill_run(monkeypatch, tmp, name, fill, rows, remove_mosaics):
+    """fill(nmt, nmpt, work, rows, remove_mosaics) over copies of the scene's nmt.npy and nmpt.npy in their own work
+    folder; (the grids and masks it leaves as bytes, its result, the layers credited, the mosaics listed after,
+    {mosaic built: the mosaics in the folder when its build started})."""
+    import sources as src
+    work = tmp / name
+    os.makedirs(work)
+    nmt, nmpt = str(work / "nmt.npy"), str(work / "nmpt.npy")
+    np.save(nmt, np.load(tmp / "nmt.npy"))
+    np.save(nmpt, np.load(tmp / "nmpt.npy"))
+    src.mosaic.used_data.clear()
+    seen = {}
+    prepare = src.filling.prepare_layer
+
+    def watched(layer, grid, cache_dir, out_path, *args, **kwargs):
+        seen[os.path.basename(out_path)] = _mosaics_in(work)
+        return prepare(layer, grid, cache_dir, out_path, *args, **kwargs)
+    monkeypatch.setattr(src.filling, "prepare_layer", watched)
+    result = fill(nmt, nmpt, str(work), rows, remove_mosaics)
+    monkeypatch.setattr(src.filling, "prepare_layer", prepare)
+    credited = [entry["layer"] for entry in src.mosaic.used_data]
+    grids = {os.path.basename(p): np.load(p).tobytes() for p in sorted(glob.glob(str(work / "*.npy")))
+             if os.path.basename(p) not in _mosaics_in(work)}
+    return grids, result, credited, _mosaics_in(work), seen
+
+
+@pytest.fixture
+def gap_scene(tmp_path):
+    """A grid of 100 x 100 px of 10 m: terrain at 100 m and a surface at 105 m with gaps of both, of the terrain
+    alone and of the surface alone; its 30 western columns without data (across a border)."""
+    import grid as gd
+    import sources as src
+    grid = gd.make_grid((500000, 300000, 501000, 301000), 10, "EPSG:2180")
+    terrain = np.full((grid.height, grid.width), 100.0, np.float32)
+    surface = terrain + 5.0
+    terrain[:, :30] = surface[:, :30] = np.nan
+    terrain[35:45, 40:50] = surface[35:45, 40:50] = np.nan  # a gap of both (no fallback but the second has data)
+    terrain[60:70, 60:70] = np.nan                            # a gap of the terrain
+    surface[75:85, 50:80] = np.nan                            # a gap of the surface
+    np.save(tmp_path / "nmt.npy", terrain)
+    np.save(tmp_path / "nmpt.npy", surface)
+    src.mosaic.used_data.clear()
+    yield grid, tmp_path
+    src.mosaic.used_data.clear()
+
+
+def _file_source(tmp, grid, sid, terrain, surface=None, layer=None):
+    """A source of local files with this terrain (and surface model), credited as the cached layers are."""
+    import sources as src
+
+    class _Credited(src.FileLayer):
+        def used(self, grid, cache_dir):
+            return {**super().used(grid, cache_dir), "credit": credit.as_dict()}
+    credit = src.Credit(f"{sid} data", f"© {sid}", "CC BY 4.0", "https://example.org")
+    kind = layer or _Credited
+    nmt = kind(f"{sid} terrain", _grid_tif(tmp / f"{sid}_t.tif", grid, terrain))
+    nmpt = None if surface is None else _Credited(f"{sid} surface", _grid_tif(tmp / f"{sid}_s.tif", grid, surface))
+    return src.Source(id=sid, name=f"{sid} name", description=sid, nmt=nmt, nmpt=nmpt, credits=(credit,),
+                      offline=(("pl", (49.0, 52.0, 18.0, 20.0)),))
+
+
+@pytest.mark.parametrize("rows", [17, None])
+def test_fallbacks_remove_their_grids_on_the_callers_word(gap_scene, monkeypatch, rows):
+    """fill_gaps_chain in strips with remove_mosaics removes each fallback's grids (gap_*, and gap1_* of a second
+    fallback) as soon as its pair is filled, before the next pair's mosaic is built, and leaves every grid, mask,
+    count and credit as without it, byte for byte; without strips the flag changes nothing (no caller sets it)."""
+    import sources as src
+    grid, tmp = gap_scene
+    size = (grid.height, grid.width)
+    first_terrain, first_surface = np.full(size, 130.0, np.float32), np.full(size, 140.0, np.float32)
+    first_terrain[35:45, 40:50] = first_surface[35:45, 40:50] = np.nan  # left to the second fallback
+    first = _file_source(tmp, grid, "first", first_terrain, first_surface)
+    second = _file_source(tmp, grid, "second", np.full(size, 120.0, np.float32))  # its terrain fills the surface too
+
+    def chain(nmt, nmpt, work, rows, remove_mosaics):
+        steps = []
+        _, counts = src.fill_gaps_chain(nmt, nmpt, grid, [first, second], str(tmp / "cache"),
+                                        os.path.join(work, "filled.npy"), rows=rows, steps=steps,
+                                        remove_mosaics=remove_mosaics)
+        return [(s.id, n) for s, n in counts], [os.path.basename(p) for p in steps]
+    kept = _gap_fill_run(monkeypatch, tmp, "kept", chain, rows, False)
+    gone = _gap_fill_run(monkeypatch, tmp, "gone", chain, rows, True)
+    every = ["gap1_nmpt.npy", "gap1_nmt.npy", "gap_nmpt.npy", "gap_nmt.npy"]
+    assert kept[3] == every  # without the flag: as today
+    assert kept[1][0][0][1] > 0 and kept[1][0][1][1] > 0 and kept[1][1] == ["filled.npy", "filled1.npy"]
+    assert gone[0] == kept[0] and gone[1] == kept[1] and gone[2] == kept[2]  # grids, masks, counts, credits
+    assert sorted(gone[0]) == ["filled.npy", "filled1.npy", "nmpt.npy", "nmt.npy"]
+    if rows is None:
+        assert gone[3] == every
+        return
+    assert gone[3] == []
+    # each removed before the next mosaic: nothing of the fallbacks' lies in the folder when one is built
+    assert sorted(gone[4]) == every and all(found == [] for found in gone[4].values())
+    assert kept[4]["gap1_nmpt.npy"] == ["gap1_nmt.npy", "gap_nmpt.npy", "gap_nmt.npy"]
+
+
+def test_neighbours_remove_their_grids_on_the_callers_word(gap_scene, monkeypatch):
+    """fill_from_neighbours in strips with remove_mosaics removes each neighbour's grids (border<n>_*) once its pair
+    is filled, and the grid of one whose fill failed after its mosaic was written once the last neighbour is done;
+    every grid, mask, count and credit as without it, byte for byte."""
+    import sources as src
+    grid, tmp = gap_scene
+    size = (grid.height, grid.width)
+
+    class _Broken(src.FileLayer):  # its mosaic is written, then its record fails (a fill failed midway)
+        def used_entries(self, grid, cache_dir, wrote=None):
+            raise RuntimeError("record lost")
+    west = np.full(size, np.nan, np.float32)
+    west[:, :30] = 120.0
+    broken = _file_source(tmp, grid, "broken", west, layer=_Broken)
+    near_terrain, near_surface = np.full(size, np.nan, np.float32), np.full(size, np.nan, np.float32)
+    near_terrain[:, 15:30], near_surface[:, 15:30] = 110.0, 116.0
+    near = _file_source(tmp, grid, "near", near_terrain, near_surface)
+    far = _file_source(tmp, grid, "far", west.copy())
+
+    def neighbours(nmt, nmpt, work, rows, remove_mosaics):
+        joined, counts = src.filling.fill_from_neighbours(nmt, nmpt, grid, [broken, near, far], str(tmp / "cache"),
+                                                          os.path.join(work, "joined.npy"), rows=rows,
+                                                          remove_mosaics=remove_mosaics)
+        return os.path.basename(joined), [(s.id, n) for s, n in counts]
+    kept = _gap_fill_run(monkeypatch, tmp, "kept", neighbours, 17, False)
+    gone = _gap_fill_run(monkeypatch, tmp, "gone", neighbours, 17, True)
+    assert kept[3] == ["border0_nmt.npy", "border1_nmpt.npy", "border1_nmt.npy", "border2_nmt.npy"]
+    assert kept[1][1][0][1] > 0 and kept[1][1][1][1] > 0 and [s for s, _ in kept[1][1]] == ["near", "far"]
+    assert gone[0] == kept[0] and gone[1] == kept[1] and gone[2] == kept[2]
+    assert gone[3] == []
+    # near's grids gone before far's mosaic; the broken one's stayed until the end
+    assert gone[4]["border2_nmt.npy"] == ["border0_nmt.npy"]
+    assert kept[4]["border2_nmt.npy"] == ["border0_nmt.npy", "border1_nmpt.npy", "border1_nmt.npy"]
+
+
 def _old_fill_water_rows(elevation_path, surface_path, grid, wbm, sea_zone, out_path, sea_value, rows, bare_path):
     """sources.filling._fill_water_rows before the dry strips were left out (main d466347): the reference."""
     import math
