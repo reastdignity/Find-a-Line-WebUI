@@ -6,6 +6,7 @@ of the parts, a tile's core, the join of tiles, its check), then searches of the
 option off the files of before, with it on one grid's lines from tiles and from any number of threads,
 the kept lines of the full table's pairs, the limits counted on kept lines, and what a run stores."""
 
+import ast
 import csv
 import gc
 import glob
@@ -13,6 +14,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -598,31 +600,139 @@ def test_the_reducers_modules_never_import_numba():
     assert json.loads(result.stdout.strip().splitlines()[-1]) == []
 
 
-# The numba kernels a search can start from Python, as "module.name": ONE tuple (the kernels that
-# test_public.test_numba_warm_up's set names, access.py's two, and linesearch's three small ones that set leaves
-# out: _sector_masks, _open_masks, _cell_open). A build that gives a search another such kernel adds its name
-# here. Only kernels that Python calls by their module's name: one that another kernel calls would not compile
-# under the guard.
+# The numba kernels a search starts from Python, as "module.name": ONE tuple, the kernels the guard wraps
+# (guarded_kernels). A build that gives a search another kernel adds its name here if plain Python calls it, and
+# to INNER_KERNELS if only other kernels do: test_every_kernel_of_a_search_is_guarded fails until it is in one
+# of the two, and in the right one.
 KERNELS = ("linesearch._sector_masks", "linesearch._free_rings", "linesearch._open_masks", "linesearch._cell_open",
            "linesearch._pairs", "linesearch._copy_buffered", "linesearch._evaluate", "linesearch._covered_pixels",
            "lineprofiles._profiles", "lineprofiles._compact", "terrain._prominence", "terrain._window",
            "terrain._min_rows", "terrain._min_cols_at", "grouping.greedy", "grouping.gather",
            "access._walk", "access._stands_near")
+# The kernels that only other kernels call: ONE tuple. The guard cannot wrap them (a kernel that calls a wrapped
+# one would not compile) and need not: they start inside a kernel of KERNELS, on its thread.
+INNER_KERNELS = (
+    "linesearch._index", "linesearch._margin_at",        # _line_ok's pixel and its margin
+    "linesearch._zone_steps",                            # _line_ok, _evaluate and lineprofiles._profiles: the zone
+    "linesearch._line_ok", "linesearch._sector", "linesearch._isqrt", "linesearch._cell_sectors",  # _pairs' own
+    "linesearch._arc",                                   # _cell_sectors'
+    "linesearch._interp",                                # _evaluate and lineprofiles._profiles: np.interp
+    "linesearch._interp_forward",                        # _evaluate's
+    "lineprofiles._first_min",                           # _profiles'
+    "terrain._find",                                     # _prominence's union-find
+    "grouping._close",                                   # greedy's distance test
+    "access._sift_up",                                   # _walk's heap
+)
+# Modules with kernels that no search calls: countkernels counts the country layer's cube, started by
+# countcube.TileCounter from the count mode's sink, which is a caller's sink and never goes behind the queue
+NOT_A_SEARCHS = ("countkernels",)
+_KERNEL_DECORATOR = re.compile(r"(?:numba\.)?n?jit\b")
 
 
-class _OnOneThread:
-    """A kernel that may be called on one thread only (the guard of kernels_on_this_thread): a call on any
-    other raises and is noted in `breaches`; `calls` counts the others. Everything else is the kernel's."""
+def _is_kernel(node) -> bool:
+    """Whether a statement defines a numba kernel: a function decorated with njit or jit."""
+    return isinstance(node, ast.FunctionDef) and any(_KERNEL_DECORATOR.match(ast.unparse(decorator))
+                                                     for decorator in node.decorator_list)
 
-    def __init__(self, name: str, kernel, thread: threading.Thread, breaches: list):
-        self.name, self.kernel, self.thread, self.breaches, self.calls = name, kernel, thread, breaches, 0
+
+def _repository_modules() -> dict:
+    """{module: its syntax tree} of the repository's own code: the top folder and sources/ (not tests/, tools/)."""
+    trees = {}
+    for path in (glob.glob(os.path.join(REPO, "*.py"))
+                 + glob.glob(os.path.join(REPO, "sources", "**", "*.py"), recursive=True)):
+        with open(path, encoding="utf-8") as f:
+            trees[os.path.relpath(path, REPO)[:-3].replace(os.sep, ".")] = ast.parse(f.read())
+    return trees
+
+
+def _kernel_uses(trees: dict) -> dict:
+    """{"module.name" of every kernel of the modules: [its mentions inside kernels, its mentions in plain Python]},
+    read from the source of all of them. A mention: the bare name in the kernel's own module or after
+    `from module import name`, or `alias.name` where the alias is an import of the kernel's module."""
+    kernels = {f"{module}.{node.name}" for module, tree in trees.items() for node in tree.body if _is_kernel(node)}
+    homes = {name.rpartition(".")[0] for name in kernels}
+    uses = {name: [0, 0] for name in kernels}
+    for module, tree in trees.items():
+        bare = {name.rpartition(".")[2]: name for name in kernels if name.rpartition(".")[0] == module}
+        aliases = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                aliases.update({a.asname or a.name: a.name for a in node.names if a.name in homes})
+            elif isinstance(node, ast.ImportFrom) and node.module in homes:
+                bare.update({a.asname or a.name: f"{node.module}.{a.name}" for a in node.names})
+
+        def mentions(root) -> list:
+            found = []
+            for node in ast.walk(root):
+                if isinstance(node, ast.Name) and bare.get(node.id) in kernels:
+                    found.append(bare[node.id])
+                elif (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                      and f"{aliases.get(node.value.id)}.{node.attr}" in kernels):
+                    found.append(f"{aliases[node.value.id]}.{node.attr}")
+            return found
+
+        inside = [name for node in tree.body if _is_kernel(node) for name in mentions(node)]
+        for name in mentions(tree):
+            uses[name][1] += 1
+        for name in inside:
+            uses[name][0] += 1
+            uses[name][1] -= 1
+    return uses
+
+
+def test_every_kernel_of_a_search_is_guarded():
+    """No kernel a search can start is left out of the guard of test_no_kernel_runs_behind_the_queue. The kernels
+    are found, not listed: every numba dispatcher among the attributes of the repository's modules that define a
+    kernel (all of them but NOT_A_SEARCHS; the modules found by reading the source) is in KERNELS or in
+    INNER_KERNELS, and in the right one by the source: a kernel of KERNELS is called from plain Python and by no
+    kernel (the guard can wrap it), one of INNER_KERNELS by kernels only (it needs no guard of its own)."""
+    import importlib
+    import numba
+    trees = _repository_modules()
+    uses = _kernel_uses(trees)
+    homes = {name.rpartition(".")[0] for name in uses}
+    assert set(NOT_A_SEARCHS) <= homes and {"linesearch", "lineprofiles", "terrain", "grouping", "access"} <= homes
+    for module in homes:  # a kernel defined inside a function or a class has no name the guard could wrap
+        assert sum(map(_is_kernel, ast.walk(trees[module]))) == sum(map(_is_kernel, trees[module].body)), module
+    modules = sorted(homes - set(NOT_A_SEARCHS))
+    read = {name for name in uses if name.rpartition(".")[0] in modules}
+    found = set()
+    for module in modules:
+        for attribute, value in vars(importlib.import_module(module)).items():
+            if isinstance(value, numba.core.dispatcher.Dispatcher):
+                assert value.py_func.__module__ in modules, (module, attribute)  # a kernel of a module not read
+                if value.py_func.__module__ == module:
+                    found.add(f"{module}.{attribute}")
+    assert found == read, sorted(found ^ read)  # the attributes and the source name the same kernels
+    assert len(set(KERNELS)) == len(KERNELS) and len(set(INNER_KERNELS)) == len(INNER_KERNELS)
+    listed = set(KERNELS) | set(INNER_KERNELS)
+    assert not set(KERNELS) & set(INNER_KERNELS) and found == listed, (
+        f"a kernel in neither KERNELS nor INNER_KERNELS: {sorted(found - listed)}; "
+        f"a name there that is no kernel of {modules}: {sorted(listed - found)}")
+    for name in KERNELS:
+        inside, plain = uses[name]
+        assert plain and not inside, (f"{name} is in KERNELS: plain Python must call it ({plain} mentions) and no "
+                                      f"kernel may ({inside}): a kernel calling a wrapped one does not compile")
+    for name in INNER_KERNELS:
+        inside, plain = uses[name]
+        assert inside and not plain, (f"{name} is in INNER_KERNELS: only kernels may call it ({inside} mentions "
+                                      f"in kernels, {plain} in plain Python); one that Python calls goes to KERNELS")
+
+
+class _NotBehind:
+    """A kernel under the guard (guarded_kernels): a call on the reducer's thread, the one named Behind.THREAD,
+    raises and is noted in `breaches`; on every other thread (the search's, a pool's of another stage) it is the
+    kernel's call, counted in `calls`. Everything else is the kernel's."""
+
+    def __init__(self, name: str, kernel, breaches: list):
+        self.name, self.kernel, self.breaches, self.calls = name, kernel, breaches, 0
 
     def __call__(self, *args, **kwargs):
         here = threading.current_thread()
-        if here is not self.thread:
+        if here.name == samelines.Behind.THREAD:
             self.breaches.append((self.name, here.name))
-            raise AssertionError(f"{self.name} was called on the thread {here.name!r}: a numba kernel may start "
-                                 f"on the search's thread only, never behind samelines.Behind's queue")
+            raise AssertionError(f"{self.name} was called on the thread {here.name!r}: nothing behind "
+                                 f"samelines.Behind's queue may start a numba kernel")
         self.calls += 1
         return self.kernel(*args, **kwargs)
 
@@ -631,10 +741,10 @@ class _OnOneThread:
 
 
 @pytest.fixture
-def kernels_on_this_thread(monkeypatch):
-    """Every kernel of KERNELS wrapped so that a call on a thread other than the test's (the search's) raises:
-    {"module.name": its _OnOneThread}, with the calls refused under "breaches" (thread by thread, also when
-    something caught the error)."""
+def guarded_kernels(monkeypatch):
+    """Every kernel of KERNELS wrapped so that a call on the reducer's thread raises (_NotBehind):
+    {"module.name": its wrapper}, with the calls refused under "breaches" (also when something caught the
+    error)."""
     import importlib
     import numba
     breaches, wrapped = [], {}
@@ -642,26 +752,32 @@ def kernels_on_this_thread(monkeypatch):
         module, _, attribute = name.partition(".")
         module = importlib.import_module(module)
         kernel = getattr(module, attribute)
-        assert isinstance(kernel, numba.core.registry.CPUDispatcher), name  # a kernel, and not wrapped twice
-        wrapped[name] = _OnOneThread(name, kernel, threading.current_thread(), breaches)
+        assert isinstance(kernel, numba.core.dispatcher.Dispatcher), name  # a kernel, and not wrapped twice
+        wrapped[name] = _NotBehind(name, kernel, breaches)
         monkeypatch.setattr(module, attribute, wrapped[name])
     wrapped["breaches"] = breaches
     return wrapped
 
 
-def test_the_kernel_guard_refuses_a_kernel_behind_the_queue(kernels_on_this_thread):
-    """The guard of test_no_kernel_runs_behind_the_queue has teeth: a sink that starts a kernel (here
-    linesearch.covered_pixels, as the count mode's sink does: a caller's sink, which never goes behind the
-    queue) passes on the search's thread and fails behind the queue, at close() on the search's thread."""
+def test_the_kernel_guard_refuses_a_kernel_behind_the_queue(guarded_kernels):
+    """The guard of test_no_kernel_runs_behind_the_queue has teeth, and only where the invariant is: a sink that
+    starts a kernel (here linesearch.covered_pixels, as the count mode's sink does: a caller's sink, which never
+    goes behind the queue) passes on the search's thread and on any other thread that is not the reducer's (a
+    pool of another stage of the search is no breach), and fails behind the queue, at close() on the search's
+    thread."""
     import linesearch
     a1, a2, mask = np.array([[0, 0]]), np.array([[0, 5]]), np.ones((1, 6), dtype=bool)
-    counts = []
+    counts, kernel = [], guarded_kernels["linesearch._covered_pixels"]
 
     def sink(part):
         counts.append(linesearch.covered_pixels(a1, a2, mask).tolist())
 
-    sink(None)  # the search's thread: allowed
-    assert counts == [[4]] and kernels_on_this_thread["linesearch._covered_pixels"].calls == 1
+    sink(None)  # the search's thread
+    assert counts == [[4]] and kernel.calls == 1
+    other = threading.Thread(target=sink, args=(None,), name="some-pool_0")  # a thread of someone else's
+    other.start()
+    other.join(WAIT)
+    assert not other.is_alive() and counts == [[4], [4]] and kernel.calls == 2 and guarded_kernels["breaches"] == []
     behind = samelines.Behind(sink)
     try:
         behind(None)
@@ -669,9 +785,9 @@ def test_the_kernel_guard_refuses_a_kernel_behind_the_queue(kernels_on_this_thre
             behind.close()
     finally:
         behind.stop()
-    assert behind.failed == 1 and counts == [[4]] and not _reducer_threads()
-    assert kernels_on_this_thread["breaches"] == [("linesearch._covered_pixels", samelines.Behind.THREAD)]
-    assert kernels_on_this_thread["linesearch._covered_pixels"].calls == 1  # the kernel itself never started
+    assert behind.failed == 1 and counts == [[4], [4]] and not _reducer_threads()
+    assert guarded_kernels["breaches"] == [("linesearch._covered_pixels", samelines.Behind.THREAD)]
+    assert kernel.calls == 2  # the kernel itself never started behind the queue
 
 
 def test_option_and_its_bounds():
@@ -911,21 +1027,22 @@ ON_SHA256 = {"formula": "a3913d06d38425c31aca03425973de86f1b60bdf55de833966477bd
 
 
 @pytest.mark.parametrize("setting", list(SETTINGS))
-def test_no_kernel_runs_behind_the_queue(tmp_path, setting, small_parts, kernels_on_this_thread, monkeypatch):
+def test_no_kernel_runs_behind_the_queue(tmp_path, setting, small_parts, guarded_kernels, monkeypatch):
     """The reducer thread's invariant: nothing behind samelines.Behind's queue starts a numba kernel. Every
-    kernel a search can call (KERNELS) raises when it is called on a thread other than the search's; a
-    square-rule search of the clip in small parts ends normally all the same, with the pinned lines, after
-    its parts went through the queue, and leaves no thread. Whatever the threading layer and the timing: under
-    numba's workqueue layer a kernel started there would end the process, under the others it would pass."""
+    kernel a search starts from Python (KERNELS: test_every_kernel_of_a_search_is_guarded) raises when it is
+    called on the reducer's thread; a square-rule search of the clip in small parts ends normally all the same,
+    with the pinned lines, after its parts went through the queue, and leaves no thread. Whatever the threading
+    layer and the timing: under numba's workqueue layer a kernel started there would end the process, under the
+    others it would pass."""
     parts, hand_in = [], samelines.Behind.__call__
     monkeypatch.setattr(samelines.Behind, "__call__",
                         lambda self, part: (parts.append(len(part)), hand_in(self, part))[1])
     run, kept, plan = _search(tmp_path, "guarded", same_line_square=5, **SETTINGS[setting])
-    assert kernels_on_this_thread["breaches"] == [] and not _reducer_threads()
+    assert guarded_kernels["breaches"] == [] and not _reducer_threads()
     digest = hashlib.sha256(_export(run)).hexdigest()
     assert digest == ON_SHA256[setting] and COLUMN in kept.columns
     # the guard stood where the search calls its kernels (a kernel reached by another name would pass unseen)
-    calls = {name: kernels_on_this_thread[name].calls for name in KERNELS}
+    calls = {name: guarded_kernels[name].calls for name in KERNELS}
     for name in ("linesearch._free_rings", "linesearch._pairs", "linesearch._evaluate", "terrain._window",
                  "terrain._min_rows", "lineprofiles._profiles", "grouping.greedy"):
         assert calls[name], (name, calls)

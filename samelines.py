@@ -66,7 +66,8 @@ class Behind:
     - close(), after the last part: waits until the sink has had every part, ends the thread and raises the
       sink's error if there is one.
     - stop(), in the caller's `finally`: the same wait, the thread ended, nothing raised. Harmless after
-      close() and when repeated.
+      close() and when repeated. It lets the sink finish what was handed in: an error of the caller's own
+      waits for up to DEPTH + 1 more parts, and a sink that never returns makes stop() wait for ever.
     `error` and `failed` (the number, from 1, of the part the sink refused) are None until the thread has
     ended: the thread keeps them to itself (`_outcome`) and stop() takes them over after the join, so the two
     threads share only the queue and the flag `refused` (a threading.Event), which the caller looks at before
