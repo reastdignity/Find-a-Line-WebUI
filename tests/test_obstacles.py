@@ -7,8 +7,10 @@ The rows are all alike, so a line along a row sees one profile.
 
 import os
 import sys
+import threading
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import helpers as sh  # noqa: E402
@@ -148,3 +150,89 @@ def test_blocks_give_one_pass():
         for rows in (1, 3, 8):
             parts = obstacles.obstacle_surface(dtm, dsm, 2.0, radius=radius, wall=wall, bare=bare, block_rows=rows)
             np.testing.assert_array_equal(parts, whole)
+
+
+def _rough(seed, shape=(83, 47)):
+    """Rough terrain with walls, trees and buildings on it, holes in both models and bare pixels."""
+    rng = np.random.default_rng(seed)
+    dtm = np.cumsum(np.cumsum(rng.normal(0, 1, shape), axis=0), axis=1).astype(np.float32)
+    dtm[:, 20:] += np.float32(40)  # a wall across every block
+    dsm = dtm + np.where(rng.random(shape) < 0.2, rng.uniform(0, 20, shape), 0).astype(np.float32)
+    dsm[rng.random(shape) < 0.05] = np.nan
+    dtm[rng.random(shape) < 0.02] = np.nan
+    bare = rng.random(shape) < 0.1
+    return dtm, dsm, bare
+
+
+def test_obstacle_surface_the_same_on_threads(monkeypatch):
+    """Blocks side by side on threads give the arrays of one thread and of one pass over the
+    whole grid: with a wall, bare pixels, holes, and blocks smaller (rows 3 against a halo of
+    up to 6) and larger than the halo, so every block boundary lies inside another block's halo."""
+    dtm, dsm, bare = _rough(11)
+    names = set()
+    block = obstacles._block
+
+    def recording(*args):
+        names.add(threading.current_thread().name)
+        return block(*args)
+
+    monkeypatch.setattr(obstacles, "_block", recording)
+    for radius, wall in ((2, None), (1, (60, 3)), (2, (45, 5))):
+        for b in (None, bare):
+            whole = obstacles.obstacle_surface(dtm, dsm, 2.0, radius=radius, wall=wall, bare=b, block_rows=1000)
+            for rows in (3, 8, 20):
+                one = obstacles.obstacle_surface(dtm, dsm, 2.0, radius=radius, wall=wall, bare=b, block_rows=rows)
+                np.testing.assert_array_equal(one, whole)
+                for threads in (3, 7):
+                    names.clear()
+                    side = obstacles.obstacle_surface(dtm, dsm, 2.0, radius=radius, wall=wall, bare=b,
+                                                      block_rows=rows, threads=threads)
+                    np.testing.assert_array_equal(side, whole)
+                    assert names and all(n.startswith("obstacles") for n in names)  # every block on the pool
+
+
+def test_obstacle_surface_on_threads_into_memory_maps(tmp_path):
+    """As search.prepare_data calls it: memory-mapped inputs, out a memory-mapped .npy."""
+    dtm, dsm, bare = _rough(12, (70, 31))
+    paths = {name: str(tmp_path / f"{name}.npy") for name in ("dtm", "dsm", "bare", "one", "side")}
+    np.save(paths["dtm"], dtm)
+    np.save(paths["dsm"], dsm)
+    np.save(paths["bare"], bare)
+    z, s, b = (np.load(paths[name], mmap_mode="r") for name in ("dtm", "dsm", "bare"))
+    for name, threads in (("one", 1), ("side", 4)):
+        out = np.lib.format.open_memmap(paths[name], mode="w+", dtype=np.float32, shape=dtm.shape)
+        obstacles.obstacle_surface(z, s, 1.0, out, bare=b, block_rows=6, threads=threads)
+        out.flush()
+        del out
+    del z, s, b
+    np.testing.assert_array_equal(np.load(paths["side"]), np.load(paths["one"]))
+    np.testing.assert_array_equal(np.load(paths["one"]), obstacles.obstacle_surface(dtm, dsm, 1.0, bare=bare))
+
+
+def test_obstacle_surface_one_thread_makes_no_pool(monkeypatch):
+    """threads 1, or a grid of one block, is the plain loop: no pool is made."""
+    dtm, dsm, bare = _rough(13, (40, 20))
+
+    def no_pool(*args, **kwargs):
+        raise AssertionError("a pool was made")
+
+    monkeypatch.setattr(obstacles, "ThreadPoolExecutor", no_pool)
+    expected = obstacles.obstacle_surface(dtm, dsm, 1.0, bare=bare, block_rows=1000)
+    np.testing.assert_array_equal(obstacles.obstacle_surface(dtm, dsm, 1.0, bare=bare, block_rows=7), expected)
+    np.testing.assert_array_equal(obstacles.obstacle_surface(dtm, dsm, 1.0, bare=bare, block_rows=40, threads=7),
+                                  expected)
+
+
+def test_obstacle_surface_error_on_a_thread_is_raised(monkeypatch):
+    """An error in one block on a worker thread reaches the caller."""
+    dtm, dsm, _ = _rough(14, (40, 20))
+    block = obstacles._block
+
+    def failing(z, *args):
+        if threading.current_thread().name.startswith("obstacles") and not np.isfinite(z[0]).all():
+            raise ValueError("a block failed")  # only blocks whose first row has a hole
+        return block(z, *args)
+
+    monkeypatch.setattr(obstacles, "_block", failing)
+    with pytest.raises(ValueError, match="a block failed"):
+        obstacles.obstacle_surface(dtm, dsm, 1.0, block_rows=4, threads=3)
