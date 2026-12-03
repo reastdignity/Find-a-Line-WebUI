@@ -224,15 +224,106 @@ def test_obstacle_surface_one_thread_makes_no_pool(monkeypatch):
 
 
 def test_obstacle_surface_error_on_a_thread_is_raised(monkeypatch):
-    """An error in one block on a worker thread reaches the caller."""
-    dtm, dsm, _ = _rough(14, (40, 20))
+    """An error in a block on a worker thread reaches the caller: the lowest failing block's, and
+    the blocks after the window of submitted ones are never computed."""
+    rows = np.arange(80, dtype=np.float32)[:, None]
+    dtm = np.repeat(rows, 6, axis=1)  # a block's first halo row tells its place
+    dsm = dtm + np.float32(5)
     block = obstacles._block
+    started = []
 
     def failing(z, *args):
-        if threading.current_thread().name.startswith("obstacles") and not np.isfinite(z[0]).all():
-            raise ValueError("a block failed")  # only blocks whose first row has a hole
+        h0 = int(z[0, 0])
+        started.append(h0)
+        if threading.current_thread().name.startswith("obstacles") and h0 in fail:
+            raise ValueError(f"block from row {h0}")
         return block(z, *args)
 
     monkeypatch.setattr(obstacles, "_block", failing)
-    with pytest.raises(ValueError, match="a block failed"):
+    fail = {9, 17}  # the blocks of rows 12 and 20 (block_rows 4, halo 3)
+    with pytest.raises(ValueError, match="block from row 9$"):
         obstacles.obstacle_surface(dtm, dsm, 1.0, block_rows=4, threads=3)
+    fail, started[:] = {0}, []  # the first block fails: the pass stops after the blocks in flight
+    with pytest.raises(ValueError, match="block from row 0$"):
+        obstacles.obstacle_surface(dtm, dsm, 1.0, block_rows=4, threads=2)
+    assert len(started) <= 3 < 20  # at most threads + 1 blocks submitted, of 20
+
+
+def test_obstacle_surface_refuses_out_over_elevation_or_bare():
+    """out over the terrain would be read as later blocks' halo after it was written: refused,
+    at one thread too; out over bare too."""
+    dtm, dsm, bare = _rough(15, (40, 20))
+    for threads in (1, 3):
+        z = dtm.copy()
+        with pytest.raises(ValueError, match="elevation or bare"):
+            obstacles.obstacle_surface(z, dsm, 1.0, z, block_rows=4, threads=threads)
+        with pytest.raises(ValueError, match="elevation or bare"):
+            obstacles.obstacle_surface(z, dsm, 1.0, z[::-1], block_rows=4, threads=threads)
+        b = np.zeros(4 * dtm.size, dtype=bool)
+        with pytest.raises(ValueError, match="elevation or bare"):
+            obstacles.obstacle_surface(dtm, dsm, 1.0, b.view(np.float32).reshape(dtm.shape),
+                                       bare=b[:dtm.size].reshape(dtm.shape), block_rows=4, threads=threads)
+
+
+def test_obstacle_surface_into_its_own_surface():
+    """out may be the surface itself, pixel for pixel (each pixel read before its own block writes
+    it, by no other block): the same result at any thread count; a shifted overlap is refused."""
+    dtm, dsm, bare = _rough(16, (40, 20))
+    expected = obstacles.obstacle_surface(dtm, dsm, 1.0, bare=bare, block_rows=4)
+    for threads in (1, 3, 7):
+        s = dsm.copy()
+        obstacles.obstacle_surface(dtm, s, 1.0, s, bare=bare, block_rows=4, threads=threads)
+        np.testing.assert_array_equal(s, expected)
+        buffer = np.vstack([dsm, dsm[:1]])
+        with pytest.raises(ValueError, match="pixel for pixel"):
+            obstacles.obstacle_surface(dtm, buffer[:-1], 1.0, buffer[1:], block_rows=4, threads=threads)
+
+
+# (radius, wall) of the threads test, and for each a grid whose answer at the first row of a block
+# needs every row of reach(radius, wall) above it
+HALO_RULES = ((2, None), (1, (60, 3)), (2, (45, 5)))
+
+
+def _cliff_row(radius, wall, p, height=48, width=9):
+    """Flat or gently sloping ground and one row k that the answer at row p (a block's first row)
+    reads from reach(radius, wall) rows away, so a block whose halo is one needed row short gives
+    another answer there. No wall: a ridge row k = p - radius, the surface at p below the ridge
+    (no obstacle) but above the ground. With wall (degrees, pixels): the ground falls gently (26.6
+    degrees, under both walls) from row k = p - pixels, below it a cliff of 1000 m; row k is steep
+    only by its central difference, which reads row k - 1 = p - reach. Near that wall the wide
+    envelope (row k, the highest) applies at p, so the surface 0.5 m above row k is no obstacle;
+    a block that cannot see row k - 1 finds no wall and takes the narrow envelope: an obstacle."""
+    if wall is None:
+        k = p - radius
+        dtm = np.full((height, width), 50.0, dtype=np.float32)
+        dtm[k] = 100.0
+        dsm = dtm.copy()
+        dsm[p] = 80.0
+    else:
+        k = p - wall[1]
+        z = 500.0 - 0.5 * (np.arange(height) - k)  # 0.5 m a row of 1 m
+        z[:k] = z[k] - 1000.0
+        dtm = np.repeat(z[:, None], width, axis=1).astype(np.float32)
+        dsm = dtm.copy()
+        dsm[p] = dtm[k] + np.float32(0.5)
+    return dtm, dsm
+
+
+@pytest.mark.parametrize("radius, wall", HALO_RULES)
+def test_obstacle_surface_reads_every_needed_halo_row(radius, wall, monkeypatch):
+    """A cliff or ridge row exactly reach(radius, wall) rows above a block's first row: blocks on
+    threads give one pass's answer, which there is the terrain (no obstacle); with a halo one
+    needed row short (reach(radius, wall) - 1 + 1: the + 1 of obstacle_surface is a spare row, since
+    reach already counts the slope's row) a block gives the surface there (an obstacle), so the
+    test sees a block that reads too few rows."""
+    p = 24
+    dtm, dsm = _cliff_row(radius, wall, p)
+    whole = obstacles.obstacle_surface(dtm, dsm, 1.0, radius=radius, wall=wall, block_rows=1000)
+    np.testing.assert_array_equal(whole[p], dtm[p])  # the ridge or the wall's envelope hides it
+    for threads in (1, 3, 7):
+        side = obstacles.obstacle_surface(dtm, dsm, 1.0, radius=radius, wall=wall, block_rows=8, threads=threads)
+        np.testing.assert_array_equal(side, whole)
+    reach = obstacles.reach
+    monkeypatch.setattr(obstacles, "reach", lambda r=obstacles.RADIUS, w=None: reach(r, w) - 2)
+    short = obstacles.obstacle_surface(dtm, dsm, 1.0, radius=radius, wall=wall, block_rows=8)
+    np.testing.assert_array_equal(short[p], dsm[p])  # one needed row short: an obstacle at p
