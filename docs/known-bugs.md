@@ -1577,3 +1577,47 @@ without a shape, by 2 km). Near 180° that box crosses it: a circle 300 m from 1
 made for it); if it answers with an error, `auto` at such an Alaskan place always ends in the stop "USGS's index did not answer". Older
 than wave B-3 for OPR's 2 km rule; since B-3 the 1 m member asks it too. `ALASKA_BOX` (-180 to -129.9) keeps the
 Aleutians beyond 180° (east longitudes) out of `alaska`. Found by wave B-3's code review 4 (2026-12-02), by reading; not fixed.
+
+## The search limits task: found on the way, none fixed (2026-12-03)
+
+Found while the public site's limits were measured and the six builds of
+[search-limits/spec.md](search-limits/spec.md) were specified (its section 10). None is fixed; where a build of
+that specification closes one, it says so there.
+- **The estimate's memory check reads the last tile's pixels, not the largest's** (`search._estimate_check`, called
+  for a tiled search with the pixels of the tile the pass ended on). A search whose last tile is smaller than its
+  largest can pass the estimate's memory check and be refused later, or the other way round with a larger last
+  tile. The user's choice of 2026-12-03: "Not now, a known bug"; fixing it changes which searches the estimate
+  refuses for memory, and nobody has listed who changes sides.
+- **`lines.arrow` of the same search differs between Windows and Linux** on `main`'s own code: 25 of 33 columns on
+  a steep 50 km² square, 3 on a 1 km circle; the CSV export and `profiles.arrow` are equal. Seen by a reviewer
+  comparing a run of the development PC with one in the repository's Docker image; the cause is not examined. Until
+  it is, a row-by-row comparison of the store proves equality only within one platform.
+- **A numba kernel with a new name that is not cached is invisible to `tests/test_public.py::test_numba_warm_up`**:
+  the test looks for cache files written after the warm-up, and a kernel without `cache=True` writes none, so a
+  first search compiles it unseen. The specification's C5 build closes it for its own kernels.
+- **Subscriptions added in `useEffect` that an event fired at once can miss** (the pattern of the access help's Esc
+  listener, mended on 2026-12-03 with `useLayoutEffect`; `.claude/rules/browser-tests.md`). Read in `viewer/src` by
+  the agent of that fix, not exercised: the Esc that closes the coverage page's selected area
+  (`coverage/page/CoveragePage.tsx`), `Popover`'s Esc, outside press and focus (`result/view/common.tsx`), the Esc
+  and the map press that close the legend's panel (`result/view/MapBar.tsx`), and, in a view's first frame only,
+  `useEscape` and `useLayersLowerTheSheet` (`result/view/SpotColumns.tsx`) and `watchUserMoves`
+  (`search/useSearch.ts`). The four `hashchange` subscriptions are named in the rule already.
+- **`deploy/vps.sh check` can print "FAIL: SSH takes passwords" while SSH takes none.** The line pipes `sshd -T` into
+  `grep -qx` under `set -o pipefail`: `grep -q` leaves at its match, and when `sshd -T` prints more than the pipe
+  takes at once, its next write ends it with SIGPIPE and the pipe's status is sshd's. Measured on a host where
+  `sshd -T` prints more than 4 096 bytes: the line said "takes passwords" in 98 of 200 runs with pipefail and in 0 of 200
+  without, with `passwordauthentication no` in effect throughout. `setup`'s warning after writing the key-only file
+  has the same pipe. Other lines of `check` pipe a command into `grep -q` too (`ufw status`, the `curl` answers):
+  not measured.
+- **The busy bar of a waiting search's card has no accessible name, and "Running (n)" on Home counts a search that
+  is ready and waits to compute** (the design reviews of the memory budget's card, 2026-12-02): of `main`, on every
+  waiting card.
+- **Two tests seen failing once each under load, passing alone:**
+  `tests/test_view_parity_pages.py::test_share_page_in_the_view[desktop]` (`('S7', [])`: the disk notice's observer
+  had recorded nothing; 2026-11-29 and 2026-12-02, each beside another full run) and, on CI's Ubuntu runner,
+  `tests/test_osm.py::test_overpass_no_fallback` (`len(served) == 0` after the expected `HTTPError`: the fake
+  server recorded no request; 2026-12-02). Run each alone before calling a failure of it a regression.
+- **A full pytest's temporary folder takes about 47 GB at its largest on the development PC** (measured twice,
+  2026-12-01 and 02; most of it copies of the clip runs' data per worker), and CI's hosted Windows runner ran out
+  of disk in one run of 2026-12-03 (about 30 tests in error at their setup, none failed on an assertion). A full
+  run needs about 50 GB free and runs alone on the disk.
