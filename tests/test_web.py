@@ -1488,11 +1488,20 @@ def test_quick_lane_idle_and_prompt(tmp_path, monkeypatch):
         return original(self)
     monkeypatch.setattr(jb.Jobs, "_write", counted)
     monkeypatch.setitem(jb.QUICK, "noop", lambda data_dir, request, limits: {"ok": request["n"]})
-    parent = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])  # the lane's "worker"
+    parent = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])  # the lane's "worker"
     lane = threading.Thread(target=jb.run_quick, args=(str(tmp_path), "w1", parent.pid), name="lane", daemon=True)
     try:
         lane.start()
-        time.sleep(1.5)  # importing search and its looks at the table
+        # A first task, not timed: its answer says the lane has imported search and looks at its table (a
+        # fixed wait of 1.5 s stood for that, and the import took longer on a CI runner: the first timed
+        # task then waited for it, red on Linux 2026-12-03)
+        ready = jobs.quick_add("noop", {"n": -1})
+        started = time.monotonic()
+        while jobs.quick_take(ready) is None:
+            assert time.monotonic() - started < 120
+            time.sleep(0.05)
+        writes.clear()
+        time.sleep(1.5)  # 30 idle looks at the table
         assert "lane" not in writes
         for n in range(5):
             started = time.monotonic()
