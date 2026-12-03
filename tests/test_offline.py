@@ -1003,10 +1003,11 @@ def test_fallbacks_remove_their_grids_on_the_callers_word(gap_scene, monkeypatch
     assert kept[4]["gap1_nmpt.npy"] == ["gap1_nmt.npy", "gap_nmpt.npy", "gap_nmt.npy"]
 
 
-def test_neighbours_remove_their_grids_on_the_callers_word(gap_scene, monkeypatch):
+@pytest.mark.parametrize("rows", [17, None])
+def test_neighbours_remove_their_grids_on_the_callers_word(gap_scene, monkeypatch, rows):
     """fill_from_neighbours in strips with remove_mosaics removes each neighbour's grids (border<n>_*) once its pair
     is filled, and the grid of one whose fill failed after its mosaic was written once the last neighbour is done;
-    every grid, mask, count and credit as without it, byte for byte."""
+    every grid, mask, count and credit as without it, byte for byte. Without strips the flag changes nothing."""
     import sources as src
     grid, tmp = gap_scene
     size = (grid.height, grid.width)
@@ -1027,15 +1028,68 @@ def test_neighbours_remove_their_grids_on_the_callers_word(gap_scene, monkeypatc
                                                           os.path.join(work, "joined.npy"), rows=rows,
                                                           remove_mosaics=remove_mosaics)
         return os.path.basename(joined), [(s.id, n) for s, n in counts]
-    kept = _gap_fill_run(monkeypatch, tmp, "kept", neighbours, 17, False)
-    gone = _gap_fill_run(monkeypatch, tmp, "gone", neighbours, 17, True)
+    kept = _gap_fill_run(monkeypatch, tmp, "kept", neighbours, rows, False)
+    gone = _gap_fill_run(monkeypatch, tmp, "gone", neighbours, rows, True)
     assert kept[3] == ["border0_nmt.npy", "border1_nmpt.npy", "border1_nmt.npy", "border2_nmt.npy"]
     assert kept[1][1][0][1] > 0 and kept[1][1][1][1] > 0 and [s for s, _ in kept[1][1]] == ["near", "far"]
     assert gone[0] == kept[0] and gone[1] == kept[1] and gone[2] == kept[2]
+    if rows is None:  # no caller sets the flag without strips: every grid stays, as today
+        assert gone[3] == kept[3] and gone[4] == kept[4]
+        return
     assert gone[3] == []
     # near's grids gone before far's mosaic; the broken one's stayed until the end
     assert gone[4]["border2_nmt.npy"] == ["border0_nmt.npy"]
     assert kept[4]["border2_nmt.npy"] == ["border0_nmt.npy", "border1_nmpt.npy", "border1_nmt.npy"]
+
+
+def test_neighbour_failing_inside_its_fill_leaves_no_grid(gap_scene, monkeypatch):
+    """A neighbour whose fill fails inside _fill_rows (a RuntimeError after the first strip of its surface pair, the
+    views of its mosaic, of both.npy and of its gap mask open in the failure's frames) loses its grids at the end of
+    fill_from_neighbours all the same (its views closed once the error is handled), and the next neighbour fills as
+    without the flag, byte for byte. Its temporaries both.npy and border0_surface_gaps.npy were left by such a failure
+    before this change too and stay (they are not among the gap filling's grids): the listing names what is left."""
+    import sources as src
+    grid, tmp = gap_scene
+    size = (grid.height, grid.width)
+    west, west_surface = np.full(size, np.nan, np.float32), np.full(size, np.nan, np.float32)
+    west[:, :30], west_surface[:, :30] = 120.0, 126.0
+    broken = _file_source(tmp, grid, "broken", west, west_surface)
+    after = _file_source(tmp, grid, "after", west + 1.0, west_surface + 2.0)
+    real_fill, real_window = src.filling._fill_rows, src.filling._window_rows
+
+    def failing_fill(target, other, gaps, res, label, *args, **kwargs):
+        if "(broken name): surface" not in label:
+            return real_fill(target, other, gaps, res, label, *args, **kwargs)
+        calls = []
+
+        def window_rows(*window_args):  # the second strip's read of the mosaic fails
+            calls.append(1)
+            if len(calls) > 1:
+                raise RuntimeError("fill failed midway")
+            return real_window(*window_args)
+        monkeypatch.setattr(src.filling, "_window_rows", window_rows)
+        try:
+            return real_fill(target, other, gaps, res, label, *args, **kwargs)
+        finally:
+            monkeypatch.setattr(src.filling, "_window_rows", real_window)
+    monkeypatch.setattr(src.filling, "_fill_rows", failing_fill)
+
+    def neighbours(nmt, nmpt, work, rows, remove_mosaics):
+        joined, counts = src.filling.fill_from_neighbours(nmt, nmpt, grid, [broken, after], str(tmp / "cache"),
+                                                          os.path.join(work, "joined.npy"), rows=rows,
+                                                          remove_mosaics=remove_mosaics)
+        return joined and os.path.basename(joined), [(s.id, n) for s, n in counts]
+    kept = _gap_fill_run(monkeypatch, tmp, "kept", neighbours, 17, False)
+    gone = _gap_fill_run(monkeypatch, tmp, "gone", neighbours, 17, True)
+    assert kept[1][1] == [("after", 0)]  # broken failed (its terrain filled before), after filled the surface
+    assert np.isfinite(np.frombuffer(kept[0]["nmpt.npy"], np.float32).reshape(size)[50, :30]).all()
+    assert kept[3] == ["border0_nmpt.npy", "border0_nmt.npy", "border1_nmpt.npy", "border1_nmt.npy"]  # as today
+    assert gone[0] == kept[0] and gone[1] == kept[1] and gone[2] == kept[2]
+    assert gone[3] == []  # the failed one's surface grid too, whose views the failure held
+    # What else the failure leaves, with the flag or without: its surface pair's gap mask (both.npy, also left by
+    # it, is made again and removed by the next neighbour's fill), and the neighbours' step masks joined<n>.npy
+    left = sorted(os.path.basename(p) for p in glob.glob(str(tmp / "gone" / "*.npy")))
+    assert left == ["border0_surface_gaps.npy", "joined0.npy", "joined1.npy", "nmpt.npy", "nmt.npy"]
 
 
 def _old_fill_water_rows(elevation_path, surface_path, grid, wbm, sea_zone, out_path, sea_value, rows, bare_path):
