@@ -695,6 +695,12 @@ def test_webkit_fields_whole_at_the_column_foot(wsite, where, size):
     and More settings' fields 11.8 to 15.7 px under the edge, at every size); with no field focused it has none, so
     no other scroll in the column moves (the column-wide padding moved 19 of ui_shots' 80 form pictures)."""
     page = _open(wsite, where, {"viewport": {"width": size[0], "height": size[1]}})
+    # the centre's estimate first: its facts can add a row to the bar (the download fact on a narrow window), and the
+    # column's foot must not move during the walk (a page whose click set no centre has no estimate to wait for)
+    page.evaluate(FRAMES)
+    page.wait_for_function("""() => { const state = document.querySelector('.s-bar')?.dataset.estimate;
+        return state === 'ready' || (state === 'incomplete' && !window.FINDALINE_SEARCH?.point); }""", timeout=WAIT)
+    page.evaluate(FRAMES)
     stops = _walk(page)
     assert sum(s["tag"] == "input" for s in stops) >= (1 if where == "search" else 8), stops  # the case: the fields
     cut = [(s["tag"], s["cls"][:40], s["name"], _cut(s)) for s in stops
