@@ -706,6 +706,52 @@ def test_the_stop_without_a_line_limit_compares_the_memory(tmp_path, offline, mo
     gc.collect()
 
 
+def test_the_stop_between_tiles_is_strictly_over_its_limit(tmp_path, offline, monkeypatch):
+    """Between tiles too, a sum exactly on the stop's limit has not crossed it: the pass goes on to the next tiles and
+    stops after the next tile that adds lines, with that sum; with the limit one line under, it stops right after the
+    tile that reached the limit. At the sizes of linesearch each tile's sample is one part, so no stop fires inside a
+    tile. REFUSE_FACTOR is made 1, as in test_the_stop_is_strictly_over_its_limit."""
+    import search
+    from settings import Limits
+    monkeypatch.setattr(search, "SAMPLE_FRACTION", 1.0)
+    monkeypatch.setattr(search, "REFUSE_FACTOR", 1.0)
+    plan = _plan(tmp_path, Limits(lines_max=10 ** 9), **TILES, **SAG)
+    sample, sums, inside = search.sample_estimate, [], []
+
+    def sampled(*a, **k):
+        try:
+            out = sample(*a, **k)
+        except search._EstimateStopped:
+            inside.append(True)
+            raise
+        sums.append((sums[-1] if sums else 0.0) + out[0])
+        return out
+
+    class Whole(Exception):
+        pass
+
+    def whole(*a, **k):
+        raise Whole()
+
+    monkeypatch.setattr(search, "sample_estimate", sampled)
+    with monkeypatch.context() as m:  # the whole pass's sums after each tile, the search ended at its decision
+        m.setattr(search, "_estimate_check", whole)
+        with pytest.raises(Whole):
+            search.search_lines(plan)
+    every = list(sums)
+    at = next(j for j in range(len(every) - 1) if every[j] > (every[j - 1] if j else 0.0))
+    later = next(j for j in range(at + 1, len(every)) if every[j] > every[at])
+    assert later + 1 < len(every), every  # a tile left after it
+    for lines_max, crossing in ((every[at], every[later]), (every[at] - 1, every[at])):
+        sums.clear()
+        plan.limits = Limits(lines_max=int(lines_max))
+        with pytest.raises(search.SearchError) as error:
+            search.search_lines(plan)
+        assert error.value.code == "too_many_lines_estimate_stopped" and not inside, (error.value, inside)
+        assert error.value.params["n"] == int(crossing), (lines_max, error.value.params["n"], crossing)
+    gc.collect()
+
+
 @pytest.mark.parametrize("where", ["between-tiles", "inside-a-tile"])
 def test_a_stopped_tiled_estimate_computes_no_later_tile(tmp_path, offline, monkeypatch, where):
     """A tiled search whose estimate stops: the tiles after the stop are never given to _anchors, the tile loop never

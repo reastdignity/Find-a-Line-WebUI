@@ -4788,8 +4788,10 @@ The stop armed and not firing: an accepted estimate just under its limit, the st
 - With the square rule, the stop compacts the keys whenever the rows held pass its limit. Timed by its caller, it
   compacted once in that sample (tile 0, 16 983 rows to 16 561 keys, 0.0006 s), and the same in a request of the
   local web app's form: the same tiles, no line limit, a memory that fits 671 000 lines with the last tile's pixels,
-  and an estimate of 821 041. The count only grows, so the rows held pass a limit just above the estimate only near
-  the sample's end.
+  and an estimate of 821 041 (16 825 rows to 16 420 keys). The rows held there repeat a key between parts for about
+  2.5 % of them, so they pass a limit just above the estimate only in the sample's last parts. A sample whose parts
+  repeat many keys would pass it earlier and compact on every part after that, each compaction over about
+  `limit · k/n` keys: not met on these cases.
 
 The CSV export of the coast at 1 and 2 threads, and of the steep square at 1 and 2, equals the one at 7.
 

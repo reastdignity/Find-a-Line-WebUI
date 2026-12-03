@@ -687,7 +687,8 @@ def test_the_refusals_panel():
             if prop["id"] == "color":
                 assert prop["value"]["mode"] == "fixed", override
                 colours[override["matcher"]["options"]] = prop["value"]["fixedColor"]
-    steps = {"refused_estimate", "refused_estimate_at_least", "refused_after_estimate", "refused_lines"}  # REFUSED_STEPS
+    # jobs.REFUSED_STEPS
+    steps = {"refused_estimate", "refused_estimate_at_least", "refused_after_estimate", "refused_lines"}
     assert set(colours) == steps and len(set(colours.values())) == len(colours), colours
 
 
