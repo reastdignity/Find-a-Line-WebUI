@@ -4766,6 +4766,13 @@ million") and 2 043 641 ("2 million") lines, against the whole passes' 14.9, 31.
 the same `n`, in 76.5 and 54.2 s, 179.1 and 110.8 s, 95.5 and 56.6 s. The user's measure (the exclusive lane, both
 orders, the day's spread) is run before `main`.
 
+The stop armed and not firing (an accepted estimate just under its limit: the steep square with a line limit of
+671 000, 1.25 times of which, 838 750, is above its estimate of 837 542; the square rule's held rows then pass the
+limit and every later part compacts the keys): two pairs in both orders gave the same estimate, the same later
+refusal by the early check at 689 306 lines, and the sample 22.2 and 21.9 s on the base against 12.8 and 12.7 s
+with the build (the estimate's pass 31.7 and 31.2 against 16.2 and 15.7 s). The CSV export of the coast at 1 and 2
+threads and of the steep square at 2 equals the one at 7.
+
 The truth check (docs/truth-check.md, section 4; `find_valid_lines` changed), a pass of its 1 024 clusters from
 the cache before and after, the network blocked: the same status, lines and anchors in every cluster (412 with
 lines, 607 without, 5 failed for a service key not set in both; 2 402 421 lines, 10 313 471 anchors), and
