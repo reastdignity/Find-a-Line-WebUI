@@ -78,7 +78,8 @@ adds grids, anchors, anchors kept and the lines of a tile's core, `find_valid_li
 the tiles through `dataclasses.replace`); messages via `on_event`, questions via `confirm`; optional `limits`
 (`plan_search(limits=...)`, `Plan.limits`, `check_estimate`, anchors and lines in `_lines`: the lines of the tiles
 done already count too, and lines that would not fit into `Plan.memory` (free at the start, or `plan_search(memory=)`:
-a compute slot's budget, `slot_memory`, for every user, also for the tile size) with the grids are refused:
+a compute slot's budget, `slot_memory`, for every user, also for the tile size; `compute_room` the whole of what it
+divides, the worker's shared memory budget, never a search's) with the grids are refused:
 `memory_needed`, `PIXEL_BYTES` (about 50 bytes per pixel), `LINE_BYTES` (about 900 bytes per line),
 `PROFILE_POINT_BYTES` (about 100 bytes per point) for a circle's profiles
 of every line, `WARD_SPOT_BYTES` x min(lines, `mapping.SECTOR_WARD_SPOTS`)² for the sectors' clustering at saving (up

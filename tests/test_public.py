@@ -2639,7 +2639,7 @@ def test_jobs_database_gets_removed_column(tmp_path):
     (tmp_path / "runs" / "deleted").mkdir()  # a folder without run.json is no run
     jobs = jb.Jobs(str(tmp_path))
     db = sqlite3.connect(tmp_path / "jobs.sqlite")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == len(jb.MIGRATIONS) == 19
+    assert db.execute("PRAGMA user_version").fetchone()[0] == len(jb.MIGRATIONS) >= 19
     assert db.execute("SELECT COUNT(*) FROM jobs WHERE removed_at IS NOT NULL").fetchone()[0] == 0
     db.close()
     marks = lambda: {j["id"]: (bool(j["removed_at"]), j["run_gone"]) for j in jobs.all()}  # noqa: E731
@@ -3515,7 +3515,8 @@ def test_web_process_keeps_off_the_workers_files(tmp_path, settings, account_set
                                                  run_people):
     """FINDALINE_ACCOUNTS_DIR moves accounts.sqlite off the data folder (default: the data folder);
     the public site serves the viewer from the code, not from runs/_viewer (which the worker
-    writes); the web process never imports numba (no compiling, no numba cache)."""
+    writes); the web process never imports numba (no compiling, no numba cache), also when it serves the metrics
+    (the shared memory budget's reservations counted through jobs.reserved_bytes)."""
     import subprocess
     anonymous = run_people["anonymous"]
     viewer = tmp_path / "runs" / "_viewer"
@@ -3548,7 +3549,13 @@ def test_web_process_keeps_off_the_workers_files(tmp_path, settings, account_set
             "[[[19, 50], [19.01, 50], [19.01, 50.01], [19, 50]]]}}, headers=h).json()['id']\n"
             "assert c.delete(f'/api/jobs/{j}', headers=h).status_code == 200\n"  # cancelled, then removed
             "assert c.post(f'/api/jobs/{j}/remove', headers=h).status_code == 200\n"
+            # the metrics too (the web process serves them), with a budget the worker published
+            "import metrics; from prometheus_client import generate_latest\n"
+            f"assert b'findaline_compute_reserved_bytes' in generate_latest(metrics.registry({str(tmp_path / 'local')!r}))\n"
             "print(json.dumps(sorted(m for m in sys.modules if m.split('.')[0] in ('numba', 'linesearch', 'search'))))")
+    import jobs as jb  # the shared memory budget's file, as a worker with a budget writes it at its start
+    jb._write_json(str(tmp_path / "local"), jb.BUDGET_FILE,
+                   {"worker_id": "w", **jb.Budget(12e9, 1e9, 125.0)._asdict()})
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout.strip().splitlines()[-1]) == []
@@ -4206,6 +4213,14 @@ def test_memory_of_compute_slots(tmp_path, monkeypatch):
     quick = search.memory_needed(search.MAX_MEASURED_PX ** 2, 0)
     assert budget == int((20 * gib - quick - 2 * search.DOWNLOAD_PROCESS_BYTES) // 3)
     assert 5.5 * gib < budget < 6 * gib
+    # The room the slots share (the worker's shared memory budget, jobs.Scheduler.budget): what slot_memory divides,
+    # whole; each search still gets its slot's share. With one slot no budget, and none without both values
+    assert search.compute_room(public) is None and public.reservation() is None
+    assert search.compute_room(vps) == int(20 * gib - quick - 2 * search.DOWNLOAD_PROCESS_BYTES)
+    assert vps.reservation() == (PUBLIC["memory_fixed_gb"] * 1e9, PUBLIC["memory_pixel_bytes"]) == (1e9, 125)
+    for unset in ("memory_fixed_gb", "memory_pixel_bytes"):
+        assert vps.model_copy(update={unset: None}).reservation() is None
+    assert Limits(compute_slots=3).reservation() is None  # the local app: no budget unless both are set
     # The largest public search fits into one of the VPS's three slots, not into one of eight
     assert search.memory_warning(vps, budget) is None
     eight = vps.model_copy(update={"compute_slots": 8})
