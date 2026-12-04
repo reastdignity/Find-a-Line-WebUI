@@ -4,39 +4,50 @@ Why: the browser tests waited for OpenTopoMap's tiles, and when its servers held
 pages of the new search never loaded (16 of 20 tests of tests/test_start_view.py failed with `Page.goto: Timeout`;
 the probe of 2026-12-04, local/flaky-tests-2026-12-04). No test reads a tile's picture: a refused tile changes no
 assertion, and a refusal comes at once, where a held connection kept the page (and headless Edge's virtual time)
-waiting.
+waiting. Only this PC answers; no test can come to depend on an outside host (there is no way out for a test).
 
+- **This PC** is one definition for the refusal and the guard: 127.0.0.1, ::1, localhost and every name under
+  .localhost (RESOLVER_RULES' exclusions, the WebKit proxy's bypass, LOCAL_HOSTS; each measured in Chromium, WebKit
+  and headless Edge: local/flaky-tests-2026-12-04/C/build/fix-r1/local_matrix.txt).
 - **Headless Edge** (`msedge --headless ... --dump-dom`, and the two `--screenshot` lines a person runs by hand, so
   that the picture shows the page as the test saw it): every command line in tests/ carries `*edge_offline()`
-  (NO_OUTSIDE_HOSTS; tests/test_browser_hosts.py checks the sources). Every host but 127.0.0.1 and localhost maps to
-  "not found", so a request to an outside host fails at once (net::ERR_NAME_NOT_RESOLVED) and nothing leaves the
-  machine. tests/regression.py is a script a person runs on real data, not a test: left as it is.
+  (NO_OUTSIDE_HOSTS; tests/test_browser_hosts.py checks the sources). Every other host, a name or an address, maps
+  to "not found", so a request to it fails at once (net::ERR_NAME_NOT_RESOLVED) and nothing leaves the machine.
+  tests/regression.py is a script a person runs on real data, not a test: left as it is.
 - **Playwright** (in pytest's process and its xdist workers): the plugin's `pytest_configure` (registered by
   tests/conftest.py) calls `install()`, which wraps the public `BrowserType.launch` and
   `BrowserType.launch_persistent_context`, so a new test gets it without knowing. Chromium gets NO_OUTSIDE_HOSTS
   among its arguments (merged: a launch's own `args` stay, its own resolver rules come first); WebKit (and Firefox)
-  get a proxy of this process (`refuser()`) that resets each connection at once, with 127.0.0.1 and localhost
-  bypassing it; a launch's own proxy is kept as it is (the test then answers for what it reaches; the guard still
-  judges its pages). A test's own `route` still answers its own names (walks.test, bare.test, example.invalid): a
-  route answers before any name is resolved or any proxy is asked.
+  get a proxy of this process (`refuser()`) that resets each connection at once. A launch's or a context's own
+  proxy is kept, and then nothing is refused, in Chromium too (the proxy resolves the names): the source check fails
+  any test file but tests/test_browser_hosts.py that passes one. A test's own `route` still answers its own names
+  (walks.test, bare.test, example.invalid): a route answers before any name is resolved or any proxy is asked.
 - **The guard**: every context made through the public API (`Browser.new_context`, `Browser.new_page`, a persistent
   context) gets a `request` listener (a listener, not a route: any route turns the browser's HTTP cache off). A
-  request to a host that is neither this machine's nor on ALLOWED is recorded against the test it belongs to, and
-  the plugin's teardown hook fails that test naming each host and its first URL cut to the path (no query: a key
-  may be in it). A request a route answered is judged as any other: the guard judges what the page asks, not who
-  answered (the names tests make up end in a reserved suffix, TEST_SUFFIXES, and pass).
-  Which test a request belongs to: a context made in a test's body or in a function-scoped fixture belongs to that
-  test, and its requests after the test ended (a page left open) fail no later test (they are kept in `late()`); a
-  context made in a fixture of a wider scope (a module's browser and context) is shared, and its request belongs to
-  the test running when it was made.
-- **A test that wants a real outside host** carries the marker `real_outside_hosts` (on the module when a module's
-  fixture launches the browser): launches made while it runs get nothing added and its requests are not judged.
-  None does today; tests/test_browser_hosts.py lists the files that use it (MARKED there), so a new one is seen.
+  request of the network (http, https, ws, wss; not the browser's own edge:// pages) to a host that is neither this
+  PC's, nor a name the tests make up and route themselves (TEST_SUFFIXES), nor on ALLOWED, fails a test at its
+  teardown, named with its first URL cut to the path (no query: a key may be in it). A request a route answered is
+  judged as any other: the guard judges what the page asks, not who answered.
+  Which test: Playwright's sync API hands a context's events over only during a later Playwright call, so the
+  teardown hook first fetches them (`flush()`: one round trip per browser of the process with an open context, none
+  when no context is open; a context closed by a finalizer has handed them over in its close). A request is
+  reported in the test during which its event arrives, which is the test in which the page asked it (or, for a
+  shared page, possibly the time since the previous test's teardown). It is named by its context: a context the
+  test made (in its body or a function-scoped fixture): "a page of this test"; a context of a fixture of a wider
+  scope: "a shared page, in this test or after the previous test's teardown" (no more is known); a context an
+  earlier test made and left open, whose page asked after that test ended: "a page of <that test>, after that test
+  ended", failing the test in which it asked. An event that arrives between two tests fails the next test, one after
+  the last test is printed at the session's end. Nothing is dropped.
+- **`take()`**: forgets what the running test's pages asked; only tests/test_browser_hosts.py may call it (the
+  source check pins it), to assert what its own pages asked.
 
 Not covered: a browser started by a child process (a tool run with subprocess: the wrapper is not in that process;
-none does today, and the source check flags Playwright code in a string), and the guard on headless Edge (no context
-to listen to: the resolver rule refuses, but no test fails naming the host; a measuring pass reads the net logs
-that `edge_offline()` adds under FINDALINE_TEST_HOSTS_LOG).
+none does today; the source check sees Playwright code in a string, not a tool run by its path); the guard on
+headless Edge (no context to listen to: the rule refuses, but no test fails naming the host; a measuring pass reads
+the net logs that `edge_offline()` adds under FINDALINE_TEST_HOSTS_LOG); a test marked xfail (pytest reports the
+guard's teardown error as the expected failure: the source check keeps xfail out of tests/) and a finalizer that
+calls pytest.skip (the teardown is reported skipped; the guard's message is a note on the skip that the report does
+not show).
 
 Without Playwright (CI's jobs without the `ui` group, the Linux container) `install()` imports nothing and does
 nothing.
@@ -48,37 +59,50 @@ import json
 import os
 import socket
 import struct
+import sys
 import threading
+import time
+import uuid
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 import pytest
 
-# Headless Edge and Playwright's Chromium: every host, a name or an address, maps to "not found" but 127.0.0.1 and
-# localhost (the tests' servers). tests/test_browser_hosts.py shows an outside address refused and a launch's own
-# rules, put before these, keeping their meaning.
-RESOLVER_RULES = "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost"
+# This PC: the addresses and names that answer in every engine and that the guard counts as local
+RESOLVER_RULES = "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE ::1, EXCLUDE localhost, EXCLUDE *.localhost"
 NO_OUTSIDE_HOSTS = "--host-resolver-rules=" + RESOLVER_RULES
+PROXY_BYPASS = "127.0.0.1,::1,localhost"  # WebKit's curl: "localhost" also covers every name under .localhost
+LOCAL_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+LOCAL_SUFFIX = ".localhost"
+# Names the tests make up and answer with their own route (walks.test in test_ui_walks, bare.test in test_view_gate2,
+# example.invalid in test_web and test_view_parity_pages): reserved, resolved nowhere (RFC 2606, RFC 6761); the
+# launch refuses them like any other name when no route answers
+TEST_SUFFIXES = (".test", ".invalid", ".example")
+NETWORK_SCHEMES = ("http", "https", "ws", "wss")
+_RUN = uuid.uuid4().hex[:12]  # this process's files of a measuring pass cannot collide with an earlier run's
 _netlogs = iter(range(1, 1 << 30))
+
+
+def _log_folder() -> Optional[str]:
+    folder = os.environ.get("FINDALINE_TEST_HOSTS_LOG")
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    return folder or None
 
 
 def edge_offline() -> List[str]:
     """The arguments every headless Edge command line of tests/ carries (`*browser_hosts.edge_offline()`, checked by
-    tests/test_browser_hosts.py): NO_OUTSIDE_HOSTS, and in a measuring pass (FINDALINE_TEST_HOSTS_LOG: a folder) a
-    net log of the run in that folder, which shows every URL the page asked and how it ended."""
-    folder = os.environ.get("FINDALINE_TEST_HOSTS_LOG")
+    tests/test_browser_hosts.py): NO_OUTSIDE_HOSTS, and in a measuring pass (FINDALINE_TEST_HOSTS_LOG: a folder,
+    made if missing) a net log of the run in that folder, which shows every URL the page asked (whole, queries too:
+    a measuring pass's folder is a person's own) and how it ended."""
+    folder = _log_folder()
     if not folder:
         return [NO_OUTSIDE_HOSTS]
-    path = os.path.join(folder, f"netlog-{os.getpid()}-{next(_netlogs)}.json")
-    with open(os.path.join(folder, f"netlogs-{os.getpid()}.jsonl"), "a", encoding="utf-8") as f:
+    path = os.path.join(folder, f"netlog-{_RUN}-{next(_netlogs)}.json")
+    with open(os.path.join(folder, f"netlogs-{_RUN}.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps({"netlog": os.path.basename(path), "test": os.environ.get("PYTEST_CURRENT_TEST")}) + "\n")
     return [NO_OUTSIDE_HOSTS, f"--log-net-log={path}"]
 
-
-LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
-# Names the tests make up and answer with their own route (walks.test in test_ui_walks, bare.test in test_view_gate2,
-# example.invalid in test_web and test_view_parity_pages): reserved, never resolved anywhere (RFC 2606, RFC 6761)
-TEST_SUFFIXES = (".test", ".invalid", ".example", ".localhost")
 
 # The outside hosts a test's page may ask (each refused by the launch, so nothing is asked of them): an entry covers
 # the host and its subdomains ("tile.opentopomap.org" covers a., b. and c.tile.opentopomap.org). A page that starts
@@ -97,24 +121,27 @@ ALLOWED = {
 
 # Kept per process (an xdist worker is one); Playwright's sync API calls the listeners in the test's own thread
 _current: Optional[str] = None  # the node id of the test running (setup, call, teardown), None between tests
-_outside_ok = False  # the running test carries real_outside_hosts
 _scopes: List[str] = []  # the scopes of the fixtures being set up, innermost last
-_found: Dict[str, List[Tuple[str, str]]] = {}  # node id -> [(host, first URL cut)], one entry per host
-_late: List[Tuple[str, str, str]] = []  # (owner's node id, host, URL cut): asked after the owner ended
+_found: Dict[str, List[Tuple[str, str, str]]] = {}  # node id -> [(host, first URL cut, who asked)]
+_between: List[Tuple[str, str, str]] = []  # arrived between tests: handed to the next test
+_live: Dict[int, Tuple[object, str]] = {}  # id -> (an open context, its owner)
 SHARED = "<shared>"
 WIDE_SCOPES = ("session", "package", "module", "class")
 
 
-NETWORK_SCHEMES = ("http", "https", "ws", "wss")
+def local(host: Optional[str]) -> bool:
+    """Whether `host` is this PC's: what every launch lets through."""
+    host = (host or "").lower().rstrip(".")
+    return host in LOCAL_HOSTS or host.endswith(LOCAL_SUFFIX)
 
 
 def allowed(host: Optional[str]) -> bool:
-    """Whether a page may ask `host`: this machine, a name the tests make up, or an ALLOWED host or its subdomain.
+    """Whether a page may ask `host`: this PC, a name the tests make up, or an ALLOWED host or its subdomain.
     A URL without a host (data:, blob:, about:) is the page's own."""
     if not host:
         return True
     host = host.lower().rstrip(".")
-    if host in LOCAL_HOSTS or host.endswith(TEST_SUFFIXES):
+    if local(host) or host.endswith(TEST_SUFFIXES):
         return True
     return any(host == h or host.endswith("." + h) for h in ALLOWED)
 
@@ -128,15 +155,18 @@ def cut(url: str) -> str:
 
 # --- the test running, set by the plugin's hooks --------------------------------------------------------------------
 
-def begin(nodeid: str, outside_ok: bool = False) -> None:
-    global _current, _outside_ok
-    _current, _outside_ok = nodeid, outside_ok
+def begin(nodeid: str) -> None:
+    global _current
+    _current = nodeid
+    for host, first, who in _between:  # asked between two tests: the first test after them answers for it
+        _add(nodeid, host, first, who + ", which arrived between two tests")
+    _between.clear()
 
 
 def end() -> None:
-    global _current, _outside_ok
+    global _current
     _found.pop(_current, None)
-    _current, _outside_ok = None, False
+    _current = None
 
 
 @contextlib.contextmanager
@@ -148,66 +178,94 @@ def fixture_scope(scope: str):
         _scopes.pop()
 
 
-def found(nodeid: str) -> List[Tuple[str, str]]:
+def found(nodeid: str) -> List[Tuple[str, str, str]]:
     return list(_found.get(nodeid, ()))
 
 
 def take() -> List[Tuple[str, str]]:
-    """The hosts off the list that the running test's pages asked so far, forgotten: for a test whose page asks an
-    outside host on purpose (tests/test_browser_hosts.py) and asserts what was asked."""
-    return _found.pop(_current, [])
+    """The (host, first URL) off the list that the running test's pages asked so far, forgotten. Only for
+    tests/test_browser_hosts.py, whose pages ask such a host on purpose (the source check fails any other caller)."""
+    return [(host, first) for host, first, _ in _found.pop(_current, [])]
 
 
 def failure(nodeid: str) -> Optional[str]:
-    """The guard's message for the test `nodeid`, or None when its pages asked no host off the list."""
+    """The guard's message for the test `nodeid`, or None when no page asked a host off the list."""
     hosts = _found.get(nodeid)
     if not hosts:
         return None
-    lines = [f"  {host} (first: {first})" for host, first in hosts]
-    return ("pages of this test asked outside hosts that are not on tests/browser_hosts.py ALLOWED "
-            "(add the host with its page and reason, or change the page):\n" + "\n".join(lines))
+    lines = [f"  {host} (first: {first}) {who}" for host, first, who in hosts]
+    return ("pages asked outside hosts that are not on tests/browser_hosts.py ALLOWED (add the host with its page "
+            "and reason, or change the page):\n" + "\n".join(lines))
 
 
-def late() -> List[Tuple[str, str, str]]:
-    return list(_late)
+def _add(nodeid: str, host: str, first: str, who: str) -> None:
+    hosts = _found.setdefault(nodeid, [])
+    if all((h, w) != (host, who) for h, _, w in hosts):
+        hosts.append((host, first, who))
 
 
 def record(owner: str, url: str) -> None:
-    """A request to `url` by a context of `owner` (a node id or SHARED): judged and kept for the test it belongs to.
-    Only a URL of the network is judged: the browser's own pages are not (Edge's downloads bubble asks
-    edge://downloads-hub/, edge://fileicon/ and edge://resources/ in the context of a test that downloads a file)."""
+    """A request to `url` by a context of `owner` (a node id or SHARED), as its event arrives: judged, and kept for
+    the test it is reported in (see the module's docstring). Only a URL of the network is judged: the browser's own
+    pages are not (Edge's downloads bubble asks edge://downloads-hub/ in the context of a test that downloads)."""
     parts = urlsplit(url)
     host = parts.hostname
     if parts.scheme not in NETWORK_SCHEMES or allowed(host):
         return
-    target = _current if owner == SHARED else owner
-    if target is None or target != _current:  # between tests, or a page an earlier test left open
-        _late.append((owner, host, cut(url)))
-        return
-    if _outside_ok:
-        return
-    hosts = _found.setdefault(target, [])
-    if all(h != host for h, _ in hosts):
-        hosts.append((host, cut(url)))
+    first = cut(url)
+    if owner == SHARED:
+        who = ("asked by a shared page (a fixture of a wider scope), in this test or after the previous test's "
+               "teardown")
+    elif owner == _current:
+        who = "asked by a page of this test"
+    else:
+        who = f"asked by a page of {owner}, after that test ended"
+    if _current is None:
+        _between.append((host, first, who))
+    else:
+        _add(_current, host, first, who)
+
+
+def flush() -> float:
+    """Fetches the events the browsers have sent for every open context of this process: one round trip per browser
+    with an open context (cookies() of one of its contexts; a persistent context is its own browser). The events
+    that any page of the browser sent before it are handed over before its answer: measured in Chromium and WebKit,
+    40 of 40 each, also when the page was another context's (local/flaky-tests-2026-12-04/C/build/fix-r1/
+    flush_order.txt). A context whose browser or Playwright is gone is forgotten. Returns the seconds it took."""
+    start = time.perf_counter()
+    asked = set()
+    for key, (context, _) in list(_live.items()):
+        try:
+            browser = context.browser or context
+            if id(browser) in asked:
+                continue
+            context.cookies()
+            asked.add(id(browser))
+        except Exception:  # closed, its Playwright stopped, or another thread's: nothing more can come from it
+            _live.pop(key, None)
+    return time.perf_counter() - start
 
 
 # --- the log of a measuring pass (FINDALINE_TEST_HOSTS_LOG: a folder) ----------------------------------------------
 
 def _log(event: str, owner: str, url: str, **extra) -> None:
-    folder = os.environ.get("FINDALINE_TEST_HOSTS_LOG")
     parts = urlsplit(url)
-    if not folder or parts.scheme not in NETWORK_SCHEMES or not parts.hostname or parts.hostname in LOCAL_HOSTS:
+    if parts.scheme not in NETWORK_SCHEMES or not parts.hostname or local(parts.hostname):
+        return
+    folder = _log_folder()
+    if not folder:
         return
     line = {"event": event, "test": _current, "owner": owner, "url": cut(url), **extra}
-    with open(os.path.join(folder, f"hosts-{os.getpid()}.jsonl"), "a", encoding="utf-8") as f:
+    with open(os.path.join(folder, f"hosts-{_RUN}.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps(line) + "\n")
 
 
 def watch(context) -> None:
     """The guard's listener on a public BrowserContext (and the measuring log's, when it is asked for)."""
     owner = SHARED if (_current is None or (_scopes and _scopes[-1] in WIDE_SCOPES)) else _current
-    if _outside_ok and owner != SHARED:
-        return
+    key = id(context)
+    _live[key] = (context, owner)
+    context.on("close", lambda _: _live.pop(key, None))
     context.on("request", lambda request: (record(owner, request.url), _log("request", owner, request.url)))
     if os.environ.get("FINDALINE_TEST_HOSTS_LOG"):
         context.on("response", lambda response: _log("response", owner, response.url, status=response.status))
@@ -238,12 +296,18 @@ def refuser() -> str:
         return f"http://127.0.0.1:{_refuser.getsockname()[1]}"
 
 
-def _refuse(server: socket.socket) -> None:
+def _refuse(server) -> None:
+    """Resets each connection; lives as long as its socket listens: an accept error (a client that reset before the
+    accept, too many open files) is survived, and only a closed socket ends the loop, so a request through the
+    proxy is refused and never held."""
     while True:
         try:
             conn, _ = server.accept()
         except OSError:
-            return
+            if server.fileno() == -1:  # the socket was closed: nothing listens any more
+                return
+            time.sleep(0.01)  # not a busy loop when the error repeats (too many open files)
+            continue
         with contextlib.suppress(OSError):
             conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, LINGER_RESET)
         conn.close()
@@ -253,8 +317,6 @@ def _refuse(server: socket.socket) -> None:
 
 def launch_settings(engine: str, kwargs: dict) -> dict:
     """`kwargs` of a launch with the refusal merged in (a new dict; the caller's own `args` and `proxy` kept)."""
-    if _outside_ok:
-        return kwargs
     kwargs = dict(kwargs)
     if engine == "chromium":
         args = list(kwargs.get("args") or [])
@@ -265,7 +327,7 @@ def launch_settings(engine: str, kwargs: dict) -> dict:
             args.append(NO_OUTSIDE_HOSTS)
         kwargs["args"] = args
     elif kwargs.get("proxy") is None:
-        kwargs["proxy"] = {"server": refuser(), "bypass": "127.0.0.1,localhost"}
+        kwargs["proxy"] = {"server": refuser(), "bypass": PROXY_BYPASS}
     return kwargs
 
 
@@ -310,14 +372,12 @@ def install() -> bool:
 # --- the pytest plugin (registered by tests/conftest.py; `-p browser_hosts` in a run without it) ---------------------
 
 def pytest_configure(config):
-    config.addinivalue_line("markers", "real_outside_hosts: the test's browsers may ask outside hosts and its pages "
-                                       "are not judged (tests/browser_hosts.py; tests/test_browser_hosts.py MARKED)")
     install()
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
-    begin(item.nodeid, item.get_closest_marker("real_outside_hosts") is not None)
+    begin(item.nodeid)
     try:
         return (yield)
     finally:
@@ -332,17 +392,27 @@ def pytest_fixture_setup(fixturedef, request):
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_teardown(item):
-    """After every finalizer of the test (a module's too, at its last test): the test fails when its pages asked a
-    host off the list. Its own failure stays as it is, reported beside: a failed call and this teardown's error;
-    a teardown that failed itself carries the message as a note."""
+    """After every finalizer of the test (a module's too, at its last test), and after the events of every open
+    context are fetched: the test fails when pages asked a host off the list. Its own
+    failure stays as it is, reported beside: a failed call and this teardown's error; a teardown that failed itself
+    carries the message as a note."""
     try:
         result = yield
     except BaseException as error:
+        flush()
         message = failure(item.nodeid)
         if message:
             error.add_note(message)
         raise
+    flush()
     message = failure(item.nodeid)
     if message:
         pytest.fail(message, pytrace=False)
     return result
+
+
+def pytest_sessionfinish(session):
+    """A request whose event came after the last test (none is expected: the last teardown fetched them all) is
+    printed, not dropped."""
+    for host, first, who in _between:
+        print(f"browser_hosts: {host} (first: {first}) {who}, after the last test of this process", file=sys.stderr)
