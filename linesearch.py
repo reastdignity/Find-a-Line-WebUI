@@ -36,7 +36,8 @@ from typing import Callable, Dict, Iterator, List, Optional, Tuple, Union
 
 import numba
 import numpy as np
-from numba import njit, prange
+from numba import njit, prange, types
+from numba.extending import intrinsic
 
 import helpers as sh
 import runs as rn
@@ -48,6 +49,12 @@ RINGS = 64     # rings of pixels around an anchor checked per sector
 EPS = 1e-6     # metres; borderline pairs are passed on to evaluate_line
 CHUNKS = 200   # anchors are processed in this many parts (progress updates)
 RING_CHUNK = 1 << 16  # anchors per call of _free_rings (only the rows of the open ones are kept)
+# The three parallel kernels deal their indices as they are taken: one lane per thread, each taking the next
+# grain of indices from a counter all lanes share (_fetch_add) until none is left, because an anchor's work
+# differs much from its neighbours' and numba's own schedule gives every thread one run of neighbours (the
+# kernel then waits for its heaviest thread). The grains were measured as a set (docs/performance.md): the
+# anchors of _free_rings, the anchors of _pairs, the pairs of _evaluate
+RING_GRAIN, PAIR_GRAIN, EVAL_GRAIN = 512, 16, 128
 # _line_ok tests the middle of lines of more than LINE_ORDER_SPLIT and at most LINE_ORDER_MAX steps
 # in bit-reversal order (longer ones lose more to the jumps along the line than they gain)
 LINE_ORDER_SPLIT = 2 * RINGS + 1   # the rings screen about RINGS pixels at each end
@@ -334,8 +341,33 @@ def ring_offsets(offset: float, res: float, kmax: int, end_zone: float = 0.0, li
                                 for k in range(1, kmax + 1)], dtype=np.float64)
 
 
+@intrinsic
+def _fetch_add(typingctx, counter, amount):
+    """counter[0] += amount in one atomic step (LLVM's atomicrmw add), returning the value before: the
+    counter the lanes of a parallel kernel share (a one-element int64 array). It deals indices, never
+    values, so no result depends on which lane took which index. numba's passes do not know that the call
+    writes the counter: a kernel uses only the value returned and never reads the array itself (a read after
+    the loop may be moved before it)."""
+    if not (isinstance(counter, types.Array) and counter.ndim == 1 and counter.dtype == types.int64):
+        return None
+    signature = types.int64(counter, types.int64)
+
+    def codegen(context, builder, sig, args):
+        array = context.make_array(sig.args[0])(context, builder, args[0])
+        return builder.atomic_rmw("add", array.data, args[1], "seq_cst")
+
+    return signature, codegen
+
+
+def _lanes() -> int:
+    """The lanes of a parallel kernel, its last argument: the threads numba may use now. Read here, in
+    Python: a kernel that asks numba.get_num_threads() itself is not written to numba's cache, and every
+    process would compile it again (tests/test_public.py::test_numba_warm_up)."""
+    return int(numba.get_num_threads())
+
+
 @njit(parallel=True, cache=True)
-def _free_rings(z, anchors, res, gain, cap, offsets, kmax, masks):
+def _free_rings(z, anchors, res, gain, cap, offsets, kmax, masks, threads):
     """For every anchor and sector: the number of rings a line can cross from the anchor, up
     to kmax (the largest need of a pair: larger values would change no decision; uint8).
 
@@ -346,40 +378,49 @@ def _free_rings(z, anchors, res, gain, cap, offsets, kmax, masks):
     elevation of the anchor: no limit for any partner is weaker than that (ring_offsets).
     The sectors a pixel may belong to are its bits in masks (_sector_masks); a pixel none of
     whose sectors is open any more is not read.
+
+    threads: the lanes (_lanes; RING_GRAIN anchors a turn). Every anchor writes its own row only.
     """
     n = anchors.shape[0]
     h, w = z.shape
     rings = np.zeros((n, SECTORS), dtype=np.uint8)
     side = 2 * RINGS + 1
     zero, one = np.uint64(0), np.uint64(1)
-    for a in prange(n):
-        r0, c0 = anchors[a, 0], anchors[a, 1]
-        e = np.float64(z[r0, c0])
-        alive = ~zero
-        for k in range(1, kmax + 1):
-            below = zero
-            limit = e + min(gain * k * res, cap) - offsets[k] + EPS
-            for i in range(-k, k + 1):
-                rr = r0 + i
-                if rr < 0 or rr >= h:
-                    continue
-                step = 1 if abs(i) == k else 2 * k  # whole top/bottom rows, two ends otherwise
-                row = (i + RINGS) * side + RINGS
-                for j in range(-k, k + 1, step):
-                    cc = c0 + j
-                    if cc < 0 or cc >= w:
-                        continue
-                    m = masks[row + j]
-                    if (m & alive) == zero:
-                        continue
-                    if np.float64(z[rr, cc]) < limit:
-                        below |= m
-            alive &= below
-            if alive == zero:
+    lanes = max(1, min(threads, n))
+    claimed = np.zeros(1, dtype=np.int64)
+    for lane in prange(lanes):
+        while True:
+            first = _fetch_add(claimed, RING_GRAIN)
+            if first >= n:
                 break
-            for s in range(SECTORS):
-                if (alive >> np.uint64(s)) & one:
-                    rings[a, s] = np.uint8(k)
+            for a in range(first, min(n, first + RING_GRAIN)):
+                r0, c0 = anchors[a, 0], anchors[a, 1]
+                e = np.float64(z[r0, c0])
+                alive = ~zero
+                for k in range(1, kmax + 1):
+                    below = zero
+                    limit = e + min(gain * k * res, cap) - offsets[k] + EPS
+                    for i in range(-k, k + 1):
+                        rr = r0 + i
+                        if rr < 0 or rr >= h:
+                            continue
+                        step = 1 if abs(i) == k else 2 * k  # whole top/bottom rows, two ends otherwise
+                        row = (i + RINGS) * side + RINGS
+                        for j in range(-k, k + 1, step):
+                            cc = c0 + j
+                            if cc < 0 or cc >= w:
+                                continue
+                            m = masks[row + j]
+                            if (m & alive) == zero:
+                                continue
+                            if np.float64(z[rr, cc]) < limit:
+                                below |= m
+                    alive &= below
+                    if alive == zero:
+                        break
+                    for s in range(SECTORS):
+                        if (alive >> np.uint64(s)) & one:
+                            rings[a, s] = np.uint8(k)
     return rings
 
 
@@ -396,7 +437,7 @@ def free_directions(z: np.ndarray, anchors: np.ndarray, res: float, gain: float,
     offsets = ring_offsets(float(offset), float(res), kmax, float(end_zone), float(lift), float(delta))
     useful, rows = [], []
     for start in range(0, len(anchors), RING_CHUNK):
-        rings = _free_rings(z, anchors[start:start + RING_CHUNK], res, gain, cap, offsets, kmax, masks)
+        rings = _free_rings(z, anchors[start:start + RING_CHUNK], res, gain, cap, offsets, kmax, masks, _lanes())
         keep = np.flatnonzero(rings.max(axis=1) >= need_min)
         useful.append(keep + start)
         rows.append(rings[keep])
@@ -488,7 +529,7 @@ def _cell_open(rows, need, order, starts, slot):
 def _pairs(z, anchors, elev, rings, slot, rmax, todo, order, starts, cell_open, open_mask, cell, cells_x, res,
            min_length, max_length, max_dh_ratio, max_dh, d0, far2, kmax, down, cos_limit, strong,
            use_sag, log_spans, ratios, table, fall_zone, first_only, end_zone, lift, delta, zone_cap, partner,
-           offsets, out, buf, counts):
+           offsets, out, buf, counts, threads):
     """Partners of the anchors in todo that pass all tests: only partners with a higher index,
     or with first_only those for which the anchor is the first (smaller x, then y; a tile
     keeps the lines whose first anchor lies in its core). A pair is always checked and
@@ -524,115 +565,125 @@ def _pairs(z, anchors, elev, rings, slot, rmax, todo, order, starts, cell_open, 
     counts[q] = [candidate pairs, pairs checked, lines] for todo[q]. With offsets None, the
     first buf.shape[1] pairs of todo[q] are written to buf[q] (the count goes on past them);
     otherwise all of them to out from offsets[q] on.
+
+    threads: the lanes (_lanes; PAIR_GRAIN anchors a turn). Every anchor of todo writes at its own q
+    only, so the pairs and their order are those of one thread.
     """
     keep = buf.shape[1]
     reach = int(max_length / res) // cell + 1
     cells_y = starts.size // cells_x
     zero, one = np.uint64(0), np.uint64(1)
-    for q in prange(todo.size):
-        i = todo[q]
-        ri, ci = anchors[i, 0], anchors[i, 1]
-        cy, cx = ri // cell, ci // cell
-        ei = elev[i]
-        slot_i = slot[i]
-        ri_max = rmax[slot_i]
-        marked = partner.size > 0 and partner[i] != 0  # its marked partners are skipped
-        span = 2 * np.int64(ri_max) + 1 if ri_max < kmax else np.int64(1) << 40  # Chebyshev reach
-        candidates, checked, found = 0, 0, 0
-        gy0 = max(max(0, cy - reach), max(0, ri - span) // cell)
-        gy1 = min(min(cells_y - 1, cy + reach), (ri + span) // cell)
-        for gy in range(gy0, gy1 + 1):
-            y0 = gy * cell
-            dy = max(0, max(y0 - ri, ri - (y0 + cell - 1)))
-            rest = far2 - dy * dy
-            if rest < 0:
-                continue
-            dx_max = min(_isqrt(rest), span)
-            gx0 = max(max(0, cx - reach), max(0, ci - dx_max) // cell)
-            if first_only:
-                gx0 = max(gx0, cx)
-            gx1 = min(min(cells_x - 1, cx + reach), (ci + dx_max) // cell)
-            for gx in range(gx0, gx1 + 1):
-                g = gy * cells_x + gx
-                p0 = starts[g]
-                end = starts[g + 1] if g + 1 < starts.size else order.size
-                if p0 >= end:
-                    continue
-                if not first_only:  # the first partner with a higher index
-                    if order[end - 1] <= i:
+    lanes = max(1, min(threads, todo.size))
+    claimed = np.zeros(1, dtype=np.int64)
+    for lane in prange(lanes):
+        while True:
+            first = _fetch_add(claimed, PAIR_GRAIN)
+            if first >= todo.size:
+                break
+            for q in range(first, min(todo.size, first + PAIR_GRAIN)):
+                i = todo[q]
+                ri, ci = anchors[i, 0], anchors[i, 1]
+                cy, cx = ri // cell, ci // cell
+                ei = elev[i]
+                slot_i = slot[i]
+                ri_max = rmax[slot_i]
+                marked = partner.size > 0 and partner[i] != 0  # its marked partners are skipped
+                span = 2 * np.int64(ri_max) + 1 if ri_max < kmax else np.int64(1) << 40  # Chebyshev reach
+                candidates, checked, found = 0, 0, 0
+                gy0 = max(max(0, cy - reach), max(0, ri - span) // cell)
+                gy1 = min(min(cells_y - 1, cy + reach), (ri + span) // cell)
+                for gy in range(gy0, gy1 + 1):
+                    y0 = gy * cell
+                    dy = max(0, max(y0 - ri, ri - (y0 + cell - 1)))
+                    rest = far2 - dy * dy
+                    if rest < 0:
                         continue
-                    lo, hi = p0, end - 1
-                    while lo < hi:
-                        mid = (lo + hi) // 2
-                        if order[mid] > i:
-                            hi = mid
-                        else:
-                            lo = mid + 1
-                    p0 = lo
-                # F8c: the anchor's rings in the sectors towards the cell, and the cell's open
-                # sectors towards the anchor (the anchor's own cell is never skipped)
-                x0 = gx * cell
-                dx = max(0, max(x0 - ci, ci - (x0 + cell - 1)))
-                own_max, m = kmax, ~zero
-                if dy > 0 or dx > 0:
-                    s_lo, s_hi = _cell_sectors(y0 - ri, y0 + cell - 1 - ri, x0 - ci, x0 + cell - 1 - ci)
-                    own_max = 0
-                    for s in range(s_lo, s_hi + 1):
-                        own_max = max(own_max, np.int64(rings[slot_i, s % SECTORS]))
-                    if own_max < min(RINGS, max(dy, dx) // 2):
-                        continue
-                    m = zero
-                    for s in range(s_lo + HALF, s_hi + HALF + 1):
-                        m |= one << np.uint64(s % SECTORS)
-                    if (cell_open[g] & m) == zero:
-                        continue
-                for p in range(p0, end):
-                    j = order[p]
+                    dx_max = min(_isqrt(rest), span)
+                    gx0 = max(max(0, cx - reach), max(0, ci - dx_max) // cell)
                     if first_only:
-                        if anchors[j, 1] < ci or (anchors[j, 1] == ci and anchors[j, 0] >= ri):
+                        gx0 = max(gx0, cx)
+                    gx1 = min(min(cells_x - 1, cx + reach), (ci + dx_max) // cell)
+                    for gx in range(gx0, gx1 + 1):
+                        g = gy * cells_x + gx
+                        p0 = starts[g]
+                        end = starts[g + 1] if g + 1 < starts.size else order.size
+                        if p0 >= end:
                             continue
-                    if marked and partner[j] != 0:
-                        continue
-                    if not (strong[i] or strong[j]):
-                        continue
-                    if abs(elev[j] - ei) > d0:  # the height test below at the longest length
-                        continue
-                    cheb = max(abs(anchors[j, 0] - ri), abs(anchors[j, 1] - ci))
-                    if cheb > span or own_max < min(RINGS, cheb // 2):
-                        continue
-                    slot_j = slot[j]
-                    rj_max = rmax[slot_j]
-                    if rj_max < kmax and cheb > 2 * np.int64(rj_max) + 1:
-                        continue
-                    if (open_mask[slot_j] & m) == zero:
-                        continue
-                    a, b = (i, j) if i < j else (j, i)
-                    dr, dc = anchors[b, 0] - anchors[a, 0], anchors[b, 1] - anchors[a, 1]
-                    length = math.hypot(dr, dc) * res
-                    if length > max_length or length < min_length:
-                        continue
-                    if not (abs(elev[b] - elev[a]) <= min(max_dh_ratio * length, max_dh)):
-                        continue
-                    if cos_limit > -1.0:
-                        n = math.hypot(dr, dc)
-                        if (dr * down[a, 0] + dc * down[a, 1]) / n < cos_limit - EPS or \
-                                -(dr * down[b, 0] + dc * down[b, 1]) / n < cos_limit - EPS:
-                            continue
-                    candidates += 1
-                    need = min(RINGS, max(abs(dr), abs(dc)) // 2)
-                    if rings[slot[a], _sector(dr, dc)] < need or rings[slot[b], _sector(-dr, -dc)] < need:
-                        continue
-                    checked += 1
-                    if _line_ok(z, anchors[a, 0], anchors[a, 1], anchors[b, 0], anchors[b, 1], res,
-                                use_sag, log_spans, ratios, table, fall_zone, end_zone, lift, delta, zone_cap):
-                        if offsets is not None:
-                            out[offsets[q] + found, 0] = a
-                            out[offsets[q] + found, 1] = b
-                        elif found < keep:
-                            buf[q, found, 0] = a
-                            buf[q, found, 1] = b
-                        found += 1
-        counts[q, 0], counts[q, 1], counts[q, 2] = candidates, checked, found
+                        if not first_only:  # the first partner with a higher index
+                            if order[end - 1] <= i:
+                                continue
+                            lo, hi = p0, end - 1
+                            while lo < hi:
+                                mid = (lo + hi) // 2
+                                if order[mid] > i:
+                                    hi = mid
+                                else:
+                                    lo = mid + 1
+                            p0 = lo
+                        # F8c: the anchor's rings in the sectors towards the cell, and the cell's open
+                        # sectors towards the anchor (the anchor's own cell is never skipped)
+                        x0 = gx * cell
+                        dx = max(0, max(x0 - ci, ci - (x0 + cell - 1)))
+                        own_max, m = kmax, ~zero
+                        if dy > 0 or dx > 0:
+                            s_lo, s_hi = _cell_sectors(y0 - ri, y0 + cell - 1 - ri, x0 - ci, x0 + cell - 1 - ci)
+                            own_max = 0
+                            for s in range(s_lo, s_hi + 1):
+                                own_max = max(own_max, np.int64(rings[slot_i, s % SECTORS]))
+                            if own_max < min(RINGS, max(dy, dx) // 2):
+                                continue
+                            m = zero
+                            for s in range(s_lo + HALF, s_hi + HALF + 1):
+                                m |= one << np.uint64(s % SECTORS)
+                            if (cell_open[g] & m) == zero:
+                                continue
+                        for p in range(p0, end):
+                            j = order[p]
+                            if first_only:
+                                if anchors[j, 1] < ci or (anchors[j, 1] == ci and anchors[j, 0] >= ri):
+                                    continue
+                            if marked and partner[j] != 0:
+                                continue
+                            if not (strong[i] or strong[j]):
+                                continue
+                            if abs(elev[j] - ei) > d0:  # the height test below at the longest length
+                                continue
+                            cheb = max(abs(anchors[j, 0] - ri), abs(anchors[j, 1] - ci))
+                            if cheb > span or own_max < min(RINGS, cheb // 2):
+                                continue
+                            slot_j = slot[j]
+                            rj_max = rmax[slot_j]
+                            if rj_max < kmax and cheb > 2 * np.int64(rj_max) + 1:
+                                continue
+                            if (open_mask[slot_j] & m) == zero:
+                                continue
+                            a, b = (i, j) if i < j else (j, i)
+                            dr, dc = anchors[b, 0] - anchors[a, 0], anchors[b, 1] - anchors[a, 1]
+                            length = math.hypot(dr, dc) * res
+                            if length > max_length or length < min_length:
+                                continue
+                            if not (abs(elev[b] - elev[a]) <= min(max_dh_ratio * length, max_dh)):
+                                continue
+                            if cos_limit > -1.0:
+                                n = math.hypot(dr, dc)
+                                if (dr * down[a, 0] + dc * down[a, 1]) / n < cos_limit - EPS or \
+                                        -(dr * down[b, 0] + dc * down[b, 1]) / n < cos_limit - EPS:
+                                    continue
+                            candidates += 1
+                            need = min(RINGS, max(abs(dr), abs(dc)) // 2)
+                            if rings[slot[a], _sector(dr, dc)] < need or rings[slot[b], _sector(-dr, -dc)] < need:
+                                continue
+                            checked += 1
+                            if _line_ok(z, anchors[a, 0], anchors[a, 1], anchors[b, 0], anchors[b, 1], res,
+                                        use_sag, log_spans, ratios, table, fall_zone, end_zone, lift, delta, zone_cap):
+                                if offsets is not None:
+                                    out[offsets[q] + found, 0] = a
+                                    out[offsets[q] + found, 1] = b
+                                elif found < keep:
+                                    buf[q, found, 0] = a
+                                    buf[q, found, 1] = b
+                                found += 1
+                counts[q, 0], counts[q, 1], counts[q, 2] = candidates, checked, found
 
 
 def pair_arguments(z: np.ndarray, anchors: np.ndarray, elev: np.ndarray, useful: np.ndarray, rings: np.ndarray,
@@ -698,7 +749,7 @@ def pair_chunk(args: tuple, todo: np.ndarray, tail: tuple, buffer: Optional[int]
     keep = buffer or max(1, min(per_anchor, max_bytes // (2 * np.dtype(index).itemsize * max(1, n))))
     buf = np.empty((n, keep, 2), dtype=index)
     counts = np.zeros((n, 3), dtype=np.int64)
-    _pairs(*args, todo, *tail, None, np.zeros((0, 2), dtype=np.int64), buf, counts)
+    _pairs(*args, todo, *tail, None, np.zeros((0, 2), dtype=np.int64), buf, counts, _lanes())
     found = counts[:, 2]
     offsets = (np.cumsum(found) - found).astype(np.int64)
     out = np.empty((int(found.sum()), 2), dtype=np.int64)
@@ -707,7 +758,7 @@ def pair_chunk(args: tuple, todo: np.ndarray, tail: tuple, buffer: Optional[int]
     more = np.flatnonzero(found > keep)
     if len(more):
         _pairs(*args, np.ascontiguousarray(todo[more]), *tail, np.ascontiguousarray(offsets[more]), out,
-               np.zeros((0, 0, 2), dtype=index), np.zeros((len(more), 3), dtype=np.int64))
+               np.zeros((0, 0, 2), dtype=index), np.zeros((len(more), 3), dtype=np.int64), _lanes())
     return counts, out
 
 
@@ -762,7 +813,7 @@ def _interp_forward(x, xp, fp, j):
 @njit(parallel=True, cache=True)
 def _evaluate(z, s, has_s, anchors, found, res, use_sag, log_spans, span_index, ratios, ratio_index,
               sag, fractions, fall_zone, high_above, end_zone, lift, delta, zone_cap, zones, out, zone_kz,
-              margins, margins_s):
+              margins, margins_s, threads):
     """helpers.evaluate_line for many lines, with the same arithmetic (identical results).
 
     out[k]: elev_a1, elev_a2, length, clearance, clearance over the surface (NaN: none),
@@ -773,92 +824,101 @@ def _evaluate(z, s, has_s, anchors, found, res, use_sag, log_spans, span_index, 
     (margins_s[k, j] with a surface) is the smallest strict margin of the steps of bucket j
     (helpers.zone_columns; np.min, np.nanmin for the surface; +inf when empty); zone_kz
     (lines x zones) is scratch for the zones' kz.
+
+    threads: the lanes (_lanes; EVAL_GRAIN pairs a turn). Every pair writes its own row k only.
     """
     blend = np.empty(fractions.size)
     fall = fall_zone if use_sag else sh.LEASH_FALL  # helpers.fall_allowance
     nz = zones.size
     c_zone = lift + delta
-    for k in prange(found.shape[0]):
-        r1, c1 = anchors[found[k, 0], 0], anchors[found[k, 0], 1]
-        r2, c2 = anchors[found[k, 1], 0], anchors[found[k, 1], 1]
-        dr, dc = r2 - r1, c2 - c1
-        steps = max(abs(dr), abs(dc))
-        out[k, 5] = 0.0
-        for j in range(nz):
-            margins[k, j] = np.inf
-            if has_s:
-                margins_s[k, j] = np.inf
-        if steps < 2:
-            continue
-        length = np.hypot(np.float64(dr), np.float64(dc)) * res
-        e1, e2 = np.float64(z[r1, c1]), np.float64(z[r2, c2])
-        emin = min(e1, e2)
-        i0, j0, a, b = 0, 0, 0.0, 0.0
-        if use_sag:  # sag.EnvelopeTable.__call__
-            si = _interp(math.log(length), log_spans, span_index)
-            ri = _interp((e1 - e2) / length, ratios, ratio_index)
-            i0, j0 = min(int(si), log_spans.size - 2), min(int(ri), ratios.size - 2)
-            a, b = si - i0, ri - j0
-        clearance, nmpt, seen = np.inf, np.inf, False
-        height_max, height_sum, high = -np.inf, 0.0, 0
-        row = np.empty(fractions.size) if use_sag else blend
-        at = 0  # _interp_forward's index: t only grows along the line
-        if use_sag:
-            for f in range(fractions.size):
-                row[f] = ((1 - a) * (1 - b) * sag[i0, j0, f] + a * (1 - b) * sag[i0 + 1, j0, f]
-                          + (1 - a) * b * sag[i0, j0 + 1, f] + a * b * sag[i0 + 1, j0 + 1, f])
-        kz = _zone_steps(steps, length, end_zone, zone_cap)  # helpers.zone_offsets
-        for j in range(nz):
-            zone_kz[k, j] = _zone_steps(steps, length, zones[j], zone_cap)
-        for i in range(1, steps):
-            t = i / steps
-            r = r1 + int(np.rint(dr * t))
-            c = c1 + int(np.rint(dc * t))
-            if use_sag:
-                sagged, at = _interp_forward(t, fractions, row, at)
-                limit = e1 + (e2 - e1) * t - sagged - fall_zone
-            else:
-                limit = emin - sh.SLOPE * min(t, 1 - t) * length - sh.LEASH_FALL
-            margin = limit - np.float64(z[r, c])
-            e = min(i, steps - i)
-            offset = c_zone if e < kz else lift
-            value = margin if offset == 0.0 else margin + offset  # helpers.decision_values
-            if value != value or clearance != clearance:
-                clearance = np.nan  # np.min: no data anywhere makes the line fail
-            elif value < clearance:
-                clearance = value
-            height = margin + fall  # helpers.webbing_height: the lift added last, only when not 0
-            if lift != 0.0:
-                height = height + lift
-            if height != height or height > height_max:  # np.max: NaN stays
-                height_max = height
-            height_sum += height
-            if height >= high_above:
-                high += 1
-            column = nz - 1  # helpers.zone_columns
-            for j in range(1, nz):
-                if e < zone_kz[k, j]:
-                    column = j - 1
-                    break
-            if nz > 0:
-                if margin != margin:  # np.min of the bucket
-                    margins[k, column] = np.nan
-                elif margin < margins[k, column]:
-                    margins[k, column] = margin
-            if has_s:
-                over = limit - np.float64(s[r, c])
-                if over == over:  # np.nanmin
-                    seen = True
-                    value = over if offset == 0.0 else over + offset
-                    if value < nmpt:
-                        nmpt = value
-                    if nz > 0 and over < margins_s[k, column]:
-                        margins_s[k, column] = over
-        out[k, 0], out[k, 1], out[k, 2], out[k, 3] = e1, e2, length, clearance
-        out[k, 4] = nmpt if seen else np.nan
-        out[k, 5] = 1.0
-        out[k, 6], out[k, 7] = height_max, height_sum / (steps - 1)
-        out[k, 8] = 100.0 * high / (steps - 1)
+    lanes = max(1, min(threads, found.shape[0]))
+    claimed = np.zeros(1, dtype=np.int64)
+    for lane in prange(lanes):
+        while True:
+            first = _fetch_add(claimed, EVAL_GRAIN)
+            if first >= found.shape[0]:
+                break
+            for k in range(first, min(found.shape[0], first + EVAL_GRAIN)):
+                r1, c1 = anchors[found[k, 0], 0], anchors[found[k, 0], 1]
+                r2, c2 = anchors[found[k, 1], 0], anchors[found[k, 1], 1]
+                dr, dc = r2 - r1, c2 - c1
+                steps = max(abs(dr), abs(dc))
+                out[k, 5] = 0.0
+                for j in range(nz):
+                    margins[k, j] = np.inf
+                    if has_s:
+                        margins_s[k, j] = np.inf
+                if steps < 2:
+                    continue
+                length = np.hypot(np.float64(dr), np.float64(dc)) * res
+                e1, e2 = np.float64(z[r1, c1]), np.float64(z[r2, c2])
+                emin = min(e1, e2)
+                i0, j0, a, b = 0, 0, 0.0, 0.0
+                if use_sag:  # sag.EnvelopeTable.__call__
+                    si = _interp(math.log(length), log_spans, span_index)
+                    ri = _interp((e1 - e2) / length, ratios, ratio_index)
+                    i0, j0 = min(int(si), log_spans.size - 2), min(int(ri), ratios.size - 2)
+                    a, b = si - i0, ri - j0
+                clearance, nmpt, seen = np.inf, np.inf, False
+                height_max, height_sum, high = -np.inf, 0.0, 0
+                row = np.empty(fractions.size) if use_sag else blend
+                at = 0  # _interp_forward's index: t only grows along the line
+                if use_sag:
+                    for f in range(fractions.size):
+                        row[f] = ((1 - a) * (1 - b) * sag[i0, j0, f] + a * (1 - b) * sag[i0 + 1, j0, f]
+                                  + (1 - a) * b * sag[i0, j0 + 1, f] + a * b * sag[i0 + 1, j0 + 1, f])
+                kz = _zone_steps(steps, length, end_zone, zone_cap)  # helpers.zone_offsets
+                for j in range(nz):
+                    zone_kz[k, j] = _zone_steps(steps, length, zones[j], zone_cap)
+                for i in range(1, steps):
+                    t = i / steps
+                    r = r1 + int(np.rint(dr * t))
+                    c = c1 + int(np.rint(dc * t))
+                    if use_sag:
+                        sagged, at = _interp_forward(t, fractions, row, at)
+                        limit = e1 + (e2 - e1) * t - sagged - fall_zone
+                    else:
+                        limit = emin - sh.SLOPE * min(t, 1 - t) * length - sh.LEASH_FALL
+                    margin = limit - np.float64(z[r, c])
+                    e = min(i, steps - i)
+                    offset = c_zone if e < kz else lift
+                    value = margin if offset == 0.0 else margin + offset  # helpers.decision_values
+                    if value != value or clearance != clearance:
+                        clearance = np.nan  # np.min: no data anywhere makes the line fail
+                    elif value < clearance:
+                        clearance = value
+                    height = margin + fall  # helpers.webbing_height: the lift added last, only when not 0
+                    if lift != 0.0:
+                        height = height + lift
+                    if height != height or height > height_max:  # np.max: NaN stays
+                        height_max = height
+                    height_sum += height
+                    if height >= high_above:
+                        high += 1
+                    column = nz - 1  # helpers.zone_columns
+                    for j in range(1, nz):
+                        if e < zone_kz[k, j]:
+                            column = j - 1
+                            break
+                    if nz > 0:
+                        if margin != margin:  # np.min of the bucket
+                            margins[k, column] = np.nan
+                        elif margin < margins[k, column]:
+                            margins[k, column] = margin
+                    if has_s:
+                        over = limit - np.float64(s[r, c])
+                        if over == over:  # np.nanmin
+                            seen = True
+                            value = over if offset == 0.0 else over + offset
+                            if value < nmpt:
+                                nmpt = value
+                            if nz > 0 and over < margins_s[k, column]:
+                                margins_s[k, column] = over
+                out[k, 0], out[k, 1], out[k, 2], out[k, 3] = e1, e2, length, clearance
+                out[k, 4] = nmpt if seen else np.nan
+                out[k, 5] = 1.0
+                out[k, 6], out[k, 7] = height_max, height_sum / (steps - 1)
+                out[k, 8] = 100.0 * high / (steps - 1)
 
 
 def evaluate_lines(found: np.ndarray, anchors: np.ndarray, elevation: np.ndarray, res: float,
@@ -937,7 +997,7 @@ def _evaluated(found, anchors, elevation, res, surface, sag_table, nmpt_mode, hi
                   np.ascontiguousarray(found, dtype=np.int64), float(res), sag_table is not None, log_spans,
                   span_index, ratios, ratio_index, sag, fractions, fall_zone, float(high_above), float(end_zone),
                   float(lift), delta, float(zone_cap), ladder, out, np.zeros((len(found), nz), dtype=np.int64),
-                  margins, margins_s)
+                  margins, margins_s, _lanes())
     # helpers.is_valid of every result, then the limits
     keeps = [None] * len(blocks)
 

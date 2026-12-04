@@ -1285,6 +1285,153 @@ def test_f8c_skips_only_rings_failures(model, seed, first, strong, wall, max_len
     assert np.array_equal(open_cells, K.cell_summary(a.order, a.starts, a.elev, a.rings, a.need_min)[0])
 
 
+def test_fetch_add_hands_out_every_value_once():
+    """linesearch._fetch_add, the counter the lanes of the parallel kernels share: one atomic step that
+    returns the value before. Lanes that take grains from it as the kernels do visit every index exactly
+    once, at every thread count, with more lanes than threads and with fewer (a counter that is not atomic
+    hands a grain out twice under load: the kernels would not show it, their indices' results being the
+    same whoever writes them, so it is counted here)."""
+    import numba
+
+    import linesearch as ls
+    fetch_add = ls._fetch_add
+
+    @numba.njit(parallel=True)
+    def visits(n, grain, lanes, claimed):
+        seen = np.zeros(n + 8, dtype=np.int64)
+        for lane in numba.prange(lanes):
+            while True:
+                first = fetch_add(claimed, grain)
+                if first >= n:
+                    break
+                for i in range(first, min(n, first + grain)):
+                    seen[i] += 1
+        return seen  # the counter is read in Python: numba, which does not know the call writes it, may read it early
+
+    counter = np.array([5], dtype=np.int64)
+    assert numba.njit(lambda c: fetch_add(c, 3))(counter) == 5 and counter[0] == 8
+    most = numba.config.NUMBA_NUM_THREADS
+    try:
+        for threads in sorted({1, min(2, most), min(3, most), min(7, most), most}):
+            numba.set_num_threads(threads)
+            for lanes in (1, threads, threads + 5):
+                for n, grain in ((0, 16), (1, 16), (lanes - 1, 16), (16, 16), (17, 16), (100_000, 1), (300_000, 16),
+                                 (300_001, 128), (1_000_000, 512)):
+                    for _ in range(3):
+                        claimed = np.zeros(1, dtype=np.int64)
+                        seen = visits(n, grain, lanes, claimed)
+                        assert (seen[:n] == 1).all() and not seen[n:].any(), (threads, lanes, n, grain)
+                        # every lane's last ask finds none left
+                        assert claimed[0] == (-(-n // grain) + lanes) * grain, (threads, lanes, n, grain)
+    finally:
+        numba.set_num_threads(most)
+
+
+@pytest.mark.parametrize("model", ["formula", "sag"])
+def test_the_schedule_gives_every_index_once(model, monkeypatch):
+    """The three parallel kernels deal their indices as they are taken (linesearch: RING_GRAIN, PAIR_GRAIN,
+    EVAL_GRAIN; lanes taking grains from one counter): every index is written, none beyond the last. At 1, 2,
+    3 and 7 threads, with the lanes a kernel is given equal to numba's threads, one, and more than them, and
+    with no index at all, fewer than lanes, a grain less one, exactly a grain, a grain and one, and many
+    grains: _free_rings gives the rings of the frozen reference (tools/line_funnel_kernels.py), _pairs its
+    counts and pairs in their order, in the counting pass and in the writing pass, and _evaluate the values of
+    helpers.evaluate_line; the rows after the last index, filled with a mark before each call, keep it. The
+    case has a tile's first mask and a wall-angle limit (that branch of _pairs works on floats)."""
+    import numba
+
+    import helpers as sh
+    import linesearch as ls
+    import sag
+    plf, a = _random_case(model, 2, True, False, True)
+    K = plf.K
+    rng = np.random.default_rng(23)
+    kmax = ls.largest_need(a.min_length, a.max_length, a.res)
+    ring_args = (a.res, a.gain, a.cap, ls.ring_offsets(a.offset, a.res, kmax), kmax, ls.sector_masks())
+    # the case's anchors again and again (a row is its anchor's own), a third of them moved: more than three grains
+    ring_anchors = np.ascontiguousarray(np.tile(a.anchors, (1 + 4 * ls.RING_GRAIN // len(a.anchors), 1)))
+    ring_anchors = ring_anchors[:3 * ls.RING_GRAIN + 77]
+    moved = rng.random(len(ring_anchors)) < 0.3
+    ring_anchors[moved] = np.clip(ring_anchors[moved] + rng.integers(-2, 3, (int(moved.sum()), 2)), 0, a.z.shape[0] - 1)
+    ref_rings = np.minimum(K.ref_free_rings(a.z, ring_anchors, a.res, a.gain, a.cap, a.offset), kmax).astype(np.uint8)
+    assert (ref_rings.max(axis=1) > 0).mean() > 0.5  # an anchor left out would show: its row stays 0
+    head, tail, todo_all = plf.production_args(a, plf.production_directions(a))
+    assert len(todo_all) > 5 * ls.PAIR_GRAIN
+    # _evaluate's arguments as evaluate_lines gives them (a ladder of zones: every array it writes), taken once
+    known = np.flatnonzero(np.isfinite(a.elev))  # sag.EnvelopeTable takes no anchor without a height
+    found = np.ascontiguousarray(known[rng.integers(0, len(known), (3 * ls.EVAL_GRAIN + 41, 2))], dtype=np.int64)
+    found[[1, ls.EVAL_GRAIN - 1, ls.EVAL_GRAIN, 300], 1] = found[[1, ls.EVAL_GRAIN - 1, ls.EVAL_GRAIN, 300], 0]  # no pixel between
+    table = sag.EnvelopeTable(sag.Rigging(), 20.0, a.max_length) if model == "sag" else None
+    surface = (a.z + rng.random(a.z.shape) * 20).astype(np.float32)
+    surface[rng.random(a.z.shape) < 0.3] = np.nan
+    given = []
+    with monkeypatch.context() as patch:
+        patch.setattr(ls, "_evaluate", lambda *args: given.append(args))
+        ls.evaluate_lines(found, a.anchors, a.z, a.res, surface, table, "mark", end_zone=5.0, zones=(0.0, 5.0))
+    (before, _, after), = [(args[:4], args[4], args[5:20]) for args in given]
+    zones = after[-1]
+    slow = [sh.evaluate_line(a.anchors[i], a.anchors[j], a.z, a.res, surface, table, end_zone=5.0, zones=(0.0, 5.0))
+            for i, j in found]
+    assert sum(r is None for r in slow) == 4 and sum(r is not None and r[3] > 0 for r in slow) > 5
+
+    def rings_of(n, lanes):
+        got = ls._free_rings(a.z, ring_anchors[:n], *ring_args, lanes)
+        assert got.shape == (n, ls.SECTORS) and np.array_equal(got, ref_rings[:n]), ("rings", n, lanes)
+
+    def pairs_of(n, lanes):
+        todo, mark = todo_all[:n], -7
+        ref_counts, ref_out = plf.two_passes(K.ref_pairs, a, todo)
+        counts = np.full((n + 4, 3), mark, dtype=np.int64)
+        buf = np.full((n + 4, 2, 2), mark, dtype=np.int32)  # two pairs an anchor: most anchors find more
+        ls._pairs(*head, todo, *tail, None, np.zeros((0, 2), dtype=np.int64), buf, counts, lanes)
+        assert np.array_equal(counts[:n, 1:], ref_counts[:, 1:]) and (counts[n:] == mark).all(), ("counts", n, lanes)
+        assert (counts[:n, 0] >= counts[:n, 1]).all() and (buf[n:] == mark).all()
+        offsets = (np.cumsum(ref_counts[:, 2]) - ref_counts[:, 2]).astype(np.int64)
+        for q in range(n):  # the first pairs of every anchor, in the reference's order
+            kept = min(2, int(ref_counts[q, 2]))
+            assert np.array_equal(buf[q, :kept], ref_out[offsets[q]:offsets[q] + kept]), ("buffer", n, lanes, q)
+            assert (buf[q, kept:] == mark).all()
+        out = np.full((len(ref_out) + 4, 2), mark, dtype=np.int64)
+        again = np.full((n + 4, 3), mark, dtype=np.int64)
+        ls._pairs(*head, todo, *tail, offsets, out, np.zeros((0, 0, 2), dtype=np.int32), again, lanes)
+        assert np.array_equal(out[:len(ref_out)], ref_out) and (out[len(ref_out):] == mark).all(), ("pairs", n, lanes)
+        assert np.array_equal(again, counts)
+        return len(ref_out)
+
+    def evaluated(n, lanes):
+        mark, nz = -12345.0, zones.size
+        out = np.full((n + 4, 9), mark)
+        out[:n] = 0.0  # as evaluate_lines hands it in
+        margins, margins_s = np.full((n + 4, nz), mark), np.full((n + 4, nz), mark)
+        ls._evaluate(*before, found[:n], *after, out, np.zeros((n + 4, nz), dtype=np.int64), margins, margins_s, lanes)
+        assert (out[n:] == mark).all() and (margins[n:] == mark).all() and (margins_s[n:] == mark).all()
+        for k in range(n):
+            result = slow[k]
+            if result is None:
+                assert out[k, 5] == 0.0
+                continue
+            got = [float(v) for v in out[k, [0, 1, 2, 3, 4, 6, 7, 8]]]  # no clearance over the surface: NaN
+            want = [float("nan") if v is None else float(v) for v in result[:8]]
+            assert out[k, 5] == 1.0 and repr(got) == repr(want), ("values", n, lanes, k)
+            assert np.array_equal(margins[k], result[8], equal_nan=True), ("margins", n, lanes, k)
+            assert np.array_equal(margins_s[k], result[9], equal_nan=True), ("surface margins", n, lanes, k)
+
+    most = numba.config.NUMBA_NUM_THREADS
+    written = 0
+    try:
+        for threads in sorted({1, min(2, most), min(3, most), min(7, most)}):
+            numba.set_num_threads(threads)
+            assert ls._lanes() == threads
+            for lanes in sorted({1, threads, threads + 4}):
+                for grain, run, most_n in ((ls.RING_GRAIN, rings_of, len(ring_anchors)),
+                                           (ls.PAIR_GRAIN, pairs_of, len(todo_all)),
+                                           (ls.EVAL_GRAIN, evaluated, len(found))):
+                    for n in sorted({0, 1, 2, lanes - 1, grain - 1, grain, grain + 1, 2 * grain, most_n}):
+                        written += run(n, lanes) or 0
+    finally:
+        numba.set_num_threads(most)
+    assert written > 1000  # pairs written through the writing pass
+
+
 def test_cell_sectors_hold_every_pixel():
     """linesearch._cell_sectors (the sectors of a cell seen from an anchor outside it, one of
     margin at each end) gives the sectors of the tool's _arc and holds _sector of every pixel of
