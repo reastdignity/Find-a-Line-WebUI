@@ -3,17 +3,21 @@
 "Outside" here is 127.0.0.2, an address of this machine that is not the tests' 127.0.0.1: without the mechanism a
 request to it reaches this file's own listener (so nothing leaves the machine even then, and the listener counts
 what came), with it the request fails at once and the listener sees no connection. A wait here is for the page's
-own event (the fetch's rejection or answer writes the title), never a pause.
+own event (the fetch's rejection or answer writes the title, or a request reaches the local server), never a pause.
 
-The source checks read tests/*.py and need neither Edge nor Playwright; the browser tests skip without them; the
-guard's hooks are tested in a nested pytest run (`-p browser_hosts`) whose tests feed a stand-in context, so they
-need no browser either.
+The source checks read tests/*.py and need neither Edge nor Playwright (each is also shown on small sample sources:
+what it flags and what it lets pass); the browser tests skip without them; the guard's hooks are tested in nested
+pytest runs (`-p browser_hosts`): one whose tests feed a stand-in context (no browser needed), one with real pages
+that ask after their test's last Playwright call.
 """
 
 import ast
 import functools
+import html
 import json
 import os
+import re
+import socket
 import socketserver
 import subprocess
 import sys
@@ -22,6 +26,7 @@ import time
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -32,110 +37,230 @@ from http_server import HttpServer  # noqa: E402
 
 TESTS = Path(__file__).resolve().parent
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-EDGE_FLAGS = ("--headless", "--dump-dom", "--screenshot")
 # Not tests: a script a person runs on real data (its Edge renders the real result map, tiles and all), and the
 # module that holds the mechanism
 NOT_CHECKED = ("regression.py", "browser_hosts.py")
-# The files whose tests carry the marker real_outside_hosts (their browsers reach outside hosts): none
-MARKED: list = []
+# This file holds the mechanism's own tests: its own proxy, its own resolver rules, take() and sample sources
+SELF = "test_browser_hosts.py"
 # Ways to a browser that the wrapper of BrowserType.launch / launch_persistent_context does not see
 UNCOVERED = ("connect_over_cdp", "launch_server", "async_playwright", "_impl_obj", "playwright._impl")
+# A flag of a headless browser inside a longer string: a command line written as one string
+FLAG_IN_A_STRING = re.compile(r"\s--(dump-dom|headless|screenshot)\b")
+# The calls that take a proxy of their own
+PROXY_CALLS = ("launch", "launch_persistent_context", "new_context", "new_page")
+
+
+def _parsed(items):
+    return [(name, text, ast.parse(text)) for name, text in items]
 
 
 @functools.lru_cache(maxsize=1)
 def _sources():
     """[(file name, text, tree)] of tests/*.py less NOT_CHECKED, read once per process."""
-    return [(path.name, text, ast.parse(text)) for path in sorted(TESTS.glob("*.py")) if path.name not in NOT_CHECKED
-            for text in [path.read_text(encoding="utf-8")]]
+    return _parsed((path.name, path.read_text(encoding="utf-8")) for path in sorted(TESTS.glob("*.py"))
+                   if path.name not in NOT_CHECKED)
+
+
+def _name(node) -> str:
+    return getattr(node, "id", getattr(node, "attr", ""))
 
 
 def _is_edge_offline(node) -> bool:
-    return (isinstance(node, ast.Starred) and isinstance(node.value, ast.Call)
-            and getattr(node.value.func, "id", getattr(node.value.func, "attr", "")) == "edge_offline")
+    return isinstance(node, ast.Starred) and isinstance(node.value, ast.Call) and _name(node.value.func) == "edge_offline"
 
 
-def edge_command_lines():
-    """Every headless Edge command line of tests/: (file, line, has edge_offline()). A command line is a list
-    literal with one of EDGE_FLAGS among its strings or a name EDGE first."""
+def _is_command_line(node) -> bool:
+    """A list or tuple (not an assignment's target) whose first element is a constant's name ending in EDGE or BROWSER
+    (EDGE, MSEDGE, BROWSER) or a path to msedge, or that holds a "--dump-dom" (a headless browser's command line)."""
+    if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts or not isinstance(node.ctx, ast.Load):
+        return False
+    first = node.elts[0]
+    name = _name(first)
+    if name and name.isupper() and name.endswith(("EDGE", "BROWSER")):
+        return True
+    if isinstance(first, ast.Constant) and isinstance(first.value, str) and re.search(
+            r"msedge(\.exe)?$", first.value.lower()):
+        return True
+    return any(isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value.startswith("--dump-dom")
+               for e in node.elts)
+
+
+def _docstrings(tree) -> set:
+    return {id(n.body[0].value) for n in ast.walk(tree)
+            if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body
+            and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+
+
+def edge_command_lines(sources):
+    """Every headless Edge command line (_is_command_line): (file, line, has *edge_offline())."""
+    return [(name, node.lineno, any(_is_edge_offline(e) for e in node.elts)) for name, _, tree in sources
+            for node in ast.walk(tree) if _is_command_line(node)]
+
+
+def command_strings(sources):
+    """A command line the check above cannot see: a headless browser's flag inside a longer string (one command
+    string), or a "--dump-dom" outside a list or tuple (a command line built piece by piece)."""
     found = []
-    for name, _, tree in _sources():
+    for name, _, tree in sources:
+        if name == SELF:
+            continue
+        listed = {id(e) for node in ast.walk(tree) if isinstance(node, (ast.List, ast.Tuple)) for e in node.elts}
+        docs = _docstrings(tree)
         for node in ast.walk(tree):
-            if not isinstance(node, ast.List) or not node.elts:
+            if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or id(node) in docs:
                 continue
-            strings = [e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
-            first = node.elts[0]
-            if any(s.startswith(EDGE_FLAGS) for s in strings) or getattr(first, "id", getattr(first, "attr", "")) == "EDGE":
-                found.append((name, node.lineno, any(_is_edge_offline(e) for e in node.elts)))
+            if FLAG_IN_A_STRING.search(node.value):
+                found.append(f"tests/{name}:{node.lineno} a browser's command line in one string: write it as a list "
+                             "that holds *edge_offline()")
+            elif node.value.startswith("--dump-dom") and id(node) not in listed:
+                found.append(f"tests/{name}:{node.lineno} --dump-dom outside a list: write the command line as one "
+                             "list that holds *edge_offline()")
     return found
 
 
-def launches():
-    """Every call of .launch( / .launch_persistent_context( in tests/: (file, line)."""
-    return [(name, node.lineno) for name, _, tree in _sources() for node in ast.walk(tree)
+def own_routes_out(sources):
+    """A launch's or a context's own proxy, or own resolver rules: either would let a browser reach outside hosts."""
+    found = []
+    for name, _, tree in sources:
+        if name == SELF:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _name(node.func) in PROXY_CALLS and any(
+                    k.arg == "proxy" for k in node.keywords):
+                found.append(f"tests/{name}:{node.lineno} its own proxy (nothing would be refused)")
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and (
+                    "--host-resolver-rules" in node.value or "--proxy-server" in node.value
+                    or "--proxy-pac-url" in node.value):
+                found.append(f"tests/{name}:{node.lineno} its own resolver rules or proxy (would replace the refusal)")
+    return found
+
+
+def guard_internals(sources):
+    """Outside this file and conftest.py (which registers the plugin), only edge_offline is used from
+    browser_hosts: take() and the guard's state are the mechanism's own test hooks."""
+    found = []
+    for name, _, tree in sources:
+        if name in (SELF, "conftest.py"):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "browser_hosts":
+                found += [f"tests/{name}:{node.lineno} browser_hosts.{a.name}" for a in node.names
+                          if a.name != "edge_offline"]
+            if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                    and node.value.id == "browser_hosts" and node.attr != "edge_offline"):
+                found.append(f"tests/{name}:{node.lineno} browser_hosts.{node.attr}")
+    return found
+
+
+def xfails(sources):
+    """xfail would report the guard's teardown error as the test's expected failure (browser_hosts.py, "Not
+    covered"): no test file uses it."""
+    found = []
+    for name, _, tree in sources:
+        if name == SELF:
+            continue
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Attribute) and node.attr == "xfail") or (
+                    isinstance(node, ast.ImportFrom) and any(a.name == "xfail" for a in node.names)):
+                found.append(f"tests/{name}:{node.lineno} xfail")
+    return found
+
+
+def launches(sources):
+    """Every call of .launch( / .launch_persistent_context( : (file, line)."""
+    return [(name, node.lineno) for name, _, tree in sources for node in ast.walk(tree)
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
             and node.func.attr in ("launch", "launch_persistent_context")]
 
 
-def test_every_edge_command_line_refuses_outside_hosts():
-    lines = edge_command_lines()
-    assert lines, "no headless Edge command line found: the check reads nothing"
-    missing = [f"tests/{name}:{line}" for name, line, ok in lines if not ok]
-    assert not missing, "a headless Edge command line without *browser_hosts.edge_offline(): " + ", ".join(missing)
-
-
-def test_no_own_resolver_rules_or_dump_dom_elsewhere():
-    """A second --host-resolver-rules on an Edge command line would replace the refusal (the last one counts), and
-    a --dump-dom outside a list literal is a command line the check above cannot see."""
+def unwrapped_ways(sources):
+    """Ways to a browser that the wrapper does not see: connect/CDP, a launch server, the async API, the
+    implementation's objects, Playwright code handed to a child process in a string."""
     found = []
-    for name, _, tree in _sources():
-        listed = {id(sub) for node in ast.walk(tree) if isinstance(node, (ast.List, ast.Tuple)) for e in node.elts
-                  for sub in ast.walk(e)}
-        docs = {id(n.body[0].value) for n in ast.walk(tree)
-                if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body
-                and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
-                if "--host-resolver-rules" in node.value and name != "test_browser_hosts.py":
-                    found.append(f"tests/{name}:{node.lineno} sets its own resolver rules")
-                if node.value.startswith(EDGE_FLAGS) and id(node) not in listed:
-                    found.append(f"tests/{name}:{node.lineno} an Edge flag outside a command line's list")
-    assert not found, found
-
-
-def test_every_launch_goes_through_the_wrapper():
-    """The wrapper patches the public BrowserType class, so every launch in pytest's process goes through it whatever
-    the expression (`p.chromium.launch`, `getattr(p, engine).launch`, a tool's function imported in-process). Not
-    through it: a browser reached by connect/CDP or a launch server, the async API, the implementation's objects,
-    and Playwright code that a test hands to a child process in a string."""
-    assert launches(), "no launch found: the check reads nothing"
-    found = []
-    for name, text, tree in _sources():
-        if name == "test_browser_hosts.py":
+    for name, text, tree in sources:
+        if name == SELF:
             continue
-        for word in UNCOVERED:
-            if word in text:
-                found.append(f"tests/{name}: {word}")
+        found += [f"tests/{name}: {word}" for word in UNCOVERED if word in text]
         for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute) and node.attr == "connect" and getattr(node.value, "attr", "") in (
+            if isinstance(node, ast.Attribute) and node.attr == "connect" and _name(node.value) in (
                     "chromium", "webkit", "firefox"):
                 found.append(f"tests/{name}:{node.lineno} BrowserType.connect")
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and "\n" in node.value and (
                     "sync_playwright" in node.value or ".launch(" in node.value):
                 found.append(f"tests/{name}:{node.lineno} Playwright code in a string (a child process?)")
-    assert not found, found
+    return found
 
 
-def test_the_marker_for_real_outside_hosts_is_seen():
-    """A test that wants a real outside host carries @pytest.mark.real_outside_hosts; its file is named in MARKED,
-    so that adding one changes this file too and is seen in review."""
-    marked = sorted(name for name, text, _ in _sources() if "real_outside_hosts" in text
-                    and name != "test_browser_hosts.py")
-    assert marked == sorted(MARKED)
+def test_every_edge_command_line_refuses_outside_hosts():
+    """Not seen (browser_hosts.py, "Not covered"): flags that reach Edge through a helper's parameters when its list
+    starts with another name, and a browser that a child process (a tool) starts."""
+    lines = edge_command_lines(_sources())
+    assert lines, "no headless Edge command line found: the check reads nothing"
+    missing = [f"tests/{name}:{line}" for name, line, ok in lines if not ok]
+    assert not missing, "a headless Edge command line without *browser_hosts.edge_offline(): " + ", ".join(missing)
+    assert not command_strings(_sources()), command_strings(_sources())
+
+
+def test_no_own_proxy_or_resolver_rules():
+    assert not own_routes_out(_sources()), own_routes_out(_sources())
+
+
+def test_the_guard_s_hooks_are_this_file_s_own():
+    assert not guard_internals(_sources()), guard_internals(_sources())
+    assert not xfails(_sources()), xfails(_sources())
+
+
+def test_every_launch_goes_through_the_wrapper():
+    """The wrapper patches the public BrowserType class, so every launch in pytest's process goes through it whatever
+    the expression (`p.chromium.launch`, `getattr(p, engine).launch`, a tool's function imported in-process)."""
+    assert launches(_sources()), "no launch found: the check reads nothing"
+    assert not unwrapped_ways(_sources()), unwrapped_ways(_sources())
+
+
+# Small sources, each with what the checks must say of it: the code review's samples (a tuple, one command string, a
+# helper, an ordinary test that holds "--screenshot" and "--headless=new", take() called elsewhere) and more
+SAMPLES = {
+    "test_tuple.py": ('import subprocess\nEDGE = "msedge.exe"\n\n\ndef test_tuple():\n'
+                      '    subprocess.run((EDGE, "--headless", "--dump-dom", "http://outside.example.com/"))\n',
+                      {"edge_command_lines"}),
+    "test_string.py": ('import subprocess\nBROWSER = "msedge.exe"\n\n\ndef test_string():\n'
+                       '    subprocess.run(f\'"{BROWSER}" --headless --disable-gpu --dump-dom http://outside.example.com/\')\n',
+                       {"command_strings"}),
+    "test_helper.py": ('import subprocess\nBROWSER = "msedge.exe"\n\n\ndef dom(url, *flags):\n'
+                       '    return subprocess.run([BROWSER, *flags, url]).stdout\n\n\ndef test_helper():\n'
+                       '    dom("http://outside.example.com/", f"--{\'headless\'}", f"--{\'dump-dom\'}")\n',
+                       {"edge_command_lines"}),
+    "test_false_alarm.py": ('def parse(argv):\n    return {"shot": "--screenshot" in argv}\n\n\n'
+                            'def test_tool_options():\n    assert parse(["--screenshot", "out.png"]) == {"shot": True}\n\n\n'
+                            'def test_command_line_has_headless():\n    cmd = ["chrome", "--headless=new"]\n'
+                            '    assert "--headless=new" in cmd\n', set()),
+    "test_take.py": ('import browser_hosts\n\n\ndef test_forgets():\n    browser_hosts.take()\n',
+                     {"guard_internals"}),
+    "test_take_imported.py": ('from browser_hosts import edge_offline, take\n', {"guard_internals"}),
+    "test_proxy.py": ('def test_own_proxy(p):\n    p.webkit.launch(proxy={"server": "http://127.0.0.1:9"})\n'
+                      '    p.chromium.launch(args=["--proxy-server=http://127.0.0.1:9"])\n', {"own_routes_out"}),
+    "test_context_proxy.py": ('def test_own_proxy(browser):\n    browser.new_context(proxy={"server": "x"})\n',
+                              {"own_routes_out"}),
+    "test_xfail.py": ('import pytest\n\n\n@pytest.mark.xfail\ndef test_x():\n    pass\n', {"xfails"}),
+    "test_good.py": ('import subprocess\nfrom browser_hosts import edge_offline\nEDGE = "msedge.exe"\n\n\n'
+                     'def test_good(url):\n    subprocess.run([EDGE, "--headless", *edge_offline(), "--dump-dom", url])\n'
+                     '    subprocess.run([EDGE, "--headless", *edge_offline(), "--screenshot=x.png", url])\n', set()),
+}
+
+
+@pytest.mark.parametrize("sample", sorted(SAMPLES))
+def test_the_source_checks_on_samples(sample):
+    text, flagged_by = SAMPLES[sample]
+    sources = _parsed([(sample, text)])
+    says = {"edge_command_lines": any(not ok for _, _, ok in edge_command_lines(sources)),
+            "command_strings": bool(command_strings(sources)), "own_routes_out": bool(own_routes_out(sources)),
+            "guard_internals": bool(guard_internals(sources)), "xfails": bool(xfails(sources))}
+    assert {check for check, flags in says.items() if flags} == flagged_by
 
 
 def test_launch_settings_merge_and_keep():
     """A launch's own arguments and proxy stay: Chromium's own resolver rules come first (first match wins), WebKit's
-    own proxy is not replaced."""
+    own proxy is not replaced; WebKit's refusing proxy lets through exactly this PC's names."""
     own = browser_hosts.launch_settings("chromium", {"args": ["--lang=fr", "--host-resolver-rules=MAP kept.test 127.0.0.2"],
                                                      "headless": True})
     assert own["args"][0] == "--lang=fr" and own["headless"] is True
@@ -143,7 +268,74 @@ def test_launch_settings_merge_and_keep():
     assert browser_hosts.launch_settings("chromium", {})["args"] == [browser_hosts.NO_OUTSIDE_HOSTS]
     proxy = {"server": "http://127.0.0.1:9"}
     assert browser_hosts.launch_settings("webkit", {"proxy": proxy})["proxy"] is proxy
-    assert browser_hosts.launch_settings("webkit", {})["proxy"]["server"] == browser_hosts.refuser()
+    assert browser_hosts.launch_settings("webkit", {})["proxy"] == {"server": browser_hosts.refuser(),
+                                                                     "bypass": browser_hosts.PROXY_BYPASS}
+
+
+def test_this_pc_is_one_definition():
+    """What the guard counts as this PC's is what the launch lets through: the rule's exclusions, the proxy's bypass
+    and local() name the same hosts (that they answer: test_only_this_pc_answers)."""
+    excluded = [part.split()[1] for part in browser_hosts.RESOLVER_RULES.split(", ") if part.startswith("EXCLUDE")]
+    assert set(excluded) == set(browser_hosts.LOCAL_HOSTS) | {"*" + browser_hosts.LOCAL_SUFFIX}
+    assert set(browser_hosts.PROXY_BYPASS.split(",")) == set(browser_hosts.LOCAL_HOSTS)  # localhost covers *.localhost
+    for host in ("127.0.0.1", "::1", "localhost", "app.localhost", "LOCALHOST."):
+        assert browser_hosts.local(host) and browser_hosts.allowed(host), host
+    for host in ("127.0.0.2", "localhost.example.org", "10.0.0.1", "walks.test"):
+        assert not browser_hosts.local(host), host
+
+
+def test_a_missing_log_folder_is_made(tmp_path, monkeypatch):
+    """A measuring pass's folder that does not exist yet is made; two processes' net logs cannot share a name."""
+    folder = tmp_path / "not" / "yet"
+    monkeypatch.setenv("FINDALINE_TEST_HOSTS_LOG", str(folder))
+    first, second = edge_offline(), edge_offline()
+    assert folder.is_dir() and first[0] == second[0] == browser_hosts.NO_OUTSIDE_HOSTS
+    assert first[1] != second[1] and browser_hosts._RUN in first[1]
+    index = [json.loads(line) for line in
+             (folder / f"netlogs-{browser_hosts._RUN}.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [line["netlog"] for line in index] == [Path(first[1].split("=", 1)[1]).name,
+                                                  Path(second[1].split("=", 1)[1]).name]
+
+
+def test_the_refusing_proxy_survives_an_accept_error():
+    """An accept() error (a client that reset first, too many open files) does not end the proxy's thread while its
+    socket listens: the next connection is still reset at once."""
+
+    class Flaky:
+        def __init__(self):
+            self.calls = 0
+            self.real = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.real.bind(("127.0.0.1", 0))
+            self.real.listen(8)
+
+        def accept(self):
+            self.calls += 1
+            if self.calls == 1:
+                raise ConnectionResetError("a client reset before the accept")
+            return self.real.accept()
+
+        def fileno(self):
+            return self.real.fileno()
+
+    flaky = Flaky()
+    thread = threading.Thread(target=browser_hosts._refuse, args=(flaky,), daemon=True)
+    thread.start()
+    client = socket.create_connection(flaky.real.getsockname(), timeout=5)
+    try:
+        client.settimeout(5)
+        with pytest.raises(OSError):  # reset (ConnectionResetError) or closed at once; never a 5 s timeout
+            if client.recv(1) == b"":
+                raise ConnectionResetError("closed")
+    finally:
+        client.close()
+    assert flaky.calls >= 2 and thread.is_alive()
+    try:
+        flaky.real.shutdown(socket.SHUT_RDWR)  # wakes a blocked accept() on Linux, where close() alone does not
+    except OSError:
+        pass
+    flaky.real.close()
+    thread.join(5)
+    assert not thread.is_alive()  # a closed socket ends it
 
 
 def test_without_playwright_nothing_is_imported():
@@ -203,6 +395,13 @@ fetch(%s, {mode: "no-cors", cache: "no-store"}).then(
   () => { document.title = "answered " + Math.round(performance.now() - t0); },
   () => { document.title = "refused " + Math.round(performance.now() - t0); });
 </script>"""
+# The page fetches every URL of a {name: url} and writes {name: outcome} into its title
+PAGE_ALL = """<!doctype html><title>waiting</title><script>
+const urls = %s, out = {};
+Promise.all(Object.entries(urls).map(([k, u]) => fetch(u, {mode: "no-cors", cache: "no-store"})
+  .then(() => { out[k] = "answered"; }, () => { out[k] = "refused"; })))
+  .then(() => { document.title = JSON.stringify(out); });
+</script>"""
 
 
 @pytest.fixture
@@ -226,11 +425,18 @@ def _page(server, target: str) -> str:
 
 
 def _playwright_or_skip(engine):
+    """Skips without what `engine` needs: Edge for "chromium" and "edge" (headless Edge, no Playwright), Playwright
+    for "chromium" and "webkit"."""
     import importlib.util
-    if importlib.util.find_spec("playwright") is None:
-        pytest.skip("needs Playwright (group ui)")
-    if engine == "chromium" and not os.path.exists(EDGE):
+    if engine in ("chromium", "edge") and not os.path.exists(EDGE):
         pytest.skip("needs Microsoft Edge")
+    if engine != "edge" and importlib.util.find_spec("playwright") is None:
+        pytest.skip("needs Playwright (group ui)")
+
+
+def _launch(p, engine):
+    kind = getattr(p, engine)
+    return kind.launch(channel="msedge", headless=True) if engine == "chromium" else kind.launch()
 
 
 def _title(page) -> str:
@@ -246,8 +452,7 @@ def test_playwright_refuses_an_outside_host_at_once(engine, outside, page_server
     from playwright.sync_api import sync_playwright
     url = _page(page_server, outside.base + "/a/tile.png?key=not-a-key")
     with sync_playwright() as p:
-        kind = getattr(p, engine)
-        browser = kind.launch(channel="msedge", headless=True) if engine == "chromium" else kind.launch()
+        browser = _launch(p, engine)
         try:
             page = browser.new_page()
             page.goto(url)
@@ -260,25 +465,142 @@ def test_playwright_refuses_an_outside_host_at_once(engine, outside, page_server
     assert browser_hosts.take() == [("127.0.0.2", f"{outside.base}/a/tile.png")]
 
 
+def test_chromium_refuses_a_host_name(outside, page_server):
+    """A NAME is refused as an address is: far-name.example.org is mapped to the listener by the launch's own
+    --host-rules (no name is resolved, no hosts file; without the refusal it answers: the mechanism-off run), and the
+    refusal's resolver rules still refuse it, at once. The guard names the name."""
+    _playwright_or_skip("chromium")
+    from playwright.sync_api import sync_playwright
+    target = f"http://far-name.example.org:{outside.port}/name"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True,
+                                    args=["--host-rules=MAP far-name.example.org 127.0.0.2"])
+        try:
+            page = browser.new_page()
+            page.goto(_page(page_server, target))
+            outcome, ms = _title(page).split()
+        finally:
+            browser.close()
+    assert outcome == "refused" and outside.connections == 0, (outcome, outside.lines)
+    assert int(ms) < 1500
+    assert browser_hosts.take() == [("far-name.example.org", target)]
+
+
+class _V6Server:
+    """A server on ::1 that answers every GET (for the test below); `port` None where ::1 cannot be bound."""
+
+    def __init__(self):
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+        class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
+            address_family = socket.AF_INET6
+            daemon_threads = True
+
+        try:
+            self.server = Server(("::1", 0), Handler)
+        except OSError:
+            self.server, self.port = None, None
+            return
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+
+    def close(self):
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit", "edge"])
+def test_only_this_pc_answers(engine, outside, page_server, tmp_path):
+    """This PC's names answer (127.0.0.1, localhost, a name under .localhost, [::1] where ::1 is bound) and are not
+    named by the guard; 127.0.0.2 standing for an outside host is refused and named: the launch's refusal and the
+    guard's "local" are one definition."""
+    _playwright_or_skip(engine)
+    v6 = _V6Server()
+    page_server.add("/ok", b"ok", "text/plain")
+    port = urlsplit(page_server.base).port
+    urls = {"127.0.0.1": f"http://127.0.0.1:{port}/ok", "localhost": f"http://localhost:{port}/ok",
+            "app.localhost": f"http://app.localhost:{port}/ok", "127.0.0.2": outside.base + "/outside"}
+    if v6.port:
+        urls["[::1]"] = f"http://[::1]:{v6.port}/ok"
+    page_server.add("/all.html", (PAGE_ALL % json.dumps(urls)).encode(), "text/html")
+    try:
+        if engine == "edge":
+            dom = subprocess.run(
+                [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
+                 *edge_offline(), "--virtual-time-budget=10000", "--dump-dom", page_server.url("/all.html")],
+                capture_output=True, text=True, encoding="utf-8", timeout=120).stdout
+            outcomes = json.loads(html.unescape(dom[dom.find("<title>") + 7:dom.find("</title>")]))
+        else:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as p:
+                browser = _launch(p, engine)
+                try:
+                    page = browser.new_page()
+                    page.goto(page_server.url("/all.html"))
+                    outcomes = json.loads(_title(page))
+                finally:
+                    browser.close()
+    finally:
+        v6.close()
+    print(engine, outcomes)
+    assert outcomes == {name: "refused" if name == "127.0.0.2" else "answered" for name in urls}, outside.lines
+    assert all(browser_hosts.local(urlsplit(url).hostname) == (name != "127.0.0.2") for name, url in urls.items())
+    if engine != "edge":
+        assert browser_hosts.take() == [("127.0.0.2", outside.base + "/outside")]
+
+
 @pytest.mark.parametrize("engine", ["chromium", "webkit"])
-def test_a_route_answers_its_own_name(engine, page_server):
+def test_a_route_answers_its_own_name(engine, outside, page_server):
     """A name a test makes up and routes itself (walks.test, bare.test) still answers: a route answers before any
-    name is resolved and before any proxy is asked."""
+    name is resolved and before any proxy is asked. The context made by Browser.new_context is watched: its second
+    page's request to 127.0.0.2 is refused and named."""
     _playwright_or_skip(engine)
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
-        kind = getattr(p, engine)
-        browser = kind.launch(channel="msedge", headless=True) if engine == "chromium" else kind.launch()
+        browser = _launch(p, engine)
         try:
             context = browser.new_context()
             context.route("http://routed.test/**", lambda route: route.fulfill(
                 status=200, content_type="text/html", body="<title>routed</title>"))
             page = context.new_page()
             page.goto("http://routed.test/page")
-            assert page.title() == "routed"
+            routed = page.title()
+            second = context.new_page()
+            second.goto(_page(page_server, outside.base + "/from-a-context"))
+            outcome = _title(second).split()[0]
         finally:
             browser.close()
-    assert browser_hosts.take() == []
+    assert (routed, outcome, outside.connections) == ("routed", "refused", 0), outside.lines
+    assert browser_hosts.take() == [("127.0.0.2", f"{outside.base}/from-a-context")]
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_a_persistent_context_refuses_and_is_watched(engine, outside, page_server, tmp_path):
+    """BrowserType.launch_persistent_context gets the refusal and the guard's listener like a launch and its
+    contexts."""
+    _playwright_or_skip(engine)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        kind = getattr(p, engine)
+        options = {"channel": "msedge", "headless": True} if engine == "chromium" else {}
+        context = kind.launch_persistent_context(str(tmp_path / "profile"), **options)
+        try:
+            page = context.new_page()
+            page.goto(_page(page_server, outside.base + "/persistent"))
+            outcome = _title(page).split()[0]
+        finally:
+            context.close()
+    assert outcome == "refused" and outside.connections == 0, (outcome, outside.lines)
+    assert browser_hosts.take() == [("127.0.0.2", f"{outside.base}/persistent")]
 
 
 def test_chromium_keeps_a_launch_s_own_arguments(outside, page_server):
@@ -304,7 +626,8 @@ def test_chromium_keeps_a_launch_s_own_arguments(outside, page_server):
 
 
 def test_webkit_keeps_a_launch_s_own_proxy(outside, page_server):
-    """A WebKit launch with its own proxy keeps it: the request goes to that proxy (here the listener)."""
+    """A WebKit launch with its own proxy keeps it: the request goes to that proxy (here the listener). Only this
+    file may pass one (the source check)."""
     _playwright_or_skip("webkit")
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -345,12 +668,17 @@ import browser_hosts
 
 class Context:
     """Stands for a Playwright context: watch() puts its listener here, ask() calls it as a request would."""
+    browser = None
+
     def __init__(self):
         self.listeners = []
 
     def on(self, event, listener):
         if event == "request":
             self.listeners.append(listener)
+
+    def cookies(self):
+        return []
 
     def ask(self, url):
         for listener in self.listeners:
@@ -388,9 +716,14 @@ def test_own_failure_and_guard(own):
 def test_allowed(own):
     for url in ("https://a.tile.opentopomap.org/1/2/3.png", "https://tile.openstreetmap.org/1/2/3.png",
                 "https://ibasemaps-api.arcgis.com/arcgis/rest/x", "http://walks.test/", "http://127.0.0.1:9/",
-                "http://localhost:9/", "data:image/png;base64,AAAA", "edge://downloads-hub/",
-                "edge://resources/js/x.js", "blob:http://127.0.0.1:9/1234"):
+                "http://localhost:9/", "http://app.localhost:9/", "http://[::1]:9/", "data:image/png;base64,AAAA",
+                "edge://downloads-hub/", "edge://resources/js/x.js", "blob:http://127.0.0.1:9/1234"):
         own.ask(url)
+
+
+def test_two_contexts(own):
+    own.ask("https://one.example.org/1")
+    made().ask("https://two.example.org/2")
 
 
 def test_leaves_a_page_open(own):
@@ -409,11 +742,6 @@ def test_shared_context_quiet(shared):
     pass
 
 
-@pytest.mark.real_outside_hosts
-def test_marked(own):
-    own.ask("https://marked.example.org/")
-
-
 def test_in_the_body():
     made().ask("https://body.example.org/")
 '''
@@ -424,6 +752,13 @@ from test_inner import made
 
 def test_off_list_in_another_module():
     made().ask("https://other.example.org/q")
+'''
+
+# Asks while no test runs (after the collection): handed to the first test of the process
+BETWEEN = '''
+def pytest_collection_finish(session):
+    from test_inner import made
+    made().ask("https://between.example.org/b")
 '''
 
 
@@ -438,32 +773,155 @@ def _outcomes(junit: Path) -> dict:
     return found
 
 
+def _nested(tmp_path, files: dict, workers: str, extra_env=None):
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_ADDOPTS", "FINDALINE_TEST_HOSTS_LOG")}
+    env["PYTHONPATH"] = os.pathsep.join([str(TESTS), str(tmp_path)])
+    env.update(extra_env or {})
+    result = subprocess.run([sys.executable, "-m", "pytest", "-p", "browser_hosts", "-p", "no:cacheprovider", "-q",
+                             "-n", workers, "--dist", "loadfile", f"--junitxml={tmp_path / 'junit.xml'}",
+                             f"--basetemp={tmp_path / 'inner'}", *[n for n in files if n.startswith("test_")]],
+                            cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=300)
+    outcomes = _outcomes(tmp_path / "junit.xml")
+    return (result, {name: kind for name, (kind, _) in outcomes.items()},
+            {name: " ".join(t) for name, (_, t) in outcomes.items()})
+
+
 @pytest.mark.parametrize("workers", ["0", "2"])
 def test_the_guard_fails_the_test_that_asked(tmp_path, workers):
     """In a nested run with the plugin (`-p browser_hosts`), alone and under xdist: the test whose context asked a
     host off the list fails at its teardown naming the host and its URL cut to the path (no query); a test's own
-    failure stays beside the guard's; a page an earlier test left open fails no later test; a module's shared
-    context counts for the test running; the marker and the allowed hosts pass."""
-    (tmp_path / "test_inner.py").write_text(INNER, encoding="utf-8")
-    (tmp_path / "test_other.py").write_text(OTHER, encoding="utf-8")
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_ADDOPTS", "FINDALINE_TEST_HOSTS_LOG")}
-    env["PYTHONPATH"] = os.pathsep.join([str(TESTS), str(tmp_path)])
-    result = subprocess.run([sys.executable, "-m", "pytest", "-p", "browser_hosts", "-p", "no:cacheprovider", "-q",
-                             "-n", workers, "--dist", "loadfile", f"--junitxml={tmp_path / 'junit.xml'}",
-                             f"--basetemp={tmp_path / 'inner'}", "test_inner.py", "test_other.py"],
-                            cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=300)
-    outcomes = _outcomes(tmp_path / "junit.xml")
-    kinds = {name: kind for name, (kind, _) in outcomes.items()}
+    failure stays beside the guard's; one test's two contexts are both named; a page an earlier test left open that
+    asks later fails the test in which it asks, naming the test whose page it is; a module's shared context counts
+    for the test running, said so; a request made between tests fails the next test; the allowed hosts pass."""
+    result, kinds, text = _nested(tmp_path, {"test_inner.py": INNER, "test_other.py": OTHER, "conftest.py": BETWEEN},
+                                  workers)
     assert kinds == {"test_off_list": ["error"], "test_own_failure_and_guard": ["error", "failure"],
-                     "test_allowed": [], "test_leaves_a_page_open": [], "test_after_a_page_was_left_open": [],
-                     "test_shared_context": ["error"], "test_shared_context_quiet": [], "test_marked": [],
-                     "test_in_the_body": ["error"], "test_off_list_in_another_module": ["error"]}, result.stdout
-    text = dict((name, " ".join(t)) for name, (_, t) in outcomes.items())
-    assert "tiles.outside.example.com (first: https://tiles.outside.example.com/a/b/c.png)" in text["test_off_list"]
+                     "test_allowed": [], "test_two_contexts": ["error"], "test_leaves_a_page_open": [],
+                     "test_after_a_page_was_left_open": ["error"], "test_shared_context": ["error"],
+                     "test_shared_context_quiet": [], "test_in_the_body": ["error"],
+                     "test_off_list_in_another_module": ["error"]}, result.stdout
+    assert "tiles.outside.example.com (first: https://tiles.outside.example.com/a/b/c.png) asked by a page of this " \
+           "test" in text["test_off_list"]
     assert "SECRET1" not in result.stdout + result.stderr + (tmp_path / "junit.xml").read_text(encoding="utf-8")
     assert "second.example.net" in text["test_own_failure_and_guard"]
     assert "its own failure" in text["test_own_failure_and_guard"]
-    assert "shared.example.org" in text["test_shared_context"] and "body.example.org" in text["test_in_the_body"]
+    assert "one.example.org" in text["test_two_contexts"] and "two.example.org" in text["test_two_contexts"]
+    assert ("late.example.org (first: https://late.example.org/) asked by a page of "
+            "test_inner.py::test_leaves_a_page_open, after that test ended") in text["test_after_a_page_was_left_open"]
+    assert "shared.example.org" in text["test_shared_context"] and "asked by a shared page" in text["test_shared_context"]
+    assert "body.example.org" in text["test_in_the_body"]
     assert "other.example.org" in text["test_off_list_in_another_module"]
-    assert "late.example.org" not in result.stdout
+    first = text["test_off_list"] + text["test_off_list_in_another_module"]  # the first test of a worker
+    assert "between.example.org" in first and "arrived between two tests" in first
+
+
+# Real pages that ask 127.0.0.2 after their test's last Playwright call: each page waits for /go-<name> on the local
+# server (added by a test), then asks, then fetches /done-<name>, which a test waits for without a Playwright call
+LIVE = '''
+import json
+import os
+import time
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+from http_server import HttpServer
+from test_browser_hosts import Outside
+
+ENGINE = os.environ["LIVE_ENGINE"]
+PAGE = """<!doctype html><title>p</title><script>
+(async () => {
+  while (!(await fetch("/go-%(name)s", {cache: "no-store"})).ok) await new Promise(r => setTimeout(r, 20));
+  await fetch(%(target)s, {mode: "no-cors", cache: "no-store"}).catch(() => 0);
+  await fetch("/done-%(name)s", {cache: "no-store"});
+})();
+</script>"""
+
+
+@pytest.fixture(scope="module")
+def env():
+    server, outside = HttpServer(), Outside()
+    with sync_playwright() as p:
+        kind = getattr(p, ENGINE)
+        browser = kind.launch(channel="msedge", headless=True) if ENGINE == "chromium" else kind.launch()
+        yield browser, server, outside
+        browser.close()
+    server.close()
+    outside.close()
+
+
+@pytest.fixture(scope="module")
+def shared_page(env):
+    return env[0].new_page()
+
+
+def open_page(env, page, name):
+    browser, server, outside = env
+    server.add(f"/p-{name}.html", (PAGE % {"name": name, "target": json.dumps(f"{outside.base}/{name}")}).encode(),
+               "text/html")
+    page.goto(server.url(f"/p-{name}.html"))
+
+
+def release(env, name):
+    env[1].add(f"/go-{name}", b"go", "text/plain")
+
+
+def wait_done(env, name):
+    end = time.monotonic() + 20
+    while not any(r.path == f"/done-{name}" for r in env[1].log):
+        assert time.monotonic() < end, "the page never asked"
+        time.sleep(0.005)
+
+
+def test_own_a(env):
+    page = env[0].new_context().new_page()  # left open: the module's browser outlives the test
+    open_page(env, page, "own")
+    release(env, "own")
+    wait_done(env, "own")  # asked after this test's last Playwright call
+
+
+def test_own_b(env):
+    env[0].new_context().close()  # a Playwright call: the event of test_own_a's page would be handed over here
+
+
+def test_shared_a(env, shared_page):
+    open_page(env, shared_page, "shared")
+    release(env, "shared")
+    wait_done(env, "shared")
+
+
+def test_shared_b(env, shared_page):
+    shared_page.evaluate("1")
+
+
+def test_late_a(env):
+    page = env[0].new_context().new_page()
+    open_page(env, page, "late")  # its page asks only when test_late_b lets it
+
+
+def test_late_b(env):
+    release(env, "late")
+    wait_done(env, "late")
+
+
+def test_late_c(env):
+    env[0].new_context().close()
+'''
+
+
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_the_guard_judges_a_real_page_by_when_it_asked(tmp_path, engine):
+    """Real pages, real delays (Playwright hands a context's events over only during a later call): a request made
+    after the test's last Playwright call is still that test's, with a context of its own and with a module's shared
+    page (the next test is not blamed); a request that a page left open makes during a later test fails that later
+    test, naming the test whose page it is, and not the test after it."""
+    _playwright_or_skip(engine)
+    result, kinds, text = _nested(tmp_path, {"test_live.py": LIVE}, "0", {"LIVE_ENGINE": engine})
+    assert kinds == {"test_own_a": ["error"], "test_own_b": [], "test_shared_a": ["error"], "test_shared_b": [],
+                     "test_late_a": [], "test_late_b": ["error"], "test_late_c": []}, result.stdout + result.stderr
+    assert "127.0.0.2" in text["test_own_a"] and "asked by a page of this test" in text["test_own_a"]
+    assert "asked by a shared page" in text["test_shared_a"]
+    assert "asked by a page of test_live.py::test_late_a, after that test ended" in text["test_late_b"]
