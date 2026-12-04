@@ -806,7 +806,12 @@ the process, which would skip the whole layer: a pass names that a failure). A p
 `plan_of`, and the stand-in's plan where `Source.instead_without_data` names one (alaska → alaska_ifsar, which
 `choose_source` never applies to a source given by name; alaska's own plan holds `usa`'s stack, so its row lists
 OPR over every square without a 1 m block), its layers labelled "terrain (alaska_ifsar)", the totals
-over both: `Reporter.next_plan`; a pass asks each layer's `to_download` for its counts and hands the first plan's
+over both: `Reporter.next_plan`; a stack's source (usa, alaska) is downloaded in two phases by `download_layers`:
+its first member (the 1 m DEM) listed and fetched as any layer, then each lower member (OPR) lists its blocks only
+over the squares the cover leaves to it and fetches them (`sources.layer._lower_phase`; `on_listed`:
+`Reporter.lower_listed`, `on_lower`/`on_lower_failed`: `Failures`, never counted as failures in a row; the cover and
+the phases: `Stack` in docs/code-map/sources.md), the covered lower blocks deleted after the downloads
+(`delete_covered`); a pass asks each layer's `to_download` for its counts and hands the first plan's
 answers to `download_layers(listed=)`, so the source's own layers are asked once (a stand-in's ask again before
 their download, hours later), and asks about the files by folder, `run_pass` setting `sources.layer.EXISTING` for
 the pass and giving it back: docs/performance.md, "The check of cached tiles"; every pass of a start asks the
@@ -917,7 +922,8 @@ never on a command line; an e-mail address with a dotted domain or an http(s) ad
 `SettingsError`), the targets (`data_dir`, `min_free_gb`, `max_memory_gb`, `tiles`: the folder on a share) and rows'
 targets, `host_slots` and `max_memory_gb` (the row's over the target's, as `--max-memory-gb` of `command_of`; neither:
 the downloader's default); the target chosen in the window is kept in `tui-targets.json` of the state folder. Start:
-`links_of` (a share's tile folders, `Layer.folder`, as links from the data folder's cache; a real folder with tiles
+`links_of` (a share's tile folders, `Layer.folder`, a stack's every member's, `layer_folders`: `usa/3dep-1m` and
+`usa/3dep-opr`, as links from the data folder's cache; a real folder with tiles
 stops that row; the folders of the source's stand-in by the same rule, `link_folders`: a download fetches the stand-in as well, `usa/3dep-13/live` for a state, `usa/ifsar-5m` for Alaska, and a stand-in's folder left on this disk would keep every later row of the source there; a row whose stand-in's link could not be made is not started either), `make_links` (LAYOUT first, or a new cache with links in it is refused as another layout;
 `os.symlink`, else one UAC window on Windows without Developer Mode: `_elevated`, a script with its BOM for PowerShell
 5.1), then `start`: `area_download.py run` detached (`_detached`: a hidden console of its own on Windows, a new
@@ -1050,7 +1056,8 @@ a junction to the real cache: Windows PowerShell 5.1's `Remove-Item -Recurse` wo
 ## `tools/record_answers.py`, `tools/cache_diff.py`
 
 Run by hand: record small real answers of the index services (WFS, STAC, TNM; `bucket1m-usgs`: USGS's bucket and the
-TNM index as `tnmbucket.make_unlisted` asks them, read back by `tests/test_usa_unlisted.py`) into
+TNM index as `tnmbucket.make_unlisted` asks them, read back by `tests/test_usa_unlisted.py`; `tnm-opr`: OPR's answer
+at the Oregon cove with an extract of WESM beside it, `wesm.csv` by `_wesm_extract`, read by `tests/test_opr.py`) into
 `tests/data/recorded/<interface>/<case>/` with the index JSON the code writes for them (`expected.json`; served again
 by `tests/http_server.py`, the fixture `http_server` of `tests/conftest.py`: Range requests, recorded answers, a
 request log); compare two cache folders (files, bytes, `index.sqlite` rows but for the times): a search on an empty
