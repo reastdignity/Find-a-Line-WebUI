@@ -190,6 +190,30 @@ damaged from an inventory of the area (a sha256 not the row's, the line still cu
 `place`) serve Spain without changing Portugal's or Wallonia's paths. Secrets are masked in every output (`Scrub`);
 `tests/test_cdd_fetch.py` runs it against a fake CDD, `tests/test_cdd_fetch_spain.py` against a fake CNIG.
 
+## `tools/raster_inventory.py`
+
+Run by hand, read-only (a provider's downloads known file by file before a cut: Spain's 2 m and 0.5 m GeoTIFFs).
+`scan` lists a folder (`list_files`: names below it, `--include`/`--exclude` fnmatch in either case; `order_files`:
+`--first-written A B` first, then by name) and appends one JSON line of version 2 per file (`inspect_file`, never
+raising but for `Stopped`): sha256, `magic_of` (tiff, bigtiff, zeros, other; "unread" when the bytes could not be
+read), the header (`_header`: crs, grid, dtype, nodata, area_or_point, compression, predictor, tiled, block,
+overviews, datetime, software), GDAL's messages at open (`open_messages`, through rasterio's `catch_errors` into
+`_ThreadErrors`), every block of band 1 (`_decode`: sparse when GDAL's `BLOCK_OFFSET_<x>_<y>`/`BLOCK_SIZE_...` give
+0; failed when a read raises or GDAL only logs an error; for a DEFLATE file (`CHECKED_COMPRESSIONS`) each block's raw
+bytes (`_RawBlocks`: the bytes held or a seek on disk) through `zlib.decompress` and its length (`_check_block`):
+`checked`, `checksum`; zero when it decodes to 0.0 alone; a block above `BLOCK_CAP` read in parts of rows), the valid
+values' range, valid and zero share; `decode` derived by `_verdict` (ok, sparse, failed; skipped for `--no-decode`, an
+unreadable header or a decode given up for memory, `GivenUp`). A file that fits `--max-memory-gb` with
+`DECODE_RESERVE` is read once (`MemoryFile` over the bytes, no copy), a larger one hashed in `CHUNK`s and decoded from
+disk; files start in order within the bound (`_cost`). `GDAL_SETTINGS` (PAM off, one GDAL thread, no folder listing)
+are set before rasterio's import when run as a script, and by `gdal_settings` for the time of `scan()` from Python;
+`out_refusal` refuses an `--out` whose parent is the folder or below it by `os.path.samefile`, or with more than one
+link. Resumable (`_held`: `"v": 2`, a sha256, bytes, mtime, and not "skipped" with a header when decoding), Ctrl-C
+keeps whole lines. `summary` (`summarize`, `format_summary`, `--json`): files and bytes by magic and decode, ok files
+verified or without a checksum, the files GDAL passed and the check refused, open messages, header variety (software,
+datetime by month), origins modulo `TILE` and the pixel per crs and res, the files not ok, the unverified ok files
+with pixels of 0, the unread ones; first-build lines counted apart. `tests/test_raster_inventory.py`.
+
 ## `tools/mirror_publish.py`
 
 Run by hand on the PC that holds the master (docs/mirror-hosting/spec.md, solution B): publishes the mirror's datasets
