@@ -953,16 +953,27 @@ def test_check_marks_decoded_and_damaged(spain, tmp_path):
     count = len(rows(area(out) / "done.jsonl"))
     assert run(out, "spain-check", "--inventory", str(tmp_path / "inv.jsonl")) == 0
     assert len(rows(area(out) / "done.jsonl")) == count  # decoded already, damaged no longer held: nothing new
-    other = [inventory_line("mdt50-h30/045/" + H30[2], paths[H30[2]], sha="b" * 64, failed=1),  # other bytes
+    stale = dict(inventory_line("mdt50-h30/045/" + H30[2], paths[H30[2]], sha="b" * 64, failed=1), bytes=17)
+    other = [stale,  # another sha256 and the file changed since that scan: the line is not about these bytes
              inventory_line("mdt50-h30/045/" + H30[0], paths[H30[0]], failed=1), unread_line("mdt50-h30/045/" + H30[0])]
     assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "other.jsonl", other))) == 0
     assert len(rows(area(out) / "done.jsonl")) == count and paths[H30[2]].exists() and paths[H30[0]].exists()
     verified = [inventory_line("mdt50-h30/045/" + H30[0], paths[H30[0]])]
     assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "v.jsonl", verified))) == 0
     assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["verified"] is True
+    paths[H30[2]].write_bytes(tiff(3000, "changed on disk"))  # bytes at the path that are not the row's
+    current = [inventory_line("mdt50-h30/045/" + H30[2], paths[H30[2]])]
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "c.jsonl", current))) == 0
+    third = cf.spain_ledger(str(area(out)))[H30[2][:-4]]
+    assert third["sha256"] is None and third["check"] == "damaged: its sha256 is not its row's"
+    assert third["was_sha256"] == hashlib.sha256(tiff(3000, "changed on disk")).hexdigest()
+    assert (area(out) / "old" / "mdt50-h30" / "045" / ("%s.unrecorded.tif" % H30[2][:-4])).read_bytes() == \
+        tiff(3000, "changed on disk")  # never filed under the row's version
     spain.files[H30[1]] = tiff(3000, "good " + H30[1])
-    assert run(out, "spain-fetch", "--pause", "0") == 0  # the damaged one fetched again
-    assert cf.spain_ledger(str(area(out)))[H30[1][:-4]]["sha256"] == hashlib.sha256(spain.files[H30[1]]).hexdigest()
+    assert run(out, "spain-fetch", "--pause", "0") == 0  # the damaged ones fetched again
+    ledger = cf.spain_ledger(str(area(out)))
+    assert ledger[H30[1][:-4]]["sha256"] == hashlib.sha256(spain.files[H30[1]]).hexdigest()
+    assert ledger[H30[2][:-4]]["sha256"] == hashlib.sha256(spain.files[H30[2]]).hexdigest()
 
 
 def test_a_move_that_fails_in_check_is_that_files_error(spain, tmp_path, monkeypatch, capsys):

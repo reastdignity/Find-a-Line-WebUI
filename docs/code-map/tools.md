@@ -159,8 +159,9 @@ Java/21.0.11` and `Accept: */*` on every Spanish request, no redirect or retry, 
 `--import`: answers on disk), the newest list naming a product with a zone speaks for it (`spain_current`), the
 highest release of each sheet is wanted (`spain_wanted`). Held (`spain_held`) = the id's last done row whole and its
 file at its path: the ledger alone never holds a file ("recorded, file missing" is counted and fetched again), and a
-file at a path no whole row describes is never recorded. Every rename, link and removal passes `_guard` (below the
-area's own folder by identity: `_below` compares each parent with os.path.samefile, so `\\?\`, 8.3 names, case and
+file at a path no whole row describes is never recorded. Every rename, link and removal of the area's files (rasters,
+old/, lists/, the manifest, `.part`; not the state files or `--json FILE`) passes `_guard` (below the area's own
+folder by identity: `_below` compares each parent with os.path.samefile, so `\\?\`, 8.3 names, case and
 junctions fall under one rule); `_move` is the one rename, never over a file; `_aside` files a file in `old/` as
 `<id>.<version tag>.tif`, `.damaged` or `<id>.unrecorded.tif`, `.2`/`.3` when taken. The inventory is format 1
 version 2 (`_inventory` refuses one holding a line without `"v": 2`; an "unread" line is no line;
@@ -176,7 +177,8 @@ Content-Length and TIFF magic checked, ETag and Last-Modified into done.jsonl; a
 first, under its row's version only when its sha256 is the row's, else `.unrecorded`; `SpainJob.place`: bytes equal
 to the last damaged row's `was_sha256` are not kept and give a "damaged as served" row, not asked again until the
 manifest's version changes); `spain-check` marks rows decoded (with `checked`, `blocks_sparse`, `verified`) or
-damaged from an inventory of the area (a damaged file moved to `old/` before its row, so tools/mirror_tiles.py's
+damaged from an inventory of the area (a sha256 not the row's, the line still current, moves the file to
+`.unrecorded`; a damaged file moved to `old/` before its row, so tools/mirror_tiles.py's
 `Fetched("spain", collection=...)` counts it missing; a move that fails is that file's error, exit 1).
 `Http(headers=, hosts=, redirects=)`, `download(meta=, need_length=)` and the `Job` hooks (`new_run`, `queue`,
 `place`) serve Spain without changing Portugal's or Wallonia's paths. Secrets are masked in every output (`Scrub`);

@@ -109,9 +109,12 @@ list, what changed; then it fetches only that.
   its path (one stat per row): the ledger alone never holds a file; a whole row whose file is gone is "recorded, file
   missing", counted by spain-diff, spain-plan, spain-fetch and status, and fetched again. A file at a path is
   trusted only through its row: one found where no whole row describes it is never recorded.
-- Every rename, link and removal of these commands passes `_guard`: its paths must lie below the area's own folder,
-  compared by identity (os.path.samefile on each folder above, after realpath), never the area itself; `_move` (the
-  one rename) never goes over an existing file. Nothing in old/ is overwritten or deleted.
+- Every rename, link and removal of the area's files (the rasters, old/, lists/, the manifest, the .part files)
+  passes `_guard`: its paths must lie below the area's own folder, compared by identity (os.path.samefile on each
+  folder above, after realpath), never the area itself; `_move` (the one rename of a raster) never goes over an
+  existing file. Nothing in old/ is overwritten or deleted. Outside the guard: the state files (status.json,
+  diff.json, done.jsonl and failed.jsonl's repair) the shared machinery writes at fixed names in the area, and
+  spain-diff's --json FILE, where the user names it.
 - The inventory (tools/raster_inventory.py, format 1 version 2): an inventory holding a line without "v": 2 is
   refused whole; an "unread" line is no line (it drops what an earlier line of its name said).
 - `spain-adopt` takes the files of an earlier fetch into the area without a byte copied: for each line of an
@@ -154,11 +157,13 @@ list, what changed; then it fetches only that.
   under --from); its row is `sha256: null, was_sha256, check "damaged as served: <why>"`, and the id is not asked
   again until the manifest names another version of it. Rows marked gone are not fetched.
 - `spain-check --inventory FILE`: an inventory of the area's own files (names `<collection>/<folder>/<id>.tif`), for
-  held files whose line's sha256 is the row's (another sha256: nothing changes, counted): decode "ok" or "sparse"
-  makes the row "decoded" (with checked, blocks_sparse, verified); "failed" moves the file to old/ first (`.damaged`
-  before the extension) and then appends a damaged row (was_sha256), so tools/mirror_tiles.py (which skips a row
-  without a sha256 and keeps the one before) finds its file gone and counts it missing; "skipped" and "unread"
-  change nothing. A move that fails (a file held open) is that file's error: no row, the check goes on, exit 1.
+  held files whose line's sha256 is the row's: decode "ok" or "sparse" makes the row "decoded" (with checked,
+  blocks_sparse, verified); "failed" moves the file to old/ first (`.damaged` before the extension) and then appends
+  a damaged row (was_sha256), so tools/mirror_tiles.py (which skips a row without a sha256 and keeps the one before)
+  finds its file gone and counts it missing; "skipped" and "unread" change nothing. A line whose sha256 is not the
+  row's: when the file's size and time are still the line's, the bytes at the path are not the row's: moved to
+  `<id>.unrecorded.tif` and a damaged row (was_sha256 the line's); else the line is older than the file and nothing
+  changes (counted). A move that fails (a file held open) is that file's error: no row, the check goes on, exit 1.
 - tools/mirror_tiles.py `Fetched("spain", collection=...)` reads the area: the manifest's rows of a collection, a file
   an input when its done row's version is the manifest's and the file is there with its size.
 
@@ -2273,6 +2278,7 @@ class SpainJob(Job):
 
     def address(self, http, item, pending):
         path = os.path.join(self.area, *item["path"].split("/"))
+        _guard(self.area, path, path + ".part")  # download() writes and removes the .part, place() renames it
         if os.path.lexists(path):
             row = self.ledger.get(item["id"]) or {}
             if row.get("sha256") and os.path.isfile(path) and _sha256(path) == row["sha256"]:
@@ -2573,21 +2579,34 @@ def spain_check(args, scrub, log):
                 continue
             row, blocks = ledger[item_id], line.get("blocks") or {}
             evidence = {"checked": now(), "blocks_sparse": blocks.get("sparse"), "verified": _verified(line)}
-            if line.get("sha256") != row["sha256"]:  # the line speaks of other bytes than the row's: no verdict
-                counts["another sha256"] += 1
-                log("%s: its inventory line's sha256 is not its row's (an older scan?): unchanged" % item_id,
-                    error=True)
-                continue
-            if line.get("decode") == "failed":
-                why = (_inventory_problem(line) or ("failed", "decode failed"))[1]
+            path = os.path.join(area, *name.split("/"))
+            if line.get("sha256") != row["sha256"]:
+                try:
+                    st = os.stat(path)
+                except OSError:
+                    st = None
+                when = _epoch(line.get("mtime"))
+                if st is None or st.st_size != line.get("bytes") or when is None or abs(st.st_mtime - when) >= 2:
+                    counts["another sha256"] += 1  # the file changed since the scan: the line is not about it
+                    log("%s: its inventory line's sha256 is not its row's, and the file changed since the scan: "
+                        "unchanged" % item_id, error=True)
+                    continue
+                why, kind = "its sha256 is not its row's", "unrecorded"  # bytes no whole row describes
+                was = line.get("sha256") if _sha_ok(line.get("sha256")) else None
+            elif line.get("decode") == "failed":
+                why, kind = (_inventory_problem(line) or ("failed", "decode failed"))[1], "damaged"
+                was = row["sha256"]
+            else:
+                kind = None
+            if kind is not None:
                 try:  # moved first: mirror_tiles skips a row without a sha256, so the file must not stay at its path
-                    if os.path.lexists(os.path.join(area, *name.split("/"))):
-                        _aside(area, name, row.get("version"), "damaged", log)
+                    if os.path.lexists(path):
+                        _aside(area, name, row.get("version"), kind, log)
                 except (OSError, Unsafe) as error:  # that file's error: no damaged row, the check goes on
                     errors.append("%s: not moved (%s: %s)" % (item_id, type(error).__name__, error))
                     log(errors[-1], error=True)
                     continue
-                found = dict(row, sha256=None, was_sha256=row["sha256"], check="damaged: %s" % why, **evidence)
+                found = dict(row, sha256=None, was_sha256=was, check="damaged: %s" % why, **evidence)
                 log("%s: damaged (%s)" % (item_id, why), error=True)
             elif line.get("decode") not in ("ok", "sparse"):  # "skipped": changes nothing
                 counts["not decoded"] += 1
