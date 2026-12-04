@@ -1047,9 +1047,264 @@ def test_no_kernel_runs_behind_the_queue(tmp_path, setting, small_parts, guarded
                  "terrain._min_rows", "lineprofiles._profiles", "grouping.greedy"):
         assert calls[name], (name, calls)
     assert calls["linesearch._pairs"] > 10 and calls["linesearch._evaluate"] > 3, calls
-    if not parts:
-        pytest.xfail("samelines.Behind is not wired into search._pair_search yet: build C5's own wave")
     assert len(parts) > 3 and sum(parts) == plan.funnel["valid"]  # every evaluated part went through the queue
+
+
+WORKQUEUE_SEARCH = """
+import hashlib, json, os, sys
+sys.path.insert(0, {repo!r})
+sys.path.insert(0, os.path.join({repo!r}, "tests"))
+import numba
+import linesearch, samelines, search
+from params import SearchParams
+import clip_runs
+linesearch.SINK_CHUNK, linesearch.EVAL_PART, samelines.CHECK_ROWS = 32, 50, 1  # the fixture small_parts
+parts, hand_in = [], samelines.Behind.__call__
+samelines.Behind.__call__ = lambda self, part: (parts.append(len(part)), hand_in(self, part))[1]
+out = {{}}
+for setting, values in json.loads(sys.argv[2]).items():
+    folder = os.path.join(sys.argv[1], setting)
+    params = SearchParams(elevation_file={clip!r}, max_length=150, water="off", fill_gaps="off", ortho="never",
+                          area=sys.argv[3], same_line_square=5, threads=4, **values)
+    paths = search.Paths(folder, os.path.join(folder, "work"))
+    os.makedirs(paths.work, exist_ok=True)
+    plan = search.plan_search(params, paths, lambda kind, text: None)
+    lines, run = search.search_lines(plan)
+    result = search.save_run(plan, lines, run)
+    out[setting] = hashlib.sha256(clip_runs.export_text(result.run["path"], "csv")).hexdigest()
+print(json.dumps({{"sha256": out, "layer": numba.threading_layer(), "threads": numba.get_num_threads(),
+                  "parts": len(parts)}}))
+"""
+
+
+def test_a_square_rule_search_under_workqueue(tmp_path):
+    """The reducer thread's invariant under the threading layer that punishes a breach: numba's workqueue layer
+    (the one of the repository's Docker image) ends the process when two threads start parallel regions at once
+    (exit code 134 on Linux, 3 on Windows), where the other layers would pass. The square-rule searches of the
+    clip in small parts, in a process of its own with that layer forced and four threads (whatever the machine
+    has): exit code 0, the pinned lines, the layer really workqueue, and the parts went through the queue."""
+    area = tmp_path / "square.geojson"
+    area.write_text(json.dumps({"type": "Feature", "properties": {}, "geometry": SQUARE}))
+    script = WORKQUEUE_SEARCH.format(repo=REPO, clip=os.path.join(DATA, "zabi_kon_nmt.tif"))
+    env = {**os.environ, "NUMBA_THREADING_LAYER": "workqueue", "NUMBA_NUM_THREADS": "4", "PYTHONIOENCODING": "utf-8",
+           "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": "",
+           "FINDALINE_PROGRESS": "text"}
+    done = subprocess.run([sys.executable, "-c", script, str(tmp_path), json.dumps(SETTINGS), str(area)],
+                          capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(tmp_path), timeout=600)
+    assert done.returncode == 0, (done.returncode, done.stdout[-2000:], done.stderr[-4000:])
+    said = json.loads(done.stdout.strip().splitlines()[-1])
+    assert said["layer"] == "workqueue" and said["threads"] == 4, said  # with one thread nothing could collide
+    assert said["sha256"] == ON_SHA256 and said["parts"] > 6, said
+
+
+def _plan_of(tmp_path, name: str, limits=None, **values):
+    """The plan of a search of the clip's circle (tests/test_search_findings.py's), not run."""
+    import search
+    from params import SearchParams
+    params = SearchParams(elevation_file=os.path.join(DATA, "zabi_kon_nmt.tif"), max_length=150, water="off",
+                          fill_gaps="off", ortho="never", northing=254608, easting=553966, radius=150, **values)
+    paths = search.Paths(str(tmp_path / name), str(tmp_path / name / "work"))
+    os.makedirs(paths.work, exist_ok=True)
+    return search.plan_search(params, paths, lambda kind, text: None, limits=limits)
+
+
+def _stopped(tmp_path, name: str, limits=None, **values):
+    """A search of the clip's circle in this process: (Plan.funnel without "estimate", which follows the clip's
+    path, the error that ended it or None)."""
+    import search
+    plan = _plan_of(tmp_path, name, limits, **values)
+    error = None
+    try:
+        lines, _ = search.search_lines(plan)
+        del lines
+    except Exception as e:  # noqa: BLE001 - the test looks at it
+        error = e
+    gc.collect()  # the memory-mapped grids closed before the next search writes its own (Windows)
+    return {k: v for k, v in plan.funnel.items() if k != "estimate"}, error
+
+
+class _Direct:
+    """samelines.Behind's stand-in that calls the sink at once, on the search's thread: the search as it was
+    before the reducer had a thread (find_valid_lines sees a sink that raises when called, without `failed`)."""
+    DEPTH, THREAD = samelines.Behind.DEPTH, samelines.Behind.THREAD  # no thread of that name is ever made
+
+    def __init__(self, sink):
+        self.sink = sink
+
+    def __call__(self, part):
+        self.sink(part)
+
+    def stop(self):
+        pass
+
+
+@pytest.fixture
+def tiny_parts(monkeypatch):
+    """A search in still smaller parts than small_parts': the clip's circle then hands its reducer twenty."""
+    import linesearch
+    monkeypatch.setattr(linesearch, "SINK_CHUNK", 8)
+    monkeypatch.setattr(linesearch, "EVAL_PART", 10)
+    monkeypatch.setattr(samelines, "CHECK_ROWS", 1)
+
+
+@pytest.fixture
+def behinds(monkeypatch):
+    """Every samelines.Behind a search makes, in a list, each noting whether the search's thread is at close()
+    (`closing`) and where its sink's error was raised there (`heard`: "call", at a part handed in; "close", at
+    close(), after the last part)."""
+    made = []
+
+    class Recorded(samelines.Behind):
+        def __init__(self, sink):
+            self.heard, self.calling, self.closing = None, False, False
+            made.append(self)
+            super().__init__(sink)
+
+        def __call__(self, part):
+            self.calling = True
+            try:
+                super().__call__(part)
+            finally:
+                self.calling = False
+
+        def close(self):
+            self.closing = not self.calling
+            try:
+                super().close()
+            except BaseException:
+                self.heard = self.heard or ("call" if self.calling else "close")
+                raise
+
+    monkeypatch.setattr(samelines, "Behind", Recorded)
+    return made
+
+
+@pytest.fixture
+def reducer_held_back(monkeypatch, behinds):
+    """The reducer's thread as slow as it can be: before each part the reducer waits until the search's thread
+    has handed in every part the queue lets it (the part in the reducer's hands, DEPTH in the queue, one more
+    its caller waits to put) or stands at close(). Returns the parts the reducer was given (their rows)."""
+    seen, real = [], samelines.BestPerSquarePair.__call__
+
+    def held(self, part):
+        seen.append(len(part))
+        if behinds:
+            behind, number = behinds[-1], len(seen)
+            assert _until(lambda: behind.given >= number + behind.DEPTH + 1 or behind.closing)
+        return real(self, part)
+
+    monkeypatch.setattr(samelines.BestPerSquarePair, "__call__", held)
+    return seen
+
+
+@pytest.mark.parametrize("heard, lines_max", [("call", 40), ("close", 113)])
+def test_a_stop_behind_the_queue_counts_the_refused_part(tmp_path, tiny_parts, guarded_kernels, behinds,
+                                                         reducer_held_back, monkeypatch, heard, lines_max):
+    """A search the reducer's check refuses gives the refusal and the funnel counts of the same search with the
+    reducer called directly, although the search's thread is then up to DEPTH + 1 parts further (the reducer's
+    thread held back as far as the queue allows): the counts are those of the refused part. Both ways the
+    refusal is heard: at a later part handed in (the limit passed midway), and at close(), after the last part
+    (the limit passed by the last lines). The check's own code runs behind the queue, under the kernel guard."""
+    import search
+    from settings import Limits
+    monkeypatch.setattr(search, "REFUSE_FACTOR", float("inf"))  # the search's own check decides, not the estimate
+    values = {"same_line_square": 5}
+    funnel, error = _stopped(tmp_path, "behind", Limits(lines_max=lines_max), **values)
+    behind, = behinds
+    given, refused_at = behind.given, behind.failed
+    assert isinstance(error, search.SearchError) and error.code == "too_many_lines_early", error
+    assert behind.heard == heard and behind.error is error and not _reducer_threads()
+    assert len(reducer_held_back) == refused_at  # the parts after the refused one never reached the reducer
+    if heard == "call":
+        assert given == refused_at + behind.DEPTH + 1  # the search was as far ahead as it can be
+    else:
+        assert refused_at < given <= refused_at + behind.DEPTH + 1  # ahead, and at its end
+    assert guarded_kernels["breaches"] == []
+    del reducer_held_back[:], behinds[:]
+    monkeypatch.setattr(samelines, "Behind", _Direct)
+    direct, direct_error = _stopped(tmp_path, "direct", Limits(lines_max=lines_max), **values)
+    assert isinstance(direct_error, search.SearchError), repr(direct_error)
+    assert funnel == direct and len(reducer_held_back) == refused_at
+    assert (error.code, error.params, str(error)) == (direct_error.code, direct_error.params, str(direct_error))
+    # ... and not those of the search's thread when it heard of it: later parts had more
+    whole, none = _stopped(tmp_path, "whole", **values)
+    assert none is None and funnel["valid"] < whole["valid"] and funnel["candidates"] < whole["candidates"]
+
+
+class _Broken(Exception):
+    """Not a refusal: a sink, or the search itself, that fails."""
+
+
+@pytest.mark.parametrize("where", ["reducer", "reducer at its last part", "search"])
+def test_a_failing_sink_surfaces_and_leaves_no_thread(tmp_path, tiny_parts, behinds, monkeypatch, where):
+    """An error that is not the check's refusal ends the search with that very error, raised on the search's
+    thread, and no thread of the reducer is left: when the reducer fails at a part midway, when it fails at
+    the last part (heard at close()), and when the search's own thread fails while the reducer works."""
+    import linesearch
+    whole, none = _stopped(tmp_path, "whole", same_line_square=5)
+    parts = behinds[0].given
+    assert none is None and parts > 8 and not _reducer_threads()
+    del behinds[:]
+    broken, seen = _Broken(where), []
+    if where == "search":
+        real = linesearch.evaluate_lines
+
+        def evaluate(*args, **kwargs):
+            seen.append(threading.current_thread().name)
+            if len(seen) == 5:
+                raise broken
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(linesearch, "evaluate_lines", evaluate)
+    else:
+        real = samelines.BestPerSquarePair.__call__
+        bad = 3 if where == "reducer" else parts
+
+        def reduce(self, part):
+            seen.append(threading.current_thread().name)
+            if len(seen) == bad:
+                raise broken
+            return real(self, part)
+
+        monkeypatch.setattr(samelines.BestPerSquarePair, "__call__", reduce)
+    funnel, error = _stopped(tmp_path, "broken", same_line_square=5)
+    behind, = behinds
+    assert error is broken and not _reducer_threads() and behind.thread is None
+    if where == "search":
+        assert behind.failed is None and behind.given == 4 and set(seen) == {threading.current_thread().name}
+    else:
+        assert behind.failed == bad == len(seen) and set(seen) == {samelines.Behind.THREAD}
+        assert behind.heard == ("call" if where == "reducer" else "close")
+        assert 0 < funnel["valid"] <= whole["valid"] and (funnel["valid"] < whole["valid"]) == (where == "reducer")
+
+
+def test_the_count_mode_has_no_reducer_thread(tmp_path, small_parts, guarded_kernels, behinds):
+    """The count mode (search.count_tile, the country layer) never puts its sink behind the queue, also when
+    the plan has the square rule set: its sink starts a parallel kernel (linesearch.covered_pixels) and its
+    anchor values terrain's. No samelines.Behind is made, the sink runs on the search's thread, the kernel
+    guard sees no breach; and the sample of the estimate before the pairs (its own sink) makes none either."""
+    import search
+    plan = _plan_of(tmp_path, "count", same_line_square=5)
+    assert plan.square == 5
+    threads, rows = set(), []
+
+    def sink(part):
+        threads.add(threading.current_thread().name)
+        rows.append(len(part))
+        assert "water_px" in part.columns
+
+    funnel = search.count_tile(plan, search.prepare_data(plan), None, sink)
+    assert behinds == [] and not _reducer_threads() and guarded_kernels["breaches"] == []
+    assert threads == {threading.current_thread().name} and len(rows) > 3 and sum(rows) == funnel["valid"] > 100
+    assert guarded_kernels["terrain._window"].calls > 0  # the lines' anchor values, asked for by a part
+    gc.collect()
+
+
+def test_the_counts_kept_reach_past_the_queue():
+    """linesearch keeps the funnel's counts of more parts than a refusal behind the queue can lie back (the
+    refused part, DEPTH in the queue, one in the search's hands, one it could not hand in)."""
+    import linesearch
+    assert linesearch.SINK_COUNTS >= samelines.Behind.DEPTH + 3
 
 
 # --- the web app: the Advanced form's field ---

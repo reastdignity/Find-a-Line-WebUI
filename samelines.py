@@ -8,7 +8,8 @@ that many pixels on coarser data (side(): 5 gives 5 m at 1 m and 10 m at 2 m; a 
 would hold too few pixels of a coarse grid to join anything). A line's key is the pair of its anchors'
 squares without order.
 
-BestPerSquarePair is the sink of step 3 (linesearch.find_valid_lines(sink=), search._pair_search): it
+BestPerSquarePair is the sink of step 3 (linesearch.find_valid_lines(sink=); search._pair_search puts it
+behind Behind, on a thread of its own, so it reduces a part while the next pairs are searched): it
 takes the evaluated parts and keeps per key the first line of a fixed order (the module's ORDER below),
 with the number of found lines the key had (COLUMN, "stands_for": the kept line among them). The
 dropped lines are never held beyond their own part. "The first of a key" and "the sum of a key" are
@@ -23,8 +24,9 @@ is the one with the smaller x, then y, as mapping.first_anchor). Without the no-
 the first two steps do not exist. No two lines share both anchors, so the order is total.
 
 Plain numpy, and no numba in this module or in the ones it imports: that is a rule, not a habit. Behind
-runs a sink on a thread of its own, beside the kernels of the search's thread, and nothing on that thread
-may start a numba kernel (Behind's docstring; tests/test_same_lines.py holds the tests).
+runs a sink on a thread of its own, beside the kernels of the search's thread (search._pair_search: the
+reducer and each part's end values, helpers.lift_values), and nothing on that thread may start a numba
+kernel (Behind's docstring; tests/test_same_lines.py holds the tests).
 """
 
 import queue

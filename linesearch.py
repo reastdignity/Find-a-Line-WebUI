@@ -30,6 +30,7 @@ bucket minima of the strict margins: helpers.valid_at).
 
 import math
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from typing import Callable, Dict, Iterator, List, Optional, Tuple, Union
@@ -75,6 +76,9 @@ COVERED_PART = 1 << 16  # lines per part of covered_metres and covered_pixels
 # their pairs and made the writing pass repeat 75-77 % of their pixel tests (13-14 % of the tile)
 SINK_CHUNK = 2048
 SINK_PART = 1 << 20
+# _sink_lines keeps the funnel's counts as they stood at each of this many last parts handed to the sink: a sink
+# behind a queue (samelines.Behind) refuses a part when up to Behind.DEPTH + 2 later ones were handed in
+SINK_COUNTS = 32
 SINK_PAIR_BUFFER = 8192
 SINK_PAIR_BUFFER_BYTES = 128 << 20
 # evaluate_lines works out the values around its kernel (wall angles, which lines pass, the columns of the
@@ -1193,7 +1197,9 @@ def find_valid_lines(elevation: np.ndarray, surface: Optional[np.ndarray], ancho
             part (at most SINK_PART pairs; "a1", "a2" and the LINE_VALUES, in no particular order)
             goes to the sink at once; nothing is joined, sorted or kept. Not with check; a sink that
             raises stops the search as check does (the square rule's reducer: search._pair_search), the
-            counts so far (with the part it was given) added to stats first
+            counts so far (with the part it was given) added to stats first; the reducer works on a thread
+            of its own behind a queue (samelines.Behind), and the counts are then those of the part it
+            refused (_sink_lines)
         end_zone, lift, end_clearance, zone_cap: the end zone (metres at both ends, at most
             zone_cap of the length, where only the webbing less end_clearance must stay above the
             terrain) and the lift (A-frames of that height at both ends): helpers.end_zone_rule;
@@ -1339,10 +1345,29 @@ def _sink_lines(sink: Callable[[sh.LineTable], None], args: tuple, tail: tuple, 
     A callable anchor_values is asked once, by the first part with a valid line, a LazyAnchorValues
     by every part whose lines have an anchor not known yet; either runs a bar of its own, so the bar
     of the pairs is put back where it stood. rule: evaluate_lines' end zone, lift, end clearance,
-    zone cap and zones."""
+    zone cap and zones.
+
+    A sink that raises stops the search, the funnel's counts added to stats first: as they stand, with
+    the part it was given; for a sink that works behind the search (samelines.Behind: it refuses a part
+    after later ones were handed in, and says which in `failed`, the parts numbered from 1) as they stood
+    at that part, kept for the last SINK_COUNTS parts. A sink with `close` is closed after the last part
+    (Behind: its last parts are waited for, and a refusal among them is raised there). A part handed in is
+    the sink's: it is not touched here again."""
     rule = rule or {}
     pending, held, candidates, checked, found, valid = [], 0, 0, 0, 0, 0
     at, known, values, pending_at = 0, None, anchor_values, 0
+    given, handed = 0, deque(maxlen=SINK_COUNTS)  # (the part's number, the counts with it), the last parts
+
+    def stopped():
+        """The counts of a search its sink stopped, added to stats: those of the part the sink refused."""
+        counts = (candidates, checked, found, valid, limits.left_out if limits is not None else 0)
+        failed = getattr(sink, "failed", None)
+        for number, *then in handed:
+            if number == failed:
+                counts = then
+        _add_stats(stats, useful, len(todo_all), *counts[:4], None)
+        if stats is not None:
+            stats["left_out"] += int(counts[4])
 
     def resume():
         progress.compute.start("anchor pairs", len(todo_all), unit="anchor")
@@ -1383,16 +1408,25 @@ def _sink_lines(sink: Callable[[sh.LineTable], None], args: tuple, tail: tuple, 
                                        limits, down, values, **rule)
                 del part
                 valid += len(table)
+                given += 1
+                handed.append((given, candidates, checked, found, valid,
+                               limits.left_out if limits is not None else 0))
                 try:
                     sink(table)
-                except Exception:  # the sink stopped the search (the square rule's check): the counts so far
-                    _add_stats(stats, useful, len(todo_all), candidates, checked, found, valid, limits)
+                except Exception:  # the sink stopped the search (the square rule's check)
+                    stopped()
                     raise
                 del table
             pending, held = [], 0
         progress.compute.update(len(todo), pairs=f"{checked:,}", lines=found, valid=valid)
     if lazy is not None:
         lazy.after = lazy.floor = None
+    if getattr(sink, "close", None) is not None:
+        try:
+            sink.close()
+        except Exception:  # it refused one of the last parts: the bar stays open, as after a stop in the loop
+            stopped()
+            raise
     progress.compute.finish(f"{valid} valid")
     _summary(start_time, candidates, checked, limits, valid)
     _add_stats(stats, useful, len(todo_all), candidates, checked, found, valid, limits)
