@@ -156,7 +156,10 @@ grid's rows in one order), `_run_values` reads a run's pair from run.json (0/0 f
 `reach_of_anchor` and `patch_of_line` (`_end_keys` in the meta), `_search_hash` drops them at 0; the square rule
 (`Plan.square`: `samelines.side` of `--same-line-square` on the plan's resolution, 0: off): `_pair_search` gives
 `find_valid_lines` a `samelines.BestPerSquarePair` as its sink (never in count mode) with the tile's core and
-`_early_check`'s check, and returns its table (the column `stands_for`), longest first; `search_lines` reduces the
+`_early_check`'s check, behind `samelines.Behind`: each part's end values and the reducer on a thread of their own
+while the next pairs are searched (never a caller's sink; nothing behind that queue may start a numba kernel; the
+thread is stopped whatever ends the search, and before the reducer is read), and returns its table (the column
+`stands_for`), longest first; `search_lines` reduces the
 join of the tiles (`samelines.reduce_table`); `_check_lines` and the early check count kept lines; `_run_params`
 (`same_line_square`, `same_line_side`) and `_search_hash` hold the option only when set, `save_run` adds
 `summary.found`; the size of a search before its pairs (docs/line-volume/spec-search.md section 2): where
@@ -312,7 +315,14 @@ early-exit line check (`_line_ok`: the comparison `strict = −EPS − lift`, `l
 the limit's arithmetic untouched, so at 0/0 today's bits; `_free_rings` takes
 `ring_offsets(offset, res, kmax, end_zone, lift, delta)`, a ring k relaxed by δ iff `(k−1)·res < end_zone`, all less
 the lift: sound, never too little; from both ends inwards, the middle of lines of more than `LINE_ORDER_SPLIT` and at
-most `LINE_ORDER_MAX` steps in bit-reversal order); `find_valid_lines(stats=)` adds the funnel's counts of a call
+most `LINE_ORDER_MAX` steps in bit-reversal order); the three parallel kernels (`_free_rings`, `_pairs`, `_evaluate`)
+deal their indices as they are taken: each lane of `prange(lanes)` takes grains of `RING_GRAIN`, `PAIR_GRAIN` or
+`EVAL_GRAIN` indices from one counter until none is left (`_fetch_add`, an intrinsic: LLVM's atomic add, whose
+returned value is all a kernel uses), so a lane with cheap anchors goes on to the next grain instead of waiting for
+the others; the lanes are numba's threads, read in Python (`_lanes`) and passed as the kernels' last argument (a
+kernel that asks `numba.get_num_threads()` itself is left out of numba's cache); every iteration still writes at
+its own index (`tests/test_units.py::test_the_schedule_gives_every_index_once`);
+`find_valid_lines(stats=)` adds the funnel's counts of a call
 (`jobs.FUNNEL_STEPS`); the pairs found are evaluated (`evaluate_lines`: the kernel `_evaluate`, the numpy around it,
 wall angles, which lines pass and the table's columns, in blocks of at least `VALUE_BLOCK` pairs on a thread pool of
 numba's threads, every value an element's own, so the blocks change none) straight from the chunks' arrays
@@ -327,7 +337,9 @@ useful anchor not known yet from the rows of the pending pairs' first anchors le
 `SINK_PAIR_BUFFER` (8192) pairs per anchor within `SINK_PAIR_BUFFER_BYTES` (more than any anchor of Slovakia's
 heaviest tiles finds, so they need no writing pass; the search path keeps `PAIR_BUFFER`), the pairs evaluated once
 `EVAL_PART` are pending, parts of at most `SINK_PART` handed to the sink, nothing joined, sorted or kept (returns
-None; not with `check`); `covered_pixels` (int64: the pixels of `covered_metres` set in a mask)
+None; not with `check`); a handed part is the sink's; a sink with `close` is closed after the last part; when the
+sink stops the search, at once or some parts later (`samelines.Behind`), the funnel gets the counts as they stood
+at the part the sink refused (its `failed`; those of the last `SINK_COUNTS` parts are kept); `covered_pixels` (int64: the pixels of `covered_metres` set in a mask)
 
 ## `samelines.py`
 
@@ -338,7 +350,15 @@ The square rule (`--same-line-square`): one line per pair of anchor squares, kep
 needs no A-frames, highest mean height, longest, the anchors' coordinates" and the number of the key's lines,
 `COLUMN` = `stands_for`; reduced parts wait and are merged into the kept lines every `MERGE_ROWS` rows or as many as
 are kept; with a check, asked after each merge about the kept lines, and about the rows held once `CHECK_ROWS` wait),
-`reduce_table` (the same on a table with coordinates: a tiled search's join). Plain numpy
+`reduce_table` (the same on a table with coordinates: a tiled search's join), `Behind` (a sink on a thread of its
+own, named `THREAD`, behind a queue of `DEPTH` = 2 parts: the parts reach the sink in the order they were handed in,
+a caller waits when the queue is full; when the sink raises, the later parts are dropped and the error is raised on
+the caller's thread at a later part or at `close()`, at most `DEPTH` + 2 parts on, with `failed` the refused part's
+number; `stop()` only waits for the thread; `search._pair_search` puts the reducer and its end values behind it).
+Plain numpy, and it must stay so: nothing behind the queue may start a numba kernel, parallel or not (numba's
+workqueue layer ends the process when two threads start parallel kernels at once;
+`tests/test_same_lines.py::test_no_kernel_runs_behind_the_queue`, `test_a_square_rule_search_under_workqueue`,
+`test_the_reducers_modules_never_import_numba`)
 
 ## `lineprofiles.py`
 
