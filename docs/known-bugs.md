@@ -179,7 +179,7 @@ answered in 0.2 s): pages took about 22 s to load, and a full pytest ended with 
 host (their own stand-in for the tiles would end it). When a run shows many such timeouts, ask the tile host once and
 run one of the tests on `main` before calling it a regression; run the suite again when the host answers.
 
-## `test_the_worker_tells_the_estimate` passes or fails by the checkout's path
+## `test_the_worker_tells_the_estimate` passed or failed by the checkout's path (mended 2026-12-04)
 
 `tests/test_sample_estimate.py::test_the_worker_tells_the_estimate` failed on 2026-11-23 in the worktree of line
 volume's round 7 server work, on that branch and on `main`'s code (b1434458) alike, at the same path: its job meant
@@ -187,17 +187,34 @@ to be refused by the 2 % sample's estimate ended "failed" with `too_many_lines_e
 search) instead of `too_many_lines_estimate`. At another path the same code passed, and so did each of the branch's
 commits there. The sample is seeded by the search's hash, which holds the clip's file path, so the anchors the sample
 counts change with the folder the repository is checked out in, and with them whether this case's estimate refuses.
-Not mended: the test's case sits near the refusal's edge for some paths. Run it in another checkout before calling a
-failure of it a regression.
+The test's case sat near the refusal's edge for some paths.
 
 The same file's `test_the_band_and_its_codes` failed the same way on 2026-12-03 in the worktree
 `.claude/worktrees/ci-disk` (`assert (1394761 == 1394761 and 0.0 > 0)`, alone and in a full run). The sample is 12 of
 the clip's 620 anchors with an open direction: with the clip named by that worktree's path they start no line
 (estimate 0), by another worktree's 310, by the main checkout's 2 273, by the hosted runners' 620 (Windows) and 1 033
 (Linux), where the test passes (the search finds 1 301; one process, the same code, only the name in the hash
-changed). A seed set by the tests would end both. `test_a_pass_that_crosses_with_its_last_part_ends_as_today`
-(added 2026-12-04, f9c4f723) fails in that worktree the same way (`estimate > 10` with an estimate of 0; with
-the tests' folders kept too) and passes in the main checkout.
+changed). `test_a_pass_that_crosses_with_its_last_part_ends_as_today` (added 2026-12-04, f9c4f723) failed in that
+worktree the same way (`estimate > 10` with an estimate of 0; with the tests' folders kept too) and passed in the
+main checkout.
+
+Mended in the tests (2026-12-04); the app is as it was and still seeds its sample by the hash. The three tests draw
+their sample with a seed of their own (`_pin_seed`: `search.sample_estimate` gets seed 66 where its caller passes
+none; estimate 1 395, the search finds 1 301), so every checkout counts the same anchors. The band test's "close"
+search had two outcomes, accepted or refused by the full search's checks, and which one ran depended on the path
+too: it now runs with two seeds, 66 (accepted) and 15 (estimate 1 137, refused), and asserts which outcome each
+gives; every assertion it had is kept. On `main`'s code at the path `.claude/worktrees/ci-disk` the band test and
+the last-part test failed in 2 of 2 runs; with the seeds the file passed at that path and two others and in a
+Linux container (33 passed, 2 skipped: its two page tests need Node). With the close warning, the memory refusal
+or the line refusal switched off in the app, both parameters fail; with both line checks off only the under-seed's
+fails. Three things to know. A change of the clip's anchors or of numpy's permutation stream moves both
+estimates: the outcome's assertion then fails and new seeds must be picked (the test file's comment says how
+seeds 0 to 99 came out). The tests that show the app's own rule stay on the hash's seed
+(`test_the_same_estimate_for_any_number_of_threads`, `test_the_estimate_and_its_variance_against_every_unit`), and
+one of them can still fail by the path: its parameter `[5]` asserts `variance > 0` on a sample of 12 of 619
+squares, which is 0 for 6 of 40 000 seeds tried (about one checkout path in 5 000 at the cut core; such a path
+fails every time). And `tests/test_access_search.py::test_the_access_stage_after_the_estimate[one-grid]` depends
+on a seed drawn per run (the worker's note, read only).
 
 ## `test_quick_lane` fails at some times with "disk I/O error"
 

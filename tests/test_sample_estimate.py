@@ -86,6 +86,32 @@ def _estimates(monkeypatch) -> list:
     return seen
 
 
+# The seed of the 2 % sample for the tests that need an estimate of some size from the plain search of POINT
+# (test_the_band_and_its_codes, test_a_pass_that_crosses_with_its_last_part_ends_as_today's first part,
+# test_the_worker_tells_the_estimate). The app's default, the first 8 hex digits of the search's hash, holds the
+# clip's absolute path, so the sample changed with the folder of the checkout: at one folder its 12 of the 620 open
+# anchors started no line (estimate 0) and two of these tests failed there. Seeds 0-99 measured (2026-12-04): estimates
+# from 0 (seed 41 alone) to 5 528, in steps of 620 / 12 lines. Seed 66 gives 1 395 (standard error 725), 7 % over the
+# 1 301 lines the search finds: far from 0 and from the tests' bounds (over 10 and 12). test_the_band_and_its_codes
+# runs with UNDER_SEED as well (its "close" case has an outcome for each side of the exact count). The app's own rule
+# stays shown by test_the_same_estimate_for_any_number_of_threads and
+# test_the_estimate_and_its_variance_against_every_unit.
+SEED = 66
+# Seed 15 gives 1 137 (standard error 452), 13 % under the 1 301 lines the search finds and far from 0: a "close"
+# limit of 1 137 is under the exact count, so the full search's checks refuse it.
+UNDER_SEED = 15
+
+
+def _pin_seed(monkeypatch, seed: int = SEED):
+    """search.sample_estimate with `seed` where its caller passes no seed (find_lines, search_lines and the worker's
+    phases call it through the module), so every checkout draws the same sample."""
+    import search
+    real = search.sample_estimate
+    pinned = seed
+    monkeypatch.setattr(search, "sample_estimate",
+                        lambda *a, seed=None, **k: real(*a, seed=pinned if seed is None else seed, **k))
+
+
 def _ready(plan):
     """Step 1, step 2's anchors and the sag table of a plan of one grid."""
     import search
@@ -285,17 +311,21 @@ def test_the_same_estimate_for_any_number_of_threads(tmp_path, offline, square):
     gc.collect()
 
 
-def test_the_band_and_its_codes(tmp_path, offline, monkeypatch):
+@pytest.mark.parametrize("seed, close_refused", [(SEED, False), (UNDER_SEED, True)], ids=["over", "under"])
+def test_the_band_and_its_codes(tmp_path, offline, monkeypatch, seed, close_refused):
     """Over 1.25 times the line limit the search is refused at once, before its own pairs
     (too_many_lines_estimate, with the advice); from 0.8 times it goes on with the warning that it is
     close and the full search's checks decide; below, only the note of the estimate. The memory the
-    same way (too_many_lines_memory_estimate). The estimate goes to the funnel."""
+    same way (too_many_lines_memory_estimate). The estimate goes to the funnel. With an estimate over the
+    exact count (SEED) the close search is accepted, with one under it (UNDER_SEED) the full search's
+    checks refuse it."""
     import messages
     import search
     from settings import Limits
     plan = _plan(tmp_path, Limits(), **POINT)
     data = search.prepare_data(plan)
     pixels = plan.grid.width * plan.grid.height
+    _pin_seed(monkeypatch, seed)
     seen = _estimates(monkeypatch)
     events = []
     plan.emit = lambda kind, text: events.append((kind, getattr(text, "code", None), getattr(text, "params", None)))
@@ -328,16 +358,18 @@ def test_the_band_and_its_codes(tmp_path, offline, monkeypatch):
         assert plan.funnel["estimate"] == n
     # close (between 0.8 and 1.25 times the limit): it goes on, the full search's checks decide at its end
     close = int(round(estimate))
+    refused = None
     try:
         assert len(search_with(Limits(lines_max=close)).results) == exact <= close
     except search.SearchError as error:
         assert exact > close and error.code in ("too_many_lines_early", "too_many_lines"), error
+        refused = error.code
+    assert (refused is not None) == close_refused, (seed, close, exact, refused)  # this seed's outcome of the two
     coded = [e for e in events if e[1]]
     assert [e[:2] for e in coded] == [("info", "estimate_lines"), ("warning", "estimate_close")], events
     assert coded[-1][2]["max"] == close and len(pairs) == 2 and pairs[1] is None
-    # far below the limit: the note only. The limit is above the exact count too: the sample's seed comes from the
-    # search's hash, which holds the clip's absolute path, so the estimate (and how far it lies from the exact count)
-    # differs from one checkout to another
+    # far below the limit: the note only. The limit is above the exact count too, whatever seed draws the sample (an
+    # estimate far under the exact count would put a limit of estimate / 0.7 under the lines found)
     assert len(search_with(Limits(lines_max=max(int(estimate / 0.7), exact) + 1)).results) == exact
     assert [e[:2] for e in events if e[1]] == [("info", "estimate_lines")], events
     del data
@@ -379,6 +411,7 @@ def test_the_worker_tells_the_estimate(tmp_path, offline, monkeypatch):
     monkeypatch.setattr(progress, "TEXT_INTERVAL", progress.TEXT_INTERVAL)
     monkeypatch.setattr(progress, "_listeners", list(progress._listeners))
     monkeypatch.setattr(osm, "BEFORE_REQUEST", osm.BEFORE_REQUEST)
+    _pin_seed(monkeypatch)
     seen = _estimates(monkeypatch)
     jobs = jb.Jobs(str(tmp_path), public=True)
     request = {"params": {"elevation_file": CLIP, "water": "off", "fill_gaps": "off", "nmpt": "off", "ortho": "never",
@@ -514,6 +547,7 @@ def test_a_pass_that_crosses_with_its_last_part_ends_as_today(tmp_path, offline,
     # one part: the default sizes
     plan = _plan(tmp_path / "one", Limits(), **POINT)
     data = search.prepare_data(plan)
+    _pin_seed(monkeypatch)
     seen = _estimates(monkeypatch)
     parts = _parts(monkeypatch)
     search.find_lines(plan, data)
