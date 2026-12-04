@@ -1,0 +1,1370 @@
+"""tools/cdd_fetch.py, Spain: the name rule, the lists (a JNLP's request, an import), adopt, diff, plan, fetch and
+check, against a fake CNIG of its own (the list's address and the file server). No test reaches CNIG: the module's
+addresses are replaced by a dead one before every test, and the fake's by its own. The download id of the tests is
+made up; a few real file names of CNIG's public products serve as examples."""
+
+import datetime
+import errno
+import hashlib
+import json
+import os
+import re
+import urllib.parse
+
+import pytest
+
+from test_cdd_fetch import Fake, cf, nowhere, plenty_of_disk, tiff  # noqa: F401 (the autouse fixtures apply here)
+
+REAL_LIST_URL, REAL_FILE_HOSTS, REAL_CODEBASE = cf.SPAIN_LIST_URL, cf.SPAIN_FILE_HOSTS, cf.SPAIN_CODEBASE
+REAL_SCHEMES = {"https"}
+CODE = "Zq7Lm2Xc9Kp4W"  # made up: letters and digits, too short and too mixed for the scrubber's token rule
+MTIME = "Wed, 01 Oct 2025 10:00:00 GMT"
+
+H30 = ["MDT50CM-ETRS89-H30-0458-2-8-COB3-V1.tif", "MDT50CM-ETRS89-H30-0458-2-7-COB3-V1.tif",
+       "MDT50CM_ETRS89_H30_0459-1-1-COB3-V1.tif"]
+
+
+class SpainFake(Fake):
+    """CNIG as the tool meets it: GET /CentroDescargas/generarFichero.do?codLicencia=<id> answers `list_body` (or a
+    fault: `list_action`), GET /ftp/.../<name> a file of `files` with Content-Length, Last-Modified, ETag and
+    Content-Type image/tiff (faults by `actions[name]`: zeros, short, nolength, elsewhere, 500, stop). Every method
+    is logged (HEAD, PUT, DELETE, OPTIONS, PATCH answer 404)."""
+
+    def __init__(self):
+        super().__init__()
+        self.code = CODE
+        self.list_body = b""
+        self.list_action = "ok"
+        self.files = {}
+        fake = self
+        for server in self.servers:
+            methods = {"do_" + m: (lambda h, m=m: fake.handle(h, m)) for m in ("HEAD", "PUT", "DELETE", "OPTIONS",
+                                                                                "PATCH")}
+            server.RequestHandlerClass = type("AnyMethod", (server.RequestHandlerClass,), methods)
+
+    def route(self, h, method, parts):
+        path = parts.path
+        if method == "GET" and path == "/CentroDescargas/generarFichero.do":
+            code = dict(urllib.parse.parse_qsl(parts.query)).get("codLicencia")
+            action, body = self.list_action, self.list_body
+            if code != self.code:
+                self.send(h, 404, ("no licence %s" % code).encode(), {"Content-Type": "text/plain"})
+            elif action == "html":
+                self.send(h, 200, ("<html><body>licence %s</body></html>" % code).encode(), {"Content-Type": "text/html"})
+            elif action == "page":  # an HTML page said to be text
+                self.send(h, 200, b"<!DOCTYPE html><html>error</html>", {"Content-Type": "text/plain"})
+            elif action == "empty":
+                self.send(h, 200, b"", {"Content-Type": "text/plain"})
+            elif action == "short":
+                self.send(h, 200, body[:len(body) // 2], {"Content-Type": "text/plain"}, length=len(body))
+                h.close_connection = True
+            elif action == "500":
+                self.send(h, 500, ("error for licence %s" % code).encode(), {"Content-Type": "text/plain"})
+            elif action == "429":
+                self.send(h, 429, b"slow down", {"Content-Type": "text/plain", "Retry-After": "7"})
+            elif action == "redirect":
+                self.send(h, 302, headers={"Location": h.path})
+            elif action == "down":
+                h.close_connection = True
+            elif action == "echo":  # a list that names the id itself
+                self.send(h, 200, body + ("%s/ftp/MDT/x-%s.tif|0.01|1\r\n" % (self.base, code)).encode(),
+                          {"Content-Type": "text/plain"})
+            else:
+                self.send(h, 200, body, {"Content-Type": "text/plain;charset=UTF-8"})
+        elif method == "GET" and path.startswith("/ftp/"):
+            name = path.rsplit("/", 1)[-1]
+            body, action = self.files[name], self.next_action(name)
+            headers = {"Content-Type": "image/tiff", "Last-Modified": MTIME,
+                       "ETag": '"%s"' % hashlib.sha256(body).hexdigest()[:16]}
+            if action == "zeros":
+                self.send(h, 200, b"\x00" * len(body), headers)
+            elif action == "short":
+                self.send(h, 200, body[:len(body) // 2], headers, length=len(body))
+                h.close_connection = True
+            elif action == "nolength":
+                h.send_response(200)
+                h.send_header("Content-Type", "image/tiff")
+                h.end_headers()
+                h.wfile.write(body)
+                h.close_connection = True
+            elif action == "elsewhere":
+                self.send(h, 302, headers={"Location": self.other + path})
+            elif action == "ok":
+                self.send(h, 200, body, headers)
+            else:
+                self.serve_file(h, body, action)  # 500, stop ... as for Portugal's store
+        else:
+            super().route(h, method, parts)
+
+
+@pytest.fixture(autouse=True)
+def nowhere_in_spain(monkeypatch):
+    """Every test: CNIG's addresses replaced by a dead one, with or without the fake."""
+    monkeypatch.setattr(cf, "SPAIN_LIST_URL", "http://127.0.0.1:9/CentroDescargas/generarFichero.do")
+    monkeypatch.setattr(cf, "SPAIN_FILE_HOSTS", {("http", "127.0.0.1:9")})
+
+
+@pytest.fixture
+def spain(monkeypatch):
+    server = SpainFake()
+    monkeypatch.setattr(cf, "SPAIN_LIST_URL", server.base + "/CentroDescargas/generarFichero.do")
+    monkeypatch.setattr(cf, "SPAIN_FILE_HOSTS", {cf._host(server.base)})
+    monkeypatch.setattr(cf, "REQUEST_PAUSE", 0)
+    monkeypatch.setattr(cf, "CHUNK", 512)
+    waits = []
+    monkeypatch.setattr(cf, "_wait", lambda seconds: waits.append(seconds))
+    server.waits = waits
+    yield server
+    server.close()
+    cf.STOP.clear()
+
+
+def run(out, *args):
+    return cf.main([args[0], "--out", str(out), *args[1:]])
+
+
+def add(fake, names, size=3000):
+    for name in names:
+        fake.files[name] = tiff(size, name)
+
+
+def listing(fake, names, start=1000, sizes=None, folder="Huso30", ids=None):
+    """A list answer naming `names` on the fake's file server: <URL>|<size text>|<number> (CNIG's number start + i,
+    or ids[name])."""
+    lines = []
+    for i, name in enumerate(names):
+        size = (sizes or {}).get(name) or "%.2f" % (len(fake.files.get(name, b"")) / 2 ** 20)
+        lines.append("%s/ftp/MDT/%s/%s|%s|%d" % (fake.base, folder, name, size, (ids or {}).get(name, start + i)))
+    return ("\r\n".join(lines) + "\r\n").encode()
+
+
+def keep(tmp_path, out, data, taken, name="answer.txt"):
+    path = tmp_path / ("in-" + taken.replace(":", "")) / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return run(out, "spain-lists", "--import", str(path), "--taken", taken)
+
+
+def jnlp(folder, codebase=REAL_CODEBASE, code=CODE, extra=""):
+    """A JNLP file of CNIG's client, named after its id (a path the tool must never print)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / ("%s.jnlp" % code)
+    path.write_text('<?xml version="1.0" encoding="utf-8"?>\n<jnlp spec="1.0+" codebase="%s" href="x.jnlp">%s'
+                    '<application-desc main-class="es.cnig.Descarga"><argument>es</argument><argument>%s</argument>'
+                    '</application-desc></jnlp>' % (codebase, extra, code), encoding="utf-8")
+    return path
+
+
+def area(out):
+    return out / "spain"
+
+
+def rows(path):
+    return [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
+
+
+def texts_of(folder):
+    """{path below folder: text} of every file, and every path itself (names count too)."""
+    found = {}
+    for root, _, files in os.walk(folder):
+        for name in files:
+            path = os.path.join(root, name)
+            with open(path, "rb") as f:
+                found[os.path.relpath(path, folder)] = f.read().decode("utf-8", "replace")
+    return found
+
+
+def inventory_line(name, path, decode=None, sparse=0, failed=0, magic="tiff", sha=None, checked=4, checksum=0,
+                   messages=()):
+    """A line of raster_inventory.py's format 1, version 2, built by hand; `decode` derived as the contract says
+    unless given."""
+    with open(path, "rb") as f:
+        body = f.read()
+    st = os.stat(path)
+    if decode is None:
+        decode = "failed" if failed or checksum else "sparse" if sparse else "ok"
+    return {"v": 2, "name": name, "bytes": len(body),
+            "mtime": datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "magic": magic, "sha256": sha or hashlib.sha256(body).hexdigest(), "header": None,
+            "open_messages": list(messages),
+            "blocks": {"total": 4, "sparse": sparse, "failed": failed, "checked": checked, "checksum": checksum,
+                       "zero": 0},
+            "values": {"min": 1.0, "max": 2.0, "valid_share": 1.0, "zero_share": 0.0},
+            "decode": decode, "error": "block 3: bad data" if decode == "failed" else None, "seconds": 0.1}
+
+
+def unread_line(name):
+    return {"v": 2, "name": name, "bytes": None, "mtime": None, "magic": "unread", "sha256": None, "header": None,
+            "open_messages": [], "blocks": None, "values": None, "decode": "skipped", "error": "locked",
+            "seconds": 0.0}
+
+
+def write_inventory(path, lines):
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    return path
+
+
+# the name rule
+
+@pytest.mark.parametrize("name, product, zone, sheet, release", [
+    ("MDT50CM-ETRS89-H29-0526-6-8-COB3-V1.tif", "mdt50", 29, "0526-6-8", 1),
+    ("MDT50CM_REGCAN95_H28_1079-2-1-1-COB3-V1.tif", "mdt50", 28, "1079-2-1-1", 1),
+    ("MDT50CM_REGCAN95_H28_1084-1_2-Bis-1-1-COB3-V1.tif", "mdt50", 28, "1084-1-2-BIS-1-1", 1),
+    ("MDS50CM-ETRS89-H30_0458-2-8-COB3-V1.tif", "mds50", 30, "0458-2-8", 1),
+    ("MDS50CM-REGCAN95-H28-1088-3_4-3-2-COB3-V1.tif", "mds50", 28, "1088-3-4-3-2", 1),
+    ("MDS50CM-ETRS89-H29-0775B-8-5-COB3-V1.tif", "mds50", 29, "0775B-8-5", 1),
+    ("MDT02-ETRS89-HU30-0914C-1-COB2.tif", "mdt02", 30, "0914C-1", None),
+    ("MDT02_ETRS89_HU29_1033-1_extendida-COB2.tif", "mdt02", 29, "1033-1-EXTENDIDA", None),
+    ("MDT02-ETRS89-HU30-1078-2_C-COB2.tif", "mdt02", 30, "1078-2-C", None),
+    ("MDT02-REGCAN95-HU28-1096-3-4-COB2.tif", "mdt02", 28, "1096-3-4", None),
+    ("MDS02_ETRS89_H30_PM-2_1053-4.tif", "mds02", 30, "1053-4", None),
+    ("MDS02_REGCAN95_H28_PM-2_1084-1-2.tif", "mds02", 28, "1084-1-2", None),
+    ("MDT02-WGS84-0961-3-COB2.tif", "mdt02", None, "0961-3", None),
+    ("MDS02_WGS84_PM-2_0958-3.TIF", "mds02", None, "0958-3", None),
+])
+def test_the_name_rule_reads_cnigs_spellings(name, product, zone, sheet, release):
+    found = cf.spain_name(name)
+    assert (found["product"], found["zone"], found["sheet"], found["release"]) == (product, zone, sheet, release)
+    assert found["collection"] == (None if zone is None else "%s-h%d" % (product, zone))
+    assert found["folder"] == sheet[:3]
+    assert cf.spain_name(name.upper()) == cf.spain_name(name.lower()) == found  # either case, the extension's too
+
+
+def test_the_sheet_key_ignores_separators_and_case():
+    v1 = cf.spain_name("MDT50CM_REGCAN95_H28_1084-1_2-Bis-1-1-COB3-V1.tif")
+    for v2 in ("MDT50CM_REGCAN95_H28_1084-1_2-Bis-1-1-COB3-V2.tif", "mdt50cm-regcan95-h28-1084_1-2_BIS_1_1_cob3_v2.tif",
+               "MDT50CM-REGCAN95-H28-1084-1-2-Bis-1-1-V2-COB3.tif"):
+        found = cf.spain_name(v2)
+        assert (found["product"], found["zone"], found["sheet"], found["release"]) == ("mdt50", 28, v1["sheet"], 2)
+
+
+@pytest.mark.parametrize("name", [
+    "MDT50CM-ETRS89-H29-0526-6-8-COB3-V1.zip",   # not a .tif
+    "MDT05-ETRS89-HU30-0914-1-COB2.tif",          # another product
+    "MDT50CM-ETRS89-H27-0526-6-8-COB3-V1.tif",   # a zone outside 28 to 31
+    "MDT50CM-ETRS89-0526-6-8-COB3-V1.tif",       # no zone and not WGS84
+    "MDT50CM-ED50-H30-0526-6-8-COB3-V1.tif",     # another datum
+    "MDT50CM-ETRS89-H30-COB3-V1.tif",            # no sheet
+    "MDT50CM-ETRS89-H30-52-6-8-COB3-V1.tif",     # a sheet number of two digits
+    "MDT50CM-ETRS89-H30-0526-6-8-COB3-V1-V2.tif",  # two releases
+    "MDT50CM-ETRS89-H30-0526-6-.tif",            # an empty part
+    "../MDT50CM-ETRS89-H30-0526-6-8-COB3-V1.tif/x",
+])
+def test_a_name_the_rule_cannot_read_is_none(name):
+    assert cf.spain_name(name) is None
+
+
+def test_the_version_is_cnigs_id_and_the_size_text():
+    assert cf.spain_version({"cnig_id": "123456", "size_text": "12.34"}) == "123456:12.34"
+    assert cf.spain_version({"cnig_id": "123456", "size_text": "12,34"}) == "123456:12.34"  # a decimal comma
+
+
+# the list: a JNLP's request
+
+def test_the_real_addresses_hosts_and_headers(monkeypatch):
+    """The constants as shipped (no request): the list on CNIG's https host, files on ftpcdd.cnig.es over http or
+    https and nowhere else, with the shipped SCHEMES (https only); Java's two headers for Spain, AGENT for the
+    others."""
+    monkeypatch.setattr(cf, "SCHEMES", REAL_SCHEMES)
+    assert REAL_CODEBASE == "https://centrodedescargas.cnig.es/CentroDescargas"
+    assert REAL_LIST_URL == REAL_CODEBASE + "/generarFichero.do"
+    assert REAL_FILE_HOSTS == {("http", "ftpcdd.cnig.es:80"), ("https", "ftpcdd.cnig.es:443")}
+    assert cf.SPAIN_HEADERS == {"User-Agent": "Java/21.0.11", "Accept": "*/*"}
+    files = cf.Http(cf.Scrub(), cf.SPAIN_HEADERS, REAL_FILE_HOSTS)
+    listing_ = cf.Http(cf.Scrub(), cf.SPAIN_HEADERS, {cf._host(REAL_LIST_URL)}, redirects=False)
+    assert files.opener.addheaders == [("User-Agent", "Java/21.0.11"), ("Accept", "*/*")]
+    assert cf.Http(cf.Scrub()).opener.addheaders == [("User-Agent", cf.AGENT)]
+    files.check("http://ftpcdd.cnig.es/MDT_Elevaciones/MDT50/Huso30/x.tif")
+    files.check("https://ftpcdd.cnig.es:443/x.tif")
+    listing_.check(REAL_LIST_URL + "?codLicencia=x")
+    for url in ("http://ftpcdd.cnig.es:8080/x.tif", "ftp://ftpcdd.cnig.es/x.tif", "http://ftpcdd.cnig.es.example/x",
+                "http://other.example/x.tif", "https://centrodedescargas.cnig.es/x.tif", "file:///etc/passwd"):
+        with pytest.raises(cf.BadFile):
+            files.check(url)
+    for url in ("http://centrodedescargas.cnig.es/CentroDescargas/generarFichero.do", "https://ftpcdd.cnig.es/x"):
+        with pytest.raises(cf.BadFile):
+            listing_.check(url)
+    with pytest.raises(cf.BadFile):  # Portugal's client: still https only
+        cf.Http(cf.Scrub()).check("http://ftpcdd.cnig.es/x.tif")
+
+
+def test_a_jnlp_asks_for_its_list_once_with_javas_headers(spain, tmp_path):
+    add(spain, H30)
+    spain.list_body = listing(spain, H30)
+    assert run(tmp_path / "out", "spain-lists", "--jnlp", str(jnlp(tmp_path / "in"))) == 0
+    assert [(m, p) for m, p, _ in spain.log] == [("GET", "/CentroDescargas/generarFichero.do")]
+    headers = spain.headers[0][1]
+    assert headers["user-agent"] == "Java/21.0.11" and headers["accept"] == "*/*" and "cookie" not in headers
+    kept = rows(area(tmp_path / "out") / "lists.jsonl")
+    assert len(kept) == 1 and kept[0]["origin"] == "jnlp" and kept[0]["entries"] == 3
+    assert re.fullmatch(r"\d{8}T\d{6}Z-1\.list", kept[0]["file"])
+    stored = (area(tmp_path / "out") / "lists" / kept[0]["file"]).read_bytes()
+    assert stored == spain.list_body and kept[0]["sha256"] == hashlib.sha256(stored).hexdigest()
+
+
+def test_the_list_is_asked_at_the_tools_own_address(spain, tmp_path):
+    """Whatever else the JNLP names (its href, a jar, a property), the one request goes to SPAIN_LIST_URL."""
+    add(spain, H30[:1])
+    spain.list_body = listing(spain, H30[:1])
+    extra = ('<resources><jar href="%s/evil.jar"/><property name="url" value="%s/evil"/></resources>' % (
+        spain.other, spain.other))
+    assert run(tmp_path / "out", "spain-lists", "--jnlp", str(jnlp(tmp_path / "in", extra=extra))) == 0
+    assert len(spain.log) == 1 and not [h for _, h in spain.times if h.endswith(spain.other.rsplit(":", 1)[1])]
+
+
+@pytest.mark.parametrize("case", ["ok", "html", "page", "empty", "short", "500", "429", "redirect", "down", "echo",
+                                  "badline", "elsewhere", "codebase", "notxml", "noid"])
+def test_no_written_file_and_no_output_holds_the_download_id(spain, tmp_path, capsys, case):
+    add(spain, H30)
+    spain.list_body = listing(spain, H30)
+    if case == "badline":
+        spain.list_body += b"not a line of a list\r\n"
+    elif case == "elsewhere":
+        spain.list_body += ("http://elsewhere.example/ftp/%s|0.01|9\r\n" % H30[0]).encode()
+    else:
+        spain.list_action = case
+    folder = tmp_path / "in"
+    if case == "codebase":
+        path = jnlp(folder, codebase="https://centrodedescargas.cnig.es.example/CentroDescargas")
+    elif case == "notxml":
+        folder.mkdir()
+        path = folder / ("%s.jnlp" % CODE)
+        path.write_text("<jnlp codebase='%s'><argument>es</argument><argument>%s" % (REAL_CODEBASE, CODE))
+    elif case == "noid":
+        path = jnlp(folder, code="a")
+    else:
+        path = jnlp(folder)
+    out = tmp_path / "out"
+    code = run(out, "spain-lists", "--jnlp", str(path))
+    captured = capsys.readouterr()
+    assert code == (0 if case == "ok" else cf.EXIT_ERROR)
+    asked = [(m, p) for m, p, _ in spain.log]
+    if case in ("codebase", "notxml", "noid"):
+        assert asked == []
+    else:
+        assert asked == [("GET", "/CentroDescargas/generarFichero.do")]  # one GET, a redirect not followed
+    texts = dict(texts_of(out), stdout=captured.out, stderr=captured.err)
+    if case != "ok":
+        assert not [p for p in texts if p.endswith(".list")] and not os.path.exists(area(out) / "lists.jsonl")
+        assert "JNLP 1 of 1 refused, nothing kept" in captured.err
+    for where, text in texts.items():
+        assert CODE not in where and CODE not in text, where
+
+
+@pytest.mark.parametrize("codebase", [REAL_CODEBASE, REAL_CODEBASE + "/", "https://example.org/CentroDescargas"])
+def test_the_id_is_masked_the_moment_it_is_read(tmp_path, codebase):
+    scrub = cf.Scrub()
+    data = jnlp(tmp_path, codebase=codebase).read_bytes()
+    if codebase.startswith(REAL_CODEBASE):
+        assert cf.spain_jnlp(data, scrub) == CODE
+    else:
+        with pytest.raises(cf.BadList, match="codebase"):
+            cf.spain_jnlp(data, scrub)
+    assert scrub.text("id %s, path C:/x/%s.jnlp" % (CODE, CODE)) == "id ***, path C:/x/***.jnlp"
+
+
+def test_one_jnlp_failing_leaves_the_next(spain, tmp_path):
+    add(spain, H30)
+    spain.list_body = listing(spain, H30)
+    bad = jnlp(tmp_path / "bad", codebase="https://example.org/CentroDescargas")
+    assert run(tmp_path / "out", "spain-lists", "--jnlp", str(bad), str(jnlp(tmp_path / "good"))) == cf.EXIT_ERROR
+    assert len(rows(area(tmp_path / "out") / "lists.jsonl")) == 1 and len(spain.log) == 1
+
+
+# the list: an import
+
+def test_an_import_keeps_a_list_once_and_refuses_a_bad_one(spain, tmp_path, capsys):
+    out = tmp_path / "out"
+    add(spain, H30)
+    data = listing(spain, H30)
+    assert keep(tmp_path, out, data, "2026-11-20T10:00:00+01:00") == 0
+    kept = rows(area(out) / "lists.jsonl")
+    assert kept == [{"file": "20261120T090000Z-1.list", "taken": "2026-11-20T09:00:00Z", "entries": 3,
+                     "sha256": hashlib.sha256(data).hexdigest(), "origin": "import"}]
+    assert keep(tmp_path, out, data, "2026-11-21T10:00:00Z") == 0  # the same bytes: not kept again
+    assert len(rows(area(out) / "lists.jsonl")) == 1
+    for bad in (data + b"https://ftpcdd.cnig.es.example/x.tif|1.00|5\r\n", data + b"x|y\r\n", b"",
+                b"<html>no</html>", data.replace(b"|1000", b"|10a0")):
+        assert keep(tmp_path, out, bad, "2026-11-22T10:00:00Z") == cf.EXIT_ERROR
+    assert len(rows(area(out) / "lists.jsonl")) == 1 and len(os.listdir(area(out) / "lists")) == 1
+    capsys.readouterr()
+    path = tmp_path / "plain.txt"
+    path.write_bytes(data + b"\r\n" + listing(spain, H30, start=5))
+    assert run(out, "spain-lists", "--import", str(path)) == cf.EXIT_ERROR  # no --taken
+    assert "--taken" in capsys.readouterr().err
+    assert spain.log == []  # an import asks nothing
+
+
+# adopt
+
+def adopt_setup(spain, tmp_path):
+    """A flat folder of an earlier fetch, its list kept, an inventory of it."""
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    names = {"good": "MDT50CM-ETRS89-H30-0458-2-8-COB3-V1.tif", "good2": "MDT02-ETRS89-HU30-0914C-1-COB2.tif",
+             "unverified": "MDT50CM-ETRS89-H30-0458-3-2-COB3-V1.tif",
+             "damaged": "MDT50CM-ETRS89-H30-0458-2-7-COB3-V1.tif", "failed": "MDT50CM-ETRS89-H30-0458-2-6-COB3-V1.tif",
+             "checksum": "MDT50CM-ETRS89-H30-0458-4-2-COB3-V1.tif",
+             "sparse": "MDT50CM-ETRS89-H30-0458-2-5-COB3-V1.tif", "messages": "MDT50CM-ETRS89-H30-0458-2-1-COB3-V1.tif",
+             "zeros": "MDT50CM-ETRS89-H30-0458-3-1-COB3-V1.tif", "skipped": "MDT50CM-ETRS89-H30-0458-4-3-COB3-V1.tif",
+             "wgs": "MDT02-WGS84-0961-3-COB2.tif", "unreadline": "MDT50CM-ETRS89-H30-0458-4-1-COB3-V1.tif",
+             "unread": "MDT50CM-ETRS89-H27-0458-2-4-COB3-V1.tif", "changed": "MDT50CM-ETRS89-H30-0458-2-3-COB3-V1.tif",
+             "absent": "MDT50CM-ETRS89-H30-0458-2-2-COB3-V1.tif", "nolist": "MDT50CM-ETRS89-H30-0458-1-1-COB3-V1.tif"}
+    listed = [n for k, n in names.items() if k != "nolist"] + ["MDT50CM-ETRS89-H30-0458-3-3-COB3-V1.tif"]
+    add(spain, listed + [names["nolist"]])
+    spain.files[names["zeros"]] = b"\x00" * 3000
+    for key, name in names.items():
+        if key != "absent":
+            (source / name).write_bytes(spain.files[name])
+    assert keep(tmp_path, out, listing(spain, listed), "2026-11-20T10:00:00Z") == 0
+    plain = ("good", "good2", "wgs", "unread", "nolist")
+    lines = [inventory_line(names[k], source / names[k]) for k in plain]
+    lines += [inventory_line(names["unverified"], source / names["unverified"], checked=0),
+              inventory_line(names["damaged"], source / names["damaged"], decode="failed"),
+              inventory_line(names["failed"], source / names["failed"], failed=1),
+              inventory_line(names["checksum"], source / names["checksum"], checksum=2),
+              inventory_line(names["sparse"], source / names["sparse"], sparse=2),
+              inventory_line(names["messages"], source / names["messages"], messages=["Warning 1: TIFFReadDirectory"]),
+              inventory_line(names["zeros"], source / names["zeros"], magic="zeros", decode="skipped"),
+              inventory_line(names["skipped"], source / names["skipped"], decode="skipped"),
+              inventory_line(names["unreadline"], source / names["unreadline"]), unread_line(names["unreadline"]),
+              dict(inventory_line(names["good"], source / names["good"]), name=names["absent"]),
+              dict(inventory_line(names["changed"], source / names["changed"]), bytes=17),
+              {"v": 2, "name": ".state/%s.list" % CODE, "bytes": 5, "magic": "other", "decode": "skipped"}]
+    inventory = write_inventory(tmp_path / "inventory.jsonl", lines)
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    return out, source, names, inventory, lists
+
+
+def stamps(folder):
+    return {name: (os.stat(folder / name).st_size, os.stat(folder / name).st_mtime_ns, (folder / name).read_bytes())
+            for name in os.listdir(folder)}
+
+
+def test_adopt_reports_then_links_without_a_byte_copied(spain, tmp_path, capsys):
+    out, source, names, inventory, lists = adopt_setup(spain, tmp_path)
+    before = stamps(source)
+    capsys.readouterr()
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists) == 0
+    said = capsys.readouterr()
+    assert "would take 3 files: mdt02-h30 1, mdt50-h30 2" in said.out
+    assert "of them, no checksum: not verified: 1 (%s)" % names["unverified"] in said.out
+    reasons = (("failed", "damaged"), ("failed", "failed"), ("failed", "checksum"), ("sparse", "sparse"),
+               ("open messages", "messages"), ("zeros", "zeros"), ("not decoded", "skipped"),
+               ("not wanted (no zone)", "wgs"), ("a name the rule cannot read", "unread"),
+               ("changed since the inventory", "changed"), ("missing under --from", "absent"),
+               ("not in a list", "nolist"))
+    for reason, name in reasons:
+        assert re.search(r"not taken, %s: \d+ \([^)]*%s" % (re.escape(reason), re.escape(names[name])), said.out), name
+    assert "not taken, failed: 3 " in said.out
+    assert "would mark damaged in the ledger (failed or zeros: the fetch will not accept those bytes again): 4" in \
+        said.out
+    assert "listed, no inventory line: mdt50-h30 2 (%s, MDT50CM-ETRS89-H30-0458-3-3-COB3-V1)" % \
+        names["unreadline"][:-4] in said.out  # an "unread" line is no line
+    assert "inventory lines of other files (no .tif): 1" in said.out and CODE not in said.out + said.err
+    assert not os.path.exists(area(out) / "done.jsonl") and not os.path.exists(area(out) / "mdt50-h30")
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--take-sparse", "--take-messages") == 0
+    said = capsys.readouterr().out
+    assert "would take 5 files: mdt02-h30 1, mdt50-h30 4" in said and "would mark damaged in the ledger" in said
+    assert "not taken, sparse" not in said and "not taken, open messages" not in said
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    done = {r["id"]: r for r in rows(area(out) / "done.jsonl")}
+    good = names["good"][:-4]
+    marked = {names[k][:-4] for k in ("damaged", "failed", "checksum", "zeros")}  # sparse, messages: no row
+    assert set(done) == {good, names["good2"][:-4], names["unverified"][:-4]} | marked
+    row = done[good]
+    link = area(out) / "mdt50-h30" / "045" / names["good"]
+    assert row == {"id": good, "collection": "mdt50-h30", "path": "mdt50-h30/045/%s" % names["good"],
+                   "sha256": hashlib.sha256(spain.files[names["good"]]).hexdigest(), "size": 3000,
+                   "version": "1000:0.00", "etag": None, "last_modified": None,
+                   "fetched": inventory_line(names["good"], source / names["good"])["mtime"], "check": "decoded",
+                   "adopted": True, "list_fit": True, "blocks_sparse": 0, "verified": True}
+    assert done[names["unverified"][:-4]]["verified"] is False
+    for item_id in marked:  # a damaged row: no file moved, no link made, the bytes the fetch must not take again
+        r = done[item_id]
+        assert r["sha256"] is None and r["adopted"] is False and r["check"].startswith("damaged: ")
+        assert r["was_sha256"] == hashlib.sha256(spain.files[item_id + ".tif"]).hexdigest()
+        assert not (area(out) / r["path"]).exists()
+    assert done[names["checksum"][:-4]]["check"] == "damaged: decode failed (2 blocks fail their checksum; " \
+                                                    "block 3: bad data)"
+    assert os.path.samefile(link, source / names["good"])
+    assert os.path.samefile(area(out) / "mdt02-h30" / "091" / names["good2"], source / names["good2"])
+    assert stamps(source) == before  # the source's bytes and times as they were
+    ledger = (area(out) / "done.jsonl").read_bytes()
+    capsys.readouterr()
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    assert (area(out) / "done.jsonl").read_bytes() == ledger  # a second run does nothing
+    assert "not taken, held already: 3" in capsys.readouterr().out
+    # sparse and open-messages files were only counted: a later run with the flag takes them
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link", "--take-sparse", "--take-messages") == 0
+    said = capsys.readouterr().out
+    assert "not taken, damaged in the ledger: 4" in said and "taken 2 files: mdt50-h30 2" in said
+    done = cf.spain_ledger(str(area(out)))
+    for key in ("sparse", "messages"):
+        assert done[names[key][:-4]]["adopted"] is True and done[names[key][:-4]]["sha256"]
+        assert os.path.samefile(area(out) / done[names[key][:-4]]["path"], source / names[key])
+    assert stamps(source) == before and spain.log == []
+
+
+def test_adopt_takes_sparse_files_and_messages_only_when_asked(spain, tmp_path):
+    out, source, names, inventory, lists = adopt_setup(spain, tmp_path)
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link", "--take-sparse", "--take-messages") == 0
+    done = cf.spain_ledger(str(area(out)))
+    assert done[names["sparse"][:-4]]["sha256"] and done[names["sparse"][:-4]]["blocks_sparse"] == 2
+    assert done[names["messages"][:-4]]["sha256"] and done[names["messages"][:-4]]["adopted"] is True
+    assert done[names["zeros"][:-4]]["sha256"] is None  # zeros and failed files: never
+    assert os.path.samefile(area(out) / done[names["sparse"][:-4]]["path"], source / names["sparse"])
+
+
+def test_a_sparse_file_not_adopted_is_fetched_and_judged_as_served(spain, tmp_path):
+    """Sparse bytes refused by adopt leave no row: the fetch asks for them, and the same sparse bytes from CNIG end
+    "decoded" after spain-check, never "damaged as served"."""
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    add(spain, H30[:1])
+    (source / H30[0]).write_bytes(spain.files[H30[0]])
+    assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(H30[0], source / H30[0], sparse=1)])
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    assert not os.path.exists(area(out) / "done.jsonl")  # only counted
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    assert len(spain.log) == 1
+    path = area(out) / "mdt50-h30" / "045" / H30[0]
+    assert path.read_bytes() == (source / H30[0]).read_bytes()  # the same sparse bytes, kept
+    row = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert row["check"] == "fetched" and row["sha256"] == hashlib.sha256(spain.files[H30[0]]).hexdigest()
+    check = write_inventory(tmp_path / "area.jsonl", [inventory_line("mdt50-h30/045/" + H30[0], path, sparse=1)])
+    assert run(out, "spain-check", "--inventory", str(check)) == 0
+    row = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert row["check"] == "decoded" and row["sha256"] and row["blocks_sparse"] == 1 and path.exists()
+
+
+def test_adopt_after_a_kill_between_the_link_and_its_row_writes_the_row(spain, tmp_path):
+    out, source, names, inventory, lists = adopt_setup(spain, tmp_path)
+    target = area(out) / "mdt50-h30" / "045" / names["good"]
+    target.parent.mkdir(parents=True)
+    os.link(source / names["good"], target)  # the link made, then a kill before its row
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    row = cf.spain_ledger(str(area(out)))[names["good"][:-4]]
+    assert row["adopted"] is True and row["sha256"] == hashlib.sha256(spain.files[names["good"]]).hexdigest()
+    assert os.path.samefile(target, source / names["good"])
+
+
+def test_an_inventory_of_the_first_build_is_refused_whole(spain, tmp_path, capsys):
+    out, source, names, inventory, lists = adopt_setup(spain, tmp_path)
+    old = [json.loads(line) for line in inventory.read_text(encoding="utf-8").splitlines()]
+    del old[3]["v"]
+    first = write_inventory(tmp_path / "first.jsonl", old)
+    assert run(out, "spain-adopt", "--inventory", str(first), "--from", str(source), "--list", lists,
+               "--link") == cf.EXIT_ERROR
+    assert "no \"v\": 2" in capsys.readouterr().err and not os.path.exists(area(out) / "done.jsonl")
+    assert run(out, "spain-check", "--inventory", str(first)) == cf.EXIT_ERROR
+    assert not os.path.exists(area(out) / "done.jsonl")
+
+
+def test_a_list_files_name_is_never_printed(spain, tmp_path, capsys):
+    """The user's list files may be named after the download id: commands name them by their number."""
+    out, source, names, inventory, lists = adopt_setup(spain, tmp_path)
+    named = tmp_path / "ids" / ("%s.list" % CODE)
+    named.parent.mkdir()
+    named.write_bytes((area(out) / "lists" / lists).read_bytes())
+    capsys.readouterr()
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", str(named)) == 0
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list",
+               str(tmp_path / "ids" / ("missing-%s.list" % CODE))) == cf.EXIT_ERROR
+    bad = tmp_path / "ids" / ("bad-%s.list" % CODE)
+    bad.write_bytes(b"<html>no</html>")
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", str(bad)) == \
+        cf.EXIT_ERROR
+    assert run(out, "spain-lists", "--import", str(bad), "--taken", "2026-11-21T00:00:00Z") == cf.EXIT_ERROR
+    other = tmp_path / "ids" / ("other-%s.list" % CODE)
+    other.write_bytes(listing(spain, ["MDT50CM-ETRS89-H30-0458-4-4-COB3-V1.tif"]))
+    assert run(out, "spain-lists", "--import", str(other), "--taken", "2026-11-21T00:00:00Z") == 0
+    captured = capsys.readouterr()
+    assert "--list 1 of 1: " in captured.err and "list 1 of 1 refused" in captured.err
+    for where, text in dict(texts_of(out), stdout=captured.out, stderr=captured.err).items():
+        assert CODE not in where and CODE not in text, where
+
+
+def test_adopt_never_takes_a_file_back_once_found_damaged(spain, tmp_path, capsys):
+    out, source = adopted(spain, tmp_path)
+    path = area(out) / "mdt50-h30" / "045" / H30[0]
+    later = write_inventory(tmp_path / "area.jsonl", [inventory_line("mdt50-h30/045/" + H30[0], path,
+                                                                     decode="failed")])
+    assert run(out, "spain-check", "--inventory", str(later)) == 0
+    ledger = (area(out) / "done.jsonl").read_bytes()
+    capsys.readouterr()
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    assert run(out, "spain-adopt", "--inventory", str(tmp_path / "inv.jsonl"), "--from", str(source), "--list",
+               lists, "--link") == 0
+    assert "not taken, damaged in the ledger: 1" in capsys.readouterr().out
+    assert (area(out) / "done.jsonl").read_bytes() == ledger and not path.exists()
+
+
+def test_adopt_never_copies_when_a_link_fails(spain, tmp_path, monkeypatch, capsys):
+    out, source, names, inventory, lists = adopt_setup(spain, tmp_path)
+
+    def refuse(src, dst):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+    monkeypatch.setattr(cf.os, "link", refuse)
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == cf.EXIT_ERROR
+    assert "nothing is copied" in capsys.readouterr().err
+    assert not os.path.exists(area(out) / "done.jsonl")
+    assert not [f for _, _, files in os.walk(area(out)) for f in files if f.endswith(".tif")]
+
+
+LONG = "\\\\?\\"  # Windows' long-path prefix: another spelling of the same folder
+
+
+def test_adopt_refuses_an_area_inside_the_source(spain, tmp_path, capsys):
+    out, source, names, inventory, lists = adopt_setup(spain, tmp_path)
+    given = str(area(out) / "lists" / lists)
+    assert run(source / "out", "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list",
+               given, "--link") == cf.EXIT_ERROR
+    assert "one inside the other" in capsys.readouterr().err and not os.path.exists(source / "out")
+    if os.name != "nt":
+        return
+    # the code review's two cases: the same folders spelt with \\?\ (and in another case)
+    assert run(LONG + str(source / "out"), "spain-adopt", "--inventory", str(inventory), "--from", str(source),
+               "--list", given, "--link") == cf.EXIT_ERROR
+    assert "one inside the other" in capsys.readouterr().err and not os.path.exists(source / "out")
+    inner = area(out) / "mdt50-h30" / "045"
+    inner.mkdir(parents=True)
+    for spelt in (LONG + str(inner), str(inner).upper(), str(source).upper()):
+        target = out if spelt != str(source).upper() else source / "x"
+        assert run(target, "spain-adopt", "--inventory", str(inventory), "--from", spelt, "--list", given,
+                   "--link") == cf.EXIT_ERROR, spelt
+        assert "one inside the other" in capsys.readouterr().err
+    assert not os.path.exists(area(out) / "done.jsonl") and os.listdir(inner) == []
+
+
+def test_every_move_stays_below_the_area(tmp_path):
+    spot = tmp_path / "spot" / "spain"
+    (spot / "mdt50-h30").mkdir(parents=True)
+    outside = tmp_path / "outside.tif"
+    outside.write_bytes(b"II*\x00keep")
+    inside = spot / "mdt50-h30" / "a.tif"
+    inside.write_bytes(b"II*\x00a")
+    for path in (outside, spot, tmp_path, spot / ".." / "outside.tif"):
+        with pytest.raises(cf.Unsafe):
+            cf._guard(str(spot), str(path))
+    with pytest.raises(cf.Unsafe):
+        cf._move(str(spot), str(outside), str(spot / "b.tif"))
+    with pytest.raises(cf.Unsafe):
+        cf._move(str(spot), str(inside), str(tmp_path / "b.tif"))
+    with pytest.raises(cf.Unsafe):  # never over a file
+        cf._move(str(spot), str(inside), str(inside))
+    cf._guard(str(spot), str(inside), str(spot / "old" / "new.tif"))
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(tmp_path), str(spot / "jump"))  # a folder of the area that leads outside it
+        try:
+            with pytest.raises(cf.Unsafe):
+                cf._guard(str(spot), str(spot / "jump" / "outside.tif"))
+            cf._guard(LONG + str(spot), str(inside))  # the same area spelt otherwise
+        finally:
+            os.rmdir(spot / "jump")
+    assert outside.read_bytes() == b"II*\x00keep" and inside.exists()
+
+
+# diff and plan
+
+def ledger_row(item_id, version, sha="a" * 64, size=3000, collection="mdt50-h30"):
+    folder = cf.spain_name(item_id + ".tif")["folder"]
+    return {"id": item_id, "collection": collection, "path": "%s/%s/%s.tif" % (collection, folder, item_id),
+            "sha256": sha, "size": size, "version": version, "etag": None, "last_modified": None,
+            "fetched": "2026-11-20T10:00:00Z", "check": "fetched"}
+
+
+def write_ledger(out, ledger, missing=()):
+    """done.jsonl of `ledger`, and a file at the path of every id whose last row is whole (but `missing`): held."""
+    (area(out) / "done.jsonl").write_text("".join(json.dumps(r) + "\n" for r in ledger), encoding="utf-8")
+    for item_id, row in {r["id"]: r for r in ledger}.items():
+        if row["sha256"] and item_id not in missing:
+            path = area(out) / row["path"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(tiff(row["size"], item_id))
+
+
+N = {k: "MDT50CM-ETRS89-H30-%s-COB3-V1" % s for k, s in {
+    "same": "0500-1-1", "id": "0500-1-2", "size": "0500-1-3", "both": "0500-1-4", "super": "0500-1-5",
+    "gone": "0500-1-6", "damaged": "0500-1-7", "new": "0500-1-8", "old_only": "0500-2-1", "missing": "0500-1-9",
+    "served": "0500-2-2", "misfit": "0500-2-3"}.items()}
+V2 = "MDT50CM-ETRS89-H30-0500-1-5-COB3-V2"
+TWINS = ["MDT50CM-ETRS89-H30-0700-1-1-COB3-V1", "MDT50CM_ETRS89_H30_0700_1_1_COB3_V1"]
+ONLY_V2 = "MDT50CM-ETRS89-H30-0800-1-1-COB3-V2"
+MDS = "MDS50CM-ETRS89-H30-0458-2-8-COB3-V1"
+
+
+def diff_setup(spain, tmp_path):
+    """Three lists (the MDT basket twice, the MDS basket once) and a ledger with every category."""
+    out = tmp_path / "out"
+    lines = []
+    for i, (key, name, cnig, size) in enumerate([("same", N["same"], 1, "0.00"), ("id", N["id"], 202, "0.00"),
+                                                 ("size", N["size"], 3, "1.00"), ("both", N["both"], 204, "0.00"),
+                                                 ("super", N["super"], 5, "0.00"), ("v2", V2, 6, "2.00"),
+                                                 ("damaged", N["damaged"], 7, "3.00"), ("new", N["new"], 8, "4.00"),
+                                                 ("t1", TWINS[0], 9, "0.00"), ("t2", TWINS[1], 10, "0.00"),
+                                                 ("v2only", ONLY_V2, 11, "5.00"),
+                                                 ("missing", N["missing"], 15, "6.00"),
+                                                 ("served", N["served"], 16, "0.00"),
+                                                 ("misfit", N["misfit"], 17, "1.00")]):
+        lines.append("%s/ftp/MDT/Huso30/%s.tif|%s|%d" % (spain.base, name, size, cnig))
+    lines.append("%s/ftp/MDT/Huso29/MDT50CM-ETRS89-H30-0900-1-1-COB3-V1.tif|0.00|12" % spain.base)  # zone conflict
+    lines.append("%s/ftp/MDT/WGS84/MDT02-WGS84-0961-4-COB2.tif|0.00|13" % spain.base)  # mdt02's list is the older
+    lines.append("%s/ftp/MDT/Huso27/MDT50CM-ETRS89-H27-0900-1-1-COB3-V1.tif|0.00|14" % spain.base)
+    newest = ("\r\n".join(lines) + "\r\n").encode()
+    older = ("%s/ftp/MDT/Huso30/%s.tif|0.00|99\r\n%s/ftp/MDT/HU30/MDT02-ETRS89-HU30-0914C-1-COB2.tif|0.00|98\r\n"
+             "%s/ftp/MDT/WGS84/MDT02-WGS84-0961-3-COB2.tif|0.00|97\r\n" % (spain.base, N["old_only"], spain.base,
+                                                                         spain.base)).encode()
+    mds = ("%s/ftp/MDS/Huso30/%s.tif|0.00|50\r\n" % (spain.base, MDS)).encode()
+    assert keep(tmp_path, out, older, "2026-11-01T00:00:00Z") == 0
+    assert keep(tmp_path, out, mds, "2026-11-02T00:00:00Z") == 0
+    assert keep(tmp_path, out, newest, "2026-12-01T00:00:00Z") == 0
+    ledger = [ledger_row(N["same"], "1:0.00"), ledger_row(N["id"], "2:0.00"), ledger_row(N["size"], "3:0.00"),
+              ledger_row(N["both"], "4:1.00"), ledger_row(N["super"], "5:0.00"),
+              ledger_row(N["gone"], "6:0.00"), ledger_row(N["damaged"], "7:3.00"),
+              dict(ledger_row(N["damaged"], "7:3.00"), sha256=None, check="damaged: test"),
+              ledger_row(N["old_only"], "99:0.00"), ledger_row(MDS, "50:0.00", collection="mds50-h30"),
+              ledger_row(N["missing"], "15:6.00"),
+              dict(ledger_row(N["served"], "16:0.00"), sha256=None, was_sha256="c" * 64,
+                   check="damaged as served: test"),
+              ledger_row(N["misfit"], "17:1.00")]
+    write_ledger(out, ledger, missing={N["missing"]})
+    return out
+
+
+def test_diff_counts_every_category_and_changes_nothing_else(spain, tmp_path, capsys):
+    out = diff_setup(spain, tmp_path)
+    before = texts_of(area(out))
+    assert "1 names the rule cannot read, in no collection: MDT50CM-ETRS89-H27-0900-1-1-COB3-V1.tif" in \
+        capsys.readouterr().err  # said when the list was kept
+    assert run(out, "spain-diff", "--json", str(tmp_path / "all.json")) == 0
+    printed = capsys.readouterr().out
+    after = texts_of(area(out))
+    assert set(after) - set(before) == {"diff.json"} and all(after[p] == before[p] for p in before)
+    report = json.loads(after["diff.json"])
+    assert report["lists"] == {"mdt50": "20261201T000000Z-3.list", "mds50": "20261102T000000Z-2.list",
+                               "mdt02": "20261101T000000Z-1.list"}
+    c = report["collections"]["mdt50-h30"]
+    assert {k: c[k] for k in ("new", "changed", "superseded", "gone", "damaged", "served", "missing", "same",
+                              "held_misfit")} == {
+        "new": 6, "changed": 3, "superseded": 1, "gone": 2, "damaged": 1, "served": 1, "missing": 1, "same": 2,
+        "held_misfit": 1}
+    assert c["changed_by"] == {"id only": 1, "size only": 1, "both": 1}
+    assert c["fits_new"] == {"id only": 1, "size only": 0, "both": 1}  # 3000 bytes fit 0.00 MiB, not 1.00
+    assert c["mib_to_fetch"] == 2 + 4 + 5 + 1 + 3 + 6  # new (V2, new, only V2), changed (size), damaged, missing
+    assert report["collections"]["mds50-h30"]["same"] == 1
+    assert report["collections"]["mdt02-h30"]["new"] == 1  # from the older list, which speaks for mdt02
+    assert report["sheets"]["mdt50"] == {"v1_only": 11, "v2_only": 1, "both": 1, "no_release": 0, "other": 0}
+    assert report["case_clashes"] == []
+    assert report["twins"] == [{"key": "mdt50-h30 0700-1-1 V1", "ids": sorted(TWINS)}]
+    assert report["unreadable"] == ["MDT50CM-ETRS89-H27-0900-1-1-COB3-V1.tif"]
+    assert report["zone_conflicts"] == ["MDT50CM-ETRS89-H30-0900-1-1-COB3-V1"]
+    assert report["not_wanted"] == {"mdt02": 1}
+    ids = json.load(open(tmp_path / "all.json", encoding="utf-8"))["ids"]["mdt50-h30"]
+    assert ids["gone"] == sorted([N["gone"], N["old_only"]]) and ids["superseded"] == [N["super"]]
+    assert ids["missing"] == [N["missing"]] and ids["served"] == [N["served"]] and ids["held_misfit"] == [N["misfit"]]
+    assert sorted(ids["new"]) == sorted([V2, N["new"], ONLY_V2, "MDT50CM-ETRS89-H30-0900-1-1-COB3-V1"] + TWINS)
+    assert "twins: 1" in printed and "names the rule cannot read: 1" in printed
+
+
+def test_the_newest_list_of_a_basket_speaks_and_ties_go_to_the_later_row(spain, tmp_path):
+    out = tmp_path / "out"
+    one = ("%s/ftp/MDT/Huso30/%s.tif|0.00|1\r\n" % (spain.base, N["same"])).encode()
+    two = ("%s/ftp/MDT/Huso30/%s.tif|0.00|2\r\n" % (spain.base, N["new"])).encode()
+    assert keep(tmp_path, out, one, "2026-11-01T00:00:00Z", name="a") == 0
+    assert keep(tmp_path, out, two, "2026-11-01T00:00:00Z", name="b") == 0  # the same time: the later row speaks
+    current = cf.spain_current(str(area(out)))
+    assert current["lists"] == {"mdt50": "20261101T000000Z-2.list"} and [e["id"] for e in current["entries"]] == \
+        [N["new"]]
+    assert keep(tmp_path, out, one, "2026-11-02T00:00:00Z", name="c") == 0  # the same bytes: kept once only
+    assert len(rows(area(out) / "lists.jsonl")) == 2
+
+
+def test_plan_writes_the_highest_release_and_refuses_unannounced_gone_files(spain, tmp_path, capsys):
+    out = diff_setup(spain, tmp_path)
+    assert run(out, "spain-plan") == cf.EXIT_ERROR
+    assert "2 held files are no longer listed" in capsys.readouterr().err
+    assert not os.path.exists(area(out) / "manifest.jsonl")
+    assert run(out, "spain-plan", "--allow-gone", "1") == cf.EXIT_ERROR
+    capsys.readouterr()
+    assert run(out, "spain-plan", "--allow-gone", "2") == 0
+    said = capsys.readouterr().out
+    assert "1 twins (both kept); 1 names the rule cannot read; 1 addresses naming another zone" in said
+    assert "recorded, file missing (not held): 1" in said
+    manifest = {r["id"]: r for r in rows(area(out) / "manifest.jsonl")}
+    assert N["super"] not in manifest and V2 in manifest and set(TWINS) <= set(manifest)
+    assert manifest[N["gone"]]["gone"] == "20261201T000000Z-3.list" and manifest[N["gone"]]["version"] == "6:0.00"
+    assert manifest[N["old_only"]]["gone"] == "20261201T000000Z-3.list"
+    assert "MDT02-WGS84-0961-3-COB2" not in manifest
+    row = manifest[N["new"]]
+    assert row == {"collection": "mdt50-h30", "id": N["new"], "folder": "050", "version": "8:4.00", "size": None,
+                   "url": "%s/ftp/MDT/Huso30/%s.tif" % (spain.base, N["new"]), "sheet": "0500-1-8", "release": 1,
+                   "cnig_id": "8", "list_mib": 4.0, "list": "20261201T000000Z-3.list"}
+    assert manifest["MDT02-ETRS89-HU30-0914C-1-COB2"]["collection"] == "mdt02-h30"
+    assert manifest[MDS]["list"] == "20261102T000000Z-2.list"
+    assert run(out, "spain-plan", "--allow-gone", "2") == 0  # the same: unchanged, no copy kept
+    assert not [f for f in os.listdir(area(out)) if re.fullmatch(r"manifest\.\d{8}T\d{6}Z\.jsonl", f)]
+    more = ("%s/ftp/MDS/Huso30/%s.tif|0.00|51\r\n" % (spain.base, MDS)).encode()
+    assert keep(tmp_path, out, more, "2026-12-02T00:00:00Z") == 0
+    assert run(out, "spain-plan", "--allow-gone", "2") == 0
+    assert len([f for f in os.listdir(area(out)) if re.fullmatch(r"manifest\.\d{8}T\d{6}Z\.jsonl", f)]) == 1
+
+
+def test_plan_refuses_ids_that_differ_only_by_case(spain, tmp_path, capsys):
+    out = tmp_path / "out"
+    data = ("%s/ftp/a/%s.tif|0.00|1\r\n%s/ftp/a/%s.tif|0.00|2\r\n" % (spain.base, N["new"], spain.base,
+                                                                      N["new"].lower())).encode()
+    assert keep(tmp_path, out, data, "2026-11-01T00:00:00Z") == 0
+    assert run(out, "spain-plan") == cf.EXIT_ERROR and "only by case" in capsys.readouterr().err
+
+
+def test_a_manifest_id_differing_from_a_held_id_only_by_case_refuses_the_plan(spain, tmp_path, capsys):
+    out = tmp_path / "out"
+    data = ("%s/ftp/a/%s.tif|0.00|1\r\n" % (spain.base, N["new"])).encode()
+    assert keep(tmp_path, out, data, "2026-11-01T00:00:00Z") == 0
+    held = N["new"].replace("MDT50CM-ETRS89", "mdt50cm-etrs89")
+    write_ledger(out, [ledger_row(held, "1:0.00")])
+    assert run(out, "spain-diff") == 0
+    assert "ids differing only by case: 1\n  %s" % ", ".join(sorted([N["new"], held])) in capsys.readouterr().out
+    assert json.loads((area(out) / "diff.json").read_text(encoding="utf-8"))["case_clashes"] == [
+        sorted([N["new"], held])]
+    assert run(out, "spain-plan", "--allow-gone", "9") == cf.EXIT_ERROR  # no flag overrides it
+    assert "only by case" in capsys.readouterr().err and not os.path.exists(area(out) / "manifest.jsonl")
+
+
+# fetch
+
+def fetched_area(spain, tmp_path, names=H30, **kw):
+    out = tmp_path / "out"
+    add(spain, names, **kw)
+    assert keep(tmp_path, out, listing(spain, names), "2026-11-20T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    return out
+
+
+def test_fetch_gets_every_file_with_plain_gets_and_records_it(spain, tmp_path):
+    out = fetched_area(spain, tmp_path)
+    assert run(out, "spain-fetch", "--pause", "0", "--limit", "2") == 0
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    done = {r["id"]: r for r in rows(area(out) / "done.jsonl")}
+    assert set(done) == {n[:-4] for n in H30}
+    for name in H30:
+        row, body = done[name[:-4]], spain.files[name]
+        assert row["sha256"] == hashlib.sha256(body).hexdigest() and row["size"] == len(body)
+        assert row["etag"] == '"%s"' % hashlib.sha256(body).hexdigest()[:16] and row["last_modified"] == MTIME
+        assert row["check"] == "fetched" and row["version"].endswith(":0.00") and "adopted" not in row
+        assert (area(out) / row["path"]).read_bytes() == body
+        assert row["path"] == "mdt50-h30/045/%s" % name
+    files = [h for p, h in spain.headers if p.startswith("/ftp/")]
+    assert len(files) == 3 and {m for m, _, _ in spain.log} == {"GET"} and spain.most == 1
+    assert all(h["user-agent"] == "Java/21.0.11" and h["accept"] == "*/*" and "range" not in h for h in files)
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked  # nothing left: no request
+    assert json.load(open(area(out) / "status.json", encoding="utf-8"))["state"] == "finished"
+
+
+@pytest.mark.parametrize("action", ["short", "zeros", "nolength", "elsewhere", "500"])
+def test_a_file_that_does_not_check_leaves_no_done_row(spain, tmp_path, action):
+    out = fetched_area(spain, tmp_path, H30[:1])
+    spain.actions[H30[0]] = [action] * 5
+    assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == 0
+    assert not os.path.exists(area(out) / "done.jsonl")
+    assert not [f for _, _, files in os.walk(area(out)) for f in files if f.endswith((".tif", ".part"))]
+    assert rows(area(out) / "failed.jsonl")[-1]["id"] == H30[0][:-4]
+    assert not [h for _, h in spain.times if h.endswith(spain.other.rsplit(":", 1)[1])]  # never the other host
+    assert {m for m, _, _ in spain.log} == {"GET"}
+
+
+def test_a_stopped_fetch_continues(spain, tmp_path):
+    out = fetched_area(spain, tmp_path)
+    spain.actions[H30[0]] = ["stop"]  # the second in the manifest's order (H30[1] sorts first)
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    assert {r["id"] for r in rows(area(out) / "done.jsonl")} == {H30[1][:-4]}
+    assert not [f for _, _, files in os.walk(area(out)) for f in files if f.endswith(".part")]
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    assert {r["id"] for r in rows(area(out) / "done.jsonl")} == {n[:-4] for n in H30}
+
+
+def test_a_changed_version_moves_the_held_file_to_old_first(spain, tmp_path):
+    out = fetched_area(spain, tmp_path, H30[:1])
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    old_body = spain.files[H30[0]]
+    spain.files[H30[0]] = tiff(3100, "new " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    moved = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % H30[0][:-4])
+    assert moved.read_bytes() == old_body
+    assert (area(out) / "mdt50-h30" / "045" / H30[0]).read_bytes() == spain.files[H30[0]]
+    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["version"] == "2000:0.00"
+
+
+def adopted(spain, tmp_path, decode="ok"):
+    """One file adopted by a hard link from a source folder (its list kept, the manifest planned)."""
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    add(spain, H30[:1])
+    (source / H30[0]).write_bytes(spain.files[H30[0]])
+    assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(H30[0], source / H30[0])])
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    assert run(out, "spain-plan") == 0
+    return out, source
+
+
+def test_a_damaged_adopted_file_is_replaced_and_its_source_keeps_its_bytes(spain, tmp_path):
+    out, source = adopted(spain, tmp_path)
+    before = stamps(source)
+    path = area(out) / "mdt50-h30" / "045" / H30[0]
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and spain.log == []  # held whole: nothing asked
+    later = write_inventory(tmp_path / "area.jsonl", [inventory_line("mdt50-h30/045/" + H30[0], path,
+                                                                     decode="failed")])
+    assert run(out, "spain-check", "--inventory", str(later)) == 0
+    last = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert last["sha256"] is None and last["check"] == "damaged: decode failed (block 3: bad data)"
+    assert last["was_sha256"] == hashlib.sha256((source / H30[0]).read_bytes()).hexdigest()
+    moved = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.damaged.tif" % H30[0][:-4])
+    assert os.path.samefile(moved, source / H30[0]) and not os.path.exists(path)
+    spain.files[H30[0]] = tiff(3000, "fixed " + H30[0])  # CNIG's good copy: good bytes after a damaged row
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    assert path.read_bytes() == spain.files[H30[0]] and not os.path.samefile(path, source / H30[0])
+    assert stamps(source) == before and len(spain.log) == 1
+    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["check"] == "fetched"
+
+
+def test_a_changed_version_of_an_adopted_file_leaves_its_source(spain, tmp_path):
+    out, source = adopted(spain, tmp_path)
+    before = stamps(source)
+    spain.files[H30[0]] = tiff(3000, "v2 " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=3000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    assert stamps(source) == before
+    assert os.path.samefile(area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % H30[0][:-4]),
+                            source / H30[0])
+
+
+# check
+
+def test_check_marks_decoded_and_damaged(spain, tmp_path):
+    out = fetched_area(spain, tmp_path)
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    paths = {n: area(out) / "mdt50-h30" / "045" / n for n in H30}
+    sha = {n: hashlib.sha256(spain.files[n]).hexdigest() for n in H30}
+    lines = [inventory_line("mdt50-h30/045/" + H30[0], paths[H30[0]], sparse=1, checked=3),
+             inventory_line("mdt50-h30/045/" + H30[1], paths[H30[1]], failed=2),
+             inventory_line("mdt50-h30/045/" + H30[2], paths[H30[2]], decode="skipped"),
+             inventory_line("mdt50-h30/045/elsewhere.tif", paths[H30[0]])]
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "inv.jsonl", lines))) == 0
+    ledger = cf.spain_ledger(str(area(out)))
+    first = ledger[H30[0][:-4]]  # "sparse" with the row's sha256: decoded, as the server gave it
+    assert first["check"] == "decoded" and first["sha256"] == sha[H30[0]] and first["blocks_sparse"] == 1
+    assert first["verified"] is False and first["checked"]
+    second = ledger[H30[1][:-4]]
+    assert second["sha256"] is None and second["was_sha256"] == sha[H30[1]]
+    assert second["check"] == "damaged: decode failed (2 blocks do not decode; block 3: bad data)"
+    assert ledger[H30[2][:-4]]["check"] == "fetched"  # "skipped": nothing changes
+    assert not paths[H30[1]].exists()
+    assert (area(out) / "old" / "mdt50-h30" / "045" / ("%s.1001-0-00.damaged.tif" % H30[1][:-4])).read_bytes() == \
+        spain.files[H30[1]]
+    count = len(rows(area(out) / "done.jsonl"))
+    assert run(out, "spain-check", "--inventory", str(tmp_path / "inv.jsonl")) == 0
+    assert len(rows(area(out) / "done.jsonl")) == count  # decoded already, damaged no longer held: nothing new
+    stale = dict(inventory_line("mdt50-h30/045/" + H30[2], paths[H30[2]], sha="b" * 64, failed=1), bytes=17)
+    other = [stale,  # another sha256 and the file changed since that scan: the line is not about these bytes
+             inventory_line("mdt50-h30/045/" + H30[0], paths[H30[0]], failed=1), unread_line("mdt50-h30/045/" + H30[0])]
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "other.jsonl", other))) == 0
+    assert len(rows(area(out) / "done.jsonl")) == count and paths[H30[2]].exists() and paths[H30[0]].exists()
+    verified = [inventory_line("mdt50-h30/045/" + H30[0], paths[H30[0]])]
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "v.jsonl", verified))) == 0
+    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["verified"] is True
+    paths[H30[2]].write_bytes(tiff(3000, "changed on disk"))  # bytes at the path that are not the row's
+    current = [inventory_line("mdt50-h30/045/" + H30[2], paths[H30[2]])]
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "c.jsonl", current))) == 0
+    third = cf.spain_ledger(str(area(out)))[H30[2][:-4]]
+    assert third["sha256"] is None and third["check"] == "damaged: its sha256 is not its row's"
+    assert third["was_sha256"] is None  # undescribed bytes, not shown damaged
+    assert (area(out) / "old" / "mdt50-h30" / "045" / ("%s.unrecorded.tif" % H30[2][:-4])).read_bytes() == \
+        tiff(3000, "changed on disk")  # never filed under the row's version
+    spain.files[H30[1]] = tiff(3000, "good " + H30[1])
+    assert run(out, "spain-fetch", "--pause", "0") == 0  # the damaged ones fetched again
+    ledger = cf.spain_ledger(str(area(out)))
+    assert ledger[H30[1][:-4]]["sha256"] == hashlib.sha256(spain.files[H30[1]]).hexdigest()
+    assert ledger[H30[2][:-4]]["sha256"] == hashlib.sha256(spain.files[H30[2]]).hexdigest()
+
+
+def test_a_move_that_fails_in_check_is_that_files_error(spain, tmp_path, monkeypatch, capsys):
+    out = fetched_area(spain, tmp_path)
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    paths = {n: area(out) / "mdt50-h30" / "045" / n for n in H30}
+    real = cf._move
+
+    def held_open(area_, source, target):
+        if os.path.basename(source) == H30[0]:
+            raise PermissionError(13, "The process cannot access the file because it is being used")
+        return real(area_, source, target)
+    monkeypatch.setattr(cf, "_move", held_open)
+    lines = [inventory_line("mdt50-h30/045/" + n, paths[n], failed=1) for n in H30[:2]]
+    capsys.readouterr()
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "inv.jsonl", lines))) == \
+        cf.EXIT_ERROR
+    err = capsys.readouterr().err
+    assert "1 files could not be moved aside" in err and H30[0][:-4] + ": not moved (PermissionError" in err
+    ledger = cf.spain_ledger(str(area(out)))
+    assert ledger[H30[0][:-4]]["check"] == "fetched" and paths[H30[0]].exists()  # no damaged row for it
+    assert ledger[H30[1][:-4]]["sha256"] is None and not paths[H30[1]].exists()  # the check went on
+
+
+def test_a_kill_in_check_between_the_move_and_its_row_is_fetched_again(spain, tmp_path, capsys):
+    out = fetched_area(spain, tmp_path, H30[:1])
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    rel = "mdt50-h30/045/" + H30[0]
+    cf._aside(str(area(out)), rel, "1000:0.00", "damaged", lambda *a, **k: None)  # moved, then a kill
+    capsys.readouterr()
+    assert run(out, "spain-diff") == 0
+    assert json.loads((area(out) / "diff.json").read_text(encoding="utf-8"))["collections"]["mdt50-h30"][
+        "missing"] == 1
+    assert run(out, "spain-plan") == 0 and "recorded, file missing (not held): 1" in capsys.readouterr().out
+    assert run(out, "status") == 0 and "recorded, file missing: 1" in capsys.readouterr().out
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    assert "recorded, file missing (not held, fetched again): 1" in capsys.readouterr().out
+    assert len(spain.log) == asked + 1 and (area(out) / rel).read_bytes() == spain.files[H30[0]]
+    assert len([r for r in rows(area(out) / "done.jsonl") if r["id"] == H30[0][:-4]]) == 2
+
+
+def test_a_file_at_a_path_with_no_row_is_never_recorded(spain, tmp_path):
+    """The code review's case C: a copy cut short (TIFF magic, 700 of 3000 bytes) at a manifest path with no row."""
+    out = tmp_path / "out"
+    add(spain, H30[:1])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000, sizes={H30[0]: "0.01"}),
+                "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    path = area(out) / "mdt50-h30" / "045" / H30[0]
+    path.parent.mkdir(parents=True)
+    path.write_bytes(spain.files[H30[0]][:700])
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    done = rows(area(out) / "done.jsonl")
+    assert [r["size"] for r in done] == [3000] and done[0]["check"] == "fetched" and len(spain.log) == 1
+    assert path.read_bytes() == spain.files[H30[0]]
+    unrecorded = area(out) / "old" / "mdt50-h30" / "045" / ("%s.unrecorded.tif" % H30[0][:-4])
+    assert unrecorded.read_bytes() == spain.files[H30[0]][:700]
+
+
+def test_a_kill_between_the_rename_and_its_row_files_nothing_under_the_old_version(spain, tmp_path):
+    """The code review's case E: the new bytes renamed in, then a kill before their row; the ledger's last row is
+    the older version's."""
+    out = fetched_area(spain, tmp_path, H30[:1])
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    old_body = spain.files[H30[0]]
+    spain.files[H30[0]] = tiff(3000, "new " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    rel = "mdt50-h30/045/" + H30[0]
+    cf._aside(str(area(out)), rel, "1000:0.00", "", lambda *a, **k: None)  # the fetch moved the old one aside ...
+    (area(out) / rel).write_bytes(spain.files[H30[0]])  # ... renamed the new .part in, then a kill
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    old = area(out) / "old" / "mdt50-h30" / "045"
+    assert (old / ("%s.1000-0-00.tif" % H30[0][:-4])).read_bytes() == old_body
+    assert (old / ("%s.unrecorded.tif" % H30[0][:-4])).read_bytes() == spain.files[H30[0]]
+    assert sorted(os.listdir(old)) == sorted(["%s.1000-0-00.tif" % H30[0][:-4], "%s.unrecorded.tif" % H30[0][:-4]])
+    last = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert last["version"] == "2000:0.00" and last["check"] == "fetched" and len(spain.log) == asked + 1
+
+
+def test_damaged_bytes_served_again_are_asked_once_per_version(spain, tmp_path, capsys):
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    add(spain, H30[:1])
+    (source / H30[0]).write_bytes(spain.files[H30[0]])
+    assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(H30[0], source / H30[0], failed=1)])
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    assert run(out, "spain-plan") == 0
+    capsys.readouterr()
+    assert run(out, "spain-fetch", "--pause", "0") == 0  # CNIG serves the same damaged bytes
+    assert "damaged as served" in capsys.readouterr().err and len(spain.log) == 1
+    last = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert last["sha256"] is None and last["was_sha256"] == hashlib.sha256(spain.files[H30[0]]).hexdigest()
+    assert last["check"] == "damaged as served: decode failed (1 blocks do not decode; block 3: bad data)"
+    assert last["version"] == "1000:0.00" and last["size"] == 3000
+    assert not [f for _, _, files in os.walk(area(out)) for f in files if f.endswith((".tif", ".part"))]
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == 1  # not asked again
+    capsys.readouterr()
+    assert run(out, "spain-diff") == 0
+    assert json.loads((area(out) / "diff.json").read_text(encoding="utf-8"))["collections"]["mdt50-h30"][
+        "served"] == 1
+    assert run(out, "status") == 0 and "damaged as served: 1" in capsys.readouterr().out
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == 2  # another version: asked again
+    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["version"] == "2000:0.00"
+    spain.files[H30[0]] = tiff(3000, "good " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=3000), "2026-12-02T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    last = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert last["check"] == "fetched" and last["sha256"] == hashlib.sha256(spain.files[H30[0]]).hexdigest()
+    assert (area(out) / last["path"]).read_bytes() == spain.files[H30[0]]
+
+
+def test_retry_served_undoes_a_false_failed_verdict(spain, tmp_path, capsys):
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    add(spain, H30[:1])
+    (source / H30[0]).write_bytes(spain.files[H30[0]])
+    assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(H30[0], source / H30[0], failed=1)])
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["check"].startswith("damaged as served") and \
+        len(spain.log) == 1
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == 1  # without the flag: nothing
+    capsys.readouterr()
+    assert run(out, "spain-fetch", "--pause", "0", "--retry-served") == 0 and len(spain.log) == 2
+    assert "asked again: --retry-served" in capsys.readouterr().out
+    last = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert last["check"] == "fetched" and last["retried"] is True
+    assert last["sha256"] == hashlib.sha256(spain.files[H30[0]]).hexdigest()  # the same bytes, recorded
+    path = area(out) / last["path"]
+    assert path.read_bytes() == spain.files[H30[0]]
+    assert run(out, "spain-fetch", "--pause", "0", "--retry-served") == 0 and len(spain.log) == 2  # held now
+    check = write_inventory(tmp_path / "area.jsonl", [inventory_line(last["path"], path)])
+    assert run(out, "spain-check", "--inventory", str(check)) == 0  # judged like any fetched file
+    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["check"] == "decoded"
+
+
+def test_undescribed_bytes_are_never_damaged_as_served(spain, tmp_path):
+    """The code review's case S: a fetch killed after place() renamed a good file in and before its row; spain-check
+    of the area moves it to .unrecorded; CNIG's same good bytes then end "fetched", never "damaged as served"."""
+    out = fetched_area(spain, tmp_path, H30[:1])
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    spain.files[H30[0]] = tiff(3000, "version 2 " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    rel = "mdt50-h30/045/" + H30[0]
+    path = area(out) / rel
+    cf._aside(str(area(out)), rel, "1000:0.00", "", lambda *a, **k: None)  # address() of the new fetch ...
+    path.write_bytes(spain.files[H30[0]])  # ... place() renamed the good .part in, then a kill before its row
+    check = write_inventory(tmp_path / "area.jsonl", [inventory_line(rel, path)])
+    assert run(out, "spain-check", "--inventory", str(check)) == 0
+    row = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert row["check"] == "damaged: its sha256 is not its row's" and row["was_sha256"] is None
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1
+    last = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert last["check"] == "fetched" and last["version"] == "2000:0.00"
+    assert last["sha256"] == hashlib.sha256(spain.files[H30[0]]).hexdigest() and path.exists()
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1  # held: nothing asked
+
+
+def test_adopt_takes_a_good_copy_when_a_failed_copy_of_the_id_sorts_first(spain, tmp_path, capsys):
+    out, source = tmp_path / "out", tmp_path / "src"
+    add(spain, H30[:2])
+    for sub, body in (("a", tiff(3000, "zeroed " + H30[0])), ("b", spain.files[H30[0]])):
+        (source / sub).mkdir(parents=True)
+        (source / sub / H30[0]).write_bytes(body)
+    (source / "a" / H30[1]).write_bytes(spain.files[H30[1]])
+    (source / "b" / H30[1]).write_bytes(spain.files[H30[1]])
+    assert keep(tmp_path, out, listing(spain, H30[:2]), "2026-11-20T10:00:00Z") == 0
+    inventory = write_inventory(tmp_path / "inv.jsonl", [
+        inventory_line("a/" + H30[0], source / "a" / H30[0], failed=1),
+        inventory_line("b/" + H30[0], source / "b" / H30[0]),
+        inventory_line("a/" + H30[1], source / "a" / H30[1], failed=1),
+        inventory_line("b/" + H30[1], source / "b" / H30[1], magic="zeros", decode="skipped")])
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    capsys.readouterr()
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    said = capsys.readouterr().out
+    assert "ids with more than one copy in the inventory: 2" in said and "marked damaged in the ledger" in said
+    done = rows(area(out) / "done.jsonl")
+    first = [r for r in done if r["id"] == H30[0][:-4]]
+    assert len(first) == 1 and first[0]["adopted"] is True  # no damaged row for an id that got adopted
+    assert os.path.samefile(area(out) / first[0]["path"], source / "b" / H30[0])
+    second = [r for r in done if r["id"] == H30[1][:-4]]  # both copies damaged: one row, from the first copy
+    assert len(second) == 1 and second[0]["sha256"] is None and second[0]["check"].startswith("damaged: decode")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="junctions are Windows'")
+def test_a_junction_inside_the_area_gets_nothing_made_or_recorded_behind_it(spain, tmp_path, capsys):
+    import _winapi
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    add(spain, H30[:1])
+    (source / H30[0]).write_bytes(spain.files[H30[0]])
+    assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(H30[0], source / H30[0])])
+    before = stamps(source)
+    links = []
+    try:
+        # G1: area/mdt50-h30/045 leads to the flat --from: the target "exists" as the user's own file
+        (area(out) / "mdt50-h30").mkdir()
+        _winapi.CreateJunction(str(source), str(area(out) / "mdt50-h30" / "045"))
+        links.append(area(out) / "mdt50-h30" / "045")
+        capsys.readouterr()
+        assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+                   "--link") == cf.EXIT_ERROR
+        said = capsys.readouterr()
+        assert "not taken, its path in the area leads outside the area: 1" in said.out
+        assert "1 files' paths in the area lead outside it" in said.err
+        assert not os.path.exists(area(out) / "done.jsonl")
+        os.rmdir(links.pop())
+        # G2 and the fetch: area/mdt50-h30 leads elsewhere; the other collection's file is still fetched
+        outside = tmp_path / "elsewhere"
+        outside.mkdir()
+        os.rmdir(area(out) / "mdt50-h30")
+        _winapi.CreateJunction(str(outside), str(area(out) / "mdt50-h30"))
+        links.append(area(out) / "mdt50-h30")
+        other = "MDT02-ETRS89-HU30-0914C-1-COB2.tif"
+        add(spain, [other])
+        assert keep(tmp_path, out, listing(spain, H30[:1] + [other], start=3000), "2026-12-01T10:00:00Z") == 0
+        assert run(out, "spain-plan") == 0
+        capsys.readouterr()
+        assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == cf.EXIT_ERROR
+        assert "refused by the guard" in capsys.readouterr().err
+        assert os.listdir(outside) == []  # no folder made behind the junction
+        assert rows(area(out) / "failed.jsonl")[-1]["id"] == H30[0][:-4]
+        assert cf.spain_ledger(str(area(out)))[other[:-4]]["check"] == "fetched"  # the run went on
+        assert (area(out) / "mdt02-h30" / "091" / other).read_bytes() == spain.files[other]
+        # a list's folder leading out: nothing opened there
+        os.rename(area(out) / "lists", tmp_path / "lists-kept")
+        _winapi.CreateJunction(str(outside), str(area(out) / "lists"))
+        links.append(area(out) / "lists")
+        answer = tmp_path / "again.txt"
+        answer.write_bytes(listing(spain, [other], start=4000))
+        assert run(out, "spain-lists", "--import", str(answer), "--taken", "2026-12-02T10:00:00Z") == cf.EXIT_ERROR
+        assert os.listdir(outside) == []
+    finally:
+        for link in links:
+            os.rmdir(link)
+    assert stamps(source) == before
+    spot = tmp_path / "spain"
+    rel = "mdt50-h30/045/" + H30[0]
+    made = []
+    for n in range(3):
+        (spot / "mdt50-h30" / "045").mkdir(parents=True, exist_ok=True)
+        (spot / rel).write_bytes(b"II*\x00%d" % n)
+        made.append(cf._aside(str(spot), rel, "1000:0.00", "", lambda *a, **k: None))
+    stem = "old/mdt50-h30/045/" + H30[0][:-4]
+    assert made == [stem + ".1000-0-00.tif", stem + ".1000-0-00.2.tif", stem + ".1000-0-00.3.tif"]
+    assert [(spot / m).read_bytes() for m in made] == [b"II*\x000", b"II*\x001", b"II*\x002"]
+    assert cf._version_tag("12:3,45 b") == "12-3-45-b" and cf._version_tag(None) == "unknown"
+
+
+def test_fits_boundaries():
+    assert cf._fits(131072, 0.12) and cf._fits(131072, 0.13)  # 0.125 MiB: either rounding of the half
+    assert cf._fits(5242, 0.0) and not cf._fits(5243, 0.0)  # 0.004999 and 0.005001 MiB
+    assert not cf._fits(None, 0.0) and not cf._fits(3000.0, 0.0)
+
+
+def test_a_list_larger_than_the_cap_is_refused(spain, tmp_path, monkeypatch, capsys):
+    add(spain, H30)
+    spain.list_body = listing(spain, H30)
+    monkeypatch.setattr(cf, "SPAIN_LIST_CAP", len(spain.list_body) - 1)
+    out = tmp_path / "out"
+    assert run(out, "spain-lists", "--jnlp", str(jnlp(tmp_path / "j"))) == cf.EXIT_ERROR
+    path = tmp_path / "answer.txt"
+    path.write_bytes(spain.list_body)
+    assert run(out, "spain-lists", "--import", str(path), "--taken", "2026-11-20T10:00:00Z") == cf.EXIT_ERROR
+    assert "larger than" in capsys.readouterr().err and not os.path.exists(area(out) / "lists.jsonl")
+    monkeypatch.setattr(cf, "SPAIN_LIST_CAP", len(spain.list_body))
+    assert run(out, "spain-lists", "--import", str(path), "--taken", "2026-11-20T10:00:00Z") == 0
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    monkeypatch.setattr(cf, "SPAIN_LIST_CAP", len(spain.list_body) - 1)
+    inventory = write_inventory(tmp_path / "inv.jsonl", [])
+    (tmp_path / "src").mkdir()
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(tmp_path / "src"), "--list",
+               lists) == cf.EXIT_ERROR
+    assert "--list 1 of 1: larger than" in capsys.readouterr().err
+
+
+def test_spains_commands_stop_on_a_held_lock_unless_no_lock(spain, tmp_path, monkeypatch):
+    out, source, names, inventory, lists = adopt_setup(spain, tmp_path)
+
+    def held(f):  # another process holds fetch.lock
+        raise OSError(errno.EAGAIN, os.strerror(errno.EAGAIN))
+    monkeypatch.setattr(cf, "_lock_file", held)
+    check = write_inventory(tmp_path / "check.jsonl", [])
+    answer = tmp_path / "again.txt"
+    answer.write_bytes(listing(spain, H30))
+    commands = [("spain-lists", "--import", str(answer), "--taken", "2026-11-21T10:00:00Z"),
+                ("spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists, "--link"),
+                ("spain-plan", "--allow-gone", "9"), ("spain-check", "--inventory", str(check)),
+                ("spain-fetch", "--pause", "0", "--limit", "0")]
+    for command in commands:
+        assert run(out, *command) == cf.EXIT_LOCKED, command[0]
+    assert not os.path.exists(area(out) / "done.jsonl") and not os.path.exists(area(out) / "manifest.jsonl")
+    assert len(rows(area(out) / "lists.jsonl")) == 1
+    for command in commands:
+        assert run(out, *command, "--no-lock") == 0, command[0]
+    assert os.path.exists(area(out) / "manifest.jsonl") and os.path.exists(area(out) / "done.jsonl")
+    assert len(rows(area(out) / "lists.jsonl")) == 2
+
+
+# the reader: tools/mirror_tiles.py
+
+def test_mirror_tiles_reads_the_area_unchanged(spain, tmp_path):
+    import mirror_tiles as mt
+    out = fetched_area(spain, tmp_path)
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+
+    def resolve():
+        found, missing = mt.Resolved(), None
+        rasters = mt._resolve_fetched(mt.Fetched("spain", collection="mdt50-h30"), str(out), found, set())
+        missing = found.missing
+        return {os.path.basename(p) for p, _, _ in rasters}, missing, found.complete
+
+    held, missing, complete = resolve()
+    assert held == set(H30) and missing == [] and complete
+    # a damaged file, found the real way: spain-check of a later inventory
+    path = area(out) / "mdt50-h30" / "045" / H30[0]
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line("mdt50-h30/045/" + H30[0], path,
+                                                                        decode="failed")])
+    assert run(out, "spain-check", "--inventory", str(inventory)) == 0
+    assert not path.exists()
+    # why the damaged file must leave its path: mirror_tiles skips a row without a sha256, so the damaged bytes put
+    # back would be taken under the earlier good row
+    damaged = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.damaged.tif" % H30[0][:-4])
+    os.replace(damaged, path)
+    held, missing, complete = resolve()
+    assert H30[0] in held and complete
+    os.replace(path, damaged)
+    # a newer version in the manifest for another: CNIG's id changes for it alone
+    assert keep(tmp_path, out, listing(spain, H30, ids={H30[1]: 7001}), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    held, missing, complete = resolve()
+    assert not complete and held == {H30[2]} and len(missing) == 2
+    assert "%s (recorded, but its file is gone)" % H30[0][:-4] in missing  # the damaged one: missing
+    assert "%s (a newer version in the manifest)" % H30[1][:-4] in missing
+
+
+# status
+
+def test_status_shows_the_area_without_a_request(spain, tmp_path, capsys):
+    out = fetched_area(spain, tmp_path)
+    assert run(out, "spain-fetch", "--pause", "0", "--limit", "1") == 0
+    asked = len(spain.log)
+    capsys.readouterr()
+    assert run(out, "status") == 0
+    printed = capsys.readouterr().out
+    assert len(spain.log) == asked and "spain (" in printed
+    assert re.search(r"mdt50-h30\s+1 of\s+3 files held", printed)
+    assert "lists kept: 1, the newest taken 2026-11-20T10:00:00Z" in printed and "held: 1 files" in printed
