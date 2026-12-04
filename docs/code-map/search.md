@@ -103,8 +103,14 @@ the histogram of each tile's core (`_core_window` on the unfilled terrain, so th
 stay as they were), the area's grids made again on resume and removed after the last tile, `_remove_grids`; step 1's
 own grids, `OWN_GRIDS`, each removed after its last reader: the fallbacks' and neighbours' mosaics by the gap filling
 (`remove_mosaics`), `wbm.npy` after the water filling or, without it, after the sea zone and the statistics, `nmpt.npy`
-after `obstacle_surface` where `obstacles.npy` stands in for it; `_remove_own_grids` at the end removes and logs any
-left: `test_a_tiled_step_1_leaves_only_what_later_steps_read`), copies
+after `obstacle_surface` where `obstacles.npy` stands in for it; `_remove_own_grids` at the end tries to remove any
+left and logs whether it went or a view still holds it: `test_a_tiled_step_1_leaves_only_what_later_steps_read`,
+`test_the_fall_back_says_what_happened_to_a_grid_it_finds`; the search pipeline's rule named, before 2026-12-04, every
+file of that folder, moved here word for word: "the area's grids of step 1 (`nmt.npy`, `nmt.member<k>.npy`,
+`nmpt.npy`, `obstacles.npy`, `wbm.npy`, `water.npy`, `filled.npy`, `joined.npy`, `gap_*.npy`, `mask.npy`, `access.npy`
+with `--access`; its temporaries `sea.npy`, `sea_zone.npy`, `lake.npy`, `bare.npy`, `border.npy`, `footprint.npy`,
+`edge.npy`, `*_gaps.npy`, `both.npy` while they are used)", of which `wbm.npy`, `gap_*.npy` and, with the obstacle
+rule, `nmpt.npy` now leave during step 1), copies
 each tile's window into contiguous memmaps of `work/tile<k>/` (`_tile_data`, `_tile_window`: nmt, surface, water,
 filled, joined, slope, the mask in memory: steps 2-4 read what they read before, the kernels' argument types stay),
 runs `_lines` per tile, computes the profiles at tile edges under `_silent_progress` (`profile_of_line`'s own step 1
