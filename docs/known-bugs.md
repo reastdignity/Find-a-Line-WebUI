@@ -184,7 +184,7 @@ though the two differ only in minified names. `tests/test_disk_notice.py`'s page
 script after the notice, before which the callback runs (0 of 60 in the review's probe), and its failing-module
 page never removes the notice: left as they are.
 
-## Browser tests of the new-search page wait for OpenTopoMap's tiles
+## Browser tests of the new-search page waited for OpenTopoMap's tiles (mended 2026-12-04)
 
 The new-search page's default base map is OpenTopoMap (`viewer/src/baselayers.ts`), and the browser tests open the
 page with Playwright's `page.goto(..., wait_until="load")`, which waits for the map's tile images. On 2026-12-03,
@@ -193,9 +193,18 @@ answered in 0.2 s): pages took about 22 s to load, and a full pytest ended with 
 `Page.goto: Timeout 30000ms exceeded` on `...index.html?ui=c#new`, in `test_name_pickers.py`, `test_start_view.py`,
 `test_keyboard_app.py`, `test_shell_c_search_page.py`, `test_access_page.py`, `test_view_kit.py`,
 `test_controls_kit.py` and `test_layer_page_layout.py`. Two of them failed the same way on `main`'s own code
-(140de884), and the next full run, with the host back, was clean. Not mended: about 70 tests depend on that outside
-host (their own stand-in for the tiles would end it). When a run shows many such timeouts, ask the tile host once and
-run one of the tests on `main` before calling it a regression; run the suite again when the host answers.
+(140de884), and the next full run, with the host back, was clean.
+
+Mended: the tests' browsers ask no outside host. `tests/browser_hosts.py`, a pytest plugin registered by
+`tests/conftest.py`, refuses every host but this PC at every Playwright launch (Chromium by resolver rules, WebKit by
+a proxy of its own that resets each connection), and every headless Edge command line of `tests/` carries the same
+rules (`edge_offline()`): a tile now fails at once instead of holding the page, and no test reads a tile's picture.
+`tests/test_start_view.py` passed 20 of 20 in about 16 s with every tile refused; the 77 browser files passed with
+the outcomes they had before, test by test (one difference in a later pass: `test_view_link.py::test_sheet_moves`
+on WebKit, listed below as flaky under load, passed 3 of 3 alone). A guard fails a test whose page asks a host off
+`ALLOWED` (the three tile hosts of the maps), naming it. Not covered: a browser started by a child process,
+Playwright's own HTTP client (`page.request`, not a browser), and on headless Edge the guard (refused there, but no
+test names the host). `tools/ui_shots.py` and the other tools run by hand still use the real hosts.
 
 ## `test_the_worker_tells_the_estimate` passed or failed by the checkout's path (mended 2026-12-04)
 

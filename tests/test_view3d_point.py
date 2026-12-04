@@ -21,6 +21,7 @@ from test_view3d_reach import (  # noqa: E402,F401
     LANE_PREAMBLE, STUB, encode, reach_literal, run_entry, small_mask)
 from test_viewer import VIEWER, pytestmark, run_ts  # noqa: E402,F401 (the skip without Node)
 from test_view3d import EDGE_SECONDS, VIRTUAL_BUDGET, _with_until  # noqa: E402 (the shared frame-counted waits)
+from browser_hosts import edge_offline  # noqa: E402
 
 ENTRY = "export * from './options'; export * from './reach'; export * from './optionlist'; export * from './fan'; " \
         "export {groupLines} from '../grouping';"
@@ -513,7 +514,7 @@ def _run_edge(data, tmp_path, meta, page, level, window="1280,800", budget=VIRTU
     with _server(data, start_scheduler=True) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             f"--window-size={window}", f"--virtual-time-budget={budget}", "--force-prefers-no-reduced-motion", "--dump-dom",
+             *edge_offline(), f"--window-size={window}", f"--virtual-time-budget={budget}", "--force-prefers-no-reduced-motion", "--dump-dom",
              f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)

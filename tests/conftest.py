@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # (the CI's monitoring job: tests/test_monitoring.py alone)
 sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from http_server import HttpServer  # noqa: E402
+import browser_hosts  # noqa: E402
 
 # The processes the tests start write their output as they would for a user: in the code page when it is
 # redirected, until the entry point sets UTF-8 itself (progress.utf8_output; tests/test_entry_points.py).
@@ -22,6 +23,14 @@ os.environ["FINDALINE_USA_UNLISTED_SHIPPED"] = "off"
 # No renewal (sources/renewal.py) lists USGS's bucket and index (the real addresses): a test that wants the list made
 # sets "" and serves both itself
 os.environ["FINDALINE_USA_UNLISTED_RENEW"] = "off"
+
+
+def pytest_configure(config):
+    """The tests' browsers ask no outside host, and a test whose page asks a host off the allowed list fails naming it
+    (tests/browser_hosts.py: Playwright's launches wrapped, the guard's hooks; headless Edge's command lines carry
+    browser_hosts.edge_offline() themselves)."""
+    if not config.pluginmanager.has_plugin("browser_hosts"):
+        config.pluginmanager.register(browser_hosts, "browser_hosts")
 
 
 @pytest.hookimpl(wrapper=True)

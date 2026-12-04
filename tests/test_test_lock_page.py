@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(REPO, "tools"))
 import test_lock as tl  # noqa: E402
 import test_lock_page as page  # noqa: E402
 from test_test_lock import Runs  # noqa: E402
+from browser_hosts import edge_offline  # noqa: E402
 
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 WRITE = {"X-Test-Lock": "1", "Content-Type": "application/json"}
@@ -263,7 +264,7 @@ def test_page_in_edge(runs, server, tmp_path):
     runs.start("e", "--exclusive")
     runs.wait_for(lambda: runs.queued("exclusive") == 1)
     dom = subprocess.run([EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-                          "--virtual-time-budget=10000", "--dump-dom", f"http://127.0.0.1:{server.port}/"],
+                          *edge_offline(), "--virtual-time-budget=10000", "--dump-dom", f"http://127.0.0.1:{server.port}/"],
                          capture_output=True, text=True, encoding="utf-8", timeout=180).stdout
     assert re.search(r'<button[^>]*class="state on"[^>]*data-state="busy"[^>]*aria-pressed="true"', dom), dom
     assert re.search(r'<p id="line" class="line busy">Busy since \d\d:\d\d; note: call</p>', dom), dom

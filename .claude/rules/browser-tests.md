@@ -25,6 +25,8 @@ paths:
   - "tests/test_start_view.py"
   - "tests/test_zone_places.py"
   - "tests/test_name_pickers.py"
+  - "tests/browser_hosts.py"
+  - "tests/test_browser_hosts.py"
 ---
 # Tests that start a browser
 
@@ -87,3 +89,10 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
 - **A run of the Żabi Koń clip** comes from the fixtures `clip_data`, `clip_run`, `big_clip` or
   `clip_runs.data_copy`, never from a module's own `findaline.py` call: each distinct search runs once per session
   (shared by the workers) and every module gets its own copy of the data folder (`tests/clip_runs.py`).
+- **No outside host** (`tests/browser_hosts.py`, 2026-12-04, tag `history/flaky-tiles`): only this PC answers the
+  tests' browsers (`THIS_PC`, one tuple; a name ending in a dot is not local); every Playwright launch refuses the rest
+  through the plugin conftest registers, and a headless Edge command line is one list holding
+  `*browser_hosts.edge_offline()`. A page that starts asking a host off `ALLOWED` fails its test naming the host: add
+  the host with its page and reason, or change the page. `tests/test_browser_hosts.py` fails on an own proxy or
+  resolver rule, on any use of browser_hosts but `edge_offline`, on the xfail marker in a browser test, and on a
+  literal outside URL given to Playwright's HTTP client (`page.request`: not refused).

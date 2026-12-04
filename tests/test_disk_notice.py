@@ -28,6 +28,7 @@ from test_shell_c import copy_clip  # noqa: E402
 from test_web import CSP_STUB, EDGE, INTROS_SEEN, MAP_HELPERS, _result_in, _server, _violations  # noqa: E402
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import today_page  # noqa: E402  (the pin of today's page)
+from browser_hosts import edge_offline  # noqa: E402
 
 RUN = "2026-10-20_120000_Disk_00000000000000d5"
 NAME = 'A <b>bold</b> & "quoted" run'  # escaped in the title, the heading and the command's neighbours
@@ -117,7 +118,7 @@ addEventListener("load", () => setTimeout(() => {
 
 def _edge_file(path, profile) -> str:
     return subprocess.run(
-        [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={profile}", "--no-first-run", "--window-size=1280,800",
+        [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={profile}", "--no-first-run", *edge_offline(), "--window-size=1280,800",
          "--allow-file-access-from-files", "--virtual-time-budget=20000", "--dump-dom", path.as_uri()],
         capture_output=True, text=True, encoding="utf-8", timeout=180).stdout
 
@@ -235,7 +236,7 @@ def test_disk_notice_never_shows_over_http(disk_data, tmp_path):
     with _server(disk_data) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge-http'}", "--no-first-run",
-             "--window-size=1280,800", "--virtual-time-budget=60000", "--dump-dom",
+             *edge_offline(), "--window-size=1280,800", "--virtual-time-budget=60000", "--dump-dom",
              f"http://127.0.0.1:{port}/runs/{RUN}/{page}"],
             capture_output=True, text=True, encoding="utf-8", timeout=240).stdout
     _hidden_over_http(_result_in(dom))
@@ -277,7 +278,7 @@ def test_notice_hidden_when_a_module_fails(disk_data, tmp_path):
     with _server(disk_data) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge-failing'}", "--no-first-run",
-             "--window-size=1280,800", "--virtual-time-budget=40000", "--dump-dom",
+             *edge_offline(), "--window-size=1280,800", "--virtual-time-budget=40000", "--dump-dom",
              f"http://127.0.0.1:{port}/runs/{RUN}/{page}"],
             capture_output=True, text=True, encoding="utf-8", timeout=240).stdout
     r = _result_in(dom)
@@ -332,7 +333,7 @@ def test_share_link_hides_the_notice(tmp_path, clip_run, account_settings):
             time.sleep(0.05)
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge-share'}", "--no-first-run",
-             "--window-size=1280,800", "--virtual-time-budget=60000", "--dump-dom", f"{site}/s/{TOKEN}/map.html"],
+             *edge_offline(), "--window-size=1280,800", "--virtual-time-budget=60000", "--dump-dom", f"{site}/s/{TOKEN}/map.html"],
             capture_output=True, text=True, encoding="utf-8", timeout=240).stdout
     finally:
         server.should_exit = True
