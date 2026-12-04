@@ -109,8 +109,8 @@ left and logs whether it went or a view still holds it: `test_a_tiled_step_1_lea
 file of that folder, moved here word for word: "the area's grids of step 1 (`nmt.npy`, `nmt.member<k>.npy`,
 `nmpt.npy`, `obstacles.npy`, `wbm.npy`, `water.npy`, `filled.npy`, `joined.npy`, `gap_*.npy`, `mask.npy`, `access.npy`
 with `--access`; its temporaries `sea.npy`, `sea_zone.npy`, `lake.npy`, `bare.npy`, `border.npy`, `footprint.npy`,
-`edge.npy`, `*_gaps.npy`, `both.npy` while they are used)", of which `wbm.npy`, `gap_*.npy` and, with the obstacle
-rule, `nmpt.npy` now leave during step 1), copies
+`edge.npy`, `*_gaps.npy`, `both.npy` while they are used), removed after the last tile", of which `wbm.npy`,
+`gap_*.npy` and, with the obstacle rule, `nmpt.npy` now leave during step 1), copies
 each tile's window into contiguous memmaps of `work/tile<k>/` (`_tile_data`, `_tile_window`: nmt, surface, water,
 filled, joined, slope, the mask in memory: steps 2-4 read what they read before, the kernels' argument types stay),
 runs `_lines` per tile, computes the profiles at tile edges under `_silent_progress` (`profile_of_line`'s own step 1

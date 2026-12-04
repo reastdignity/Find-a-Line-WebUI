@@ -4825,7 +4825,7 @@ before the last tile: `joined<n>.npy` and `filled<n>.npy` stay (below).
 
 The development PC only. The reference cases of the task (a steep 50 km² square in 4 tiles, the coast of Gozo in 6
 tiles, a 1 km circle), each run as the public worker's compute phase (the public limits, a compute slot's budget of
-5.63 GB, `grid_mpx_max` 64, 7 threads, the network blocked), on the base commit f9c4f723 and on the build (f8c56eee,
+5.63 GB, `grid_mpx_max` 64, 7 threads, the network blocked), on the base commit f9c4f723 and on the build (a710a44f,
 and again 324d8acb for the coast and the steep square: the same search code but for the fall-back's log line), one
 after the other, on the test lock's heavy lane. A hook listed the work folder's top level before and after every removal of
 a grid and every second (the arrays' bytes without the files' heads), and hashed every grid a tile reads, whole and
@@ -4849,11 +4849,11 @@ one grid: nothing changes (its largest 101.5 MB both). The grids that leave are 
 (`gap_nmt`, `gap_nmpt`, `nmpt` 4 B each, `wbm` 1 B): `work_bytes` stays an upper bound for the folder
 (`tests/test_offline.py::test_work_estimate_counts_the_grids_written`).
 
-Equal on the three cases (f9c4f723 against f8c56eee): the CSV export (the pins), every grid a tile reads whole and in
+Equal on the three cases (f9c4f723 against a710a44f): the CSV export (the pins), every grid a tile reads whole and in
 each tile's window, each tile core's terrain statistics, the shore, the terrain sources, run.json but its `store`.
 Equal on the coast and the steep square (f9c4f723 against 324d8acb): the same, and `lines.arrow` column by column row
 by row (its bytes differ in its schema's metadata only, the head's `run`), `profiles.arrow` byte for byte (its NaN
-in the same places). The coast in the repository's image (Linux), f9c4f723 against f8c56eee: the same CSV export for
+in the same places). The coast in the repository's image (Linux), f9c4f723 against a710a44f: the same CSV export for
 both (sha256 d117b1ad, not the Windows pin dfe5bbfd), every grid a tile reads equal, and the folder as above
 (3 151.2 → 1 512.6 MB after step 1, the largest 3 874.0 → 2 268.9 MB).
 
@@ -4872,9 +4872,12 @@ above the median without it, or the difference under the day's spread of the thr
 | the steep square | step 1 | 9.32, 9.41, 9.22 | 9.55, 9.44, 9.38 | 9.32 | 9.44 | 0.19 | no change |
 
 Step 1's medians with the build are 0.01, 0.05 and 0.12 s above those without it, each under the day's spread. The
+steep square's whole search: its median with the build is 0.44 s above the one without it (146.57 → 147.00 s),
+against a spread of 0.48 s. The circle's step 1 at four decimals: without 0.5832, 0.5724, 0.5750 s (median 0.5750,
+spread 0.0108), with 0.5808, 0.5833, 0.5807 s (median 0.5808), +0.0058 s. The
 steep square's third run with the build (151.65 s) has its extra 5 s in step 3's pair search (113.26 s against 107.9
 to 108.5 s in the five other runs), a stage this build does not change. The CSV export equals the pin in all 18
-runs. Indicative, the test lock's heavy lane beside other agents' commands (the base against f8c56eee, the same
+runs. Indicative, the test lock's heavy lane beside other agents' commands (the base against a710a44f, the same
 search code but for the fall-back's log line), medians of the whole search and of step 1: the steep square
 151.5 → 163.4 s and 9.44 → 11.20 s, the coast 100.3 → 89.2 s and 29.5 → 25.3 s, the circle 9.68 → 10.10 s and
 0.61 → 0.62 s.
