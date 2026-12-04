@@ -85,8 +85,8 @@ export { cx };
 const FOCUSABLE = "button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])";
 
 /** A button that opens a panel under it; Esc, a click outside or the focus leaving closes it. The focus
- *  goes to the panel's first control when it opens, and back to the button when it closes while the
- *  focus was in it (Esc, a choice that closes it). */
+ *  goes to the panel's first control when it opens (unless it is in the panel already), and back to the button
+ *  when it closes while the focus was in it (Esc, a choice that closes it). */
 export function Popover({button, label, align = "left", children, open: openProp, onOpen}:
                         {button: (open: boolean, toggle: () => void) => ComponentChildren; label: string;
                          align?: "left" | "right"; children: ComponentChildren | (() => ComponentChildren);
@@ -99,8 +99,11 @@ export function Popover({button, label, align = "left", children, open: openProp
   const trigger = () => ref.current?.querySelector<HTMLElement>(FOCUSABLE);  // the button comes before the panel
   useEffect(() => {
     if (!open) return;
-    // Its first control, or the panel itself while its content loads (Compare's list of runs)
-    (panel.current?.querySelector<HTMLElement>(FOCUSABLE) ?? panel.current)?.focus();
+    // Its first control, or the panel itself while its content loads (Compare's list of runs); not when the focus is
+    // in the panel already: this runs only after the next frame (or 35 ms), and a key pressed since the opening (Tab
+    // to a row's box, then Space) has moved it there, which this must not take back
+    const at = document.activeElement;
+    if (!(at && panel.current?.contains(at))) (panel.current?.querySelector<HTMLElement>(FOCUSABLE) ?? panel.current)?.focus();
     const outside = (e: Event) => { if (ref.current && !ref.current.contains(e.target as Node)) set(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); set(false); trigger()?.focus(); } };
     document.addEventListener("pointerdown", outside);
