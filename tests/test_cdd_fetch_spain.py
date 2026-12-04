@@ -456,6 +456,45 @@ def test_adopt_reports_then_links_without_a_byte_copied(spain, tmp_path, capsys)
     assert stamps(source) == before and spain.log == []
 
 
+def test_a_list_files_name_is_never_printed(spain, tmp_path, capsys):
+    """The user's list files may be named after the download id: commands name them by their number."""
+    out, source, names, inventory, lists = adopt_setup(spain, tmp_path)
+    named = tmp_path / "ids" / ("%s.list" % CODE)
+    named.parent.mkdir()
+    named.write_bytes((area(out) / "lists" / lists).read_bytes())
+    capsys.readouterr()
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", str(named)) == 0
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list",
+               str(tmp_path / "ids" / ("missing-%s.list" % CODE))) == cf.EXIT_ERROR
+    bad = tmp_path / "ids" / ("bad-%s.list" % CODE)
+    bad.write_bytes(b"<html>no</html>")
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", str(bad)) == \
+        cf.EXIT_ERROR
+    assert run(out, "spain-lists", "--import", str(bad), "--taken", "2026-11-21T00:00:00Z") == cf.EXIT_ERROR
+    other = tmp_path / "ids" / ("other-%s.list" % CODE)
+    other.write_bytes(listing(spain, ["MDT50CM-ETRS89-H30-0458-4-4-COB3-V1.tif"]))
+    assert run(out, "spain-lists", "--import", str(other), "--taken", "2026-11-21T00:00:00Z") == 0
+    captured = capsys.readouterr()
+    assert "--list 1 of 1: " in captured.err and "list 1 of 1 refused" in captured.err
+    for where, text in dict(texts_of(out), stdout=captured.out, stderr=captured.err).items():
+        assert CODE not in where and CODE not in text, where
+
+
+def test_adopt_never_takes_a_file_back_once_found_damaged(spain, tmp_path, capsys):
+    out, source = adopted(spain, tmp_path)
+    path = area(out) / "mdt50-h30" / "045" / H30[0]
+    later = write_inventory(tmp_path / "area.jsonl", [inventory_line("mdt50-h30/045/" + H30[0], path,
+                                                                     decode="failed")])
+    assert run(out, "spain-check", "--inventory", str(later)) == 0
+    ledger = (area(out) / "done.jsonl").read_bytes()
+    capsys.readouterr()
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    assert run(out, "spain-adopt", "--inventory", str(tmp_path / "inv.jsonl"), "--from", str(source), "--list",
+               lists, "--link") == 0
+    assert "not taken, damaged in the ledger: 1" in capsys.readouterr().out
+    assert (area(out) / "done.jsonl").read_bytes() == ledger and not path.exists()
+
+
 def test_adopt_never_copies_when_a_link_fails(spain, tmp_path, monkeypatch, capsys):
     out, source, names, inventory, lists = adopt_setup(spain, tmp_path)
 

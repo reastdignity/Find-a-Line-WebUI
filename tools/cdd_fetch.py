@@ -15,7 +15,7 @@ Cutting the files into mirror tiles is a later step, not this tool's.
     python cdd_fetch.py spain-diff [--json FILE]
     python cdd_fetch.py spain-plan [--allow-gone N]
     python cdd_fetch.py spain-fetch [the options of fetch-list]
-    python cdd_fetch.py spain-check --inventory FILE
+    python cdd_fetch.py spain-check --inventory FILE        (lists, adopt --link, plan, check: also --no-lock)
     python cdd_fetch.py status
 
 Everything lives in `--out`, by default `downloads/` beside the script: `downloads/portugal/` (manifest.jsonl,
@@ -109,7 +109,8 @@ list, what changed; then it fetches only that.
   `<collection>/<folder>/<id>.tif` and a done row (the inventory's sha256 and bytes, the list's version, `fetched`
   the file's time, check "decoded"). The area and --from on two volumes, or a link refused, is one error; never a
   copy; nothing is written under --from. Without --link it only reports: counts per collection, the files not taken
-  and why, the listed files without an inventory line. A second run does nothing.
+  and why, the listed files without an inventory line. A second run does nothing; a file once found damaged is
+  never taken again (spain-fetch replaces it). The lists are named by their number, never by their path.
 - `spain-diff` (a report only: stdout and diff.json, with every id in --json FILE) counts per collection: new (wanted,
   not held), changed (held, wanted, another version: by CNIG's id only, the size text only, both, and how many held
   files' bytes fit the new size within its rounding, +-0.005 MiB), superseded (held, its sheet listed with a higher
@@ -1791,7 +1792,7 @@ def spain_lists(args, scrub, log):
             _spain_keep(area, data, entries, taken, "import", log)
             kept.add(hashlib.sha256(data).hexdigest())
         return EXIT_ERROR if failed else EXIT_OK
-    return _locked_run(area, log, run)
+    return _locked_run(area, log, run, args.no_lock)
 
 
 def spain_current(area, log=None):
@@ -2064,7 +2065,7 @@ def spain_plan(args, scrub, log):
                                          len(gone), superseded, len(twins), len(current["unreadable"]),
                                          len(current["zone_conflicts"])))
         return EXIT_OK
-    return _locked_run(area, log, run)
+    return _locked_run(area, log, run, args.no_lock)
 
 
 class SpainRun(Run):
@@ -2237,18 +2238,18 @@ def spain_adopt(args, scrub, log):
         log("the area (%s) and --from must not lie one inside the other" % area, error=True)
         return EXIT_ERROR
     entries = {}
-    for given in args.lists:
+    for number, given in enumerate(args.lists, 1):
         path = given if os.path.isfile(given) else os.path.join(area, "lists", os.path.basename(given))
         try:
             with open(path, "rb") as f:
                 found = spain_parse_list(f.read(SPAIN_LIST_CAP + 1))
-        except (OSError, BadList) as error:
-            log("--list %s: %s" % (os.path.basename(given), error if isinstance(error, BadList) else
-                                   type(error).__name__), error=True)
+        except (OSError, BadList) as error:  # the list named by its number: a user's list file may bear the id
+            log("--list %d of %d: %s" % (number, len(args.lists), error if isinstance(error, BadList) else
+                                         type(error).__name__), error=True)
             return EXIT_ERROR
         for entry in found:  # a later --list wins
             if entry["id"]:
-                entries[entry["id"]] = dict(entry, list=os.path.basename(path))
+                entries[entry["id"]] = entry
     lower = {item_id.lower(): item_id for item_id in entries}
 
     def work():
@@ -2284,6 +2285,8 @@ def spain_adopt(args, scrub, log):
                 why = "sparse blocks"
             elif (ledger.get(item_id) or {}).get("sha256"):
                 why = "held already"
+            elif item_id in ledger:  # its file was found damaged: spain-fetch replaces it, adopt never again
+                why = "damaged in the ledger"
             if why is None:
                 src = os.path.join(source, *name.split("/"))
                 rel = "%s/%s/%s.tif" % (n["collection"], n["folder"], item_id)
@@ -2337,7 +2340,7 @@ def spain_adopt(args, scrub, log):
                                                             ", ..." if len(found) > 5 else ""))
         return EXIT_OK
     if args.link:
-        return _locked_run(area, log, work)
+        return _locked_run(area, log, work, args.no_lock)
     return work()
 
 
@@ -2378,7 +2381,7 @@ def spain_check(args, scrub, log):
         log("check: %s; held files without an inventory line: %d" % (
             ", ".join("%s %d" % kv for kv in counts.items()), unseen))
         return EXIT_OK
-    return _locked_run(area, log, run)
+    return _locked_run(area, log, run, args.no_lock)
 
 
 def _spain_status(area):
@@ -2498,22 +2501,27 @@ def _parser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    def common(p):
+    def common(p, lock=False):
         p.add_argument("--out", default=default_out(), help="the folder of the data (default: downloads/ beside "
                                                             "the script)")
+        if lock:
+            p.add_argument("--no-lock", action="store_true",
+                           help="run without fetch.lock (a filesystem without locks; only when nothing else runs)")
         return p
 
     p = common(sub.add_parser("plan", help="list every file of the collections (public search)"))
     p.add_argument("--collections", nargs="+", default=list(COLLECTIONS))
     p.add_argument("--bbox", nargs=4, type=float, metavar=("S", "N", "W", "E"))
     p.add_argument("--pause", type=float, default=3.0, help="the pause the time estimate assumes")
-    p = common(sub.add_parser("spain-lists", help="Spain: keep a list answer (one request per JNLP, or an import)"))
+    p = common(sub.add_parser("spain-lists", help="Spain: keep a list answer (one request per JNLP, or an import)"),
+               lock=True)
     given = p.add_mutually_exclusive_group(required=True)
     given.add_argument("--jnlp", nargs="+", metavar="FILE", help="JNLP files of CNIG's client: one request each")
     given.add_argument("--import", dest="import_files", nargs="+", metavar="FILE",
                        help="list answers already on disk (no request); needs --taken")
     p.add_argument("--taken", help="with --import: when the list was answered, UTC ISO 8601")
-    p = common(sub.add_parser("spain-adopt", help="Spain: take files fetched before into the area by hard links"))
+    p = common(sub.add_parser("spain-adopt", help="Spain: take files fetched before into the area by hard links"),
+               lock=True)
     p.add_argument("--inventory", required=True, help="tools/raster_inventory.py's inventory.jsonl of --from")
     p.add_argument("--from", dest="source", required=True, help="the folder the inventory scanned")
     p.add_argument("--list", dest="lists", nargs="+", required=True, metavar="LISTFILE",
@@ -2522,10 +2530,11 @@ def _parser():
     p.add_argument("--take-sparse", action="store_true", help="take files with blocks the file gives no bytes for")
     p = common(sub.add_parser("spain-diff", help="Spain: the newest lists against what is held (a report only)"))
     p.add_argument("--json", metavar="FILE", help="also the report with every id, into FILE")
-    p = common(sub.add_parser("spain-plan", help="Spain: manifest.jsonl from the newest lists"))
+    p = common(sub.add_parser("spain-plan", help="Spain: manifest.jsonl from the newest lists"), lock=True)
     p.add_argument("--allow-gone", type=int, default=0, metavar="N",
                    help="write it even when up to N held files are no longer listed (default 0)")
-    p = common(sub.add_parser("spain-check", help="Spain: an inventory of the area marks files decoded or damaged"))
+    p = common(sub.add_parser("spain-check", help="Spain: an inventory of the area marks files decoded or damaged"),
+               lock=True)
     p.add_argument("--inventory", required=True, help="tools/raster_inventory.py's inventory.jsonl of the area")
     for name in ("fetch", "fetch-list", "spain-fetch"):
         p = common(sub.add_parser(name, help={"fetch": "fetch the planned files", "spain-fetch":
