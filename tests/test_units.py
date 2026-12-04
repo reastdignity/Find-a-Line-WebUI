@@ -1432,6 +1432,27 @@ def test_the_schedule_gives_every_index_once(model, monkeypatch):
     assert written > 1000  # pairs written through the writing pass
 
 
+def test_the_schedule_tests_at_seven_threads_on_any_machine():
+    """The two tests above take their thread counts from numba's pool (NUMBA_NUM_THREADS, by default the
+    machine's cores): on fewer than 7 cores, and under the test lock's share of the threads, they stop below
+    7. Here both run again in a process of its own whose pool has 7 threads, on any machine (numba starts
+    more threads than cores when it is told to); with a pool of 7 or more they have done it themselves."""
+    import subprocess
+
+    import numba
+    if numba.config.NUMBA_NUM_THREADS >= 7:
+        return
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    code = ("import sys, numba, pytest; assert numba.config.NUMBA_NUM_THREADS == 7; "
+            "sys.exit(pytest.main(['-q', '-n', '0', '-p', 'no:cacheprovider', "
+            "'tests/test_units.py::test_fetch_add_hands_out_every_value_once', "
+            "'tests/test_units.py::test_the_schedule_gives_every_index_once']))")
+    env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST_")}
+    result = subprocess.run([sys.executable, "-c", code], cwd=repo, capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", timeout=1200, env={**env, "NUMBA_NUM_THREADS": "7"})
+    assert result.returncode == 0 and "3 passed" in result.stdout, result.stdout[-3000:] + result.stderr[-2000:]
+
+
 def test_cell_sectors_hold_every_pixel():
     """linesearch._cell_sectors (the sectors of a cell seen from an anchor outside it, one of
     margin at each end) gives the sectors of the tool's _arc and holds _sector of every pixel of
