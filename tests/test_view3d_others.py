@@ -25,6 +25,7 @@ from test_view3d_profile import _clear_favourites  # noqa: E402
 from test_view3d_reach import run_entry  # noqa: E402
 from test_view3d import EDGE_SECONDS, VIRTUAL_BUDGET, _with_until  # noqa: E402 (the shared frame-counted waits)
 from test_web import CSP_STUB, EDGE, LOCAL, TOKEN, _lines_of, _server, _violations, web  # noqa: E402
+from browser_hosts import edge_offline  # noqa: E402
 
 node = pytest.mark.skipif(not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
                           reason="needs Node and `npm install` in viewer/")
@@ -429,11 +430,11 @@ def test_view3d_several_lines(clip_data, tmp_path, monkeypatch, level):
                f"&also={quote(';'.join(address), safe='')}")
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             f"--window-size={window}", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--force-prefers-no-reduced-motion", "--dump-dom", url],
+             *edge_offline(), f"--window-size={window}", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--force-prefers-no-reduced-motion", "--dump-dom", url],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
         if os.environ.get("FAL_SHOT"):  # by hand: a picture of the page as the test leaves it, for a visual review
             subprocess.run([EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge-shot'}", "--no-first-run",
-                            f"--window-size={window}", "--virtual-time-budget=40000", "--hide-scrollbars",
+                            *edge_offline(), f"--window-size={window}", "--virtual-time-budget=40000", "--hide-scrollbars",
                             f"--screenshot={os.environ['FAL_SHOT']}-{level}.png", url],
                            capture_output=True, text=True, timeout=300)
         _clear_favourites(port, meta["id"])

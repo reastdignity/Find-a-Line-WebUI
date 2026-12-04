@@ -26,6 +26,7 @@ from test_shell_c import (BIG, C_STUBS, HELPERS, OLD, RUN_DATA, SMALL, SMALL_LIN
                           drop_store, small_copy, stub_page)
 from test_public import ACCOUNTS, RUN_A, RUN_B, account_settings, clip_run, copy_run, session_of  # noqa: E402,F401
 from test_web import EDGE, _result_of, _server, _violations  # noqa: E402
+from browser_hosts import edge_offline  # noqa: E402
 
 TOKEN = "AbCdEf0123456789-share_token-xyzXYZ0123"  # a share link's token (token_urlsafe's alphabet)
 OTHER_TOKEN = TOKEN[::-1]
@@ -305,7 +306,7 @@ def test_share_links_read_the_store_in_edge(tmp_path, clip_run, account_settings
             import subprocess
             dom = subprocess.run(
                 [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / ('edge-' + key[-2:])}",
-                 "--no-first-run", "--virtual-time-budget=90000", "--dump-dom", f"{site}{page}"],
+                 "--no-first-run", *edge_offline(), "--virtual-time-budget=90000", "--dump-dom", f"{site}{page}"],
                 capture_output=True, text=True, encoding="utf-8", timeout=240).stdout
             found[key] = _result_of(dom)
             assert _violations(dom) == [], key

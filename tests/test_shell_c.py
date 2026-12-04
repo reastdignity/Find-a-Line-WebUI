@@ -24,6 +24,7 @@ from test_public import ACCOUNTS, FakeProviders, RUN_A, clip_run, copy_run, sess
 from test_web import CSP_STUB, EDGE, LOCAL, TOKEN, _result_of, _server, _violations  # noqa: E402
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import today_page  # noqa: E402  (the pin of today's page)
+from browser_hosts import edge_offline  # noqa: E402
 
 BIG = "2026-10-27_100000_Big_00000000000000b1"     # the clip's run: about 27,000 lines, its mini map skips them
 SMALL = "2026-10-28_120000_Small_00000000000000c1"  # its first lines only: the mini map draws them
@@ -166,7 +167,7 @@ def stub_page(data_dir, folder: str, script: str = "", stubs: str = C_STUBS, tod
 def _edge(port: int, page: str, profile, size: str = "1280,800") -> dict:
     import subprocess
     dom = subprocess.run(
-        [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={profile}", "--no-first-run", f"--window-size={size}",
+        [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={profile}", "--no-first-run", *edge_offline(), f"--window-size={size}",
          "--virtual-time-budget=90000", "--dump-dom", f"http://127.0.0.1:{port}/{page}"],
         capture_output=True, text=True, encoding="utf-8", timeout=240).stdout
     result = _result_of(dom)
@@ -1564,7 +1565,7 @@ def test_shell_c_public(tmp_path, clip_run, monkeypatch):
                                          encoding="utf-8")
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / profile}", "--no-first-run",
-             "--window-size=1280,800", "--virtual-time-budget=60000", "--dump-dom",
+             *edge_offline(), "--window-size=1280,800", "--virtual-time-budget=60000", "--dump-dom",
              f"{site}/login/github?next=" + "/%3Fui%3Dc"],
             capture_output=True, text=True, encoding="utf-8", timeout=240).stdout
         found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)

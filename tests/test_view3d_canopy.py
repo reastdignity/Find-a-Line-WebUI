@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_viewer import VIEWER, pytestmark, run_ts  # noqa: E402,F401 (the skip without Node)
 from test_view3d import EDGE_SECONDS, UNTIL_JS, VIRTUAL_BUDGET  # noqa: E402 (the frame-counted waits)
 from test_web import CSP_STUB, EDGE, LOCAL, TOKEN, _server, _violations, web  # noqa: E402
+from browser_hosts import edge_offline  # noqa: E402
 
 QUANTUM, MIN_HEIGHT = 0.5, 1.0
 
@@ -480,7 +481,7 @@ def _in_edge(tmp_path, query: str, hash_: str) -> tuple:
     with _server(data) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
+             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
              f"http://127.0.0.1:{port}/{page}{query}#{hash_}"],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)

@@ -21,6 +21,7 @@ from test_patch import CLIP_LEFT, CLIP_TOP, TIF, _offline_env, clip_data  # noqa
 from test_view3d import EDGE_SECONDS, READY_SCRIPT, VIRTUAL_BUDGET, _page, _with_until  # noqa: E402,F401
 from test_viewer import pytestmark, run_ts  # noqa: E402,F401 (the skip without Node)
 from test_web import EDGE, _lines_of, _server, _violations  # noqa: E402
+from browser_hosts import edge_offline  # noqa: E402
 
 # Grid metres of EPSG:2180 around Ĺ»abi KoĹ„ and the patch's origin height
 CX, CY, H0 = 553966.0, 254608.0, 1400.0
@@ -306,7 +307,7 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     with _server(data, start_scheduler=True) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
+             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
              f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
     found = re.search(r'<pre id="ring">(.*?)</pre>', dom, re.S)
@@ -339,7 +340,7 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
         (folder / "shaded.html").write_text(html.replace('<script src="ortho.js"></script>', ""), encoding="utf-8")
         with _server(data, start_scheduler=True) as port:
             subprocess.run([EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge2'}",
-                            "--no-first-run", "--window-size=1200,800", "--virtual-time-budget=60000",
+                            "--no-first-run", *edge_offline(), "--window-size=1200,800", "--virtual-time-budget=60000",
                             f"--screenshot={os.path.join(shot, level + '.png')}",
                             f"http://127.0.0.1:{port}/runs/view3dtest/shaded.html?level={level}#run={meta['id']}&line={line}"],
                            capture_output=True, timeout=300)

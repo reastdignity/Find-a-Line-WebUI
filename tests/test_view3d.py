@@ -15,6 +15,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_patch import _offline_env, clip_data  # noqa: E402,F401 (the fixture)
 from test_web import CSP_STUB, EDGE, LOCAL, TOKEN, _lines_of, _server, _violations, web  # noqa: E402
+from browser_hosts import edge_offline  # noqa: E402
 
 # The waits of the page scripts below: until(test, ms, then) calls then(true) once test() holds, then(false) after
 # ms / 100 polls, each over one of the browser's animation frames. Under a virtual time budget headless Edge runs
@@ -168,7 +169,7 @@ def test_view3d_draws_the_line(clip_data, tmp_path, monkeypatch, level):
     with _server(data, start_scheduler=True) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
+             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
              f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
@@ -320,7 +321,7 @@ def test_view3d_interaction(clip_data, tmp_path, monkeypatch, level, reduced):
     with _server(data, start_scheduler=True) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", motion, "--dump-dom",
+             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", motion, "--dump-dom",
              f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
@@ -438,7 +439,7 @@ def test_view3d_edges(clip_data, tmp_path, monkeypatch, level):
     with _server(data, start_scheduler=True) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
+             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
              f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
@@ -567,7 +568,7 @@ def test_view3d_narrow_bar(clip_data, tmp_path, monkeypatch, level):
     with _server(data, start_scheduler=True) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             "--window-size=500,900", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
+             *edge_offline(), "--window-size=500,900", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
              f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
     run_json.write_text(saved, encoding="utf-8")
@@ -692,7 +693,7 @@ def test_view3d_walker_views(clip_data, tmp_path, monkeypatch, level):
     with _server(data, start_scheduler=True) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
+             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
              f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
@@ -821,7 +822,7 @@ def test_view3d_walker_zoom(clip_data, tmp_path, monkeypatch):
     with _server(data, start_scheduler=True) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
+             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
              f"http://127.0.0.1:{port}/{page}?level=full#run={meta['id']}&line={line}"],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
@@ -921,7 +922,7 @@ def test_view3d_credits_and_pill(clip_data, tmp_path, monkeypatch, level):
     with _server(data, start_scheduler=True) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
+             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
              f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
     run_json.write_text(saved, encoding="utf-8")

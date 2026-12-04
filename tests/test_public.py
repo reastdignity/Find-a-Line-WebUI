@@ -23,6 +23,7 @@ from settings import AccountSettings, PublicSettings, ViewSettings  # noqa: E402
 pytest.importorskip("httpx2")
 import httpx2  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from browser_hosts import edge_offline  # noqa: E402
 
 TOKEN = "test-token"
 URL = "https://lines.example.org"
@@ -2334,7 +2335,7 @@ def _edge(url: str, profile) -> str:
     import subprocess
     return subprocess.run(
         [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={profile}", "--no-first-run",
-         "--virtual-time-budget=60000", "--dump-dom", url],
+         *edge_offline(), "--virtual-time-budget=60000", "--dump-dom", url],
         capture_output=True, text=True, encoding="utf-8", timeout=180).stdout
 
 

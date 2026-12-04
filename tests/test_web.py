@@ -23,6 +23,7 @@ import web  # noqa: E402
 
 pytest.importorskip("httpx2")
 from fastapi.testclient import TestClient  # noqa: E402
+from browser_hosts import edge_offline  # noqa: E402
 
 TOKEN = "test-token"
 LOCAL = "http://127.0.0.1:8765"  # the local app's own host (it refuses TestClient's "testserver")
@@ -1941,7 +1942,7 @@ def _edge_page(tmp_path, page: str, start_scheduler: bool = False, size: str = "
     with _server(tmp_path, start_scheduler) as port:
         return subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / profile}", "--no-first-run",
-             *([f"--window-size={size}"] if size else []),
+             *edge_offline(), *([f"--window-size={size}"] if size else []),
              "--virtual-time-budget=60000", "--dump-dom", f"http://127.0.0.1:{port}/{page}"],
             capture_output=True, text=True, encoding="utf-8", timeout=180).stdout
 

@@ -17,6 +17,7 @@ from test_patch import _offline_env, clip_data  # noqa: E402,F401 (a run of the 
 from test_reach import with_surface  # noqa: E402
 from test_view3d import EDGE_SECONDS, VIRTUAL_BUDGET, _with_until  # noqa: E402 (the frame-counted waits)
 from test_web import EDGE, _lines_of, _server, _violations  # noqa: E402
+from browser_hosts import edge_offline  # noqa: E402
 
 # After the page is ready: the tool "valid" on and the reach of anchor 1 awaited (the first reach of a quick lane
 # loads numba and builds the sag table), then the tool "trees" on and the canopy awaited. The waits count the
@@ -97,7 +98,7 @@ def test_valid_lines_and_trees_against_the_app(clip_data, tmp_path, monkeypatch)
     with _server(data, start_scheduler=True) as port:
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--force-prefers-no-reduced-motion", "--dump-dom",
+             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--force-prefers-no-reduced-motion", "--dump-dom",
              f"http://127.0.0.1:{port}/{page}?level=full#run={meta['id']}&line={line}"],
             capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
