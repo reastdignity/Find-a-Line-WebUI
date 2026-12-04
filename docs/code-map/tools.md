@@ -1042,6 +1042,21 @@ seconds per file side by side; exit 1 on a difference; a serial and a pytest-xdi
 / call / teardown from pytest's `--durations` lines (`durations LOG`); standard library only;
 `tests/test_test_times.py`
 
+## `tools/flaky_repeat.py`
+
+Run by hand, wrapped in `test_lock.py run --heavy`: a failure rate of one test or a few, `k failed of n runs (load K)`
+as docs/known-bugs.md counts it; `--runs N` pytest processes one after another (`-p no:cacheprovider`, each its own
+`--basetemp ROOT-<i>`, default ROOT `C:\fal\rep`; a ROOT or `ROOT-<digits>` that exists, or a `--basetemp` among the
+pytest arguments, refused), the environment without `ESRI_API_KEY`, `PYTEST_XDIST_WORKER` and `_COUNT`, with
+`--env NAME=VALUE` added (values never printed or recorded); `--load K` processes spinning one core each
+(`LOAD_CODE`, mark `flaky-repeat-load:<token>` in their command line) from before the first run to after the last,
+each ending when its standard input, a pipe only the tool holds, closes: so also after Ctrl+C / Ctrl+Break / SIGTERM,
+a raise, or the tool killed (a killed tool's pytest child is not ended by it); exit status 0 passed, 1 failed, else
+"not run" (counted apart; the tool exits 2); a passed run's basetemp and log removed (`--keep-logs`), a failed one's
+kept; `--out` (default `ROOT-out-<time>`) holds `run-<i>.log` and `summary.json` (written after every run);
+`--until-fail`; the docstring says what such a rate means beside a parallel full pytest; standard library only;
+`tests/test_flaky_repeat.py`
+
 ## `tools/clean_temp.py`
 
 Run by hand: what tests and sessions leave in the system's temporary folder, by kind with sizes (`-v` every path),
