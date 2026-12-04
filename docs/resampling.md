@@ -26,14 +26,14 @@ Every statement carries where it comes from:
 
 ## State
 
-Last change: 2026-11-28 (the window reader's slack: Tokushima's files, 1-2 cm off the 0.5 m grid, read on their
-own pixels by the user's decision, [When a block or a file is read](#when-a-block-or-a-file-is-read-sourcesreaders)).
-Before it, on 2026-11-27, the user decided where the USA's lidar files are resampled: once, when their cached
+Last change: 2026-12-03 (the user's decision of 2026-12-02: the 1/9″ DEM (3 m) is not used, [Decisions](#decisions)). Before it, on 2026-11-28, the
+window reader's slack: Tokushima's files, 1-2 cm off the 0.5 m grid, read on their own pixels by the user's decision
+([When a block or a file is read](#when-a-block-or-a-file-is-read-sourcesreaders)). Before that, on 2026-11-27, the user decided where the USA's lidar files are resampled: once, when their cached
 1 m block is made, in the block reader, not in a search's mosaic. Before that, on 2026-11-26: rounds 5 and 6 of
 the comparison, cubic chosen for the USA's lidar files of 0.75 to 1.0 m that are not on the grid, GDAL's
 widening kept, a point in the roadmap for the general rule. The method question of this task is closed
-([Decisions](#decisions)); the reader's rule is built in wave B-1 (the source `usa_opr`, on its branch; `usa`
-does not use it before wave B-2). Alaska's lidar surveys (wave B-3, 2026-12-01: `alaska` on `usa`'s stack) take
+([Decisions](#decisions)); the reader's rule is built in wave B-1 (the source `usa_opr`; `usa`
+uses it since wave B-2). Alaska's lidar surveys (wave B-3, 2026-12-01: `alaska` on `usa`'s stack) take
 the same rule, no new one: of the 48 surveys read, 28 are averaged (0.46 to 0.5 m), 10 cubic (0.91 m, State Plane
 feet) and 10 copied (1 m in their item's own UTM zone) (gate B-3a: usa-data.md, "Alaska on the stack"). No
 measurement is running.
@@ -75,7 +75,8 @@ measurement is running.
 - **The literature** recommends bilinear or cubic for elevation and warns against nearest; higher-order
   interpolation is reported as more accurate than bilinear. It measures heights and slopes, not lines.
 - **Decided:** the rules of the first bullet; the OPR wave reads surveys of 1 m or finer (the user, 2026-11-24).
-  **Not decided:** the method for surveys of 0.75 to 1.0 m off the grid.
+  **Decided** on 2026-11-26: the USA's lidar files of 0.75 to 1.0 m off the grid by cubic, GDAL's widening kept,
+  its scale at the file's true pixel ratio since 2026-11-27 ([Decisions](#decisions)).
 
 ## Where the app resamples
 
@@ -192,7 +193,8 @@ neighbour's rasters; `tools/border_study.py --resampling` uses it to measure.
 
 The cache holds the data as delivered; the grid is built in every search, and nothing resampled is kept
 ([roadmap.md](roadmap.md), "Resampling to the working resolution", measured 2026-10-26: 0–13 % of a 1 m search's
-time; decided: no cache of resampled tiles).
+time; decided: no cache of resampled tiles). Since 2026-11-27 the USA's lidar files (OPR) are resampled
+once, into their cached 1 m blocks ([When a block or a file is read](#when-a-block-or-a-file-is-read-sourcesreaders)).
 
 ## The methods
 
@@ -240,8 +242,8 @@ What each does to a search, in short:
   the user chose PyKrige for a measurement only, which is in [What was measured
   here](#the-literatures-methods-and-a-turn-of-1-2026-11-24-reviewed).
 - **A Hopfield neural network** (Minh et al. 2024): a downscaler from a coarse grid to a finer one. Not defined
-  for a pixel ratio near 1 as far as its abstract says; a candidate only for coarse data (the 3 m DEM), never
-  implemented here.
+  for a pixel ratio near 1 as far as its abstract says; a candidate only for coarse data (such as the 3 m DEM, which
+  is not used: [Decisions](#decisions)), never implemented here.
 - **Shape-preserving (monotone) cubics**: cannot overshoot. The mathematics is standard; no terrain study was
   found. Not a method of GDAL's warp; scipy has it as `RegularGridInterpolator(method="pchip")`, a tensor product
   of one-dimensional PCHIP (Fritsch-Carlson), whose value stays within the four pixels around the position

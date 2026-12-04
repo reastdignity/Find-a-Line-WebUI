@@ -850,8 +850,8 @@ written within `STAMP_MARGIN_NS` waited out by `_settled`, up to `IMMUTABLE_TURN
 names a folder whose index cannot be read now instead of failing (`NOT_NOW`, `_index_rows`' `unread`), and
 names world water polygons without index rows (`_world_without_rows`), which `checks` adopts (`_adopt_world`)
 before every `cache update`; an `IndexedTiles`'
-`update_ttl_days` in place of its index's TTL (the USA's 1 m DEM: `cache.TTL_DAYS["usgs-1m-index"]`, 28 days, the
-public site's monthly timer; a search's `--update stale` keeps the index's 180); the list of the USA's unlisted 1 m
+`update_ttl_days` in place of its index's TTL (the USA's 1 m DEM and OPR: `cache.TTL_DAYS["usgs-1m-index"]`, 28 days, the
+public site's weekly timer; a search's `--update stale` keeps the index's 180); the list of the USA's unlisted 1 m
 files a check of its own (`_list_check`, `Check.first`: before the answers; due after 28 days, or when none was made
 while 1 m answers are cached; with `--bbox`/`--point` only where an answer of its layer is checked) and its line in
 `cache status` (`tnmbucket.list_status`)

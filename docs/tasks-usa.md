@@ -10,6 +10,8 @@ The places, as regression candidates (the next free ids from R65):
 | R66 | Hole in the Ground, Oregon | 43.410471, −121.197848, `--max-length 1500` | 1 km lines with the sag model (task 2) |
 | R67 | Reservoir bluff, Missouri | 38.254301, −93.427283, `--min-length 15` | short lines on a rounded bluff (task 3) |
 
+These ids went to other entries; the cove is R110 (`usa_opr`) and R112 (`usa`) since task 4's waves B-1 and B-2.
+
 Indian Beach (45.930699, −123.979594) is a second check for task 4. It is not a regression case: its result depends on the coastline (Overpass against the Copernicus fallback).
 
 ---
@@ -20,7 +22,8 @@ Indian Beach (45.930699, −123.979594) is a second check for task 4. It is not 
 search area's land filled from fallbacks (neighbours' national data never count); the shares and the fallbacks'
 regions in run.json and data.js (`terrain_sources`); the result's head says it from 10 % with "Show on map", the
 map has a "Coarser terrain" layer with the km² in view and the shares stand under More filters; `usa` names
-`usgs10m` where its 1 m DEM has no data within 2 km (`instead_without_data`, as `alaska`). Measured at the Oregon
+`usgs10m` where its 1 m DEM has no data within 2 km (`instead_without_data`, as `alaska`; since wave B-2 of task 4
+where neither the 1 m DEM nor OPR has). Measured at the Oregon
 cove: as `usa` (a 1 m grid interpolated from the 10 m fallback) 0 lines; as `usgs10m` on its own 10 m grid 529
 lines in 119 spots (roadmap, "To check": interpolating to a finer grid lowers the number of lines). The text
 below is the task as it was handed over.
@@ -141,7 +144,7 @@ below is the task as it was handed over.
 
 ## Task 4: OPR DEMs as a terrain layer of the `usa` source
 
-**Measured and re-ordered on 2026-11-22** (usa-data.md, "Where the 1 m DEM is missing, and what could fill it"; the roadmap's USA section has the user's decisions). OPR is the second of three steps now: first the 1 m files the TNM index does not list and the renewal of the index, then OPR as a lower-ranked member of the source's own terrain (not a fallback: decision 1 below), then the 1/9″ DEM. Decision 2 below: the files' own CRS, warped into UTM blocks, files of 1 m or finer only. Decision 3: the height unit is measured per file against the 1/3″ DEM, since neither the files nor USGS's table give it reliably. The first step is built (2026-11-23). Of OPR the reader and the source `usa_opr` for single searches are built (wave B-1, 2026-11-27; the unit is measured once per survey and guarded per file: usa-data.md); OPR inside `usa` is built too (wave B-2, 2026-11-28: the stack, `sources/layers/stack.py`; usa-data.md, "OPR in `usa`'s terrain: the stack"); OPR inside `alaska` is built too (wave B-3, 2026-12-01: `alaska` on `usa`'s stack, the stop when USGS's index cannot say whether lidar is near; usa-data.md, "Alaska on the stack"); the 1/9″ DEM, the third step, is not used: wave C was closed without a build (the user, 2026-12-02; usa-data.md, "Why the 1/9 arc-second DEM (3 m) is not used"). The text below is the task as it was written on 2026-11-08.
+**Measured and re-ordered on 2026-11-22** (usa-data.md, "Where the 1 m DEM is missing, and what could fill it"; the roadmap's USA section has the user's decisions). OPR became the second of three steps that day: first the 1 m files the TNM index does not list and the renewal of the index, then OPR as a lower-ranked member of the source's own terrain (not a fallback: decision 1 below), then the 1/9″ DEM. Decision 2 below: the files' own CRS, warped into UTM blocks, files of 1 m or finer only. Decision 3: the height unit is measured per file against the 1/3″ DEM, since neither the files nor USGS's table give it reliably. The first step is built (2026-11-23). Of OPR the reader and the source `usa_opr` for single searches are built (wave B-1, 2026-11-27; the unit is measured once per survey and guarded per file: usa-data.md); OPR inside `usa` is built too (wave B-2, 2026-11-28: the stack, `sources/layers/stack.py`; usa-data.md, "OPR in `usa`'s terrain: the stack"); OPR inside `alaska` is built too (wave B-3, 2026-12-01: `alaska` on `usa`'s stack, the stop when USGS's index cannot say whether lidar is near; usa-data.md, "Alaska on the stack"); the 1/9″ DEM, the third step, is not used: wave C was closed without a build (the user, 2026-12-02; usa-data.md, "Why the 1/9 arc-second DEM (3 m) is not used"). The text below is the task as it was written on 2026-11-08.
 
 **Goal.** Where USGS has lidar but no 1 m DEM (about 2 % of CONUS land, including western Oregon), the `usa` source reads the OPR DEM before falling back to the 1/3″ DEM.
 

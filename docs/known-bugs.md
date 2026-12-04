@@ -120,6 +120,32 @@ regression.
 In the first full pytest of the evening of 2026-11-16, `tests/test_web.py::test_search_panel_estimate_rate` (headless
 Edge) timed out once, with other sessions running under the test lock; alone it passed 4 of 4.
 
+## Two result view tests failed once each in a full pytest (2026-12-03)
+
+Each failed once in a parallel full pytest (six workers, under the test lock) of a branch that touches nothing of the
+result view, and each passed alone five times of five on the same tree; the next full run of the same tree was
+clean both times. The cause is not found.
+- `tests/test_view_parity_pages.py::test_share_page_in_the_view[phone]` (the slope default's branch at 18b167b8): its
+  S7 assertion, `view["seen"] and set(view["seen"]) == {"none"} and view["served"]`, saw an empty `seen` (the
+  page's watch of the disk notice recorded nothing).
+- `tests/test_view_parity.py::test_details_and_profile` (the search form's warnings at 58296f90): "KB8: the focus
+  handed to the line before: not reached in 30000 ms" (`Page.wait_for_function` timed out).
+
+Run either alone before calling a failure of it a regression.
+
+## Browser tests of the new-search page wait for OpenTopoMap's tiles
+
+The new-search page's default base map is OpenTopoMap (`viewer/src/baselayers.ts`), and the browser tests open the
+page with Playwright's `page.goto(..., wait_until="load")`, which waits for the map's tile images. On 2026-12-03,
+from about 08:30 to before 11:16, `a.tile.opentopomap.org` did not answer (no answer in 20 s; `tile.openstreetmap.org`
+answered in 0.2 s): pages took about 22 s to load, and a full pytest ended with 69 failures, all
+`Page.goto: Timeout 30000ms exceeded` on `...index.html?ui=c#new`, in `test_name_pickers.py`, `test_start_view.py`,
+`test_keyboard_app.py`, `test_shell_c_search_page.py`, `test_access_page.py`, `test_view_kit.py`,
+`test_controls_kit.py` and `test_layer_page_layout.py`. Two of them failed the same way on `main`'s own code
+(140de884), and the next full run, with the host back, was clean. Not mended: about 70 tests depend on that outside
+host (their own stand-in for the tiles would end it). When a run shows many such timeouts, ask the tile host once and
+run one of the tests on `main` before calling it a regression; run the suite again when the host answers.
+
 ## `test_the_worker_tells_the_estimate` passes or fails by the checkout's path
 
 `tests/test_sample_estimate.py::test_the_worker_tells_the_estimate` failed on 2026-11-23 in the worktree of line
@@ -578,9 +604,6 @@ had replaced the survey of 2022 (re-baselined on the survey of 2026).
   in every full run), so it runs only by name or with `--set network`. Still owed: one run by name, at most once a
   day, until Overpass answers; then either its counts are stored again (OSM edits) or the two readers differ (a
   fault). Its stored counts (93 coastline features, 217 cliffs) are those of the extract before the update.
-- **R12 (Meteora on NASADEM) holds a baseline of the 45° default** (2026-12-02): since then a search on a 30 m grid
-  without a threshold takes 35° (docs/roadmap.md), so its next run differs. It needs the user's OpenTopography key
-  and was not run with the change; the first run with the key compares its lines and re-baselines it.
 
 ## Searches in Shizuoka and Hong Kong download a lot
 
@@ -1563,6 +1586,11 @@ The bar of a new search writes its warnings out (docs/roadmap.md, "Priorities (o
   72 → 72, 72 → 72, 93 → 72. While the next estimate is asked for the facts keep their room (empty boxes of their
   sizes, since fix round 3, 2026-12-03; `test_bar_keeps_its_height_while_asking`), so neither the map's edge nor
   "Start search" moves then. The bar moves when an answer brings a fact the last one did not have, or takes one away.
+- **The keyboard's focus is dropped when the form's column hides under it** (a phone, the bar unfolded; the code
+  review's fourth look, 2026-12-03): with a control of the column focused (the Advanced tab) and the screen made
+  lower (as an on-screen keyboard does) until less than the tabs' row shows, the column is hidden and Chromium puts
+  the focus on the page; the next Tab goes to the bar's link. Nothing hidden keeps the focus; the place in the Tab
+  order is lost. A tap on the count's row, the usual way to unfold, already puts the focus in the bar.
 
 ## On the iPhone the scale lies over the "Coarser terrain" chip
 

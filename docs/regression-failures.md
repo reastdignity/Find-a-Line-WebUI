@@ -148,9 +148,6 @@ it does not see").
   edits) or its two readers differ (a fault).
 - **R70**: waits for the provider's answer; the islands' new read path has not met the real host yet. Until then
   it runs by name only and is in no set.
-- **R12** (Meteora on NASADEM): its baseline is of the 45° default; since 2026-12-02 a 30 m grid without a
-  threshold takes 35°, so its next run differs. It needs the user's OpenTopography key: the first run with it compares
-  its lines and re-baselines it (known-bugs.md, "Regression entries not checked").
 - **PC-wide limits for Overpass and Nominatim**, and a contact in the User-Agent of a development machine.
 - **The data record's short windows that are left** (known-bugs.md, "The data record: what it does not see"): the
   OpenStreetMap tiles of a coastline or an area and the world file's edition are noted once, after their read
