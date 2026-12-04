@@ -157,6 +157,14 @@ RATE = 16e6 / 2.1      # bytes per second of one CDD download, measured by the c
 TIFF_MAGIC = (b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+")
 ZIP_MAGIC = (b"PK\x03\x04",)
 
+# Spain (CNIG's Centro de Descargas): the list's address is this constant, never one read from a JNLP file; the files
+# come from one server, over http or https (the list names http); every request says what CNIG's own Java client says
+SPAIN_CODEBASE = "https://centrodedescargas.cnig.es/CentroDescargas"  # a JNLP's codebase must be exactly this
+SPAIN_LIST_URL = SPAIN_CODEBASE + "/generarFichero.do"
+SPAIN_FILE_HOSTS = {("http", "ftpcdd.cnig.es:80"), ("https", "ftpcdd.cnig.es:443")}
+SPAIN_HEADERS = {"User-Agent": "Java/21.0.11", "Accept": "*/*"}
+SPAIN_LIST_CAP = 64 << 20  # bytes of a list answer at most (a list of 37 271 lines had 4.3 MB, 2026-11)
+
 EXIT_OK, EXIT_ERROR, EXIT_CREDENTIALS, EXIT_SIGNINS, EXIT_FAILURES, EXIT_DISK, EXIT_LOCKED = 0, 1, 2, 3, 4, 5, 6
 
 _WALLONIA = "https://geoservices.wallonie.be/geotraitement/spwdatadownload/results/"
@@ -532,6 +540,111 @@ def sheet_of(collection, item_id, version):
         return ((collection, match["island"], match["sheet"]), match["island"],
                 int(match["version"]), int(match["year"]))
     return (collection, item_id), "other", int(version) if (version or "").isdigit() else 0, 0
+
+
+# Spain: the name rule and the list
+
+SPAIN_PRODUCTS = {"MDT50CM": "mdt50", "MDS50CM": "mds50", "MDT02": "mdt02", "MDS02": "mds02"}
+SPAIN_DATUMS = ("ETRS89", "REGCAN95", "WGS84")
+SPAIN_ZONES = (28, 29, 30, 31)
+_SPAIN_FILE = re.compile(r"(?P<stem>.+)\.(?:tiff?)", re.I)
+_SPAIN_ZONE = re.compile(r"HU?(?P<zone>\d{2})")
+_SPAIN_SHEET = re.compile(r"\d{4}[A-Z]?")
+_SPAIN_TAIL = re.compile(r"(?P<cob>COB\d+)|V(?P<release>\d+)")
+
+
+def spain_name(name):
+    """What a CNIG file name says, or None when the rule cannot read it: {"product", "zone", "sheet", "release",
+    "collection", "folder"}. The name is split at every run of `-` and `_` and read in capitals, so the sheet key
+    never depends on the separators or the case: <product> <datum> [<zone>] [PM 2] <sheet ...> [COB<n>] [V<n>],
+    the product one of SPAIN_PRODUCTS, the datum ETRS89, REGCAN95 or WGS84, the zone H<nn> or HU<nn> (28 to 31; none
+    for WGS84: such a file has no collection), the sheet the four-digit number (a letter may follow it) and every
+    part after it up to the coverage (`extendida`, `Bis`, `C` included), its parts joined by `-`; the release is the
+    number of a closing V<n> (null without one). The folder is the sheet number's first three digits."""
+    found = _SPAIN_FILE.fullmatch(str(name).rsplit("/", 1)[-1])
+    if found is None or not SAFE_ID.fullmatch(found["stem"]):
+        return None
+    tokens = re.split(r"[-_]+", found["stem"].upper())
+    if len(tokens) < 3 or not all(tokens) or tokens[0] not in SPAIN_PRODUCTS or tokens[1] not in SPAIN_DATUMS:
+        return None
+    product, rest, zone = SPAIN_PRODUCTS[tokens[0]], tokens[2:], None
+    if tokens[1] != "WGS84":
+        zoned = _SPAIN_ZONE.fullmatch(rest[0])
+        if zoned is None or int(zoned["zone"]) not in SPAIN_ZONES:
+            return None
+        zone, rest = int(zoned["zone"]), rest[1:]
+    if len(rest) >= 2 and rest[0] == "PM" and rest[1].isdigit():  # MDS02's grid step, "PM-2"
+        rest = rest[2:]
+    release, cover = None, None
+    while rest:
+        tail = _SPAIN_TAIL.fullmatch(rest[-1])
+        if tail is None:
+            break
+        if tail["cob"]:
+            if cover is not None:
+                return None
+            cover = tail["cob"]
+        else:
+            if release is not None:
+                return None
+            release = int(tail["release"])
+        rest = rest[:-1]
+    if not rest or not _SPAIN_SHEET.fullmatch(rest[0]):
+        return None
+    return {"product": product, "zone": zone, "sheet": "-".join(rest), "release": release,
+            "collection": "%s-h%d" % (product, zone) if zone is not None else None, "folder": rest[0][:3]}
+
+
+def spain_version(entry):
+    """The version of a listed file, compared with the ledger's: CNIG's own id and the size text as listed (a decimal
+    comma read as a point, so that a change of the server's locale alone changes no version). The one place that
+    decides it (whether CNIG's ids stay between lists is not known yet)."""
+    return "%s:%s" % (entry["cnig_id"], entry["size_text"].replace(",", "."))
+
+
+class BadList(Exception):
+    """A list answer refused whole (one sentence why)."""
+
+
+_SPAIN_SIZE = re.compile(r"[0-9]+(?:[.,][0-9]+)?")
+
+
+def spain_parse_list(data):
+    """The entries of a list answer (bytes), in its order: {"url", "name", "id", "size_text", "mib", "cnig_id",
+    "line"}; `id` is the name without its extension (None when the name is no .tif). BadList when the answer must be
+    refused whole: empty, not UTF-8, an HTML or XML page, a line that is not <URL>|<size>|<number>, or an address
+    that is not on CNIG's file server (SPAIN_FILE_HOSTS, http or https)."""
+    if not data or not data.strip():
+        raise BadList("the answer is empty")
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise BadList("the answer is not UTF-8 text") from None
+    if text.lstrip()[:1] == "<":
+        raise BadList("the answer is an HTML or XML page, not a list")
+    entries = []
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line:
+            continue
+        parts = [part.strip() for part in line.split("|")]
+        if len(parts) != 3 or not _SPAIN_SIZE.fullmatch(parts[1]) or not re.fullmatch(r"[0-9]+", parts[2]):
+            raise BadList("line %d is not <URL>|<size>|<number>" % number)
+        url = parts[0]
+        try:
+            split = urllib.parse.urlsplit(url)
+            split.port  # a malformed address raises here
+        except ValueError:
+            raise BadList("line %d: a malformed address" % number) from None
+        if _host(url) not in SPAIN_FILE_HOSTS or split.username or split.password or not split.path:
+            raise BadList("line %d: an address on %s, not CNIG's file server" % (number, _where(url)))
+        name = urllib.parse.unquote(split.path.rsplit("/", 1)[-1])
+        stem = _SPAIN_FILE.fullmatch(name)
+        entries.append({"url": url, "name": name, "id": stem["stem"] if stem else None, "size_text": parts[1],
+                        "mib": float(parts[1].replace(",", ".")), "cnig_id": parts[2], "line": number})
+    if not entries:
+        raise BadList("the answer holds no line")
+    return entries
 
 
 def _bbox_filter(bbox):
