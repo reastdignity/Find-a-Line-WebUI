@@ -690,6 +690,19 @@ def test_the_refusals_panel():
     # jobs.REFUSED_STEPS
     steps = {"refused_estimate", "refused_estimate_at_least", "refused_after_estimate", "refused_lines"}
     assert set(colours) == steps and len(set(colours.values())) == len(colours), colours
+    # the two steps of the same searches (the user, 2026-12-04: "Four lines, one dashed"): refused_after_estimate is
+    # dashed and named for it, and the description says how the steps add up; the row's title names the refusals
+    (after,) = [o["properties"] for o in panel["fieldConfig"]["overrides"]
+                if o["matcher"]["options"] == "refused_after_estimate"]
+    props = {p["id"]: p["value"] for p in after}
+    assert props["custom.lineStyle"]["fill"] == "dash", props
+    assert props["displayName"] == "refused_after_estimate (the same searches as refused_lines)", props
+    assert ("refused_estimate + refused_estimate_at_least + refused_lines" in panel["description"]
+            and "refused_after_estimate counts the same searches as refused_lines" in panel["description"])
+    panels = _dashboards()["searches.json"]["panels"]
+    row = max((p for p in panels if p["type"] == "row" and p["gridPos"]["y"] < panel["gridPos"]["y"]),
+              key=lambda p: p["gridPos"]["y"])
+    assert row["title"] == "Searches finished and refused (F3, F4, F19)", row["title"]
 
 
 def test_overview():

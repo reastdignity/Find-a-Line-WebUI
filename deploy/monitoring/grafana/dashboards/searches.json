@@ -1180,7 +1180,7 @@
     {
       "id": 102,
       "type": "row",
-      "title": "Searches finished (F3, F4)",
+      "title": "Searches finished and refused (F3, F4, F19)",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -1480,7 +1480,7 @@
       "id": 34,
       "type": "timeseries",
       "title": "Refused for too many lines per day by step (F19)",
-      "description": "The searches refused for too many lines in each day (UTC) of the last 30 days, by the step at which they were refused: refused_estimate (the estimate from a sample before the pairs, after its whole pass), refused_estimate_at_least (the estimate stopped as soon as the refusal was certain: a lower bound), refused_after_estimate and refused_lines (the estimate let the search go on and the line checks refused it later, after computing: two rows of the same searches, so their two series count the same searches). Counts of searches, not of lines.",
+      "description": "The searches refused for too many lines in each day (UTC) of the last 30 days, by the step at which they were refused. All the searches refused for their lines: refused_estimate + refused_estimate_at_least + refused_lines. refused_estimate: the estimate from a sample before the pairs refused the search after its whole pass. refused_estimate_at_least: the estimate stopped as soon as the refusal was certain (its count of lines is a lower bound). refused_lines: the estimate let the search go on and the line checks refused it later, after computing. refused_after_estimate counts the same searches as refused_lines (both rows are written for each of them), so it is drawn as a wider dashed line and left out of the sum. Counts of searches, not of lines.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -1566,6 +1566,24 @@
                   "mode": "fixed",
                   "fixedColor": "dark-orange"
                 }
+              },
+              {
+                "id": "displayName",
+                "value": "refused_after_estimate (the same searches as refused_lines)"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 4
               }
             ]
           },
