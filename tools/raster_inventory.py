@@ -18,10 +18,11 @@ appends one line per file to --out, flushed as the file ends:
      "decode": "ok" | "failed" | "skipped", "error": the first error (one line) | null, "seconds"}
 
 - Read-only: a file is opened for reading only (Python's "rb", rasterio's "r" with the GTiff driver alone);
-  GDAL_PAM_ENABLED=NO is set before rasterio is imported (no .aux.xml beside a file), GDAL_NUM_THREADS=1 (an
-  error inside one of GDAL's own threads could go unseen) and GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR (a folder of
-  60 000 files is not listed at every open; external .ovr files are therefore not seen). --out inside the scanned
-  folder is refused before any file is read. Nothing is written but --out.
+  GDAL_PAM_ENABLED=NO (no .aux.xml beside a file), GDAL_NUM_THREADS=1 (an error inside one of GDAL's own threads
+  could go unseen) and GDAL_DISABLE_READDIR_ON_OPEN=EMPTY_DIR (a folder of 60 000 files is not listed at every
+  open; external .ovr files are therefore not seen) are set before rasterio is imported when the tool runs as a
+  script, and for the time of scan() when it is called from Python (then restored, as the rasterio logger is).
+  --out inside the scanned folder is refused before any file is read. Nothing is written but --out.
 - One read of the bytes: a file whose bytes and DECODE_RESERVE fit in --max-memory-gb is read once; its sha256 is
   taken from those bytes and the decode works on them (rasterio.MemoryFile, which uses the bytes without a copy).
   A larger file is hashed in chunks of CHUNK bytes and then decoded from disk: it is read twice. --threads files are
@@ -44,7 +45,7 @@ appends one line per file to --out, flushed as the file ends:
   "error" says why.
 - Values: the band's minimum and maximum over the valid pixels (finite and not the file's nodata) and their share
   of all the band's pixels (a sparse or failed block's pixels count as not valid); min and max are null when no
-  pixel is valid; "values" is null when no block was decoded. A NaN nodata is written as null.
+  pixel is valid; "values" is null when no block was decoded. A NaN or infinite nodata is written as null.
 - Resumable and stoppable: a second scan with the same --out skips a file whose last line has the same bytes and
   mtime and a sha256 (a file that could not be read, its error in the line and its sha256 null, is read again; a
   later line of a name replaces an earlier one; a torn last line is ignored and the next line starts on a line of
@@ -77,10 +78,11 @@ import time
 from collections import Counter, defaultdict
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-# Before rasterio (GDAL) is loaded: no side files, one GDAL thread, no folder listing at every open.
-os.environ["GDAL_PAM_ENABLED"] = "NO"
-os.environ["GDAL_NUM_THREADS"] = "1"
-os.environ["GDAL_DISABLE_READDIR_ON_OPEN"] = "EMPTY_DIR"
+# No side files, one GDAL thread, no folder listing at every open: as a script before rasterio (GDAL) is loaded;
+# called from Python, for the time of scan() (`gdal_settings`), so that importing the module changes nothing.
+GDAL_SETTINGS = {"GDAL_PAM_ENABLED": "NO", "GDAL_NUM_THREADS": "1", "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR"}
+if __name__ == "__main__":
+    os.environ.update(GDAL_SETTINGS)
 
 import numpy as np  # noqa: E402
 import rasterio  # noqa: E402
@@ -219,11 +221,13 @@ class _ThreadErrors(logging.Handler):
 _ERRORS = _ThreadErrors()
 
 
-class watch_rasterio_logs:
-    """While it lasts the collector hangs on the "rasterio" logger (GDAL's errors arrive there at INFO); the
-    logger's level and handlers are as they were afterwards."""
+class gdal_settings:
+    """While it lasts GDAL_SETTINGS are in the environment and the collector hangs on the "rasterio" logger (GDAL's
+    errors arrive there at INFO); the environment, the logger's level and its handlers are as they were afterwards."""
 
     def __enter__(self):
+        self.env = {k: os.environ.get(k) for k in GDAL_SETTINGS}
+        os.environ.update(GDAL_SETTINGS)
         self.logger = logging.getLogger("rasterio")
         self.level = self.logger.level
         self.added = _ERRORS not in self.logger.handlers
@@ -237,6 +241,11 @@ class watch_rasterio_logs:
         if self.added:
             self.logger.removeHandler(_ERRORS)
         self.logger.setLevel(self.level)
+        for key, value in self.env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
         return False
 
 
@@ -260,7 +269,7 @@ def _nodata_json(value) -> Optional[float]:
     if value is None:
         return None
     value = float(value)
-    if math.isnan(value):
+    if not math.isfinite(value):    # NaN or infinite: no JSON number
         return None
     return int(value) if value.is_integer() and abs(value) < 2**53 else value
 
@@ -548,7 +557,7 @@ def scan(folder: str, out_path: str, *, include: Sequence[str] = (), exclude: Se
                 last_report = time.monotonic()
                 report()
 
-    with watch_rasterio_logs(), open(out_path, "a", encoding="utf-8", newline="\n") as out, \
+    with gdal_settings(), open(out_path, "a", encoding="utf-8", newline="\n") as out, \
             cf.ThreadPoolExecutor(max_workers=threads, thread_name_prefix="inventory") as pool:
         try:
             for item in todo:

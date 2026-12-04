@@ -24,21 +24,18 @@ from rasterio.transform import from_origin  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import raster_inventory as ri  # noqa: E402
 
+_ENV_AFTER_IMPORT = {k: os.environ.get(k) for k in _GDAL_KEYS}
+
 W, H, B = 600, 500, 256          # 3 x 2 blocks of 256 px
 KEYS = {"name", "bytes", "mtime", "magic", "sha256", "header", "blocks", "values", "decode", "error", "seconds"}
 HEADER_KEYS = {"crs", "width", "height", "res", "origin", "dtype", "bands", "nodata", "area_or_point", "compression",
                "predictor", "tiled", "block", "overviews", "bigtiff"}
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _restore_gdal_env():
-    """The tool sets GDAL's settings for its own process; the other tests of this process get theirs back."""
-    yield
-    for key, value in _ENV_BEFORE.items():
-        if value is None:
-            os.environ.pop(key, None)
-        else:
-            os.environ[key] = value
+def test_importing_the_tool_changes_no_setting_of_this_process():
+    """GDAL's settings are the script's, and scan()'s while it runs: the other tests of a pytest worker keep theirs."""
+    assert _ENV_AFTER_IMPORT == _ENV_BEFORE
+    assert set(ri.GDAL_SETTINGS) == set(_GDAL_KEYS)
 
 
 def _values(nodata=-9999.0):
@@ -196,6 +193,11 @@ def test_a_file_that_is_no_tiff(tmp_path):
     assert "not a TIFF" in row["error"]
 
 
+def test_a_nodata_that_is_no_json_number_is_null():
+    assert ri._nodata_json(float("nan")) is None and ri._nodata_json(float("-inf")) is None
+    assert ri._nodata_json(-9999.0) == -9999 and ri._nodata_json(None) is None and ri._nodata_json(0.5) == 0.5
+
+
 @pytest.mark.parametrize("nodata", [-9999, -32767])
 def test_nodata_is_read_from_the_file(tmp_path, nodata):
     row = _one(tmp_path, f"nd{-nodata}.tif", lambda p: _tiled(p, nodata=float(nodata)))
@@ -280,11 +282,49 @@ def test_a_scan_changes_nothing_in_the_folder(tmp_path):
     (folder / "readme.txt").write_text("x")
     before = _snapshot(folder)
     time.sleep(0.05)
-    _scan(folder, tmp_path / "inv.jsonl", threads=2)
+    during = []
+    _scan(folder, tmp_path / "inv.jsonl", threads=2,
+          on_line=lambda r: during.append({k: os.environ.get(k) for k in _GDAL_KEYS}))
     assert _snapshot(folder) == before
     names = sorted(r["name"] for r in _lines(tmp_path / "inv.jsonl"))
     assert names == ["bad.tif", "good.tif", "readme.txt", "sub/strip.tif"]
-    assert os.environ["GDAL_PAM_ENABLED"] == "NO" and os.environ["GDAL_NUM_THREADS"] == "1"
+    assert during and all(env == ri.GDAL_SETTINGS for env in during)
+    assert {k: os.environ.get(k) for k in _GDAL_KEYS} == _ENV_BEFORE      # restored after the scan
+
+
+def test_a_file_in_memory_is_read_once_and_never_opened_by_gdal(tmp_path, monkeypatch):
+    folder = _folder_of(tmp_path, 1)
+    opened = []
+    real_open = open
+
+    def counting_open(path, *args, **kwargs):
+        opened.append((os.path.basename(str(path)), args[0] if args else kwargs.get("mode", "r")))
+        return real_open(path, *args, **kwargs)
+
+    def no_gdal_open(*args, **kwargs):
+        raise AssertionError("rasterio.open on a file held in memory")
+
+    monkeypatch.setattr(ri, "open", counting_open, raising=False)
+    monkeypatch.setattr(ri.rasterio, "open", no_gdal_open)
+    _scan(folder, tmp_path / "inv.jsonl")
+    assert [o for o in opened if o[0] == "f0.tif"] == [("f0.tif", "rb")]
+    row = _lines(tmp_path / "inv.jsonl")[0]
+    assert row["decode"] == "ok" and row["sha256"] == hashlib.sha256((folder / "f0.tif").read_bytes()).hexdigest()
+
+
+def test_a_progress_line(tmp_path, monkeypatch):
+    folder = _folder_of(tmp_path, 4)
+    bad = str(folder / "f3.tif")
+    offset, size = _block(bad, 1, 0)
+    _patch(bad, offset, bytes(size))
+    monkeypatch.setattr(ri, "PROGRESS_FILES", 2)
+    said = []
+    ri.scan(str(folder), str(tmp_path / "inv.jsonl"), threads=1, log=said.append)
+    progress = [s for s in said if s.startswith("progress: ")]
+    assert progress[0].startswith("progress: 2 files done, 2 left, ") and progress[0].endswith(" 0 not ok")
+    assert " GB, " in progress[0] and " MB/s, " in progress[0]
+    assert said[0].startswith("scan: 4 files, 0 already in the inventory, 4 to read")
+    assert said[-1].startswith("end: 4 files done, 0 left, ") and said[-1].endswith(" 1 not ok")
 
 
 @pytest.mark.parametrize("where", ["inv.jsonl", "sub/inv.jsonl"])
