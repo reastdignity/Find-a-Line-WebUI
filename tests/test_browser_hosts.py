@@ -388,7 +388,8 @@ def test_own_failure_and_guard(own):
 def test_allowed(own):
     for url in ("https://a.tile.opentopomap.org/1/2/3.png", "https://tile.openstreetmap.org/1/2/3.png",
                 "https://ibasemaps-api.arcgis.com/arcgis/rest/x", "http://walks.test/", "http://127.0.0.1:9/",
-                "http://localhost:9/", "data:image/png;base64,AAAA"):
+                "http://localhost:9/", "data:image/png;base64,AAAA", "edge://downloads-hub/",
+                "edge://resources/js/x.js", "blob:http://127.0.0.1:9/1234"):
         own.ask(url)
 
 

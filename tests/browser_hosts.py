@@ -105,6 +105,9 @@ SHARED = "<shared>"
 WIDE_SCOPES = ("session", "package", "module", "class")
 
 
+NETWORK_SCHEMES = ("http", "https", "ws", "wss")
+
+
 def allowed(host: Optional[str]) -> bool:
     """Whether a page may ask `host`: this machine, a name the tests make up, or an ALLOWED host or its subdomain.
     A URL without a host (data:, blob:, about:) is the page's own."""
@@ -170,9 +173,12 @@ def late() -> List[Tuple[str, str, str]]:
 
 
 def record(owner: str, url: str) -> None:
-    """A request to `url` by a context of `owner` (a node id or SHARED): judged and kept for the test it belongs to."""
-    host = urlsplit(url).hostname
-    if allowed(host):
+    """A request to `url` by a context of `owner` (a node id or SHARED): judged and kept for the test it belongs to.
+    Only a URL of the network is judged: the browser's own pages are not (Edge's downloads bubble asks
+    edge://downloads-hub/, edge://fileicon/ and edge://resources/ in the context of a test that downloads a file)."""
+    parts = urlsplit(url)
+    host = parts.hostname
+    if parts.scheme not in NETWORK_SCHEMES or allowed(host):
         return
     target = _current if owner == SHARED else owner
     if target is None or target != _current:  # between tests, or a page an earlier test left open
@@ -189,8 +195,8 @@ def record(owner: str, url: str) -> None:
 
 def _log(event: str, owner: str, url: str, **extra) -> None:
     folder = os.environ.get("FINDALINE_TEST_HOSTS_LOG")
-    host = urlsplit(url).hostname
-    if not folder or not host or host in LOCAL_HOSTS:
+    parts = urlsplit(url)
+    if not folder or parts.scheme not in NETWORK_SCHEMES or not parts.hostname or parts.hostname in LOCAL_HOSTS:
         return
     line = {"event": event, "test": _current, "owner": owner, "url": cut(url), **extra}
     with open(os.path.join(folder, f"hosts-{os.getpid()}.jsonl"), "a", encoding="utf-8") as f:
