@@ -136,18 +136,21 @@ def own_routes_out(sources):
 
 
 def guard_internals(sources):
-    """Outside this file and conftest.py (which registers the plugin), only edge_offline is used from
-    browser_hosts: take() and the guard's state are the mechanism's own test hooks."""
+    """Outside this file only edge_offline is used from browser_hosts (conftest.py too, which only registers the
+    module as the plugin): take() and the guard's state are the mechanism's own test hooks. The module under another
+    name (`import browser_hosts as bh`) counts as itself; reached in another way (importlib, getattr) it is not seen."""
     found = []
     for name, _, tree in sources:
-        if name in (SELF, "conftest.py"):
+        if name == SELF:
             continue
+        names = {"browser_hosts"} | {a.asname for node in ast.walk(tree) if isinstance(node, ast.Import)
+                                     for a in node.names if a.name == "browser_hosts" and a.asname}
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module == "browser_hosts":
                 found += [f"tests/{name}:{node.lineno} browser_hosts.{a.name}" for a in node.names
                           if a.name != "edge_offline"]
             if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
-                    and node.value.id == "browser_hosts" and node.attr != "edge_offline"):
+                    and node.value.id in names and node.attr != "edge_offline"):
                 found.append(f"tests/{name}:{node.lineno} browser_hosts.{node.attr}")
     return found
 
@@ -237,6 +240,11 @@ SAMPLES = {
     "test_take.py": ('import browser_hosts\n\n\ndef test_forgets():\n    browser_hosts.take()\n',
                      {"guard_internals"}),
     "test_take_imported.py": ('from browser_hosts import edge_offline, take\n', {"guard_internals"}),
+    "test_take_aliased.py": ('import browser_hosts as bh\n\n\ndef test_forgets():\n    bh.take()\n', {"guard_internals"}),
+    "conftest.py": ('import browser_hosts\n\n\ndef pytest_runtest_teardown(item):\n    browser_hosts.take()\n',
+                    {"guard_internals"}),
+    "test_plugin_registered.py": ('import browser_hosts\n\n\ndef pytest_configure(config):\n'
+                                  '    config.pluginmanager.register(browser_hosts, "browser_hosts")\n', set()),
     "test_proxy.py": ('def test_own_proxy(p):\n    p.webkit.launch(proxy={"server": "http://127.0.0.1:9"})\n'
                       '    p.chromium.launch(args=["--proxy-server=http://127.0.0.1:9"])\n', {"own_routes_out"}),
     "test_context_proxy.py": ('def test_own_proxy(browser):\n    browser.new_context(proxy={"server": "x"})\n',
