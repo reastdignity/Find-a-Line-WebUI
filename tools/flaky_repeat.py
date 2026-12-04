@@ -6,12 +6,27 @@ docs/known-bugs.md uses ("5 failed of 46 runs (load 4)"). Standard library only.
     python tools/flaky_repeat.py --runs N [--load K] [--out DIR] [--basetemp ROOT] [--env NAME=VALUE]...
                                  [--until-fail] [--keep-logs] -- <pytest arguments: node ids, options>
 
-Each run is `<this Python> -m pytest -p no:cacheprovider --basetemp ROOT-<i> <pytest arguments>`, in the current
-folder (run it from the worktree whose tests are meant). The run's environment is the tool's, without
-`ESRI_API_KEY` (it fails tests of a full suite), `PYTEST_XDIST_WORKER` and `PYTEST_XDIST_WORKER_COUNT` (a nested
-pytest started from an xdist worker would take itself for one), with each `--env NAME=VALUE` added (for a switch a
-test reads, such as a later tracing switch). No value of the environment is printed or recorded: the summary names
-the variables added and removed, never their values.
+Each run is `<this Python> -m pytest -p no:cacheprovider --basetemp ROOT-<i> --junitxml OUT/run-<i>.xml <pytest
+arguments>` (on Windows `-c RUN_BOOT` in place of `-m pytest`: the same pytest, see below), in the current folder (run
+it from the worktree whose tests are meant), in a process group of its own (POSIX: a session of its own). The run's
+environment is the tool's, without `ESRI_API_KEY` (it fails tests of a full suite), `PYTEST_XDIST_WORKER` and
+`PYTEST_XDIST_WORKER_COUNT` (a nested pytest started from an xdist worker would take itself for one), with each
+`--env NAME=VALUE` added (for a switch a test reads). No value of the environment is printed or recorded: the summary
+names the variables added and removed, never their values.
+
+What of a run is ended, and when:
+- A run that ends by itself: what it left running is ended with it (Windows: the job its interpreter joins first,
+  RUN_BOOT; POSIX: its process group, killed after the run's end).
+- An interrupted run (the tool gets Ctrl+C; Ctrl+Break and SIGTERM are taken as the same): it is asked to stop the
+  way a console would (Windows: Ctrl+Break to its process group, which RUN_BOOT turns into Ctrl+C; POSIX: SIGINT to
+  its process group), so pytest's teardown and the fixtures' finalizers run; after GRACE seconds (5), or at a second
+  interruption, its whole tree is ended (the same means as above). Python takes a signal between two bytecodes: a
+  test blocked in one long call gets its teardown only if that call returns within the grace.
+- Escapes: a process that leaves the job by asking to (breakaway) or, on POSIX, starts a session of its own.
+- The tool killed outright: the load ends (below), the running run is not ended by the tool and runs to its own end.
+  To find it: its pytest process has the run's basetemp in its command line (PowerShell: `Get-CimInstance
+  Win32_Process | Where-Object CommandLine -match 'rep-3'`); ending that process (on Windows the interpreter, or its
+  launcher) ends the rest through the job; on POSIX kill its process group (`kill -9 -<its pid>`).
 
 Each run has its own short basetemp, `ROOT-<i>` (default ROOT `C:\\fal\\rep` on Windows, `<temp>/rep` elsewhere:
 a long path makes Edge exit at once, .claude/rules/browser-tests.md). After a passed run it is removed; after a failed
@@ -25,10 +40,7 @@ raises, and when the tool is killed: each load process reads its standard input,
 when that pipe closes, which the system does when the tool's process ends however it ends (`TaskStop` of a harness,
 `Stop-Process`, `kill -9`). Their command line carries the mark `flaky-repeat-load:<token>` (`summary.json`'s
 `load_mark`), so they can be listed. On Windows a venv's `python.exe` is a launcher: each load is then two processes
-with the mark (the launcher and the interpreter, which the launcher's job ends with it). The tool ends a running
-pytest child itself when it is interrupted; when the tool is killed outright, its running pytest child (and any
-browser that child started) is not ended by the tool: it runs to its own end (the test lock's stop ends the whole
-tree).
+with the mark (the launcher and the interpreter, which the launcher's job ends with it).
 
 The load and the runs have the tool's priority. Under the test lock's shared lane that is below the normal priority:
 the load and the test then share the cores as equals but give way to every process of normal priority on the PC, so
@@ -44,17 +56,23 @@ each worker's threads (3). A failure that needs another test's state shows only 
 shows here.
 
 Recorded in `--out DIR` (default: `ROOT-out-<YYYYmmdd-HHMMSS>` beside the basetemp root; an existing folder is
-refused): `run-<i>.log` with a run's full output (kept for failed and "not run" runs, removed for passed ones unless
-`--keep-logs`), and `summary.json` (written at the start and after each run): the command, the variables added and
-removed, the load and its mark, the counts, each run (its number, "passed" / "failed" / "not run", pytest's exit
-status, the seconds, its log and basetemp and whether each was kept), the Python and the platform, the start and end
-times. pytest's exit status 0 is a pass, 1 a failure, anything else (no test collected, a usage error such as an
-unknown node id, an internal error, an interruption) "not run": counted apart, never as a pass.
+refused, as is one that is, lies in or holds the runs' folders): `run-<i>.log` with a run's full output and
+`run-<i>.xml` its JUnit file (both kept for failed and "not run" runs, removed for passed ones unless `--keep-logs`),
+and `summary.json` (written at the start and after each run): the command, the variables added and removed, the load
+and its mark, the counts, each run (its number, "passed" / "failed" / "not run", pytest's exit status, the seconds,
+the failed tests as JUnit names them, its log, JUnit file and basetemp and whether they were kept, `interrupted` for
+the run an interruption stopped), the Python and the platform, the start and end times. A run passed when pytest's
+exit status is 0; it failed when the status is 1 and its JUnit file is complete and names a failed test or one in
+error (pytest finished its session with failures); anything else is "not run" (no test collected, a usage error such
+as an unknown node id, an internal error, an interruption, a process ended from outside, which on Windows also ends
+with 1): counted apart, never as a pass or a failure.
 
-Printed: a line per run as it ends, then `k failed of n runs (load K)` (n: the runs that ran), `, m not run` when
-there are any, and where the evidence is. Exit status: 0 when every run ran (failed runs are the result, not an error
-of the tool), 2 when a run could not be run, the tool was interrupted, or the arguments are wrong. `--until-fail`
-stops at the first failed run (to catch one, with its evidence) and says how many ran.
+Printed: a line per run as it ends (with the failed tests), then `k failed of n runs (load K)` (n: the runs that ran,
+passed or failed), `, m not run` when there are any, and where the evidence is; every line that says how many runs
+ran counts the same way. Exit status: 0 when every run ran (failed runs are the result, not an error of the tool), 2
+when a run could not be run or started, the tool was interrupted, or the arguments are wrong (a `--basetemp`,
+`--junitxml` or `--junit-xml` among the pytest arguments too: the tool gives each run its own). `--until-fail` stops
+at the first failed run (to catch one, with its evidence) and says how many ran.
 
 It does not go through the test lock itself: wrap it, with `--heavy` (see above). A browser test from PowerShell
 (headless Edge prints an empty page when started from Git Bash), in the worktree:
@@ -81,6 +99,7 @@ import tempfile
 import time
 import uuid
 from datetime import datetime
+from xml.etree import ElementTree
 
 MARK = "flaky-repeat-load"  # the load processes' command line: MARK:<token>
 DROPPED = ("ESRI_API_KEY", "PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT")
@@ -96,7 +115,38 @@ while True:
     pass
 """
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+OWN_OPTIONS = ("--basetemp", "--junitxml", "--junit-xml")  # pytest options the tool gives each run itself
 WAIT_ROUND = 0.25  # seconds of one round of waiting for a run (run_once)
+GRACE = 5.0  # seconds an interrupted run has for pytest's teardown before its tree is ended (stop_run)
+# A run on Windows: `python -c RUN_BOOT <pytest arguments>`. Its interpreter joins a job of its own that ends every
+# process still in it when the interpreter ends (kill on close; a process may leave it only by asking to, breakaway
+# allowed but never silent), so what the run started cannot outlive it; and Ctrl+Break (the only console event that
+# can be sent to one process group) is taken as Ctrl+C, so pytest's teardown runs. Then pytest as `-m pytest` runs it.
+RUN_BOOT = """import sys
+try:
+    import ctypes, signal
+    from ctypes import wintypes
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    class _Basic(ctypes.Structure):
+        _fields_ = [('a', ctypes.c_int64), ('b', ctypes.c_int64), ('flags', wintypes.DWORD),
+                    ('wmin', ctypes.c_size_t), ('wmax', ctypes.c_size_t), ('active', wintypes.DWORD),
+                    ('affinity', ctypes.c_size_t), ('priority', wintypes.DWORD), ('scheduling', wintypes.DWORD)]
+    class _Extended(ctypes.Structure):
+        _fields_ = [('basic', _Basic), ('io', ctypes.c_uint64 * 6), ('pmem', ctypes.c_size_t),
+                    ('jmem', ctypes.c_size_t), ('ppeak', ctypes.c_size_t), ('jpeak', ctypes.c_size_t)]
+    _job = k.CreateJobObjectW(None, None)
+    _info = _Extended()
+    _info.basic.flags = 0x2000 | 0x800  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK
+    if not (_job and k.SetInformationJobObject(_job, 9, ctypes.byref(_info), ctypes.sizeof(_info))
+            and k.AssignProcessToJobObject(_job, wintypes.HANDLE(-1))):
+        print('flaky_repeat: no job for the run, error', ctypes.get_last_error(), file=sys.stderr)
+    signal.signal(signal.SIGBREAK, signal.default_int_handler)
+except Exception as e:
+    print('flaky_repeat: no job for the run:', e, file=sys.stderr)
+import pytest
+sys.exit(pytest.console_main())
+"""
 
 
 def default_root() -> str:
@@ -149,22 +199,95 @@ def stop_load(procs: list):
             pass
 
 
-def run_once(command: list, env: dict, log_path: str) -> int:
-    """One pytest process, its output into `log_path`: its exit status. Interrupted, it ends the child first. The wait
-    is in short rounds: on Windows a signal's handler runs only when a blocking wait returns, so a child that outlives
-    a Ctrl+Break would hold the interruption until its own end."""
-    with open(log_path, "wb") as log:
-        child = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env)
+def run_prefix() -> list:
+    """The start of a run's command: on Windows the interpreter first joins a job of its own (RUN_BOOT), elsewhere
+    `-m pytest` (the run gets a session of its own)."""
+    return [sys.executable, "-c", RUN_BOOT] if os.name == "nt" else [sys.executable, "-m", "pytest"]
+
+
+def _wait(child, seconds=None):
+    """The child's exit status once it ends (None after `seconds`), waiting in rounds of WAIT_ROUND: on Windows a
+    signal's handler runs only when a blocking wait returns."""
+    end = None if seconds is None else time.monotonic() + seconds
+    while end is None or time.monotonic() < end:
         try:
-            while True:
-                try:
-                    return child.wait(timeout=WAIT_ROUND)
-                except subprocess.TimeoutExpired:
-                    pass
-        except BaseException:
+            return child.wait(timeout=WAIT_ROUND)
+        except subprocess.TimeoutExpired:
+            pass
+    return child.poll()
+
+
+def end_tree(child):
+    """What is left of a run's tree ended: on POSIX its session's process group (it outlives its leader); on Windows
+    the run's process (a venv launcher's job ends its interpreter, whose own job of RUN_BOOT ends the rest)."""
+    if os.name == "nt":
+        if child.poll() is None:
             child.kill()
-            child.wait()
+    else:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except OSError:  # no process left in the group
+            pass
+    child.wait()
+
+
+def stop_run(child):
+    """An interrupted run asked to stop as a console would (Windows: Ctrl+Break to its process group, which RUN_BOOT
+    takes as Ctrl+C; POSIX: SIGINT to its process group), so pytest's teardown runs; after GRACE seconds (or at a
+    second interruption) its whole tree is ended."""
+    try:
+        try:
+            if os.name == "nt":
+                os.kill(child.pid, signal.CTRL_BREAK_EVENT)
+            else:
+                os.killpg(child.pid, signal.SIGINT)
+        except OSError:  # no console to send it through, or the run already gone
+            pass
+        _wait(child, GRACE)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        end_tree(child)
+
+
+def run_once(command: list, env: dict, log_path: str):
+    """One pytest process, its output into `log_path`: (its exit status, interrupted). After its end what it left
+    running is ended. Interrupted (Ctrl+C, or a signal the tool takes as one) it is stopped by stop_run and
+    (status, True) returned; any other exception stops it the same way and goes on."""
+    group = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+             else {"start_new_session": True})
+    with open(log_path, "wb") as log:
+        child = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
+                                 **group)
+        try:
+            code = _wait(child)
+        except KeyboardInterrupt:
+            stop_run(child)
+            return child.returncode, True
+        except BaseException:
+            stop_run(child)
             raise
+        end_tree(child)
+        return code, False
+
+
+def junit_failures(path: str):
+    """The tests a run's JUnit file names as failed or in error ("classname::name"), or None without a complete
+    file (the run did not finish its session)."""
+    try:
+        root = ElementTree.parse(path).getroot()
+    except (OSError, ElementTree.ParseError):
+        return None
+    return [f"{case.get('classname', '')}::{case.get('name', '')}" for case in root.iter("testcase")
+            if case.find("failure") is not None or case.find("error") is not None]
+
+
+def result_of(code, failures) -> str:
+    """0: passed; 1 with failures in a complete JUnit file: failed (pytest finished its session with failures);
+    anything else, also 1 from a process ended from outside: "not run"."""
+    if code == 0:
+        return "passed"
+    return "failed" if code == 1 and failures else "not run"
 
 
 def remove(path: str):
@@ -206,8 +329,9 @@ def parse(argv):
     args = parser.parse_args(own)
     if not tests:
         parser.error("no pytest arguments: give them after `--`")
-    if any(a == "--basetemp" or a.startswith("--basetemp=") for a in tests):
-        parser.error("--basetemp among the pytest arguments: the tool gives each run its own (use its --basetemp)")
+    for option in OWN_OPTIONS:
+        if any(a == option or a.startswith(option + "=") for a in tests):
+            parser.error(f"{option} among the pytest arguments: the tool gives each run its own")
     if args.runs < 1:
         parser.error("--runs must be at least 1")
     if args.load < 0:
@@ -221,7 +345,28 @@ def parse(argv):
     args.out = os.path.abspath(args.out)
     if os.path.lexists(args.out):
         parser.error(f"refused: {args.out} exists; name another --out")
+    if overlaps(args.out, args.basetemp):
+        parser.error(f"refused: --out {args.out} is, lies in or holds the runs' folders {args.basetemp}-<i>")
     return args, tests
+
+
+def _within(path: str, folder: str) -> bool:
+    path, folder = os.path.normcase(path), os.path.normcase(folder)
+    try:
+        return os.path.commonpath([path, folder]) == folder
+    except ValueError:  # other drives
+        return False
+
+
+def overlaps(out: str, root: str) -> bool:
+    """`out` is the root or a `root-<digits>` folder, lies inside one, or holds the root's folder (and so them all)."""
+    parent, base = os.path.split(root)
+    if _within(parent, out):
+        return True
+    if not _within(out, parent) or os.path.normcase(out) == os.path.normcase(parent):
+        return False
+    first = os.path.relpath(out, parent).split(os.sep)[0]
+    return re.fullmatch(re.escape(base) + r"(-\d+)?", first, flags=re.IGNORECASE) is not None
 
 
 def main(argv=None) -> int:
@@ -230,9 +375,11 @@ def main(argv=None) -> int:
     os.makedirs(args.out)
     os.makedirs(os.path.dirname(args.basetemp), exist_ok=True)
     mark = f"{MARK}:{uuid.uuid4().hex[:12]}"
-    base = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider"]
+    base = run_prefix() + ["-p", "no:cacheprovider"]
+    shown = [a if a != RUN_BOOT else "<RUN_BOOT>" for a in base]
     summary = {
-        "command": base + ["--basetemp", args.basetemp + "-<i>"] + tests, "cwd": os.getcwd(),
+        "command": shown + ["--basetemp", args.basetemp + "-<i>", "--junitxml", os.path.join(args.out, "run-<i>.xml")]
+        + tests, "cwd": os.getcwd(),
         "env_added": sorted(added), "env_removed": list(DROPPED), "load": args.load,
         "load_mark": mark if args.load else None, "runs_planned": args.runs, "until_fail": args.until_fail,
         "basetemp_root": args.basetemp, "out": args.out, "python": sys.version.split()[0],
@@ -251,30 +398,48 @@ def main(argv=None) -> int:
           f"basetemps {args.basetemp}-<i>; out {args.out}", flush=True)
     env = child_env(added)
     counts = summary["counts"]
+
+    def ran() -> str:
+        """How many runs ran (passed or failed), with the "not run" apart: the words of every line."""
+        text = f"{counts['runs']} runs ran"
+        return text + (f", {counts['not_run']} not run" if counts["not_run"] else "")
+
     load = []
+    i = 0
     try:
         load = start_load(args.load, mark)
         for i in range(1, args.runs + 1):
             basetemp = f"{args.basetemp}-{i}"
             log = os.path.join(args.out, f"run-{i}.log")
+            xml = os.path.join(args.out, f"run-{i}.xml")
             t0 = time.monotonic()
-            code = run_once(base + ["--basetemp", basetemp] + tests, env, log)
+            try:
+                code, interrupted = run_once(base + ["--basetemp", basetemp, "--junitxml", xml] + tests, env, log)
+            except OSError as e:  # the run could not be started, or its log not opened
+                summary["error"] = f"run {i} could not be started: {type(e).__name__}: {e}"
+                print(summary["error"], flush=True)
+                break
             seconds = round(time.monotonic() - t0, 2)
-            result = {0: "passed", 1: "failed"}.get(code, "not run")
-            record = {"run": i, "result": result, "exit_status": code, "seconds": seconds, "log": log,
-                      "log_kept": True, "basetemp": basetemp, "basetemp_kept": os.path.isdir(basetemp)}
+            failures = junit_failures(xml)
+            result = "not run" if interrupted else result_of(code, failures)
+            record = {"run": i, "result": result, "exit_status": code, "seconds": seconds,
+                      "failed_tests": (failures or []) if result == "failed" else [], "log": log, "log_kept": True,
+                      "junit": xml, "basetemp": basetemp, "basetemp_kept": os.path.isdir(basetemp)}
+            if interrupted:
+                record["interrupted"] = True
             if result == "passed":
-                error = remove(basetemp)
+                errors = [remove(basetemp)]
                 record["basetemp_kept"] = os.path.isdir(basetemp)
-                if error:
-                    record["cleanup_error"] = error  # noted, not counted: the run passed
                 if not args.keep_logs:
-                    try:
-                        os.remove(log)
-                        record["log_kept"] = False
-                    except OSError as e:
-                        error = f"{error}; " if error else ""
-                        record["cleanup_error"] = f"{error}{type(e).__name__}: {e}"
+                    for path in (log, xml):
+                        try:
+                            if os.path.lexists(path):
+                                os.remove(path)
+                        except OSError as e:
+                            errors.append(f"{type(e).__name__}: {e}")
+                    record["log_kept"] = os.path.exists(log)
+                if any(errors):  # noted, not counted: the run passed
+                    record["cleanup_error"] = "; ".join(e for e in errors if e)
                 counts["passed"] += 1
             elif result == "failed":
                 counts["failed"] += 1
@@ -283,10 +448,12 @@ def main(argv=None) -> int:
             counts["runs"] = counts["passed"] + counts["failed"]
             summary["runs"].append(record)
             write()
-            text = f"run {i} of {args.runs}: {result}"
+            text = f"run {i} of {args.runs}: " + ("interrupted, not run" if interrupted else result)
             if result != "passed":
                 text += f" (exit status {code})"
             text += f" in {seconds:.1f} s"
+            if record["failed_tests"]:
+                text += "; failed: " + ", ".join(record["failed_tests"])
             if record["log_kept"]:
                 text += f"; log {log}"
             if result != "passed" and record["basetemp_kept"]:
@@ -294,13 +461,16 @@ def main(argv=None) -> int:
             if record.get("cleanup_error"):
                 text += f"; not removed: {record['cleanup_error']}"
             print(text, flush=True)
+            if interrupted:
+                raise KeyboardInterrupt
             if result == "failed" and args.until_fail:
                 summary["stopped_at_first_failure"] = True
-                print(f"stopped at the first failed run: {i} of {args.runs} planned runs ran", flush=True)
+                print(f"stopped at the first failed run (run {i} of {args.runs}): {ran()}", flush=True)
                 break
     except KeyboardInterrupt:
         summary["interrupted"] = True
-        print(f"interrupted after {len(summary['runs'])} runs", flush=True)
+        where = f"in run {i} of {args.runs}" if i else "before the first run"
+        print(f"interrupted {where}: {ran()}", flush=True)
     finally:
         stop_load(load)
         summary["ended"] = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -309,7 +479,7 @@ def main(argv=None) -> int:
     if counts["not_run"]:
         line += f", {counts['not_run']} not run"
     print(f"{line}; evidence in {args.out}", flush=True)
-    return 2 if counts["not_run"] or summary["interrupted"] else 0
+    return 2 if counts["not_run"] or summary["interrupted"] or summary.get("error") else 0
 
 
 def _interrupt(signum, frame):

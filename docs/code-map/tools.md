@@ -1046,15 +1046,21 @@ seconds per file side by side; exit 1 on a difference; a serial and a pytest-xdi
 
 Run by hand, wrapped in `test_lock.py run --heavy`: a failure rate of one test or a few, `k failed of n runs (load K)`
 as docs/known-bugs.md counts it; `--runs N` pytest processes one after another (`-p no:cacheprovider`, each its own
-`--basetemp ROOT-<i>`, default ROOT `C:\fal\rep`; a ROOT or `ROOT-<digits>` that exists, or a `--basetemp` among the
-pytest arguments, refused), the environment without `ESRI_API_KEY`, `PYTEST_XDIST_WORKER` and `_COUNT`, with
-`--env NAME=VALUE` added (values never printed or recorded); `--load K` processes spinning one core each
-(`LOAD_CODE`, mark `flaky-repeat-load:<token>` in their command line) from before the first run to after the last,
-each ending when its standard input, a pipe only the tool holds, closes: so also after Ctrl+C / Ctrl+Break / SIGTERM,
-a raise, or the tool killed (a killed tool's pytest child is not ended by it); exit status 0 passed, 1 failed, else
-"not run" (counted apart; the tool exits 2); a passed run's basetemp and log removed (`--keep-logs`), a failed one's
-kept; `--out` (default `ROOT-out-<time>`) holds `run-<i>.log` and `summary.json` (written after every run);
-`--until-fail`; the docstring says what such a rate means beside a parallel full pytest; standard library only;
+`--basetemp ROOT-<i>`, default ROOT `C:\fal\rep`, and `--junitxml OUT/run-<i>.xml`; a ROOT or `ROOT-<digits>` that
+exists, an `--out` over them, or a `--basetemp` / `--junitxml` among the pytest arguments, refused), the environment
+without `ESRI_API_KEY`, `PYTEST_XDIST_WORKER` and `_COUNT`, with `--env NAME=VALUE` added (values never printed or
+recorded); each run in a process group of its own (POSIX: a session), on Windows started as `-c RUN_BOOT` (its
+interpreter joins a job of its own, kill on close, and takes Ctrl+Break as Ctrl+C): what a run leaves running is
+ended with it; an interrupted run (Ctrl+C / Ctrl+Break / SIGTERM to the tool) is asked to stop as a console would
+(its teardown runs), then after `GRACE` (5 s) its tree is ended (`stop_run`, `end_tree`); `--load K` processes
+spinning one core each (`LOAD_CODE`, mark `flaky-repeat-load:<token>` in their command line) from before the first
+run to after the last, each ending when its standard input, a pipe only the tool holds, closes: so also after an
+interruption, a raise, or the tool killed (a killed tool's run is not ended by it); a run passed with status 0, failed
+with 1 and a complete JUnit file naming a failed test (`junit_failures`, `result_of`; the names in its line and
+`summary.json`), else "not run" (counted apart; the tool exits 2); a run that cannot be started: one line, exit 2; a
+passed run's basetemp, log and JUnit file removed (`--keep-logs`), a failed or interrupted one's kept and recorded;
+`--out` (default `ROOT-out-<time>`) holds them and `summary.json` (written after every run); `--until-fail`; the
+docstring says what such a rate means beside a parallel full pytest; standard library only;
 `tests/test_flaky_repeat.py`
 
 ## `tools/clean_temp.py`

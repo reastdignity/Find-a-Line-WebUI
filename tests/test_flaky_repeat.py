@@ -6,9 +6,11 @@ browser; every load process is found by its mark and none is left."""
 import contextlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 import psutil
@@ -112,7 +114,8 @@ def test_counts_failed_runs_and_keeps_their_evidence(tmp_path):
     summary = _summary(tmp_path)
     assert summary["counts"] == {"runs": 5, "passed": 3, "failed": 2, "not_run": 0}
     assert [r["result"] for r in summary["runs"]] == ["passed", "failed", "passed", "failed", "passed"]
-    assert summary["command"][1:5] == ["-m", "pytest", "-p", "no:cacheprovider"]
+    assert summary["command"][1:2] == (["-c"] if os.name == "nt" else ["-m"])
+    assert summary["command"][3:5] == ["-p", "no:cacheprovider"] and "--junitxml" in summary["command"]
     assert summary["started"] and summary["ended"] and summary["python"] and summary["platform"]
     for r in summary["runs"]:
         i, failed = r["run"], r["result"] == "failed"
@@ -121,9 +124,24 @@ def test_counts_failed_runs_and_keeps_their_evidence(tmp_path):
         assert r["basetemp"] == str(basetemp) and r["log"] == str(log)
         assert basetemp.is_dir() is failed and r["basetemp_kept"] is failed
         assert log.is_file() is failed and r["log_kept"] is failed
+        assert (tmp_path / "out" / f"run-{i}.xml").is_file() is failed
+        assert r["failed_tests"] == (["test_scratch::test_counted"] if failed else [])
         if failed:  # the failed test's tmp_path within it, and its output in the log
             assert any(p.name == "evidence.txt" for p in basetemp.rglob("evidence.txt"))
             assert "1 failed" in log.read_text(encoding="utf-8", errors="replace")
+            assert f"run {i} of 5: failed (exit status 1)" in done.stdout
+    assert done.stdout.count("; failed: test_scratch::test_counted;") == 2
+
+
+def test_a_status_1_without_a_finished_session_is_not_run(tmp_path):
+    """A pytest process that ends with 1 before it wrote its JUnit file (as one ended from outside does on Windows)
+    is "not run", not a failure."""
+    folder = _scratch(tmp_path, "import os\ndef test_gone():\n    os._exit(1)\n")
+    done = _tool(tmp_path, folder, ["--runs", "1"])
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "0 failed of 0 runs (load 0), 1 not run" in done.stdout
+    run = _summary(tmp_path)["runs"][0]
+    assert run["result"] == "not run" and run["exit_status"] == 1 and run["failed_tests"] == []
 
 
 def test_an_other_exit_status_is_not_run(tmp_path):
@@ -142,7 +160,7 @@ def test_until_fail_stops_at_the_first_failure(tmp_path):
     folder = _scratch(tmp_path, _counted(tmp_path, {3}))
     done = _tool(tmp_path, folder, ["--runs", "10", "--until-fail", "--keep-logs"])
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "stopped at the first failed run: 3 of 10 planned runs ran" in done.stdout
+    assert "stopped at the first failed run (run 3 of 10): 3 runs ran" in done.stdout
     assert "1 failed of 3 runs (load 0)" in done.stdout
     summary = _summary(tmp_path)
     assert summary["stopped_at_first_failure"] and len(summary["runs"]) == 3
@@ -188,15 +206,37 @@ def test_the_load_runs_beside_each_run_and_ends_after_a_failed_one(tmp_path):
             "        f.write(json.dumps([len(found), sorted({p.nice() for p in found}), psutil.Process().nice()]))\n"
             "        f.write('\\n')\n")
     folder = _scratch(tmp_path, _counted(tmp_path, {2}, extra=LOAD_SEEN, test=test))
-    done = _tool(tmp_path, folder, ["--runs", "2", "--load", "2"])
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert "1 failed of 2 runs (load 2)" in done.stdout
-    mark = _summary(tmp_path)["load_mark"]
-    assert mark.startswith(fr.MARK + ":")
-    seen = [json.loads(line) for line in (folder / "load_seen.txt").read_text().split("\n") if line]
-    assert [count for count, _, _ in seen] == [2, 2]
-    assert all(nices == [own] for _, nices, own in seen)
-    assert _gone(mark, 5) == []
+    try:
+        done = _tool(tmp_path, folder, ["--runs", "2", "--load", "2"])
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "1 failed of 2 runs (load 2)" in done.stdout
+        mark = _summary(tmp_path)["load_mark"]
+        assert mark.startswith(fr.MARK + ":")
+        seen = [json.loads(line) for line in (folder / "load_seen.txt").read_text().split("\n") if line]
+        assert [count for count, _, _ in seen] == [2, 2]
+        assert all(nices == [own] for _, nices, own in seen)
+        assert _gone(mark, 5) == []
+    finally:
+        _end_load(tmp_path)
+
+
+def _end_load(tmp_path):
+    """Every load process of the series in `tmp_path` ended (a test's own cleanup, whatever it asserted)."""
+    try:
+        mark = _summary(tmp_path)["load_mark"]
+    except (OSError, ValueError, KeyError):
+        return
+    if mark:
+        _kill(_marked(mark))
+
+
+def _kill(procs):
+    for p in procs:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+    psutil.wait_procs(procs, timeout=30)
 
 
 @pytest.mark.parametrize("raised", [KeyboardInterrupt, RuntimeError])
@@ -210,15 +250,34 @@ def test_the_load_ends_when_a_run_is_interrupted_or_raises(tmp_path, monkeypatch
     monkeypatch.setattr(fr, "run_once", run_once)
     argv = ["--runs", "3", "--load", "2", "--basetemp", str(tmp_path / "bt" / "r"), "--out", str(tmp_path / "out"),
             "--", "x"]
-    if raised is KeyboardInterrupt:
+    try:
+        if raised is KeyboardInterrupt:
+            assert fr.main(argv) == 2
+            assert _summary(tmp_path)["interrupted"] is True
+        else:
+            with pytest.raises(RuntimeError):
+                fr.main(argv)
+        assert seen == [2]
+        assert _gone(_summary(tmp_path)["load_mark"], 5) == []
+        assert _summary(tmp_path)["ended"]
+    finally:
+        _end_load(tmp_path)
+
+
+def test_a_run_that_cannot_start_ends_the_tool_with_2(tmp_path, monkeypatch, capsys):
+    """An OSError when a run is started (here: no such program): one line, exit 2, the load stopped."""
+    monkeypatch.setattr(fr, "run_prefix", lambda: [str(tmp_path / "no-such-python.exe")])
+    argv = ["--runs", "2", "--load", "2", "--basetemp", str(tmp_path / "bt" / "r"), "--out", str(tmp_path / "out"),
+            "--", "x"]
+    try:
         assert fr.main(argv) == 2
-        assert _summary(tmp_path)["interrupted"] is True
-    else:
-        with pytest.raises(RuntimeError):
-            fr.main(argv)
-    assert seen == [2]
-    assert _gone(_summary(tmp_path)["load_mark"], 5) == []
-    assert _summary(tmp_path)["ended"]
+        out = capsys.readouterr().out
+        assert "run 1 could not be started: FileNotFoundError" in out and "Traceback" not in out
+        summary = _summary(tmp_path)
+        assert summary["error"].startswith("run 1 could not be started") and summary["runs"] == []
+        assert _gone(summary["load_mark"], 5) == []
+    finally:
+        _end_load(tmp_path)
 
 
 HOLD = """
@@ -242,52 +301,100 @@ def _wait_for(path, seconds=60):
 
 
 @contextlib.contextmanager
-def _held(tmp_path, **popen):
-    """The tool with a load of 2 and a run held until released: (folder, proc, mark). Whatever happens in the
-    block, the run is released and every process of this test (its basetemps in their command line) ended."""
-    folder = _scratch(tmp_path, HOLD)
+def _held(tmp_path, body=HOLD, **popen):
+    """The tool with a load of 2 and a run (of `body`) held until released: (folder, proc, mark). Whatever happens
+    in the block, the run is released and every process of this test (its tmp_path in their command line) and of
+    its load ended."""
+    folder = _scratch(tmp_path, body)
     proc = subprocess.Popen(_tool_command(tmp_path, ["--runs", "2", "--load", "2"], ["test_scratch.py", "-q"]),
                             cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             env=_env(), **popen)
-    tree = []
     try:
         _wait_for(folder / "started")
-        tree = psutil.Process(proc.pid).children(recursive=True)
         mark = _summary(tmp_path)["load_mark"]
         assert len(_spinners(mark)) == 2
         yield folder, proc, mark
     finally:
         (folder / "release").write_text("1")
-        for p in tree + _marked(str(tmp_path / "bt")):
-            try:
-                p.kill()
-            except psutil.Error:
-                pass
+        _kill(_marked(str(tmp_path)))
+        _end_load(tmp_path)
         if proc.poll() is None:
             proc.kill()
         proc.communicate(timeout=30)
-        psutil.wait_procs(tree, timeout=30)
 
 
-def test_the_load_ends_when_the_tool_is_interrupted(tmp_path):
-    """A real Ctrl+Break (Windows: the tool in a process group of its own; the held run ignores it) or SIGINT (to the
-    tool alone) while a run goes: the tool ends its pytest child itself, stops the load, says so and exits 2."""
+# A held run whose fixture starts a process (as a server fixture does) that ignores every stop request, and whose
+# teardown writes a file but leaves that process running: only the end of the run's tree takes it. `STUBBORN` True:
+# the test ignores the stop request too, so only the end of the tree after the grace ends the run.
+INTERRUPTED = """
+import pathlib, signal, subprocess, sys, time
+import pytest
+HERE = pathlib.Path(__file__).parent
+STUBBORN = {stubborn}
+IGNORE = ("import signal, time\\n"
+          "for s in ('SIGINT', 'SIGTERM', 'SIGBREAK'):\\n"
+          "    if hasattr(signal, s): signal.signal(getattr(signal, s), signal.SIG_IGN)\\n"
+          "time.sleep(120)\\n")
+if STUBBORN:
+    for s in ('SIGINT', 'SIGBREAK'):
+        if hasattr(signal, s):
+            signal.signal(getattr(signal, s), signal.SIG_IGN)
+@pytest.fixture
+def server():
+    p = subprocess.Popen([sys.executable, '-c', IGNORE, {grand!r}])
+    yield p
+    (HERE / 'teardown').write_text('1')
+def test_held(server, tmp_path):
+    (tmp_path / 'evidence.txt').write_text('1')
+    (HERE / 'started').write_text('1')
+    end = time.monotonic() + 60
+    while not (HERE / 'release').exists() and time.monotonic() < end:
+        time.sleep(0.1)
+"""
+
+STOPS = ([("break", False), ("break", True)] if os.name == "nt"
+         else [("SIGINT", False), ("SIGTERM", False), ("SIGINT", True)])
+
+
+@pytest.mark.parametrize("stop, stubborn", STOPS)
+def test_an_interrupted_run_is_stopped_and_its_tree_ended(tmp_path, stop, stubborn):
+    """A real Ctrl+Break (Windows: the tool in a process group of its own), SIGINT or SIGTERM (to the tool alone)
+    while a run goes: the run is asked to stop (its teardown runs), or, ignoring that, its tree is ended after the
+    grace; the process its fixture started is gone either way, so is the load; the interrupted run is recorded with
+    its log and basetemp; exit 2."""
+    grand = str(tmp_path / "grand-mark")
+    body = INTERRUPTED.format(stubborn=stubborn, grand=grand)
     flags = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}
-    with _held(tmp_path, **flags) as (folder, proc, mark):
-        if os.name == "nt":
+    with _held(tmp_path, body, **flags) as (folder, proc, mark):
+        _wait_for_process(grand)
+        if stop == "break":
             os.kill(proc.pid, signal.CTRL_BREAK_EVENT)
         else:
-            proc.send_signal(signal.SIGINT)
+            proc.send_signal(getattr(signal, stop))
         t0 = time.monotonic()
         out, _ = proc.communicate(timeout=60)
-        assert time.monotonic() - t0 < 20  # not the held run's own end (60 s)
+        took = time.monotonic() - t0
         assert proc.returncode == 2, out
-        assert "interrupted after 0 runs" in out
+        assert (folder / "teardown").exists() is not stubborn, out
+        assert took < 15 + (fr.GRACE if stubborn else 0), took  # not the held run's own end (60 s)
+        assert "run 1 of 2: interrupted, not run" in out and "interrupted in run 1 of 2: 0 runs ran, 1 not run" in out
         summary = _summary(tmp_path)
         assert summary["interrupted"] is True and summary["ended"]
+        run = summary["runs"][0]
+        assert run["interrupted"] is True and run["result"] == "not run"
+        assert run["log"] in out and os.path.isfile(run["log"])
+        assert run["basetemp_kept"] is True and run["basetemp"] in out and os.path.isdir(run["basetemp"])
         assert _gone(mark) == []
-        assert _gone(str(tmp_path / "bt")) == []  # its pytest child too
+        assert _gone(grand) == []  # what the run's fixture started
+        assert _gone(str(tmp_path / "bt")) == []  # the run itself
         assert not (folder / "release").exists()  # ended, not released
+
+
+def _wait_for_process(text, seconds=60):
+    end = time.monotonic() + seconds
+    while not _marked(text) and time.monotonic() < end:
+        time.sleep(0.1)
+    assert _marked(text), f"no process with {text}"
 
 
 def test_the_load_ends_when_the_tool_is_killed(tmp_path):
@@ -352,6 +459,9 @@ def test_an_existing_basetemp_root_is_refused_and_kept(tmp_path, capsys):
     (["--runs", "1", "--load", "-1", "--", "x"], "--load must be 0 or more"),
     (["--runs", "1"], "no pytest arguments"),
     (["--runs", "1", "--", "x", "--basetemp", "y"], "--basetemp among the pytest arguments"),
+    (["--runs", "1", "--", "x", "--basetemp=y"], "--basetemp among the pytest arguments"),
+    (["--runs", "1", "--", "x", "--junitxml", "y"], "--junitxml among the pytest arguments"),
+    (["--runs", "1", "--", "x", "--junit-xml=y"], "--junit-xml among the pytest arguments"),
     (["--runs", "1", "--env", f"1X={SENTINEL}", "--", "x"], "NAME=VALUE"),
     (["--runs", "1", "--env", "NOVALUE", "--", "x"], "NAME=VALUE"),
 ])
@@ -363,3 +473,24 @@ def test_wrong_arguments(tmp_path, capsys, argv, said):
     err = capsys.readouterr().err
     assert said in err and SENTINEL not in err
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("out", ["r", "r-1", "r-12/sub", "r/sub", "."])
+def test_an_out_folder_over_the_runs_folders_is_refused(tmp_path, capsys, out):
+    """--out that is the root or a ROOT-<i>, lies in one, or holds them (here the root's own folder) is refused
+    before anything is made."""
+    root = tmp_path / "bt" / "r"
+    with pytest.raises(SystemExit) as stop:
+        fr.main(["--runs", "1", "--basetemp", str(root), "--out", str(tmp_path / "bt" / out), "--", "x"])
+    assert stop.value.code == 2
+    assert "refused: --out" in capsys.readouterr().err
+    assert not (tmp_path / "bt").exists()
+
+
+def test_the_defaults_of_the_root_and_the_out_folder(tmp_path):
+    """The root: short on Windows (C:\fal\rep), the temporary folder elsewhere; the out folder: ROOT-out-<time>."""
+    expected = r"C:\fal\rep" if os.name == "nt" else os.path.join(tempfile.gettempdir(), "rep")
+    assert fr.default_root() == expected
+    args, tests = fr.parse(["--runs", "1", "--basetemp", str(tmp_path / "r"), "--", "x", "-q"])
+    assert re.fullmatch(re.escape(str(tmp_path / "r")) + r"-out-\d{8}-\d{6}", args.out)
+    assert tests == ["x", "-q"] and not os.path.exists(args.out)
