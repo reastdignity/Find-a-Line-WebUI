@@ -1096,7 +1096,8 @@ def find_valid_lines(elevation: np.ndarray, surface: Optional[np.ndarray], ancho
                      sink: Optional[Callable[[sh.LineTable], None]] = None,
                      end_zone: float = 0.0, lift: float = 0.0, end_clearance: float = 0.0,
                      zone_cap: float = sh.ZONE_CAP, zones=(),
-                     partner: Optional[np.ndarray] = None) -> Optional[sh.LineTable]:
+                     partner: Optional[np.ndarray] = None,
+                     directions: Optional[tuple] = None) -> Optional[sh.LineTable]:
     """Finds valid lines between anchors.
 
     Args:
@@ -1145,6 +1146,10 @@ def find_valid_lines(elevation: np.ndarray, surface: Optional[np.ndarray], ancho
             skipped before any test (_pairs; the count mode across a border, search.count_tile:
             the partner anchors outside the country, which pair with the country's only, and the
             country's anchors outside the tile's core). None: the search of before, bit for bit
+        directions: Optional (useful, rings, slot) of free_directions for these anchors with this
+            call's set-up (search._open_directions: the estimate's sample asks for them once and hands
+            them over), used in place of computing them; a slot of another length than the anchors
+            raises ValueError. None: computed here, under the bar "free directions"
 
     Returns:
         Valid lines, longest first; None with a sink
@@ -1171,11 +1176,16 @@ def find_valid_lines(elevation: np.ndarray, surface: Optional[np.ndarray], ancho
         gain, cap = max_dh_ratio * math.sqrt(2), max_dh
         offset = fall_zone + min(0.0, float(table.min()))
 
-    # Step 1: open directions of every anchor
-    progress.compute.start("free directions", 1, unit="step")
-    useful, rings, slot = free_directions(z, anchors, res, gain, cap, offset, min_length, max_length, end_zone,
-                                          lift, delta)
-    progress.compute.finish()
+    # Step 1: open directions of every anchor (or the caller's, of these anchors with this set-up)
+    if directions is not None:
+        useful, rings, slot = directions
+        if len(slot) != len(anchors):
+            raise ValueError(f"find_valid_lines: directions of {len(slot)} anchors given for {len(anchors)}")
+    else:
+        progress.compute.start("free directions", 1, unit="step")
+        useful, rings, slot = free_directions(z, anchors, res, gain, cap, offset, min_length, max_length, end_zone,
+                                              lift, delta)
+        progress.compute.finish()
     print(f"Anchors with an open direction: {len(useful)} of {len(anchors)}")
 
     # Step 2 + 3: bucket the useful anchors, then find and check the pairs

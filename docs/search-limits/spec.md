@@ -429,7 +429,12 @@ Existing tests that pin the behaviour and must pass unchanged: `tests/test_sampl
 `test_the_page_shows_the_estimate_as_its_own_phase`), `tests/test_search_findings.py`, `tests/test_same_lines.py`,
 `tests/test_count_mode.py`, `tests/test_country.py::test_tile_in_strips_as_plain`,
 `tests/test_offline.py::test_area_in_tiles` and `test_area_in_tiles_with_water_and_gaps`,
-`tests/test_access_search.py::test_the_access_stage_after_the_estimate`, `tests/test_public.py::test_numba_warm_up`.
+`tests/test_public.py::test_numba_warm_up`. One test changed:
+`tests/test_access_search.py::test_the_access_stage_after_the_estimate` (the access grid never computed after the
+estimate's refusal) was listed here as unchanged. Its tiled case passes the line limit with tiles still left, so by
+heading 2 it now ends with the stopped code. Its tiled case expects exactly `too_many_lines_estimate_stopped`, its
+one-grid case still `too_many_lines_estimate`, and both still assert that the access grid is never computed (the
+user, 2026-12-04: "Test expects stopped code").
 
 New tests (in `tests/test_sample_estimate.py` unless said), each with what it proves:
 - `test_the_sample_asks_for_its_directions_once`: one call of `linesearch.free_directions` per sample;

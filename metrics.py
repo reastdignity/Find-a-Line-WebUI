@@ -128,14 +128,17 @@ def counter(name: str, text: str, values: Dict, label: str, defaults: Iterable =
 
 def _compute(db: sqlite3.Connection) -> List[Metric]:
     """Where the CPU of the computing phases goes (F19, migration 16): CPU seconds per step, the seconds
-    and CPU seconds of the stages of the line search, its funnel; every label value, 0 too. Nothing on a
-    database from before migration 16 (the web process migrates it)."""
+    and CPU seconds of the stages of the line search, its funnel, and the searches refused for too many
+    lines by step; every label value, 0 too. Nothing on a database from before migration 16 (the web
+    process migrates it)."""
     try:
         cpu = {step: (n, total or 0.0) for step, n, total in db.execute(
             "SELECT step, COUNT(*), SUM(cpu_seconds) FROM job_steps WHERE cpu_seconds IS NOT NULL GROUP BY step")}
         stages = {stage: (n, s or 0.0, c or 0.0) for stage, n, s, c in db.execute(
             "SELECT stage, COUNT(*), SUM(seconds), SUM(cpu_seconds) FROM job_stages GROUP BY stage")}
         funnel = dict(db.execute("SELECT step, SUM(count) FROM job_funnel GROUP BY step").fetchall())
+        refused = dict(db.execute(f"SELECT step, COUNT(*) FROM job_funnel WHERE step IN {_in(jb.REFUSED_STEPS)} "
+                                  "GROUP BY step", jb.REFUSED_STEPS).fetchall())
     except sqlite3.OperationalError:
         return []
     steps = SummaryMetricFamily("findaline_compute_step_cpu_seconds", "CPU seconds of the steps of the computing "
@@ -155,6 +158,11 @@ def _compute(db: sqlite3.Connection) -> List[Metric]:
     metrics.append(counter("findaline_line_funnel", "Counts of the line search of finished searches, from the "
                            "anchors to the lines", {level: n or 0 for level, n in funnel.items()
                                                     if level in jb.FUNNEL_STEPS}, "level", jb.FUNNEL_STEPS))
+    # the searches refused for too many lines by the step they were refused at (jobs.REFUSED_STEPS: the estimate
+    # after its whole pass, the estimate stopped early, and the two rows of one the line checks refused later, which
+    # count the same searches); the rows, not the sums of their counts
+    metrics.append(counter("findaline_line_refusals", "Searches refused for too many lines, by the step they were "
+                           "refused at", dict(refused), "step", jb.REFUSED_STEPS))
     return metrics
 
 

@@ -1648,7 +1648,9 @@ is no better (10-20 min of heavy tiles plus 23 of light ones). Lower means a sho
   transformer (wave 4's caveat: up to 0.66 m, a median of 6 mm, in the filled pixels of a border
   tile), which the user accepted for the country layer: a tile counted again may differ by a few
   lines where FABDEM fills a gap inside the outline. Slovakia's M2 band counted again: all 575
-  tiles identical.
+  tiles identical. A tile whose gaps FABDEM fills, or whose water mask flips a pixel, may count a few lines
+  differently from a count before the strips
+  (Slovakia's M2 tiles measured: FABDEM-filled pixels off by up to 0.66 m, median 6 mm, outside the outline; 10 of 50 M water pixels; the counts of the three tiles equal).
 - **OpenBLAS's reservations** (found while measuring C1): numpy and SciPy each load their own
   OpenBLAS, the library of their vector and matrix routines (`libscipy_openblas64_` with `import
   numpy`, `libscipy_openblas` with the first SciPy module), and each starts a thread per logical core
@@ -1821,6 +1823,7 @@ run, 1259 s in the rowid M + L run, its last 9.7 min alone, and 1751 s with the 
 other tiles for its first 22 min. The tiles' CPU stays 8.7-8.9 h in any order, so a better order only
 fills the machine sooner (90 → 94 %, the median tile 8.9 → 10.3 s) and shortens the tail of one tile
 (9.7 → 7.4 min). A first run of all four bands was not measured; the replay is no estimate of it.
+A replay of the claims with fixed tile seconds overstates a change of order (37 % promised, 8 % measured).
 
 45° or 30° (the user's request, 2026-11-05: on the done tiles, then by those M + L runs, with the
 constants fitted again for 30°: `RELIEF_LINES` 1.2e4, `RELIEF_EXPONENT` 1.85). **45° stays.** The two
@@ -4720,3 +4723,88 @@ word (`test_claim_without_budget_as_before`). No search code changes, so no regr
 
 The values against the server after the deploy (the held searches and the reserved bytes are metrics:
 `findaline_jobs_held`, `findaline_compute_reserved_bytes` against `findaline_compute_room_bytes`).
+
+## The estimate's pass: its stop, its directions, its anchors' values (2026-12-03, the search limits task)
+
+The first build of docs/search-limits/spec.md (section 5.1, "E1 with C1"). The web worker's estimate before the
+pairs (docs/line-volume/spec-search.md 2) now asks for its free directions once (`search._open_directions`, handed
+to `find_valid_lines(directions=)`), stops as soon as its refusal is certain and work is left (`_stop_limit`,
+`sample_estimate(stop=)`, `_refuse_stopped`), and a tiled estimate's anchors leave prominence and drop out
+(`_anchors(deferred=True)`). Nothing of the command line, the regression set or the country layer runs it.
+
+### How it was measured
+
+The development PC only. The reference cases of the task (a steep 50 km² square in 4 tiles, the coast of Gozo in 6
+tiles, a 1 km circle; three refused requests: the square with the goal "everything", the square with lines up to
+2000 m, a 2.5 km circle with lines up to 2000 m), each planned and run as the public worker's compute phase
+(the public limits, a compute slot's budget of 5.63 GB, `grid_mpx_max` 64, 7 threads, the network blocked), on the
+base commit cb0b820c and on the build, one after the other. The equality runs went on the test lock's heavy lane
+(tamed, beside other agents' work). The seconds are the user's measure ("Medians; noise passes"): the exclusive
+lane (2026-12-03, 23:04 to 23:52, the user's state free, no other command running beside any run), three pairs per
+accepted case in both orders, the medians and the spread of the three unchanged runs.
+
+### Step by step
+
+| Step | What | Equal | What it removes |
+|---|---|---|---|
+| 1 | the sample's free directions asked once | CSV sha256, every tile's estimate and variance (`repr`), `_estimate_check`'s arguments, the funnel and the messages of the three cases; `lines.arrow` every column row by row (its bytes differ only by the run's id and start time in its head, as between any two runs), `profiles.arrow` and the run's terrain statistics of the steep square; the CSV sha256 of the steep square and the circle also in the repository's image (Linux), and of the circle at 1, 2 and 7 threads | one `free_directions` per sample |
+| 2 | the stop | an accepted search does not reach it (the same proofs); a refused request: the same reason, its lower bound equal at 1, 2 and 7 threads | the rest of a refused request's pass |
+| 3 | the tiled estimate without prominence and drop | as step 1 | the estimate's `terrain.prominence` and `terrain.drop` |
+
+The accepted cases in the exclusive lane, three pairs each in both orders (base, build; build, base; base, build),
+the medians:
+
+| Case | Whole search | The estimate's pass | Step 2 of both passes | Free directions, all | Prominence and drop, all | The tile loop's pairs |
+|---|---:|---:|---:|---:|---:|---:|
+| the steep square | 158.5 → 142.7 s (−10.0 %) | 31.0 → 15.7 s | 13.4 → 7.2 s | 28.3 → 19.0 s | 12.3 → 6.1 s | 92.7 → 92.5 s |
+| the coast | 83.0 → 79.2 s (−4.7 %) | 11.0 → 6.6 s | 6.5 → 3.7 s | 5.1 → 3.5 s | 5.6 → 2.8 s | 7.66 → 7.68 s |
+| the circle | 9.97 → 9.65 s (−3.2 %) | 0.79 → 0.45 s | 0.63 → 0.62 s | 1.03 → 0.69 s | 0.59 → 0.59 s | 0.65 → 0.65 s |
+
+The spread of the three unchanged runs of the whole search was 1.70, 3.47 and 0.04 s. Every case and stage is a
+pass or "no change" by the measure, and the CSV exports equal the pins. The tile loop's pairs run `_pair_search` and
+`find_valid_lines`, both changed by the build, but the tile loop calls them without `directions` and `no_values`, so
+it takes the path of before: its free directions are computed inside `find_valid_lines` and its anchors' values are
+handed over as before. The circle is one grid: its step 2 and its prominence and drop are the search's own, which
+the estimate reads, so the build leaves them as they were. Indicative, the heavy lane's pairs of the same day:
+158.2 → 142.9 s, 83.4 → 79.1 s and 9.96 → 9.63 s. Three of their stages came out a few hundredths slower in their
+medians: the circle's step 2 0.62 → 0.65 s, its values 0.59 → 0.61 s, the coast's tile loop's pairs 7.60 → 7.65 s.
+The exclusive pairs show none of that.
+
+The refused requests, once each in the exclusive lane, the unchanged code against the build (indicative by the
+specification):
+
+| Request | Unchanged code | The build | The build's lower bound (the stopped `n`) and its words, rounded down | The whole pass's estimate |
+|---|---:|---:|---|---:|
+| the square, goal "everything" | 159.2 s | 35.4 s | 1 967 743, "More than 1.9 million" | 14.9 million |
+| the square, lines up to 2000 m | 453.0 s | 57.4 s | 2 167 327, "2.1 million" | 31.2 million |
+| the 2.5 km circle, lines up to 2000 m | 55.6 s | 29.1 s | 2 043 641, "2 million" | 6.1 million |
+
+At 1 and 2 threads (heavy lane) the build gives the same `n`, in 76.5 and 54.2 s, 179.1 and 110.8 s, and 95.5 and
+56.6 s.
+
+The stop armed and not firing: an accepted estimate just under its limit, the steep square with a line limit of
+671 000. 1.25 times that, 838 750, is above its estimate of 837 542.
+- Two pairs in both orders, in the exclusive lane, gave the same estimate and the same later refusal by the early
+  check at 689 306 lines.
+- The whole search took 136.8 and 136.0 s on the base, 121.2 and 120.9 s with the build.
+- Heavy lane: the sample took 22.2 and 21.9 s against 12.8 and 12.7 s.
+- With the square rule, the stop compacts the keys whenever the rows held pass its limit. Timed by its caller, it
+  compacted once in that sample (tile 0, 16 983 rows to 16 561 keys, 0.0006 s), and the same in a request of the
+  local web app's form: the same tiles, no line limit, a memory that fits 671 000 lines with the last tile's pixels,
+  and an estimate of 821 041 (16 825 rows to 16 420 keys). The rows held there repeat a key between parts for about
+  2.5 % of them, so they pass a limit just above the estimate only in the sample's last parts. A sample whose parts
+  repeat many keys would pass it earlier and compact again each time the rows held since the last compaction pass
+  the limit (a compaction leaves the distinct keys held), on every part only once the distinct keys come within one
+  part's rows of it: not met on these cases. A compaction comes only at a part's arrival, so a sample makes at most
+  one per part; at 0.6 ms measured for about 16 800 keys, every part of the steep square's 4 tiles compacting
+  (about 112 parts) would cost about 0.07 s, and about 0.15 s at the public line limit of 1.5 million (about
+  37 500 keys) [estimate, not measured].
+
+The CSV export of the coast at 1 and 2 threads, and of the steep square at 1 and 2, equals the one at 7.
+
+The truth check (docs/truth-check.md, section 4; `find_valid_lines` changed), a pass of its 1 024 clusters from
+the cache before and after, the network blocked: the same status, lines and anchors in every cluster (412 with
+lines, 607 without, 5 failed for a service key not set in both; 2 402 421 lines, 10 313 471 anchors), and
+`analyse`'s matched known lines equal over the 623 clusters it reached before it stopped on the same cluster in
+both passes (an error of `tools/end_zone_study.line_detail`, the code before the build too). The command line
+never samples, so this is a control, as the regression entries R13, R1, R14, R16, R83 and R65.

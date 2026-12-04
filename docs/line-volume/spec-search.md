@@ -211,6 +211,9 @@ the first rig. VPS: deploy; `jobs.sqlite` migrates at the web's start; old jobs 
 
 ## 2. The size of a search before it starts, from a sample
 
+Since the search limits' first build (2026-12): the pass stops as soon as its refusal is certain, asks for its free
+directions once and leaves prominence and drop out of a tiled estimate: docs/search-limits/spec.md, section 5.1.
+
 ### 2.1 Decision
 G-04 'The size of a search before it runs', answer a: "The sample on the server, the word in the form as a hint";
 tier next. Gate 2: N-02 'Estimate the lines before the long search' (yes; S-03 'Sample anchors to estimate the

@@ -86,6 +86,8 @@ APP_METRICS = {
     **{f"findaline_compute_stage_{what}_{part}": {"stage"} for what in ("seconds", "cpu_seconds")
        for part in ("sum", "count")},
     "findaline_line_funnel_total": {"level"},
+    # the searches refused for too many lines by step (search limits, E1 with C1)
+    "findaline_line_refusals_total": {"step"},
 }
 # The measurements of the host's files (phase 1; ssh.json phase 3): findaline_facts_*,
 # findaline_check_*, findaline_backup_*, findaline_ssh_*
@@ -664,6 +666,43 @@ def test_dashboards():
     assert geomap[0]["transformations"][0]["id"] == "convertFieldType"
     location = geomap[0]["options"]["layers"][0]["location"]
     assert location == {"mode": "coords", "latitude": "latitude", "longitude": "longitude"}
+
+
+def test_the_refusals_panel():
+    """The dashboard Searches shows the searches refused for too many lines per day by step (F19,
+    findaline_line_refusals_total), every step of jobs.REFUSED_STEPS as a series of its own in a fixed colour of its
+    own, not stacked (the last two count the same searches)."""
+    panels = [p for p in _dashboards()["searches.json"]["panels"]
+              if any("findaline_line_refusals_total" in t.get("expr", "") for t in p.get("targets", []))]
+    assert len(panels) == 1, panels
+    (panel,) = panels
+    (target,) = panel["targets"]
+    assert target["expr"] == "sum by (step) (increase(findaline_line_refusals_total[1d]))", target
+    assert target["legendFormat"] == "{{step}}" and panel["interval"] == "1d"
+    assert panel["fieldConfig"]["defaults"]["custom"]["stacking"]["mode"] == "none"
+    colours = {}  # a fixed colour per step, so that crossing series are told apart without the tooltip
+    for override in panel["fieldConfig"]["overrides"]:
+        assert override["matcher"]["id"] == "byName", override
+        for prop in override["properties"]:
+            if prop["id"] == "color":
+                assert prop["value"]["mode"] == "fixed", override
+                colours[override["matcher"]["options"]] = prop["value"]["fixedColor"]
+    # jobs.REFUSED_STEPS
+    steps = {"refused_estimate", "refused_estimate_at_least", "refused_after_estimate", "refused_lines"}
+    assert set(colours) == steps and len(set(colours.values())) == len(colours), colours
+    # the two steps of the same searches (the user, 2026-12-04: "Four lines, one dashed"): refused_after_estimate is
+    # dashed and named for it, and the description says how the steps add up; the row's title names the refusals
+    (after,) = [o["properties"] for o in panel["fieldConfig"]["overrides"]
+                if o["matcher"]["options"] == "refused_after_estimate"]
+    props = {p["id"]: p["value"] for p in after}
+    assert props["custom.lineStyle"]["fill"] == "dash", props
+    assert props["displayName"] == "refused_after_estimate (the same searches as refused_lines)", props
+    assert ("refused_estimate + refused_estimate_at_least + refused_lines" in panel["description"]
+            and "refused_after_estimate counts the same searches as refused_lines" in panel["description"])
+    panels = _dashboards()["searches.json"]["panels"]
+    row = max((p for p in panels if p["type"] == "row" and p["gridPos"]["y"] < panel["gridPos"]["y"]),
+              key=lambda p: p["gridPos"]["y"])
+    assert row["title"] == "Searches finished and refused (F3, F4, F19)", row["title"]
 
 
 def test_overview():

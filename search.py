@@ -1446,6 +1446,10 @@ def _lines(plan: Plan, data: Data, core: Optional[tuple] = None, before: int = 0
     of every line (the map shows each) while they fit into CIRCLE_PROFILES_BYTES; areas (and
     larger circles) only that of the line shown for each group, as the profiles of millions
     of lines would take long and fill the memory.
+
+    One grid with the estimate (_samples) estimates its lines after step 2 (sample_estimate,
+    _estimate_check); its pass stops as soon as the refusal is certain and work is left
+    (_stop_limit), refused with _refuse_stopped's codes.
     """
     # The kernels (numba) only inside the functions that run them (here, _anchors, _pair_search,
     # count_tile and line_coordinates): the download phase and the quick lane, which import this
@@ -1459,8 +1463,16 @@ def _lines(plan: Plan, data: Data, core: Optional[tuple] = None, before: int = 0
     if core is None and _samples(plan):  # the size before the pairs (a tiled search's: search_lines)
         progress.set_step(f"Step 3/{STEPS}: estimating the lines")  # a phase of its own on the page (useJobs.ts)
         table = _sag_table(dataclasses.astuple(plan.rigging), p.min_length, p.max_length) if p.model == "sag" else None
-        estimate, variance, _, _ = sample_estimate(plan, data, found, None, table, 0)
-        _estimate_check(plan, estimate, math.sqrt(variance), grid.width * grid.height)
+        pixels = grid.width * grid.height
+        limit, stopped = _stop_limit(plan, pixels), None
+        try:  # stopped as soon as the refusal is certain and work is left (sample_estimate's stop)
+            estimate, variance, _, _ = sample_estimate(plan, data, found, None, table, 0,
+                                                       stop=None if limit is None else (0.0, limit))
+        except _EstimateStopped as over:
+            stopped = over.lower
+        if stopped is not None:
+            _refuse_stopped(plan, stopped, pixels)
+        _estimate_check(plan, estimate, math.sqrt(variance), pixels)
     if plan.access_on and data.access is None:  # one grid's access grid, after the anchors' limit and the estimate
         data.access = _access_grid(plan, data)
 
@@ -1532,7 +1544,8 @@ def at_seams(gaps: np.ndarray, anchors: np.ndarray) -> np.ndarray:
 @dataclass
 class Anchors:
     """Step 2's results: the anchors ([row, col]), their prominence and drop (terrain.py; None: not
-    computed, _pair_search leaves them to the lines: linesearch.LazyAnchorValues), and the mask of the strong ones
+    computed: the count mode's and the tiled estimate's, _anchors(deferred=True); _pair_search leaves them to the
+    lines, linesearch.LazyAnchorValues, or with no_values to none), and the mask of the strong ones
     (--min-prominence; None: every anchor)."""
     anchors: np.ndarray
     prominence: Optional[np.ndarray]
@@ -1570,7 +1583,8 @@ def _anchors(plan: Plan, data: Data, quiet: bool = False, deferred: bool = False
     Too few anchors: None when quiet (a tile, a count), else SearchError. limits.anchors_max
     refuses too many either way. deferred: prominence and drop left to the
     lines when no limit needs them (a count: most tiles of a country have no line, and most anchors of
-    one with lines are in none; _pair_search computes those of the lines' anchors)."""
+    one with lines are in none; _pair_search computes those of the lines' anchors; the estimate's pass
+    of a tiled search, _estimate_tiles, whose sample never reads them: _pair_search(no_values=True))."""
     p, grid, emit = plan.params, plan.grid, plan.emit
     _step(plan, 2, "finding significant slopes")
     area = plan.area.mask(grid) if data.mask is None else data.mask
@@ -1637,7 +1651,8 @@ def _anchors(plan: Plan, data: Data, quiet: bool = False, deferred: bool = False
 def _pair_search(plan: Plan, data: Data, found: Anchors, core: Optional[tuple], sag_table,
                  check: Optional[Callable[[int], None]] = None,
                  sink: Optional[Callable[[sh.LineTable], None]] = None,
-                 first: Optional[np.ndarray] = None) -> Optional[sh.LineTable]:
+                 first: Optional[np.ndarray] = None, directions: Optional[tuple] = None,
+                 no_values: bool = False) -> Optional[sh.LineTable]:
     """Step 3's line search (linesearch.find_valid_lines) with the arguments of the plan: with
     core (bounds), pairs only from the anchors in it (the overlap is for partners); with first (a
     boolean per anchor, not with Data.partner), pairs only from those anchors instead, each line from
@@ -1649,7 +1664,11 @@ def _pair_search(plan: Plan, data: Data, found: Anchors, core: Optional[tuple], 
     (the count mode across a border) the pairs also start from the partner anchors (the first-anchor
     mask: the core's anchors and the partners), and find_valid_lines' partner marks the partners and
     the country's anchors outside the core: a partner pairs only with the country's anchors in the
-    core, so the tile whose core holds a line's anchor in the country finds it, once."""
+    core, so the tile whose core holds a line's anchor in the country finds it, once. directions:
+    _open_directions of these anchors (the estimate's sample), handed to find_valid_lines instead of
+    computing them again. no_values: when step 2 left prominence and drop out (found.prominence None),
+    the lines carry none (find_valid_lines' anchor_values None): the estimate's sample, which only counts
+    lines and never reads them."""
     import linesearch as ls
 
     p, grid = plan.params, plan.grid
@@ -1677,6 +1696,8 @@ def _pair_search(plan: Plan, data: Data, found: Anchors, core: Optional[tuple], 
     values = (ls.LazyAnchorValues(lambda idx: np.column_stack(_anchor_values(plan, data, anchors[idx], crop=True)),
                                   len(anchors))
               if found.prominence is None else np.column_stack([found.prominence, found.drop]))
+    if no_values and found.prominence is None:  # a sample counts lines: their values are never computed
+        values = None
     # With an end zone or A-frames the buckets of the zone and the core, from which the A-frame heights
     # each line needs follow (helpers.lift_values: the columns END_VALUES, in the table and in each part
     # handed to a sink); the margins are dropped then. At 0 / 0 no buckets: the columns of before
@@ -1707,7 +1728,8 @@ def _pair_search(plan: Plan, data: Data, found: Anchors, core: Optional[tuple], 
                                                                 p.min_high_share, p.max_wall_angle),
                                     values, found.strong, stats=plan.funnel, check=check,
                                     sink=ended if ends and sink is not None else sink,
-                                    end_zone=plan.end_zone, lift=plan.lift, zones=zones, partner=marked)
+                                    end_zone=plan.end_zone, lift=plan.lift, zones=zones, partner=marked,
+                                    directions=directions)
     except SearchError:
         if reducer is not None:  # the reducer's check stopped the search: the bar of the pairs is still open
             progress.compute.finish(f"{reducer.counts()['kept']} kept, stopped")
@@ -1917,11 +1939,12 @@ def _no_event(kind: str, text: str):
     """on_event of a sample's plan: its steps say nothing (the search's own messages come after it)."""
 
 
-def _open_anchors(plan: Plan, data: Data, found: Anchors, sag_table) -> np.ndarray:
-    """The indices of found.anchors with an open direction, ascending: the useful anchors of
-    linesearch.free_directions, the only ones pairs start from, with the arguments find_valid_lines
-    derives from _pair_search's (its set-up repeated here: tests/test_sample_estimate.py keeps them
-    equal)."""
+def _open_directions(plan: Plan, data: Data, found: Anchors, sag_table) -> tuple:
+    """linesearch.free_directions of found.anchors, (useful, rings, slot), with the arguments
+    find_valid_lines derives from _pair_search's (its set-up repeated here: gain, cap, offset, the end
+    zone's delta; tests/test_sample_estimate.py keeps them equal), under the Compute bar "free
+    directions". The estimate's sample asks for them once and hands them to its pair search
+    (_pair_search(directions=)), which then does not compute them again."""
     import linesearch as ls  # numba (see _lines)
 
     p = plan.params
@@ -1933,10 +1956,16 @@ def _open_anchors(plan: Plan, data: Data, found: Anchors, sag_table) -> np.ndarr
         offset = sag_table.rig.fall_zone + min(0.0, float(np.ascontiguousarray(sag_table.sag).min()))
     anchors = np.ascontiguousarray(found.anchors, dtype=np.int64)
     progress.compute.start("free directions", 1, unit="step")
-    useful, _, _ = ls.free_directions(np.asarray(data.elevation), anchors, plan.resolution, gain, cap, offset,
-                                      p.min_length, p.max_length, plan.end_zone, plan.lift, delta)
+    directions = ls.free_directions(np.asarray(data.elevation), anchors, plan.resolution, gain, cap, offset,
+                                    p.min_length, p.max_length, plan.end_zone, plan.lift, delta)
     progress.compute.finish()
-    return useful
+    return directions
+
+
+def _open_anchors(plan: Plan, data: Data, found: Anchors, sag_table) -> np.ndarray:
+    """The indices of found.anchors with an open direction, ascending: the useful anchors of
+    linesearch.free_directions (_open_directions' first array), the only ones pairs start from."""
+    return _open_directions(plan, data, found, sag_table)[0]
 
 
 def _distinct_pairs(a: np.ndarray, b: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -1975,8 +2004,55 @@ class _KeySet:
         return self.parts[0] if self.parts else (np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64))
 
 
+class _EstimateStopped(Exception):
+    """sample_estimate's stop: a part of its pairs came after the running estimate had passed the limit of
+    its stop, so work was left and the refusal is certain; lower: the running estimate at the crossing (the
+    tiles done already included), a lower bound of the whole pass's estimate. Never a SearchError: its
+    callers (_estimate_tiles, _lines) clean up, then raise the stopped refusal (_refuse_stopped)."""
+
+    def __init__(self, lower: float):
+        super().__init__(lower)
+        self.lower = lower
+
+
+def _stop_limit(plan: Plan, pixels: int) -> Optional[float]:
+    """The running estimate over which _estimate_check's refusal is certain, with the reason it would give:
+    REFUSE_FACTOR times the line limit when the plan has one (that check comes first, so its refusal wins
+    whenever it passes); without one, times the lines that fit into Plan.memory with grids of these pixels
+    (the same pixels _estimate_check gets); None with neither (no stop). So with a line limit a request
+    only the memory would refuse runs its whole pass, as before."""
+    lines_max = plan.limits.lines_max if plan.limits else None
+    if lines_max:
+        return REFUSE_FACTOR * lines_max
+    if plan.memory is not None:
+        return REFUSE_FACTOR * lines_fitting(plan.memory, pixels)
+    return None
+
+
+def _refuse_stopped(plan: Plan, lower: float, pixels: int):
+    """The refusal of an estimate that stopped before its end (sample_estimate's stop, _stop_limit's
+    reason): too_many_lines_estimate_stopped, or without a line limit too_many_lines_memory_estimate_stopped,
+    with n the lower bound as a whole number (rounded down), more its words rounded down to two digits
+    (_lines_text_down), max and limit the limit and its words, and the advice (messages.line_advice). It
+    writes no funnel count ("estimate" stays the whole pass's): jobs._write_refusal takes n."""
+    n = int(math.floor(lower))
+    lines_max = plan.limits.lines_max if plan.limits else None
+    advice = messages.line_advice(plan.params)
+    if lines_max:
+        raise SearchError(f"more than {n} lines with these settings, at most {lines_max} on this site: the estimate "
+                          f"stopped there; {messages.advice_cli(advice)}", "too_many_lines_estimate_stopped",
+                          n=n, more=_lines_text_down(n), max=lines_max, limit=_lines_text(lines_max), advice=advice)
+    fits = lines_fitting(plan.memory, pixels)
+    raise SearchError(f"more than {n} lines with these settings, at most {fits} fit into the memory of this site: the "
+                      f"estimate stopped there; {messages.advice_cli(advice)}",
+                      "too_many_lines_memory_estimate_stopped",
+                      n=n, more=_lines_text_down(n), max=fits, limit=_lines_text(fits), advice=advice)
+
+
 def sample_estimate(plan: Plan, data: Data, found: Anchors, core: Optional[tuple], sag_table, tile: int,
-                    fraction: Optional[float] = None, seed: Optional[int] = None) -> Tuple[float, float, int, int]:
+                    fraction: Optional[float] = None, seed: Optional[int] = None, *,
+                    directions: Optional[tuple] = None,
+                    stop: Optional[Tuple[float, float]] = None) -> Tuple[float, float, int, int]:
     """The lines of a grid (a tile: its core's, bounds; None: the grid's) estimated from a sample before its
     pair search, from step 2's anchors (found) whose pairs the search would start: those with an open
     direction (_open_anchors) in the core. Returns (lines, variance, k, n): the estimate, its variance,
@@ -1995,12 +2071,26 @@ def sample_estimate(plan: Plan, data: Data, found: Anchors, core: Optional[tuple
     hundred metres, whose edges cut many pairs of squares). The variance is
     Horvitz-Thompson's of a simple random sample, n² (1 - k / n) s² / k, s² of the lines (keys) per
     sampled unit. The search is not changed (its funnel and messages left alone, find_valid_lines' printed
-    lines dropped), and the result is the same for any number of threads."""
+    lines dropped), and the result is the same for any number of threads.
+
+    The free directions of the anchors (_open_directions; directions: given by the caller) are asked
+    for once and handed to the sample's pair search, which does not compute them again.
+
+    stop: (before, limit), the estimate of the tiles done already and the running estimate over which
+    the pass's refusal is certain (_stop_limit): the count only grows while the parts come in, so once
+    before plus this sample's running estimate (with the square rule the distinct keys after a
+    compaction, never the rows held) is over limit, the whole pass would be too. The crossing is noted
+    when a part is counted and acted on when the next part arrives: _EstimateStopped, with the running
+    estimate at the crossing (a lower bound), after the open bar of the pairs is closed. A sample whose
+    last part crosses ends as without stop (its caller decides on the whole estimate). The parts reach
+    the count in a fixed order, so the place of a stop and its number never depend on the threads."""
     grid, anchors = plan.grid, found.anchors
     fraction = SAMPLE_FRACTION if fraction is None else fraction
     if seed is None:
         seed = int(_search_hash(plan)[:8], 16)
-    useful = _open_anchors(plan, data, found, sag_table)
+    if directions is None:
+        directions = _open_directions(plan, data, found, sag_table)
+    useful = directions[0]
     if core is not None:
         left, bottom, right, top = core
         x, y = grid.pixel_to_xy(anchors[useful, 0], anchors[useful, 1])
@@ -2023,8 +2113,12 @@ def sample_estimate(plan: Plan, data: Data, found: Anchors, core: Optional[tuple
     first[start] = True
     width, counted, keys = grid.width, [0], _KeySet()
     starts = np.sort(anchors[start, 0].astype(np.int64) * width + anchors[start, 1])  # the sampled anchors' pixels
+    before, limit = stop if stop is not None else (0.0, None)
+    crossed: List[float] = []  # the running estimate when it passed limit (stop)
 
     def count(part: sh.LineTable):
+        if crossed:  # a part after the crossing: work was left and the refusal is certain
+            raise _EstimateStopped(crossed[0])
         c = part.columns
         if not len(part):
             return
@@ -2035,6 +2129,8 @@ def sample_estimate(plan: Plan, data: Data, found: Anchors, core: Optional[tuple
             at = np.minimum(np.searchsorted(starts, at[:, 0].astype(np.int64) * width + at[:, 1]), k - 1)
             per[:] += np.bincount(at, minlength=k)
             counted[0] += len(part)
+            if limit is not None and before + counted[0] * (n / k) > limit:  # the count only grows
+                crossed.append(before + counted[0] * (n / k))
             return
         x1, y1 = grid.pixel_to_xy(c["a1"][:, 0], c["a1"][:, 1])
         x2, y2 = grid.pixel_to_xy(c["a2"][:, 0], c["a2"][:, 1])
@@ -2044,11 +2140,22 @@ def sample_estimate(plan: Plan, data: Data, found: Anchors, core: Optional[tuple
         own = (np.floor(xa / side).astype(np.int64) << 32) + np.floor(ya / side).astype(np.int64)
         mine = ka == own  # a key counts only from its first square
         keys.add(ka[mine], kb[mine])
+        # the rows held count a key once per part (more than the tile's keys): they only call for a compaction,
+        # and only the distinct keys after it (a lower bound of the tile's count) may stop the pass
+        if limit is not None and before + keys.rows * (n / k) > limit:
+            keys._compact()
+            if before + keys.rows * (n / k) > limit:
+                crossed.append(before + keys.rows * (n / k))
 
     per = np.zeros(k, dtype=np.int64)  # the lines (keys) of each sampled unit
     quiet = dataclasses.replace(plan, emit=_no_event, funnel={})
-    with contextlib.redirect_stdout(io.StringIO()):  # find_valid_lines' summary of the sample, not the search's
-        _pair_search(quiet, data, found, core, sag_table, sink=count, first=first)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):  # find_valid_lines' summary of the sample, not the search's
+            _pair_search(quiet, data, found, core, sag_table, sink=count, first=first, directions=directions,
+                         no_values=True)
+    except _EstimateStopped:
+        progress.compute.finish("stopped")  # the bar of the sample's pairs is still open
+        raise
     if side:
         ka, _ = keys.pairs()
         counted[0] = len(ka)
@@ -2070,6 +2177,19 @@ def _lines_text(n: int, unit: bool = True) -> str:
     if rounded >= 1_000_000:
         return f"{float(f'{rounded / 1e6:.2g}'):g}" + (" million" if unit else "")
     return f"{rounded:,}".replace(",", " ")
+
+
+def _lines_text_down(n: int) -> str:
+    """A lower bound of lines in the form of _lines_text, but rounded DOWN to two significant digits, so the
+    words are never above the number (1 967 743: "1.9 million", 1 999 999: "1.9 million", 42 999: "42 000",
+    999: "990"); in whole numbers, never a float's rounding."""
+    n = max(0, int(n))
+    step = 10 ** max(0, len(str(n)) - 2)
+    down = n // step * step
+    if down >= 1_000_000:  # a multiple of 100 000 at least: its millions with one decimal at most
+        whole, tenths = divmod(down // 100_000, 10)
+        return f"{whole}.{tenths} million" if tenths else f"{whole} million"
+    return f"{down:,}".replace(",", " ")
 
 
 def _shown(n: int, lo: int, hi: int) -> Dict[str, object]:
@@ -2118,27 +2238,51 @@ def _estimate_tiles(plan: Plan, area: Data):
     """The estimate of a tiled search before the first tile's step 3: every tile's window of the area's
     grids (_tile_data, in work/sample<k>/), its anchors (step 2, not kept: the tile finds them again) and
     its sample (sample_estimate), summed; then the decision with the last tile's pixels (the grids held
-    with all the lines at the search's last check of a tile)."""
+    with all the lines at the search's last check of a tile).
+
+    The pass stops as soon as its refusal is certain and work is left (_stop_limit; the sum only grows):
+    inside a tile's sample (sample_estimate's stop) or, when a tile's whole estimate took the sum over the
+    limit, before the next tile's window and anchors. The tile in work is cleaned up as a finished one
+    (its grids closed, its sample<k> folder removed), then the stopped refusal is raised
+    (_refuse_stopped). A pass that crosses only with its last part ends as before (_estimate_check).
+
+    Its anchors leave prominence and drop out unless a limit needs them (_anchors(deferred=True), the
+    switch of the country layer's count mode; the one place that decides): the sample counts lines
+    and never reads the values (_pair_search(no_values=True)). The tile loop computes them as before."""
     p = plan.params
     table = _sag_table(dataclasses.astuple(plan.rigging), p.min_length, p.max_length) if p.model == "sag" else None
     quiet = dataclasses.replace(plan, emit=_no_event, funnel={})
+    last = plan.tiles[-1][1]
+    pixels = last.width * last.height
+    limit = _stop_limit(plan, pixels)
     lines = variance = 0.0
+    stopped = None
     for k, (core, tile) in enumerate(plan.tiles):
+        if limit is not None and lines > limit:  # a tile is left and the sum is over: certain
+            stopped = lines
+            break
         work = os.path.join(plan.paths.work, f"sample{k}")
         os.makedirs(work, exist_ok=True)
         tile_plan = dataclasses.replace(quiet, grid=tile, paths=Paths(plan.paths.data, work), tiles=None,
                                         tile_label=f"Estimate, tile {k + 1}/{len(plan.tiles)} · ")
         data = _tile_data(area, plan.grid, tile, work, None)
-        found = _anchors(tile_plan, data, quiet=True)
+        found = _anchors(tile_plan, data, quiet=True, deferred=True)  # values only when a limit needs them
         if found is not None:
             progress.set_step(f"{tile_plan.tile_label}Step 3/{STEPS}: estimating the lines")
-            estimate, var, _, _ = sample_estimate(tile_plan, data, found, core, table, k)
-            lines, variance = lines + estimate, variance + var
+            try:
+                estimate, var, _, _ = sample_estimate(tile_plan, data, found, core, table, k,
+                                                      stop=None if limit is None else (lines, limit))
+                lines, variance = lines + estimate, variance + var
+            except _EstimateStopped as over:  # noted here, raised after the clean-up (no frame keeps the grids)
+                stopped = over.lower
         del data, found
         gc.collect()  # close the memory-mapped grids before deleting them (Windows)
         shutil.rmtree(work, ignore_errors=True)
-    last = plan.tiles[-1][1]
-    _estimate_check(plan, lines, math.sqrt(variance), last.width * last.height)
+        if stopped is not None:
+            break
+    if stopped is not None:
+        _refuse_stopped(plan, stopped, pixels)
+    _estimate_check(plan, lines, math.sqrt(variance), pixels)
 
 
 def _run_name(plan: Plan) -> str:

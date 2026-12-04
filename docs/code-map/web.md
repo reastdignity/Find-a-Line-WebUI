@@ -284,7 +284,8 @@ link's visitor), the requests per route template, method and status class
 (`web.RouteCounts` in the `guard` middleware, `web.route_template`; `unmatched` without a route, methods outside
 `HTTP_METHODS` as `other`, the event stream left out of the time) and the open event streams (`EventHub.listeners`);
 F19: Mpx and seconds by resolution, seconds and CPU seconds per step (`findaline_compute_step_[cpu_]seconds`), per
-stage of the line search (`findaline_compute_stage_[cpu_]seconds`) and its funnel (`findaline_line_funnel`), every
+stage of the line search (`findaline_compute_stage_[cpu_]seconds`), its funnel (`findaline_line_funnel`) and the searches
+refused for too many lines by step (`findaline_line_refusals`, the rows of `jobs.REFUSED_STEPS`), every
 label value present; `serve`: `start_http_server` in a thread of `web` (`--metrics-port`, 8766 by default with
 `--public`, `0.0.0.0` in the container; compose.yaml publishes `127.0.0.1:8766`, never behind nginx; locally only when
 given, on 127.0.0.1); no label with a user id, IP address, title, place name or path (`tests/test_metrics.py`)

@@ -48,7 +48,9 @@ What each part holds: docs/code-map/web.md (`metrics.py`, `servicecounts.py`), d
   of `params` (`tests/test_job_stats.py::test_tables_match_the_app`); its patterns for jobs from before migration 16
   follow the printed lines of `linesearch.find_valid_lines` and `search._lines` (as `tests/regression.py` `PATTERNS`)
   and the "[Compute] <stage>: ... - done in <duration>" text of `progress._Bar._print_text`/`_duration`: a change of
-  those texts changes the tool and `OLD_OUTPUT` of its test.
+  those texts changes the tool and `OLD_OUTPUT` of its test. `findaline_line_refusals_total{step}` counts the rows
+  of `jobs.REFUSED_STEPS` in `job_funnel`: a new step is a new label value and a series on *Searches*' refusals
+  panel (its fixed colour, `tests/test_monitoring.py::test_the_refusals_panel`).
 - The masking of Telegraf's log processor (`processors.regex` of `deploy/monitoring/telegraf.conf`) and what the logs
   it reads may hold (nginx's error log, the app's stderr): a new field naming an address, a token or a query needs a
   pattern and a line in `tests/test_monitoring.py::LOG_LINES`. The metric names of the dashboards and rules follow

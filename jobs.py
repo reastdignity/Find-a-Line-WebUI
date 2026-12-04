@@ -238,10 +238,14 @@ STAGE_KEYS = ("finding anchors", "anchor prominence and drop", "sag estimator ta
 FUNNEL_STEPS = ("grids", "anchors", "anchors_kept", "open", "todo", "candidates", "checked", "found", "valid",
                 "left_out", "lines", "estimate")
 # The rows of job_funnel of a search refused for its lines (_write_refusal: a failed search writes none of
-# FUNNEL_STEPS, which stay the finished searches' and the metrics'): the estimate of one the estimate refused, or
-# of one it let go on and the lines the line checks then refused it at (spec-search.md 2.2, "Disagreement")
-REFUSED_STEPS = ("refused_estimate", "refused_after_estimate", "refused_lines")
-ESTIMATE_REFUSALS = ("too_many_lines_estimate", "too_many_lines_memory_estimate")  # search._estimate_check
+# FUNNEL_STEPS, which stay the finished searches' and the metrics'): the estimate of one the estimate refused after
+# its whole pass, the lower bound of one whose estimate stopped as soon as the refusal was certain, or the estimate
+# of one it let go on and the lines the line checks then refused it at (spec-search.md 2.2, "Disagreement");
+# metrics.py counts the searches of each step (findaline_line_refusals_total)
+REFUSED_STEPS = ("refused_estimate", "refused_estimate_at_least", "refused_after_estimate", "refused_lines")
+ESTIMATE_REFUSALS = ("too_many_lines_estimate", "too_many_lines_memory_estimate",  # search._estimate_check
+                     "too_many_lines_estimate_stopped", "too_many_lines_memory_estimate_stopped")  # _refuse_stopped
+STOPPED_REFUSALS = ESTIMATE_REFUSALS[2:]
 LINE_REFUSALS = ("too_many_lines_early", "too_many_lines_memory_early",  # search._early_check, _check_lines
                  "too_many_lines", "too_many_lines_memory")
 
@@ -1768,14 +1772,18 @@ def _write_refusal(jobs: Jobs, job_id: str, plan, error: Exception):
     job_funnel, so the estimate's two disagreements can be counted (spec-search.md 2.2): REFUSED_STEPS
     "refused_estimate" for a search the estimate refused (its estimate), or "refused_after_estimate" and
     "refused_lines" for one it let go on that the line checks then refused (its estimate, and the lines the
-    refusal counted: the early check's so far, or the exact count). Nothing without an estimate (the command
-    line's, a search refused before it) or for another error; never fails the job."""
+    refusal counted: the early check's so far, or the exact count); "refused_estimate_at_least" for one whose
+    estimate stopped before its end (STOPPED_REFUSALS: the lower bound, the refusal's n). Nothing without an
+    estimate (the command line's, a search refused before it) or for another error; never fails the job."""
     estimate = plan.funnel.get("estimate") if plan is not None else None
     code = getattr(error, "code", None)
-    if estimate is None or code not in ESTIMATE_REFUSALS + LINE_REFUSALS:
+    if code in STOPPED_REFUSALS:  # no whole estimate: the stopped pass's lower bound
+        counts = {"refused_estimate_at_least": int(error.params.get("n", 0))}
+    elif estimate is None or code not in ESTIMATE_REFUSALS + LINE_REFUSALS:
         return
-    counts = {"refused_estimate": estimate} if code in ESTIMATE_REFUSALS else \
-        {"refused_after_estimate": estimate, "refused_lines": int(error.params.get("n", 0))}
+    else:
+        counts = {"refused_estimate": estimate} if code in ESTIMATE_REFUSALS else \
+            {"refused_after_estimate": estimate, "refused_lines": int(error.params.get("n", 0))}
     try:
         jobs.set_funnel(job_id, counts)
     except Exception as e:  # statistics only
