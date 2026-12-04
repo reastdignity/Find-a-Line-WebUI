@@ -82,7 +82,7 @@ Spain (`downloads/spain/`, the area): CNIG publishes MDT02/MDS02 (2 m) and MDT50
 thousands of GeoTIFF sheets, and the 0.5 m models change (a definitive V2 replaces a provisional V1 region by region,
 new regions come, a file may be issued again under its name). The area knows what it holds and says, from a fresh
 list, what changed; then it fetches only that.
-- A collection is `<product>-h<zone>` (mdt50, mds50, mdt02, mds02; zones 28 to 31); WGS84 files have none and are
+- A collection is `<product>-h<zone>` (mdt50, mds50, mdt02, mds02; zones 27 to 31); WGS84 files have none and are
   counted, never fetched. `spain_name` reads a file's name whatever its separators and case: product, zone (H30 or
   HU30), sheet (the four-digit number, a letter after it, every part up to COB<n>: `extendida`, `Bis`, `C`
   included; its parts joined by `-`), release (a closing V<n>; none without one); the folder is the sheet number's
@@ -674,8 +674,9 @@ def sheet_of(collection, item_id, version):
 # Spain: the name rule and the list
 
 SPAIN_PRODUCTS = {"MDT50CM": "mdt50", "MDS50CM": "mds50", "MDT02": "mdt02", "MDS02": "mds02"}
-SPAIN_DATUMS = ("ETRS89", "REGCAN95", "WGS84")
-SPAIN_ZONES = (28, 29, 30, 31)
+# REGCAN: the Canaries' 0.5 m V2 files (MDT50CM-REGCAN-H27/H28-..., list of 2026-12-04); zone 27 is theirs too
+SPAIN_DATUMS = ("ETRS89", "REGCAN95", "REGCAN", "WGS84")
+SPAIN_ZONES = (27, 28, 29, 30, 31)
 _SPAIN_FILE = re.compile(r"(?P<stem>.+)\.(?:tiff?)", re.I)
 _SPAIN_ZONE = re.compile(r"HU?(?P<zone>\d{2})")
 _SPAIN_SHEET = re.compile(r"\d{4}[A-Z]?")
@@ -686,7 +687,7 @@ def spain_name(name):
     """What a CNIG file name says, or None when the rule cannot read it: {"product", "zone", "sheet", "release",
     "collection", "folder"}. The name is split at every run of `-` and `_` and read in capitals, so the sheet key
     never depends on the separators or the case: <product> <datum> [<zone>] [PM 2] <sheet ...> [COB<n>] [V<n>],
-    the product one of SPAIN_PRODUCTS, the datum ETRS89, REGCAN95 or WGS84, the zone H<nn> or HU<nn> (28 to 31; none
+    the product one of SPAIN_PRODUCTS, the datum ETRS89, REGCAN95, REGCAN or WGS84, the zone H<nn> or HU<nn> (27 to 31; none
     for WGS84: such a file has no collection), the sheet the four-digit number (a letter may follow it) and every
     part after it up to the coverage (`extendida`, `Bis`, `C` included), its parts joined by `-`; the release is the
     number of a closing V<n> (null without one). The folder is the sheet number's first three digits."""
@@ -1673,7 +1674,7 @@ def fetch_list(args, scrub, log):
 # Spain: the area, its lists and its ledger
 
 SPAIN_MIB = 1 << 20  # the unit of a list's size text
-_SPAIN_COLLECTION = re.compile(r"(?:mdt|mds)(?:50|02)-h(?:28|29|30|31)")
+_SPAIN_COLLECTION = re.compile(r"(?:mdt|mds)(?:50|02)-h(?:27|28|29|30|31)")
 _SPAIN_URL_ZONE = re.compile(r"(?:HUSO|HU|H)_?(\d{2})", re.I)
 
 

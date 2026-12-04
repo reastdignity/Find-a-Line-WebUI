@@ -152,7 +152,7 @@ doubling, up to `--outage-hours`, ended only by that step coming through), one a
 folder, `--no-lock` for a filesystem without locks), `fetch-list wallonia` the embedded list of SPW's ten province
 ZIPs (no Range: a broken file starts again), `status` every area. Spain (CNIG's MDT/MDS at 2 m and 0.5 m, the area
 `downloads/spain/`): `spain_name` reads product, zone, sheet and release from a file's name whatever its separators
-and case (collections `<product>-h<zone>`, zones 28 to 31; WGS84 files in none), `spain_version` is CNIG's id and the
+and case (collections `<product>-h<zone>`, zones 27 to 31; WGS84 files in none), `spain_version` is CNIG's id and the
 list's size text; `spain-lists` keeps list answers whole under `lists/` with `lists.jsonl` (`--jnlp`: one GET of the
 tool's own `SPAIN_LIST_URL` per JNLP, the download id masked the moment it is read and never written, `User-Agent:
 Java/21.0.11` and `Accept: */*` on every Spanish request, no redirect or retry, a bad answer refused whole;

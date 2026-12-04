@@ -219,6 +219,8 @@ def write_inventory(path, lines):
     ("MDT02-REGCAN95-HU28-1096-3-4-COB2.tif", "mdt02", 28, "1096-3-4", None),
     ("MDS02_ETRS89_H30_PM-2_1053-4.tif", "mds02", 30, "1053-4", None),
     ("MDS02_REGCAN95_H28_PM-2_1084-1-2.tif", "mds02", 28, "1084-1-2", None),
+    ("MDT50CM-REGCAN-H27-1105-2_1-2-COB3-V2.tif", "mdt50", 27, "1105-2-1-2", 2),  # the Canaries' V2
+    ("MDT50CM-REGCAN-H28-1079-2_1-1-COB3-V2.tif", "mdt50", 28, "1079-2-1-1", 2),
     ("MDT02-WGS84-0961-3-COB2.tif", "mdt02", None, "0961-3", None),
     ("MDS02_WGS84_PM-2_0958-3.TIF", "mds02", None, "0958-3", None),
 ])
@@ -232,7 +234,7 @@ def test_the_name_rule_reads_cnigs_spellings(name, product, zone, sheet, release
 
 def test_the_sheet_key_ignores_separators_and_case():
     v1 = cf.spain_name("MDT50CM_REGCAN95_H28_1084-1_2-Bis-1-1-COB3-V1.tif")
-    for v2 in ("MDT50CM_REGCAN95_H28_1084-1_2-Bis-1-1-COB3-V2.tif", "mdt50cm-regcan95-h28-1084_1-2_BIS_1_1_cob3_v2.tif",
+    for v2 in ("MDT50CM_REGCAN95_H28_1084-1_2-Bis-1-1-COB3-V2.tif", "MDT50CM-REGCAN-H28-1084-1_2-Bis-1-1-COB3-V2.tif", "mdt50cm-regcan95-h28-1084_1-2_BIS_1_1_cob3_v2.tif",
                "MDT50CM-REGCAN95-H28-1084-1-2-Bis-1-1-V2-COB3.tif"):
         found = cf.spain_name(v2)
         assert (found["product"], found["zone"], found["sheet"], found["release"]) == ("mdt50", 28, v1["sheet"], 2)
@@ -241,7 +243,7 @@ def test_the_sheet_key_ignores_separators_and_case():
 @pytest.mark.parametrize("name", [
     "MDT50CM-ETRS89-H29-0526-6-8-COB3-V1.zip",   # not a .tif
     "MDT05-ETRS89-HU30-0914-1-COB2.tif",          # another product
-    "MDT50CM-ETRS89-H27-0526-6-8-COB3-V1.tif",   # a zone outside 28 to 31
+    "MDT50CM-ETRS89-H26-0526-6-8-COB3-V1.tif",   # a zone outside 27 to 31
     "MDT50CM-ETRS89-0526-6-8-COB3-V1.tif",       # no zone and not WGS84
     "MDT50CM-ED50-H30-0526-6-8-COB3-V1.tif",     # another datum
     "MDT50CM-ETRS89-H30-COB3-V1.tif",            # no sheet
@@ -408,7 +410,7 @@ def adopt_setup(spain, tmp_path):
              "sparse": "MDT50CM-ETRS89-H30-0458-2-5-COB3-V1.tif", "messages": "MDT50CM-ETRS89-H30-0458-2-1-COB3-V1.tif",
              "zeros": "MDT50CM-ETRS89-H30-0458-3-1-COB3-V1.tif", "skipped": "MDT50CM-ETRS89-H30-0458-4-3-COB3-V1.tif",
              "wgs": "MDT02-WGS84-0961-3-COB2.tif", "unreadline": "MDT50CM-ETRS89-H30-0458-4-1-COB3-V1.tif",
-             "unread": "MDT50CM-ETRS89-H27-0458-2-4-COB3-V1.tif", "changed": "MDT50CM-ETRS89-H30-0458-2-3-COB3-V1.tif",
+             "unread": "MDT50CM-ETRS89-H26-0458-2-4-COB3-V1.tif", "changed": "MDT50CM-ETRS89-H30-0458-2-3-COB3-V1.tif",
              "absent": "MDT50CM-ETRS89-H30-0458-2-2-COB3-V1.tif", "nolist": "MDT50CM-ETRS89-H30-0458-1-1-COB3-V1.tif"}
     listed = [n for k, n in names.items() if k != "nolist"] + ["MDT50CM-ETRS89-H30-0458-3-3-COB3-V1.tif"]
     add(spain, listed + [names["nolist"]])
@@ -721,7 +723,7 @@ def diff_setup(spain, tmp_path):
         lines.append("%s/ftp/MDT/Huso30/%s.tif|%s|%d" % (spain.base, name, size, cnig))
     lines.append("%s/ftp/MDT/Huso29/MDT50CM-ETRS89-H30-0900-1-1-COB3-V1.tif|0.00|12" % spain.base)  # zone conflict
     lines.append("%s/ftp/MDT/WGS84/MDT02-WGS84-0961-4-COB2.tif|0.00|13" % spain.base)  # mdt02's list is the older
-    lines.append("%s/ftp/MDT/Huso27/MDT50CM-ETRS89-H27-0900-1-1-COB3-V1.tif|0.00|14" % spain.base)
+    lines.append("%s/ftp/MDT/Huso26/MDT50CM-ETRS89-H26-0900-1-1-COB3-V1.tif|0.00|14" % spain.base)
     newest = ("\r\n".join(lines) + "\r\n").encode()
     older = ("%s/ftp/MDT/Huso30/%s.tif|0.00|99\r\n%s/ftp/MDT/HU30/MDT02-ETRS89-HU30-0914C-1-COB2.tif|0.00|98\r\n"
              "%s/ftp/MDT/WGS84/MDT02-WGS84-0961-3-COB2.tif|0.00|97\r\n" % (spain.base, N["old_only"], spain.base,
@@ -746,7 +748,7 @@ def diff_setup(spain, tmp_path):
 def test_diff_counts_every_category_and_changes_nothing_else(spain, tmp_path, capsys):
     out = diff_setup(spain, tmp_path)
     before = texts_of(area(out))
-    assert "1 names the rule cannot read, in no collection: MDT50CM-ETRS89-H27-0900-1-1-COB3-V1.tif" in \
+    assert "1 names the rule cannot read, in no collection: MDT50CM-ETRS89-H26-0900-1-1-COB3-V1.tif" in \
         capsys.readouterr().err  # said when the list was kept
     assert run(out, "spain-diff", "--json", str(tmp_path / "all.json")) == 0
     printed = capsys.readouterr().out
@@ -768,7 +770,7 @@ def test_diff_counts_every_category_and_changes_nothing_else(spain, tmp_path, ca
     assert report["sheets"]["mdt50"] == {"v1_only": 11, "v2_only": 1, "both": 1, "no_release": 0, "other": 0}
     assert report["case_clashes"] == []
     assert report["twins"] == [{"key": "mdt50-h30 0700-1-1 V1", "ids": sorted(TWINS)}]
-    assert report["unreadable"] == ["MDT50CM-ETRS89-H27-0900-1-1-COB3-V1.tif"]
+    assert report["unreadable"] == ["MDT50CM-ETRS89-H26-0900-1-1-COB3-V1.tif"]
     assert report["zone_conflicts"] == ["MDT50CM-ETRS89-H30-0900-1-1-COB3-V1"]
     assert report["not_wanted"] == {"mdt02": 1}
     ids = json.load(open(tmp_path / "all.json", encoding="utf-8"))["ids"]["mdt50-h30"]
