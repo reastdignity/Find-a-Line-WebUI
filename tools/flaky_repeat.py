@@ -533,6 +533,9 @@ def _interrupt(signum, frame):
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # redirected output in UTF-8, not the Windows code page (a test's
+        if hasattr(_stream, "reconfigure"):   # name may hold any character); progress.utf8_output's two lines,
+            _stream.reconfigure(encoding="utf-8", errors="replace")  # the tool imports nothing of the repo
     for _name in ("SIGBREAK", "SIGTERM"):  # Ctrl+Break (Windows) and a polite stop: the same as Ctrl+C
         if hasattr(signal, _name):
             signal.signal(getattr(signal, _name), _interrupt)
