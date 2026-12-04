@@ -199,7 +199,11 @@ def test_places_of_a_name(tmp_path, monkeypatch):
 def _fake_server(body: bytes, seconds: float = 0.0, statuses=(), asked=None):
     """A local HTTP server answering every GET with `body` after `seconds` (the first ones with the
     HTTP statuses of `statuses`, then 200); yields its URL and the list of (start, end) times of the
-    requests it served. `asked`: a list it adds (start, the query's q) of each request to."""
+    requests it served, in the order served. `asked`: a list it adds (start, the query's q) of each
+    request to. A request is recorded before its answer's last byte is sent, so the client never has a
+    whole answer whose record is missing (a record made after the answer, in the handler's thread, was
+    missing now and then when the test counted, and the next request then took the same status): "end"
+    is the time the answer was written but its last byte."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from urllib.parse import parse_qs, urlsplit
     served = []
@@ -214,8 +218,9 @@ def _fake_server(body: bytes, seconds: float = 0.0, statuses=(), asked=None):
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            self.wfile.write(body[:-1])
             served.append((start, time.time()))
+            self.wfile.write(body[-1:])
 
         def log_message(self, *args):
             pass

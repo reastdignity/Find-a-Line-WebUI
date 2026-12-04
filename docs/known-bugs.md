@@ -1711,7 +1711,17 @@ that specification closes one, it says so there.
   `tests/test_view_parity_pages.py::test_share_page_in_the_view[desktop]` (`('S7', [])`: the disk notice's observer
   had recorded nothing; 2026-11-29 and 2026-12-02, each beside another full run) and, on CI's Ubuntu runner,
   `tests/test_osm.py::test_overpass_no_fallback` (`len(served) == 0` after the expected `HTTPError`: the fake
-  server recorded no request; 2026-12-02). Run each alone before calling a failure of it a regression.
+  server recorded no request; 2026-12-02). Run the first alone before calling a failure of it a regression. The
+  second is mended (2026-12-04), and the fault was the test's: the fake server's handler recorded a request
+  after it had written the whole answer, in its own thread, so the client could hold the answer and count before
+  the record existed. Made to happen with a hold between the answer and the record, in a scratch copy:
+  `test_overpass_no_fallback` 5 failed of 5 (hold 0.7 s; with 0.2 s 0 of 5, because the test counts after
+  `server.shutdown()`, which waits out a poll of 0.5 s), `test_overpass_daily_cap` and
+  `test_overpass_pause_after_refusal` 5 failed of 5 each (hold 0.2 s). The handler now records before the
+  answer's last byte: with the same hold after that byte the six tests of the fake server passed 5 of 5. Every
+  assertion is as it was. The worker named two other fakes that may record the same way
+  (`tests/test_gdal_connect.py`'s `Slow._answer`, `tests/test_rates.py`'s `Counting`): read only, not changed, no
+  failure of theirs is known.
 - **A full pytest's temporary folder took about 47 GB at its largest on the development PC** (measured twice,
   2026-12-01 and 02, under the test lock's flags: 6 workers, the 3D page tests with them), and CI's hosted Windows
   runner ran out of disk in two runs of 2026-12-03 (47034800441 and 47090216466: "No space left on device" near
