@@ -723,7 +723,7 @@ def fill_gaps(elevation_path: str, surface_path: Optional[str], grid: Grid, fall
               window: Optional[Tuple[slice, slice]] = None, surface_from_terrain: bool = True,
               rows: Optional[int] = None, resampling: Optional[str] = None,
               same_resolution: Optional[str] = None, surface_with_terrain: bool = False,
-              on_lower: Optional[Callable] = None) -> Tuple[str, int, int]:
+              on_lower: Optional[Callable] = None, remove_mosaics: bool = False) -> Tuple[str, int, int]:
     """Fill the remaining gaps in the data on land from another source.
 
     Each gap gets the other source shifted by the median height difference in a
@@ -749,11 +749,14 @@ def fill_gaps(elevation_path: str, surface_path: Optional[str], grid: Grid, fall
     terrain a neighbour or an earlier fallback filled counts as terrain data); False: every gap of
     the surface on land, once the terrain has any.
     on_lower: prepare_layer's (a neighbour's stack in a country tile: its lower member that cannot be read fails it).
+    remove_mosaics (with rows only; the area of a tiled search, search.prepare_data): each of the fallback's grids
+    (<name>_nmt.npy, <name>_nmpt.npy) is removed as soon as its pair is filled, its views closed first: nothing reads
+    it after that, and the next pair's mosaic is built without it. Without rows it changes nothing.
     """
     if rows is not None:
         return _fill_gaps_rows(elevation_path, surface_path, grid, fallback, cache_dir, out_path, update, exclude,
                                name, window, surface_from_terrain, rows, resampling, same_resolution,
-                               surface_with_terrain, on_lower)
+                               surface_with_terrain, on_lower, remove_mosaics)
     work = os.path.dirname(out_path)
     elevation = np.load(elevation_path, mmap_mode="r+")
     filled = np.isnan(elevation)
@@ -819,8 +822,9 @@ def _fill_gaps_rows(elevation_path: str, surface_path: Optional[str], grid: Grid
                     name: str, window: Optional[Tuple[slice, slice]], surface_from_terrain: bool,
                     rows: int, resampling: Optional[str] = None,
                     same_resolution: Optional[str] = None,
-                    surface_with_terrain: bool = False, on_lower: Optional[Callable] = None) -> Tuple[str, int, int]:
-    """fill_gaps in strips of rows (its values)."""
+                    surface_with_terrain: bool = False, on_lower: Optional[Callable] = None,
+                    remove_mosaics: bool = False) -> Tuple[str, int, int]:
+    """fill_gaps in strips of rows (its values); remove_mosaics: fill_gaps'."""
     work = os.path.dirname(out_path)
     elevation = np.load(elevation_path, mmap_mode="r+")
     filled = new_mask(out_path, elevation.shape)
@@ -860,6 +864,8 @@ def _fill_gaps_rows(elevation_path: str, surface_path: Optional[str], grid: Grid
         del other, gaps  # before the next pair's mosaic
         if gaps_path:
             remove_grid(gaps_path)
+        if remove_mosaics:
+            remove_grid(path)  # its last reader was _fill: every view of it is closed above
     count = 0
     for r0, r1, _, _ in strips(elevation.shape[0], rows):
         block = filled[r0:r1]
@@ -1134,7 +1140,8 @@ def fill_gaps_chain(elevation_path: str, surface_path: Optional[str], grid: Grid
                     cache_dir: str, out_path: str, update: Optional[str] = None,
                     exclude: Optional[np.ndarray] = None, rows: Optional[int] = None,
                     steps: Optional[List[str]] = None,
-                    surface_with_terrain: bool = False) -> Tuple[str, List[Tuple["Source", int]]]:
+                    surface_with_terrain: bool = False,
+                    remove_mosaics: bool = False) -> Tuple[str, List[Tuple["Source", int]]]:
     """Fill the gaps on land from each fallback in turn (fill_gaps), each only what the ones
     before it left (most sources have one; Alaska: its IfSAR, then the 1/3″ DEM). Saves the
     mask of all filled pixels to out_path; returns (out_path, [(fallback, filled pixels)]).
@@ -1143,13 +1150,14 @@ def fill_gaps_chain(elevation_path: str, surface_path: Optional[str], grid: Grid
     fallback's), passed to each fill_gaps.
     steps: a list the masks' paths are appended to, one per fallback: the first is out_path (all
     the fallbacks' pixels once the chain is done), each later one that fallback's own pixels (the
-    fallbacks fill disjoint pixels: terrain_origins tells the first's from the union less the rest)."""
+    fallbacks fill disjoint pixels: terrain_origins tells the first's from the union less the rest).
+    remove_mosaics: fill_gaps' (gap_*.npy, gap<n>_*.npy each removed once its pair is filled; with rows only)."""
     filled, counts = None, []
     for n, fallback in enumerate(fallbacks):
         step = out_path if n == 0 else f"{os.path.splitext(out_path)[0]}{n}.npy"
         _, pixels, _ = fill_gaps(elevation_path, surface_path, grid, fallback, cache_dir, step, update,
                                  exclude=exclude, name="gap" if n == 0 else f"gap{n}", rows=rows,
-                                 surface_with_terrain=surface_with_terrain)
+                                 surface_with_terrain=surface_with_terrain, remove_mosaics=remove_mosaics)
         counts.append((fallback, pixels))
         if steps is not None:
             steps.append(step)
@@ -1316,7 +1324,8 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
                          exclude: Optional[np.ndarray] = None,
                          rows: Optional[int] = None,
                          partner: Optional[np.ndarray] = None,
-                         on_lower: Optional[Callable] = None) -> Tuple[Optional[str], List[Tuple[Source, int]]]:
+                         on_lower: Optional[Callable] = None,
+                         remove_mosaics: bool = False) -> Tuple[Optional[str], List[Tuple[Source, int]]]:
     """Fill the gaps on land at a border from the national data of the neighbours, in turn,
     before the fallbacks (fill_gaps_chain): each only what the ones before it left, the same
     offset per gap as fill_gaps, its surface gaps from its surface model only. A neighbour
@@ -1334,7 +1343,10 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
     "a neighbour filled this pixel", whose partner resolve_partners takes from the territory it lies in.
     on_lower: download_layers' for a neighbour whose terrain is a stack (usa's, at a border of Canada or Mexico):
     search.Plan.lower_fails (a country tile) gives lower_not_read, whose LowerNotRead fails the tile instead of
-    leaving the gaps to the next one (the code review's C3); None: one printed line, the fill goes on."""
+    leaving the gaps to the next one (the code review's C3); None: one printed line, the fill goes on.
+    remove_mosaics (with rows only): fill_gaps' for each neighbour's grids (border<n>_nmt.npy, border<n>_nmpt.npy);
+    the grid of one whose fill failed after its mosaic was written is removed once the last neighbour is done (the
+    failure's views are closed by then)."""
     from .choose import source_unavailable
     from .layer import LowerNotRead
 
@@ -1371,7 +1383,8 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
             _, pixels, written = fill_gaps(elevation_path, surface_path, grid, neighbour, cache_dir, step, update,
                                            exclude=exclude, name=f"border{n}", window=window,
                                            surface_from_terrain=False, rows=rows, resampling=NEIGHBOUR_RESAMPLING,
-                                           same_resolution=NEIGHBOUR_SAME_RESOLUTION, on_lower=on_lower)
+                                           same_resolution=NEIGHBOUR_SAME_RESOLUTION, on_lower=on_lower,
+                                           remove_mosaics=remove_mosaics)
         except LowerNotRead:
             raise
         except (RuntimeError, requests.RequestException) as e:
@@ -1395,6 +1408,13 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
     if rows is not None:
         del gaps
         remove_grid(border_path)
+        if remove_mosaics:  # a neighbour that failed midway may have left its grids: nothing reads them
+            work = os.path.dirname(out_path)
+            for n in range(len(neighbours)):
+                for which in ("nmt", "nmpt"):
+                    path = os.path.join(work, f"border{n}_{which}.npy")
+                    if os.path.exists(path):
+                        remove_grid(path)
     if joined is None:
         return None, counts
     if rows is None:

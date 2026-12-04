@@ -38,6 +38,7 @@ import gzip
 import hashlib
 import io
 import json
+import logging
 import math
 import os
 import pickle
@@ -979,7 +980,11 @@ def work_bytes(plan: Plan) -> int:
     (wbm.npy); bool the water (water.npy), the shore faces from the surface model with the gaps
     (covered.npy, with a surface model and the water filled) and the pixels filled by each fallback
     (filled.npy, filled1.npy ...) and by each neighbour (joined0.npy ..., joined.npy). The neighbours'
-    own grids (border0_nmt.npy ...) cover the gaps at the border only and are not counted."""
+    own grids (border0_nmt.npy ...) cover the gaps at the border only and are not counted.
+    The area of a tiled search writes the same, but four kinds leave during step 1, each after its last reader
+    (OWN_GRIDS: the fallbacks' and neighbours' grids, wbm.npy, and nmpt.npy where obstacles.npy stands in for it),
+    so the folder holds less than this from the end of step 1 to the last tile: estimate_search's disk figure stays
+    an upper bound (tests/test_offline.py::test_work_estimate_counts_the_grids_written)."""
     p, source = plan.params, plan.source
     surface = bool(plan.nmpt)
     floats = 1 + surface + (surface and bool(plan.obstacles)) + bool(p.slope_file)
@@ -1192,6 +1197,10 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
     cache_dir, work = plan.paths.cache, plan.paths.work
     rows = src.filling.strip_rows(grid.width) if strips else None
     temporary = lambda name: os.path.join(work, name)  # a mask of step 1 in strips, removed after its use
+    # The area of a tiled search: step 1's own grids (OWN_GRIDS) leave the folder after their last reader, since
+    # the folder is kept until the last tile; one grid, a country tile (no plan.tiles) and every call without strips
+    # keep them (a profile at a tile's edge reads its own nmpt.npy and wbm.npy)
+    own = rows is not None and bool(plan.tiles)
     _step(plan, 1, f"downloading elevation data ({source.name})")
     try:
         _download_layers(plan)
@@ -1294,20 +1303,23 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
             progress.compute.update(1)
             progress.compute.finish()
         if p.water != "fill":
-            wbm = None  # used for the zone and the statistics only
+            made, wbm = wbm is not None, None  # used for the zone and the statistics only
+            if made and own:
+                src.filling.remove_grid(os.path.join(work, "wbm.npy"))  # its last readers are done, its view closed
         if _fills_gaps(plan):
             # The neighbours' national data at a border first, then the fallbacks
             joined_path, joined = src.filling.fill_from_neighbours(
                 elevation_path, surface_path, grid, [src.SOURCES[n] for n in source.neighbours] if plan.border else [],
                 cache_dir, os.path.join(work, "joined.npy"), p.update, exclude=sea_zone, rows=rows,
-                partner=partner, on_lower=src.layer.lower_not_read if plan.lower_fails else None)
+                partner=partner, on_lower=src.layer.lower_not_read if plan.lower_fails else None, remove_mosaics=own)
             filled, steps = [], []
             if source.fallback:
                 filled_path, filled = src.fill_gaps_chain(elevation_path, surface_path, grid,
                                                           [src.SOURCES[f] for f in source.fallbacks], cache_dir,
                                                           os.path.join(work, "filled.npy"), p.update, exclude=sea_zone,
                                                           rows=rows, steps=steps,
-                                                          surface_with_terrain=source.fallback_surface_with_terrain)
+                                                          surface_with_terrain=source.fallback_surface_with_terrain,
+                                                          remove_mosaics=own)
             for fallback, filled_px in joined + filled:
                 if filled_px:
                     emit("info", f"Filled {filled_px * plan.resolution ** 2 / 1e6:.2f} km² of gaps in the data "
@@ -1353,6 +1365,8 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
                                         os.path.join(work, "water.npy"), sea_value=source.sea_fill, rows=rows,
                                         bare_path=bare_path)
             del wbm
+            if own:
+                src.filling.remove_grid(os.path.join(work, "wbm.npy"))  # its last reader was the water filling
             if bare is not None:
                 bare &= np.load(water_path)  # water the terrain model lacked: no obstacles there
             elif bare_path:
@@ -1417,11 +1431,15 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
         del out, bare
         if bare_path:
             src.filling.remove_grid(bare_path)
-        surface = np.load(obstacles_path, mmap_mode="r")
+        surface = np.load(obstacles_path, mmap_mode="r")  # the last view of nmpt.npy closed
+        if own:
+            src.filling.remove_grid(surface_path)  # its last reader was the obstacles' surface
     slope = None
     if p.slope_file:
         slope_path = src.load_slope_file(p.slope_file, grid, os.path.join(work, "slope.npy"))
         slope = np.load(slope_path, mmap_mode="r")
+    if own:
+        _remove_own_grids(work, surface_replaced=surface_path is not None and bool(plan.obstacles))
     return Data(elevation, surface,
                 np.load(water_path, mmap_mode="r") if water_path else None,
                 np.load(filled_path, mmap_mode="r") if filled_path else None, slope,
@@ -1429,6 +1447,30 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
                 covered=np.load(covered_path, mmap_mode="r") if covered_path else None, shore=shore_segments,
                 shore_kinds=np.load(shore_kinds_path, mmap_mode="r") if shore_kinds_path else None,
                 partner=np.load(partner_path, mmap_mode="r") if partner_path else None, terrain_sources=terrain_sources)
+
+
+# The grids of the area's step 1 that only step 1 reads (prepare_data of a tiled search removes each after its last
+# reader): the fallbacks' and the neighbours' mosaics (the gap filling's input), the water body mask (the sea zone,
+# the statistics, the water filling) and, when the obstacles' surface stands in for it in Data.surface, nmpt.npy
+OWN_GRIDS = ("gap*_nmt.npy", "gap*_nmpt.npy", "border*_nmt.npy", "border*_nmpt.npy", "wbm.npy")
+
+
+def _remove_own_grids(work: str, surface_replaced: bool) -> List[str]:
+    """The fall-back of prepare_data's removals for the area of a tiled search: any of step 1's own grids (OWN_GRIDS,
+    and nmpt.npy with surface_replaced) still in the work folder at the end of step 1 (a removal that failed at its
+    last reader, a view Windows still held) is removed now, every view of it closed by then; one still held stays for
+    the folder's removal (filling.remove_grid). Each found is named in the log after the attempt, with what happened
+    (logger "search", INFO); returns their names. None found is the rule (tests/test_offline.py)."""
+    names = list(OWN_GRIDS) + (["nmpt.npy"] if surface_replaced else [])
+    found = sorted({os.path.basename(path) for name in names
+                    for path in glob.glob(os.path.join(glob.escape(work), name))})
+    for name in found:
+        path = os.path.join(work, name)
+        src.filling.remove_grid(path)
+        logging.getLogger("search").info("step 1: %s found at the end, not after its last reader: %s", name,
+                                         "still held, left for the folder's removal" if os.path.exists(path)
+                                         else "removed")
+    return found
 
 
 def find_lines(plan: Plan, data: Data) -> Lines:

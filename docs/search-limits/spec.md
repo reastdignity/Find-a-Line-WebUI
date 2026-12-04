@@ -568,8 +568,10 @@ read only `Data` and a tile's copies afterwards.
 
 **3. Data.** Stored data: none. Only files of a search's own work folder, which is removed with the search.
 
-**4. Interfaces.** No signature of a public function changes. Each file goes after its last reader (the user's
-choice): in `sources/filling.py` the gap filling (`_fill_gaps_rows`, `fill_gaps_chain`, `_border_gaps_rows`)
+**4. Interfaces.** Three public functions of the gap filling gain one keyword, off by default (`remove_mosaics` of
+`fill_gaps`, `fill_gaps_chain` and `fill_from_neighbours`); no other signature changes. Each file goes after its last
+reader (the user's choice): in `sources/filling.py` the gap filling (`_fill_gaps_rows`, `fill_gaps_chain`,
+`fill_from_neighbours`)
 removes a fallback's or neighbour's mosaics when it has filled from them, on the caller's word (a flag set only
 by `prepare_data` for the area of a tiled search); `prepare_data` removes `wbm.npy` after `fill_water` and
 `nmpt.npy` after `obstacles.obstacle_surface`, each after every view of the file is closed (`del` of each array
