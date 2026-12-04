@@ -1034,7 +1034,7 @@ def test_a_tiled_step_1_leaves_only_what_later_steps_read(tmp_path, monkeypatch,
     assert ({"gap1_nmt.npy", "gap1_nmpt.npy"} <= made) == (case == "two fallbacks")
     assert ({"border0_nmt.npy", "border0_nmpt.npy"} <= made) == (case == "neighbour")
     assert sorted(watch.listing()) == STEP1_LEFT[case]
-    assert not [r for r in caplog.records if "removed at the end" in r.getMessage()]
+    assert not [r for r in caplog.records if "found at the end" in r.getMessage()]
     assert not search._remove_own_grids(plan.paths.work, surface_replaced=bool(plan.obstacles))
     for field in dataclasses.fields(data):
         array = getattr(data, field.name)
@@ -1044,6 +1044,33 @@ def test_a_tiled_step_1_leaves_only_what_later_steps_read(tmp_path, monkeypatch,
     if case == "neighbour":
         assert data.joined.any()
     del data
+
+
+def test_the_fall_back_says_what_happened_to_a_grid_it_finds(tmp_path, caplog):
+    """search._remove_own_grids at the end of a tiled step 1: an own grid still in the work folder is removed and the
+    log says so after the attempt; one whose view is still held stays on Windows (filling.remove_grid swallows the
+    error) and the log says it is left for the folder's removal. On Linux a file under an open view is removed (the
+    view stays valid), so there both say "removed". Grids that are not step 1's own stay untouched."""
+    import logging
+    import search
+    caplog.set_level(logging.INFO, logger="search")
+    for name in ("gap_nmt.npy", "border0_nmpt.npy", "wbm.npy", "nmpt.npy", "nmt.npy", "filled1.npy", "joined0.npy"):
+        np.save(tmp_path / name, np.zeros((4, 4), np.float32))
+    held = np.load(tmp_path / "border0_nmpt.npy", mmap_mode="r")
+    found = search._remove_own_grids(str(tmp_path), surface_replaced=True)
+    assert found == ["border0_nmpt.npy", "gap_nmt.npy", "nmpt.npy", "wbm.npy"]
+    lines = {r.getMessage().split(":")[1].split()[0]: r.getMessage() for r in caplog.records
+             if "found at the end" in r.getMessage()}
+    assert sorted(lines) == found
+    stays = sys.platform == "win32"
+    assert (tmp_path / "border0_nmpt.npy").exists() == stays
+    assert lines["border0_nmpt.npy"].endswith("still held, left for the folder's removal" if stays else "removed")
+    for name in ("gap_nmt.npy", "nmpt.npy", "wbm.npy"):
+        assert not (tmp_path / name).exists() and lines[name].endswith(": removed"), name
+    assert all((tmp_path / name).exists() for name in ("nmt.npy", "filled1.npy", "joined0.npy"))
+    del held
+    assert search._remove_own_grids(str(tmp_path), surface_replaced=False) == (["border0_nmpt.npy"] if stays else [])
+    assert not (tmp_path / "border0_nmpt.npy").exists()
 
 
 def test_one_grid_and_a_country_tile_keep_their_files(tmp_path, monkeypatch):

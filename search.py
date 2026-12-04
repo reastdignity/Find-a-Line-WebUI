@@ -1459,14 +1459,17 @@ def _remove_own_grids(work: str, surface_replaced: bool) -> List[str]:
     """The fall-back of prepare_data's removals for the area of a tiled search: any of step 1's own grids (OWN_GRIDS,
     and nmpt.npy with surface_replaced) still in the work folder at the end of step 1 (a removal that failed at its
     last reader, a view Windows still held) is removed now, every view of it closed by then; one still held stays for
-    the folder's removal (filling.remove_grid). Each found is named in the log (logger "search", INFO); returns their
-    names. None found is the rule (tests/test_offline.py)."""
+    the folder's removal (filling.remove_grid). Each found is named in the log after the attempt, with what happened
+    (logger "search", INFO); returns their names. None found is the rule (tests/test_offline.py)."""
     names = list(OWN_GRIDS) + (["nmpt.npy"] if surface_replaced else [])
     found = sorted({os.path.basename(path) for name in names
                     for path in glob.glob(os.path.join(glob.escape(work), name))})
     for name in found:
-        logging.getLogger("search").info("step 1: %s removed at the end, not after its last reader", name)
-        src.filling.remove_grid(os.path.join(work, name))
+        path = os.path.join(work, name)
+        src.filling.remove_grid(path)
+        logging.getLogger("search").info("step 1: %s found at the end, not after its last reader: %s", name,
+                                         "still held, left for the folder's removal" if os.path.exists(path)
+                                         else "removed")
     return found
 
 
