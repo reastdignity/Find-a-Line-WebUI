@@ -119,6 +119,9 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 GDAL_SETTINGS = {"GDAL_PAM_ENABLED": "NO", "GDAL_NUM_THREADS": "1", "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR"}
 if __name__ == "__main__":
     os.environ.update(GDAL_SETTINGS)
+    for _stream in (sys.stdout, sys.stderr):  # redirected output in UTF-8, not the Windows code page
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
 
 import numpy as np  # noqa: E402
 import rasterio  # noqa: E402
