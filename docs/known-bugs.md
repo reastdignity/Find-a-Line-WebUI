@@ -100,13 +100,29 @@ not caused by its changes; the tests are unchanged):
   choice: the number is the test's setting; the slow source's 3 s still never fit). The quick lane's 0.5 s above
   stays: it says how promptly the app answers.
 
-## `test_the_keyboard_keeps_its_place_when_a_box_goes_off` fails on this PC more often than not
+## `test_the_keyboard_keeps_its_place_when_a_box_goes_off` failed on this PC more often than not (mended 2026-12-04)
 
-`tests/test_compare_causes_page.py::test_the_keyboard_keeps_its_place_when_a_box_goes_off` fails at its assertion
-`at_off == RUN_TOO` (the focus is on the third run's box, not on the box that went off). Measured 2026-11-27, alone
-and one run after another under the test lock: `main` 6af7af8e 2 passed and 4 failed of 6, map-start's integration tree
-the same 2 and 4 (so not that task's); it also failed in both of map-start's full runs. The cause is not found. Run it
-a few times on `main` before calling a failure of it a regression.
+`tests/test_compare_causes_page.py::test_the_keyboard_keeps_its_place_when_a_box_goes_off` failed at its assertion
+`at_off == RUN_TOO` (the focus on the third run's box, not on the box that went off): 2 passed and 4 failed of 6 on
+`main` 6af7af8e (2026-11-27), 6 failed of 10 on 181973d2 (2026-12-04), each run alone. The fault was the app's, and a
+person at the keyboard could meet it. A box that opens under its button (`Popover` of
+`viewer/src/result/view/common.tsx`, eight users: Compare, Share, Download, the rename box, the favourites' picker,
+the favourites page's menu, the account's and the cards' menus) gives the focus to its first control in a `useEffect`,
+which Preact runs after the next frame or 35 ms, or at once when the box is drawn again before that. Tab and Space
+pressed in between were taken back: the focus jumped to the first control. The test's keys came within that frame
+in some runs and after it in others. With the effect held late by a probe the old code failed 6 of 6.
+
+`Popover` now notes where the focus is as the box is drawn open and leaves the focus alone when it has moved into
+the box since; otherwise it goes to the first control as before (the code review went through the eight users:
+each ends with the same focus as before outside that race). The old test is unchanged and passed 20 of 20. A second
+test, `test_the_opening_focus_held_late_keeps_a_place_the_keyboard_took`, holds Preact's after-paint step so the
+race happens in every run, and first asserts that the hold caught the effect: 0 failed of 10 runs, and of 10 runs
+beside a load of 8 (`tools/flaky_repeat.py`); on the old bundle 6 failed of 6, and 5 of 5 beside the load. Both are
+Playwright tests: they run on a PC with the `ui` group, not on CI.
+
+Left as they are, the same before the change: the box's Esc and outside-press listeners are added in that same
+late effect, so Esc pressed within a frame of the opening does not close it (the tests' `close_compare` waits for
+it), and the favourites' "Remove from favourites" closes the picker without ending a "New folder" naming.
 
 ## `test_search_panel_on_a_phone` fails under a full pytest
 

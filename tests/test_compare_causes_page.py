@@ -57,6 +57,31 @@ TOO_LARGE = """
 }
 """
 
+# Preact's after-paint step held while window.__hold is set: the hooks' afterNextFrame asks for a requestAnimationFrame
+# and a setTimeout of 35 ms (preact/hooks RAF_TIMEOUT) and runs the components' useEffects after the first of the two;
+# held, both wait in window.__held until window.__release() runs them (a useEffect then runs only when its component
+# renders again, or at the release). window.__frame(): one real frame and a task after it (the page's own
+# requestAnimationFrame and setTimeout), by when an after-paint step that was not held has run its effects.
+HOLD = """
+{
+  const raf = window.requestAnimationFrame.bind(window), later = window.setTimeout.bind(window);
+  window.__hold = false;
+  window.__held = [];
+  window.requestAnimationFrame = function (callback) {
+    if (!window.__hold) return raf(callback);
+    window.__held.push(() => callback(performance.now()));
+    return 0;
+  };
+  window.setTimeout = function (callback, ms, ...rest) {
+    if (!window.__hold || ms !== 35) return later(callback, ms, ...rest);
+    window.__held.push(() => callback(...rest));
+    return 0;
+  };
+  window.__release = () => { window.__hold = false; const held = window.__held.splice(0); held.forEach((f) => f()); return held.length; };
+  window.__frame = () => new Promise((done) => raf(() => later(done, 0)));
+}
+"""
+
 # Compare's rows by the run's name: the small line (" · <day> · here[ · <cause>]"), the box ticked, the box off
 ROWS = """() => Object.fromEntries([...document.querySelectorAll('.r-pop .r-other')].map((o) => { const box = o.querySelector('input');
   return [o.querySelector('.u-grow').firstChild.textContent,
@@ -397,6 +422,70 @@ def test_the_keyboard_keeps_its_place_when_a_box_goes_off(rename_site, view_clip
     assert back == RUN_C, back
     assert (clicked["aria"], clicked["disabled"], clicked["checked"]) == (None, True, False), clicked
     assert row_clicked["line"] == row["line"] and sent_after == 1, (row_clicked, arrows)
+
+
+def held_opening(page) -> tuple:
+    """Compare pressed with Preact's after-paint step held (HOLD): its rows drawn, then one real frame; the focus then
+    (Compare's button while the box's opening effect waits) and the count of steps held."""
+    page.evaluate("() => window.__frame()")  # an after-paint step asked for before the hold has run
+    page.evaluate("() => { window.__hold = true; }")
+    press_on(page, COMPARE)
+    # polled on a timer: the page's animation frames are held
+    page.wait_for_function("(sel) => !!document.querySelector(sel + ' .r-other')", arg=BOX, polling=50)
+    page.evaluate("() => window.__frame()")
+    return page.evaluate(AT), page.evaluate("() => window.__held.length")
+
+
+def test_the_opening_focus_held_late_keeps_a_place_the_keyboard_took(rename_site, view_clip):
+    """The race of test_the_keyboard_keeps_its_place_when_a_box_goes_off made to happen every time. Compare's box
+    (common.tsx Popover) gives the focus to its first control in a useEffect, which Preact runs after the next frame, or
+    at once when the component renders again before that frame; a key pressed in between must keep its place. Here
+    Preact's after-paint step is held (HOLD) so the opening's effect waits until a render or the release, whatever the
+    machine's speed.
+
+    The list of runs read once (Compare opened and closed), three other runs listed in this order: a third run, a run
+    too large for the browser, RUN_B. Opened with the hold: once its rows are drawn and a real frame has passed, the
+    focus is still on Compare's button (the effect held; with a Preact that runs it otherwise this fails here, before
+    anything is pressed). Released with nothing moved: the effect puts the focus on the first control, the third run's
+    box. Opened again with the hold: the third run's box focused, Tab to the too large run's box, Space (its press
+    renders the box, which runs the waiting effect at once): the focus stays on the pressed box; released, and once
+    its cause is written, still there, announced off (aria-disabled, not disabled)."""
+    site, data = rename_site
+    add_run(view_clip, data, RUN_C, NAME_C)
+    add_run(view_clip, data, RUN_TOO, NAME_TOO)
+    listed_first(data, RUN_C, RUN_TOO)
+    with Browser(site) as browser:
+        page = open_view(browser, site, HOLD + TOO_LARGE % RUN_TOO)
+        open_compare(page)
+        order = page.evaluate(ORDER)
+        close_compare(page)
+        page.wait_for_function(ON_COMPARE)
+        # nothing moved: the held effect, released, focuses the first control
+        quiet_at, quiet_held = held_opening(page)
+        quiet_released = page.evaluate("() => window.__release()")
+        page.wait_for_function("(id) => document.activeElement.dataset.other === id", arg=RUN_C)
+        close_compare(page)
+        page.wait_for_function(ON_COMPARE)
+        # Tab and Space before the held effect: the press's render runs it, and it keeps the focus where the keys put it
+        opened_at, opened_held = held_opening(page)
+        page.evaluate("(id) => document.querySelector(`.r-pop input[data-other='${id}']`).focus()", RUN_C)
+        page.keyboard.press("Tab")
+        reached = page.evaluate(AT)
+        page.keyboard.press("Space")
+        at_space = page.evaluate(AT)
+        released = page.evaluate("() => window.__release()")
+        settled(page, NAME_TOO)
+        at_off, off, row = page.evaluate(AT), page.evaluate(BOX_STATE, RUN_TOO), page.evaluate(ROWS)[NAME_TOO]
+    assert order == [RUN_C, RUN_TOO, RUN_B], order
+    # the hold caught the opening's effect both times (the focus still on Compare's button a real frame later)
+    assert (quiet_at, opened_at) == ("Compare", "Compare") and quiet_held > 0 and opened_held > 0, \
+        (quiet_at, quiet_held, opened_at, opened_held)
+    assert quiet_released > 0 and released > 0, (quiet_released, released)
+    assert reached == RUN_TOO, reached
+    assert at_space == RUN_TOO, at_space  # the effect ran in the press's render and left the focus
+    assert at_off == RUN_TOO, at_off
+    assert (off["aria"], off["disabled"], off["checked"]) == ("true", False, False), off
+    assert row["line"].endswith(" · too large for this browser"), row
 
 
 def test_a_box_pressed_off_with_the_mouse_keeps_the_focus(rename_site, view_clip):
