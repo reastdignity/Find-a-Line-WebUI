@@ -36,9 +36,11 @@ a web job's download phase, the quick lane's estimate, which then ask whether th
 `source_id=` the source a job's first phase chose, which a later phase takes without choosing again;
 docs/mirror-hosting/spec.md C.3), `estimate_search` (the layers' indexes at once, as `download_layers`; the
 working grids from `work_bytes`, the bytes per pixel `prepare_data` writes, for a tiled search those of the whole grid
-plus `AREA_TEMP_BYTES` of step 1's temporaries and the largest tile's copies, `tile_bytes`:
-`tests/test_offline.py::test_work_estimate_counts_the_grids_written`), `download_data` (cache only, for the web
-worker; the coastline's theme tiles and the run's place name (`_run_name`: Nominatim's answers cached for step 5) in
+plus `AREA_TEMP_BYTES` of step 1's temporaries and the largest tile's copies, `tile_bytes`; an upper bound for a tiled
+search, whose step 1 removes its own grids as it goes:
+`tests/test_offline.py::test_work_estimate_counts_the_grids_written` counts the grids step 1 made, lists the folder
+after it and bounds its largest), `download_data` (cache only, for the web worker; the coastline's theme tiles and the
+run's place name (`_run_name`: Nominatim's answers cached for step 5) in
 threads alongside the tiles' pool), `prepare_data` (step 1; its surface is `obstacles.obstacle_surface` of the run's
 rule, `Plan.obstacles`, in `work/obstacles.npy`; `Plan.border` False asks no neighbour, burns no outline (a full mask,
 `_area_mask_rows(full=)`) and counts no coverage (the country layer's tiles inside the outline); the area mask
@@ -98,7 +100,11 @@ written before too) and `search_lines` runs step 1 once on the whole grid for a 
 (`prepare_data(strips=True)`: the area's grids memory-mapped in the work folder, the operations in strips of rows
 (`filling.STRIP_PX`, `rows=`), the gap offsets, the lake levels and the border gaps the area's, `Data.tile_terrain`
 the histogram of each tile's core (`_core_window` on the unfilled terrain, so the tiles' `.terrain.npz` and resuming
-stay as they were), the area's grids made again on resume and removed after the last tile, `_remove_grids`), copies
+stay as they were), the area's grids made again on resume and removed after the last tile, `_remove_grids`; step 1's
+own grids, `OWN_GRIDS`, each removed after its last reader: the fallbacks' and neighbours' mosaics by the gap filling
+(`remove_mosaics`), `wbm.npy` after the water filling or, without it, after the sea zone and the statistics, `nmpt.npy`
+after `obstacle_surface` where `obstacles.npy` stands in for it; `_remove_own_grids` at the end removes and logs any
+left: `test_a_tiled_step_1_leaves_only_what_later_steps_read`), copies
 each tile's window into contiguous memmaps of `work/tile<k>/` (`_tile_data`, `_tile_window`: nmt, surface, water,
 filled, joined, slope, the mask in memory: steps 2-4 read what they read before, the kernels' argument types stay),
 runs `_lines` per tile, computes the profiles at tile edges under `_silent_progress` (`profile_of_line`'s own step 1

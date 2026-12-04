@@ -4808,3 +4808,72 @@ lines, 607 without, 5 failed for a service key not set in both; 2 402 421 lines,
 `analyse`'s matched known lines equal over the 623 clusters it reached before it stopped on the same cluster in
 both passes (an error of `tools/end_zone_study.line_detail`, the code before the build too). The command line
 never samples, so this is a control, as the regression entries R13, R1, R14, R16, R83 and R65.
+
+## Step 1's own grids after their last reader (2026-12-04, the search limits task)
+
+The second build of docs/search-limits/spec.md (section 5.2, C2's by-product; the user's choice "Each file after its
+last reader"). In a tiled search's step 1 (`prepare_data(strips=True)` with tiles) the fallbacks' and the neighbours'
+grids (`gap*_nmt.npy`, `gap*_nmpt.npy`, `border*_nmt.npy`, `border*_nmpt.npy`) leave the work folder after their last
+reader (`fill_gaps(remove_mosaics=True)` and the two functions that call it), `wbm.npy` after the water filling or,
+without it, after the zone and the statistics, and `nmpt.npy` once `obstacles.npy` stands in for it
+(`search.OWN_GRIDS`; a fall-back at the end of step 1, `_remove_own_grids`, names in the log any that is still there).
+A search of one grid and a country tile keep every file as before. Nothing a tile or the access mark reads leaves
+before the last tile: `joined<n>.npy` and `filled<n>.npy` stay (below).
+
+### How it was measured
+
+The development PC only. The reference cases of the task (a steep 50 km² square in 4 tiles, the coast of Gozo in 6
+tiles, a 1 km circle), each run as the public worker's compute phase (the public limits, a compute slot's budget of
+5.63 GB, `grid_mpx_max` 64, 7 threads, the network blocked), on the base commit f9c4f723 and on the build, one after
+the other, on the test lock's heavy lane. A hook listed the work folder's top level before and after every removal of
+a grid and every second (the arrays' bytes without the files' heads), and hashed every grid a tile reads, whole and
+in each tile's window.
+
+### Step by step: the coast (126 Mpx, 6 tiles)
+
+| Point of step 1 | Base | Build |
+|---|---:|---:|
+| the fallback's terrain filled (`gap_nmt.npy` read for the last time) | 2 016.8 MB | 1 512.6 MB |
+| the fallback's surface filled (the build's largest of step 1) | 2 773.1 MB | 2 268.9 MB |
+| the water filled (`wbm.npy` read for the last time) | 3 025.2 MB | 2 016.8 MB |
+| the obstacles' surface written (`nmpt.npy` read for the last time; the base's largest of step 1) | 3 277.3 MB | 2 016.8 MB |
+| the end of step 1 | 3 151.2 MB, 10 grids | 1 512.6 MB, 6 grids |
+| the tiles start (with `access.npy`) | 3 277.3 MB | 1 638.6 MB |
+| largest of the whole search (the sampler) | 3 874.0 MB, in the tiles | 2 268.9 MB, in step 1 |
+
+The steep square (59 Mpx, 4 tiles): 1 413.2 → 647.7 MB at the end of step 1, 1 472.1 → 706.6 MB when the tiles
+start, the largest 1 996.1 → 1 230.6 MB (both in the tiles), the largest of step 1 1 472.1 → 1 059.9 MB. The circle is
+one grid: nothing changes (its largest 101.5 MB both). The grids that leave are 13 bytes per pixel of the area
+(`gap_nmt`, `gap_nmpt`, `nmpt` 4 B each, `wbm` 1 B): `work_bytes` stays an upper bound for the folder
+(`tests/test_offline.py::test_work_estimate_counts_the_grids_written`).
+
+Equal on the three cases: the CSV export (the pins), every grid a tile reads whole and in each tile's window, each
+tile core's terrain statistics, the shore, the terrain sources, run.json but its `store`, and `lines.arrow` column by
+column row by row (its bytes differ by the run's id and start time, as between any two runs); `profiles.arrow` byte
+for byte. The coast in the repository's image (Linux), base and build: the same CSV export (its own sha256, not the
+Windows pin, the same for both), every grid a tile reads equal, and the folder as above (3 151.2 → 1 512.6 MB after
+step 1, the largest 3 874.0 → 2 268.9 MB).
+
+The seconds, indicative (the heavy lane, beside other agents' commands): three pairs per case in both orders, the
+medians of the whole search and of step 1.
+
+| Case | Whole search | Step 1 |
+|---|---:|---:|
+| the steep square | 151.5 → 163.4 s | 9.44 → 11.20 s |
+| the coast | 100.3 → 89.2 s | 29.5 → 25.3 s |
+| the circle | 9.68 → 10.10 s | 0.61 → 0.62 s |
+
+The steep square's difference lies in step 3, the pair search of its first tile (95-97 s on the base, 104-109 s
+with the build), which reads the tile's own copies, equal byte for byte, and which the build does not change. Other
+commands ran beside the build's runs there. A control run of the build alone gave 98.2 s for that tile, and a base
+run beside two other commands 134.6 s: the difference followed the commands beside, not the build. The exclusive
+lane's pairs are still to come.
+
+### `joined<n>.npy` and `filled<n>.npy` (measured, not built)
+
+A neighbour's pixels (`joined0.npy` ...) and a second or later fallback's (`filled1.npy` ...), 1 B per pixel of the
+area each. None of the three cases, nor a wide box of 1 217 Mpx on Malta's data (one fallback, no neighbour), makes
+one: they take nothing there. Where they are made, the last reader of `joined<n>.npy` is `fill_from_neighbours`
+itself (`_mark_rows` and the union into `joined.npy`), of `filled<n>.npy` `_terrain_sources` at the end of the gap
+filling; no tile reads either. Removing them would be a small change (effort low: two removals, both readers already
+done) for about 126 MB per such grid on the coast's 126 Mpx [estimate, not measured]; left for the user to decide.

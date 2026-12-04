@@ -147,10 +147,10 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
 - Data folder (`--data-dir`, `FINDALINE_DATA`, default the repo): `cache/`, `runs/`, `work/`, `countries/<id>/` (the
   country layer: `country.json`, `area.geojson`, `manifest.sqlite`, `run.lock`, `logs/`, `tiles/<band>/<name>.npz`,
   `cube/`, `compare.json`; the tiles' grids in `work/country-<id>/<band>-<name>/`, removed after each tile); a tiled
-  search's work folder holds the area's grids of step 1 (`nmt.npy`, `nmt.member<k>.npy`, `nmpt.npy`, `obstacles.npy`, `wbm.npy`,
-  `water.npy`, `filled.npy`, `joined.npy`, `gap_*.npy`, `mask.npy`, `access.npy` with `--access`; its temporaries `sea.npy`, `sea_zone.npy`,
-  `lake.npy`, `bare.npy`, `border.npy`, `footprint.npy`, `edge.npy`, `*_gaps.npy`, `both.npy` while they are used),
-  removed after the last tile, and each tile's copies in `tile<k>/` while it is computed; layout and index in
+  search's work folder holds until the last tile the area's grids a tile or the access mark reads (`nmt.npy`,
+  `nmt.member<k>.npy`, `obstacles.npy` or `nmpt.npy`, `water.npy`, `covered.npy`, `filled*.npy`, `joined*.npy`, `mask.npy`,
+  `access.npy`); step 1's own (`search.OWN_GRIDS`) and its temporaries (`sea.npy`, `lake.npy`, `*_gaps.npy` ...) go after
+  their last reader (`test_a_tiled_step_1_leaves_only_what_later_steps_read`), and each tile's copies in `tile<k>/` while it is computed; layout and index in
   `cache.py`. `country run` from a worktree needs `--data-dir` of the real data folder (the worktree's own cache is
   empty). A cache without the current `cache/LAYOUT` is refused (decided for the cache layout: no migration code, the
   user moves or deletes the folders by hand).
