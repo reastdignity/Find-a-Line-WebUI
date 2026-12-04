@@ -35,24 +35,31 @@ def only_local_hosts():
     through the app's path (sources.net.open_gdal of a /vsicurl/ URL) to another host raises at once, before anything
     leaves the machine, and the host is added to the list yielded, which a fixture asserts empty. Not seen: GDAL
     opened directly (rasterio.open of a /vsicurl/ URL without net.open_gdal; libcurl resolves names itself), and
-    other processes."""
+    other processes. Who asked is printed to stderr (the thread and its stack: the asker may be a thread an
+    earlier test of the process left running, which the host's name alone does not tell)."""
     import socket
+    import traceback
 
     from sources import net
     asked: List[str] = []
     real_getaddrinfo, real_open = socket.getaddrinfo, net.open_gdal
 
+    def note(name):
+        asked.append(name)
+        print(f"the tests' guard: {name} asked by the thread {threading.current_thread().name}:\n"
+              + "".join(traceback.format_stack(limit=14)[:-1]), file=sys.stderr)
+
     def getaddrinfo(host, *args, **kwargs):
         name = host.decode() if isinstance(host, bytes) else host
         if name is not None and name not in LOCAL_HOSTS:
-            asked.append(name)
+            note(name)
             raise OSError(f"the tests' guard: {name} is an outside host; only the test server may be asked")
         return real_getaddrinfo(host, *args, **kwargs)
 
     def open_gdal(path, *args, **kwargs):
         found = re.match(r"/vsi\w+/(?:vsi\w+/)?https?://([^/:\[\]]+)", str(path))
         if found and found.group(1) not in LOCAL_HOSTS:
-            asked.append(found.group(1))
+            note(found.group(1))
             raise OSError(f"the tests' guard: GDAL asked to read {found.group(1)}, an outside host")
         return real_open(path, *args, **kwargs)
     socket.getaddrinfo, net.open_gdal = getaddrinfo, open_gdal

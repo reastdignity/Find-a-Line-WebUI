@@ -157,6 +157,15 @@ counts change with the folder the repository is checked out in, and with them wh
 Not mended: the test's case sits near the refusal's edge for some paths. Run it in another checkout before calling a
 failure of it a regression.
 
+The same file's `test_the_band_and_its_codes` failed the same way on 2026-12-03 in the worktree
+`.claude/worktrees/ci-disk` (`assert (1394761 == 1394761 and 0.0 > 0)`, alone and in a full run). The sample is 12 of
+the clip's 620 anchors with an open direction: with the clip named by that worktree's path they start no line
+(estimate 0), by another worktree's 310, by the main checkout's 2 273, by the hosted runners' 620 (Windows) and 1 033
+(Linux), where the test passes (the search finds 1 301; one process, the same code, only the name in the hash
+changed). A seed set by the tests would end both. `test_a_pass_that_crosses_with_its_last_part_ends_as_today`
+(added 2026-12-04, f9c4f723) fails in that worktree the same way (`estimate > 10` with an estimate of 0; with
+the tests' folders kept too) and passes in the main checkout.
+
 ## `test_quick_lane` fails at some times with "disk I/O error"
 
 `tests/test_web.py::test_quick_lane` failed on 2026-11-17 in a full pytest of the ui-shots-waits branch with
@@ -1692,7 +1701,22 @@ that specification closes one, it says so there.
   had recorded nothing; 2026-11-29 and 2026-12-02, each beside another full run) and, on CI's Ubuntu runner,
   `tests/test_osm.py::test_overpass_no_fallback` (`len(served) == 0` after the expected `HTTPError`: the fake
   server recorded no request; 2026-12-02). Run each alone before calling a failure of it a regression.
-- **A full pytest's temporary folder takes about 47 GB at its largest on the development PC** (measured twice,
-  2026-12-01 and 02; most of it copies of the clip runs' data per worker), and CI's hosted Windows runner ran out
-  of disk in one run of 2026-12-03 (about 30 tests in error at their setup, none failed on an assertion). A full
-  run needs about 50 GB free and runs alone on the disk.
+- **A full pytest's temporary folder took about 47 GB at its largest on the development PC** (measured twice,
+  2026-12-01 and 02, under the test lock's flags: 6 workers, the 3D page tests with them), and CI's hosted Windows
+  runner ran out of disk in two runs of 2026-12-03 (47034800441 and 47090216466: "No space left on device" near
+  the suite's end, none failed on an assertion). Since 2026-12-03 a passed test's `tmp_path` is removed as the
+  test ends (pyproject's `tmp_path_retention_policy = "failed"`; a failed test's folder stays), and the folder
+  took 6.3 and 6.1 GB at its largest in two runs with CI's Windows flags (4 workers, without the 3D page tests;
+  sampled once a minute: the clip runs' store 0.24 GB, the folders of `tmp_path_factory.mktemp` 5.7 and 5.6 GB,
+  the tests' own folders 0.4 and 0.3 GB). The two figures are not one pair (other flags), and the 47 GB were
+  never split: that the tests' own folders held most of them is a subtraction, not a reading. The hosted Windows
+  runners of two runs had 27 and 30 GB free on C:, where pytest's folder is, and 219 and 146 GB on D: (ci.yml
+  prints both before and after the tests: the same figures after as before); with the setting the tests part
+  passed in both (CI 47285385377 and 47298781702, 41 and 43 min). What the setting asks of a test:
+  tests/conftest.py's `pytest_runtest_teardown`. What it brought out on Linux, where a file in use is removed
+  too: a later test counting a Nominatim request into an earlier test's `jobs.sqlite`
+  (`tests/test_public.py::test_lines_limit_counts_earlier_tiles`, "no such table: usage"; ended by conftest's
+  `no_nominatim_quota`), and, once and not explained, `tests/test_stack.py::test_counts_at_both_record_paths_never_stale`
+  in error at its teardown ("the test asked outside hosts: ['nominatim.openstreetmap.org']", the same run; the
+  test's own path asks no Nominatim, so a thread an earlier test left is the first thing to check: the guard
+  prints the asking thread and its stack since then; it did not come again in the second run).

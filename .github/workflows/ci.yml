@@ -39,10 +39,12 @@ jobs:
             part: tests
             pytest: -n 4 --dist loadfile
             timeout: 45
+          # 60: the part took 37 to 44 minutes, and a run at 97 % with nothing failed was cut at 45 (CI
+          # 47056837372, 2026-12-03)
           - os: windows-latest
             part: tests
             pytest: -n 4 --dist loadfile --ignore-glob=tests/test_view3d*.py
-            timeout: 45
+            timeout: 60
           - os: windows-latest
             part: view3d
             pytest: -n 0 -o python_files=test_view3d*.py --ignore=tests/test_view3d_ring.py
@@ -156,6 +158,15 @@ jobs:
           }
           exit 0
 
+      # The free space of every disk, before and after the tests parts (after: also when they failed). The hosted
+      # Windows runner ran out of disk twice on 2026-12-03 (CI 47034800441 and 47090216466, "No space left on
+      # device" near the suite's end), and what a runner has free was never read: these lines say it. What the
+      # suite's temporary folder takes: docs/known-bugs.md ("A full pytest's temporary folder")
+      - name: Disk space before the tests
+        if: matrix.part == 'tests'
+        shell: bash
+        run: df -h
+
       # Headless Edge tests run where Edge is installed (windows-latest) and are skipped elsewhere; the slowest
       # tests are listed at the end (where the job's time goes). The tests parts run the files in 4 processes
       # (pytest-xdist, a file whole on one worker: the hosted runners have 4 threads), each with 2 threads of numba,
@@ -172,6 +183,11 @@ jobs:
           GDAL_NUM_THREADS: "2"
           FINDALINE_EDGE_SECONDS: ${{ matrix.edge_seconds || '900' }}
         run: uv run --frozen pytest -q --durations=25 ${{ matrix.pytest }}
+
+      - name: Disk space after the tests
+        if: always() && matrix.part == 'tests'
+        shell: bash
+        run: df -h
 
   audit:
     runs-on: ubuntu-latest

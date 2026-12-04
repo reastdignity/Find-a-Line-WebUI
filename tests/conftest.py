@@ -24,6 +24,26 @@ os.environ["FINDALINE_USA_UNLISTED_SHIPPED"] = "off"
 os.environ["FINDALINE_USA_UNLISTED_RENEW"] = "off"
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item):
+    """A passed test's tmp_path is removed as the test ends (pyproject's tmp_path_retention_policy; the sizes:
+    docs/known-bugs.md, "A full pytest's temporary folder"), and made again here, empty: pytest numbers a new
+    folder after the ones that exist, so without it the next test of the same name (a parametrized one) gets
+    the same path, and what the process remembers by a path (ZipDirectories._tables: a kept file's table by
+    its path) is the earlier test's (tests/test_bremen.py's file check asked the earlier case's server).
+
+    The removal runs while the test's monkeypatch still holds (the autouse fixtures below ask for monkeypatch
+    before any test's tmp_path): a test that patches a function shutil.rmtree calls (os.walk, os.scandir, os.lstat,
+    os.open, os.unlink, os.rmdir, ...) with another signature undoes it itself, in monkeypatch.context()
+    (tests/test_tmp_folders.py)."""
+    folder = (getattr(item, "funcargs", None) or {}).get("tmp_path")
+    try:
+        return (yield)
+    finally:
+        if folder is not None:
+            os.makedirs(folder, exist_ok=True)
+
+
 @pytest.fixture
 def http_server(monkeypatch):
     """A local HTTP server (tests/http_server.py); requests to it never go through a proxy
@@ -65,3 +85,16 @@ def no_service_counts():
     module = sys.modules.get("servicecounts")
     if module is not None:
         module.disable()
+
+
+@pytest.fixture(autouse=True)
+def no_nominatim_quota():
+    """A test that calls a phase of the public worker or a quick task in the test's process leaves
+    osm.BEFORE_REQUEST set (jobs.nominatim_quota), which counts a user's Nominatim requests in the test's
+    jobs.sqlite: unset after every test, so no later test's place name counts into a data folder that is gone
+    (on Linux "no such table: usage" in tests/test_public.py::test_lines_limit_counts_earlier_tiles, once a
+    passed test's tmp_path was removed; before, it counted into the earlier test's database unseen)."""
+    yield
+    module = sys.modules.get("osm")
+    if module is not None:
+        module.BEFORE_REQUEST = None

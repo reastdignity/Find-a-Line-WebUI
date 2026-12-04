@@ -1113,8 +1113,11 @@ def test_seed_places_files_in_one_order(tmp_path, monkeypatch):
             folders.sort(reverse=True)
             yield folder, folders, sorted(names, reverse=True)
 
-    monkeypatch.setattr(regression.os, "walk", backwards)
-    placed, error = regression._seed_files(str(source), str(target), "copy")
+    # Undone before the test ends: pytest removes a passed test's tmp_path while the test's patches still hold
+    # (tmp_path_retention_policy), and shutil.rmtree walks with os.walk's keywords on Windows
+    with monkeypatch.context() as patch:
+        patch.setattr(regression.os, "walk", backwards)
+        placed, error = regression._seed_files(str(source), str(target), "copy")
     assert error is None
     assert [os.path.relpath(p, target).replace(os.sep, "/") for p in placed] == ["a/9.tif", "b/1.tif", "b/2.tif"]
 

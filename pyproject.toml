@@ -72,3 +72,5 @@ package = false  # a set of scripts, not an installable package
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A passing test's tmp_path is removed when the test ends; a failed one's stays for reading
+tmp_path_retention_policy = "failed"
