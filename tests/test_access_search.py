@@ -830,7 +830,9 @@ def test_a_tiled_search_in_blocks(tmp_path, offline, monkeypatch):
 @pytest.mark.parametrize("tiled", [False, True], ids=["one-grid", "tiles"])
 def test_the_access_stage_after_the_estimate(tmp_path, offline, monkeypatch, tiled):
     """The access grid is made after the cheap refusals: a search the 2 % estimate refuses (the line limit) never
-    computes it, as one grid and as tiles."""
+    computes it, as one grid and as tiles. The codes differ: one grid's sample is one part, so its estimate ends
+    whole (too_many_lines_estimate); the tiled estimate passes the limit with tiles still left, so it stops there
+    (too_many_lines_estimate_stopped; the user, 2026-12-04: "Test expects stopped code")."""
     import settings
     calls = []
     real = search._access_grid
@@ -852,7 +854,8 @@ def test_the_access_stage_after_the_estimate(tmp_path, offline, monkeypatch, til
     assert bool(plan.tiles) == tiled
     with pytest.raises(search.SearchError) as refused:
         search.search_lines(plan)
-    assert refused.value.code == "too_many_lines_estimate" and calls == []
+    expected = "too_many_lines_estimate_stopped" if tiled else "too_many_lines_estimate"
+    assert refused.value.code == expected and calls == []
 
 
 @pytest.mark.parametrize("tiled", [False, True], ids=["one-grid", "tiles"])
