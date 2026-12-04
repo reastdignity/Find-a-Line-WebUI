@@ -254,8 +254,11 @@ class _LazyPool:
     """A stand-in for ThreadPoolExecutor without threads: a block runs when its result is asked or, if not
     cancelled, when the pool ends (as shutdown(wait=True) runs the queued ones), so a missing cancel shows."""
 
+    made = []  # the pools of a test, to read how many blocks each had submitted when a result was first asked
+
     def __init__(self, *args, **kwargs):
-        self.futures = []
+        self.futures, self.before_first = [], None
+        _LazyPool.made.append(self)
 
     def __enter__(self):
         return self
@@ -266,6 +269,8 @@ class _LazyPool:
                 future.result_now()
 
     def submit(self, fn, arg):
+        pool = self
+
         class Lazy(Future):
             def result_now(self):
                 if self.set_running_or_notify_cancel():
@@ -275,6 +280,8 @@ class _LazyPool:
                         self.set_exception(e)
 
             def result(self, timeout=None):
+                if pool.before_first is None:
+                    pool.before_first = len(pool.futures)
                 if not self.done():
                     self.result_now()
                 return super().result(timeout)
@@ -284,7 +291,8 @@ class _LazyPool:
 
 
 def test_obstacle_surface_blocks_not_started_are_cancelled(monkeypatch):
-    """When a block fails, the blocks submitted and not started are cancelled: none is computed after it."""
+    """At most threads + 1 blocks are submitted before the first is waited for; when a block fails, the blocks
+    submitted and not started are cancelled: none is computed after it."""
     dtm = np.zeros((40, 6), dtype=np.float32)
     started = []
 
@@ -294,9 +302,11 @@ def test_obstacle_surface_blocks_not_started_are_cancelled(monkeypatch):
 
     monkeypatch.setattr(obstacles, "ThreadPoolExecutor", _LazyPool)
     monkeypatch.setattr(obstacles, "_block", failing)
+    _LazyPool.made.clear()
     with pytest.raises(ValueError, match="the first block"):
         obstacles.obstacle_surface(dtm, dtm + np.float32(5), 1.0, block_rows=4, threads=3)
     assert started == [1]  # three more blocks were submitted
+    assert [pool.before_first for pool in _LazyPool.made] == [4]  # of 10
 
 
 def test_obstacle_surface_refuses_out_over_elevation_or_bare():
