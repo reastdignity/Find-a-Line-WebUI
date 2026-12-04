@@ -10,8 +10,9 @@ found only by WESM's `sourcedem_link` (a prefix of the file's URL; the work unit
 **WESM** (wesm_path: `<cache>/usa/sheet-index/wesm/WESM.csv`, about 2.3 MB, with its row in usa/index.sqlite) is
 fetched through the app's HTTP path (servicecounts, a slot of its host, the User-Agent; a cached table is asked again
 with its ETag, 304: nothing comes) and written atomically. A search fetches it only when none is cached
-(ensure_wesm); a renewal over a layer that reads it (sources/renewal.py: a download pass or a country run once a row
-holds the OPR layer, wave B-2; none does in B-1) and `cache update usa` (update.py) make it again when it is older
+(ensure_wesm); a renewal over a layer that reads it (sources/renewal.py: a download pass or a country run of a source
+whose stack holds the OPR layer: `usa` since wave B-2, `alaska` since B-3) and `cache update usa` (update.py) make it
+again when it is older
 than WESM_MAX_AGE_DAYS (28, as the bucket's list of the 1 m files: renew_wesm), by the same rules as that list: one
 process at a time (a lock file), a fetch that fails or is refused (no table, columns missing, fewer rows than the
 cached table by more than WESM_MAX_DROP unless a fetch a day later agrees: wesm_refused.json) keeps the table there

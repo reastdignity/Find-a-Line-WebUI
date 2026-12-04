@@ -73,8 +73,9 @@ What each catalogue module holds: docs/code-map/sources.md. The general rules of
   a tied list file's date in its block's key: versions.block_key). Where none is cached the shipped
   `sources/catalogue/usa_unlisted_1m.json` is read: remade by `tools/usa_unlisted.py` before a release, never by hand;
   the tests keep it off (`FINDALINE_USA_UNLISTED_SHIPPED=off`, conftest). `sources/renewal.py` makes the list (over 28
-  days old) and asks the answers again at a row's start and a cube's first tile; a test that lets it list serves the
-  bucket itself (`FINDALINE_USA_UNLISTED_RENEW=off` in conftest). Texts printed to the console stay in cp1250
+  days old) and asks the answers again at a row's start and a cube's first tile (OPR's only where cached);
+  `cache update` (the VPS's weekly timer) renews both too (`update.py`); a test that lets it list serves the bucket
+  itself (`FINDALINE_USA_UNLISTED_RENEW=off` in conftest). Texts printed to the console stay in cp1250
   (a Windows console):
   "1/3 arc-second", not ″, in names, descriptions and notes. OPR (`usa_opr`, admin only): each survey's height
   unit measured, never WESM's: `oprsurveys.py`.
