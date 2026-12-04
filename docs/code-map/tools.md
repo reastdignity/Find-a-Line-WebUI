@@ -157,17 +157,30 @@ list's size text; `spain-lists` keeps list answers whole under `lists/` with `li
 tool's own `SPAIN_LIST_URL` per JNLP, the download id masked the moment it is read and never written, `User-Agent:
 Java/21.0.11` and `Accept: */*` on every Spanish request, no redirect or retry, a bad answer refused whole;
 `--import`: answers on disk), the newest list naming a product with a zone speaks for it (`spain_current`), the
-highest release of each sheet is wanted (`spain_wanted`); `spain-adopt` hard-links an earlier fetch's decoded files
-into the area from an inventory (tools/raster_inventory.py), never a copy; `spain-diff` (a report: new, changed by
-id or size with `fits_new`, superseded, gone, damaged, same; diff.json) and `spain-plan` (manifest.jsonl, held files
-no longer listed kept as `gone`, refused beyond `--allow-gone`); `spain-fetch` (`SpainJob`, `SpainRun`: plain GETs
-of CNIG's file server only, http allowed there, Content-Length and TIFF magic checked, ETag and Last-Modified into
-done.jsonl; a held file of another version or a damaged one moved to `old/` by a rename first); `spain-check` marks
-rows decoded or damaged from an inventory of the area (a damaged file moved to `old/`, so tools/mirror_tiles.py's
-`Fetched("spain", collection=...)` counts it missing). `Http(headers=, hosts=, redirects=)`, `download(meta=,
-need_length=)` and the `Job` hooks (`new_run`, `queue`) serve Spain without changing Portugal's or Wallonia's
-paths. Secrets are masked in every output (`Scrub`); `tests/test_cdd_fetch.py` runs it against a fake CDD,
-`tests/test_cdd_fetch_spain.py` against a fake CNIG.
+highest release of each sheet is wanted (`spain_wanted`). Held (`spain_held`) = the id's last done row whole and its
+file at its path: the ledger alone never holds a file ("recorded, file missing" is counted and fetched again), and a
+file at a path no whole row describes is never recorded. Every rename, link and removal passes `_guard` (below the
+area's own folder by identity: `_below` compares each parent with os.path.samefile, so `\\?\`, 8.3 names, case and
+junctions fall under one rule); `_move` is the one rename, never over a file; `_aside` files a file in `old/` as
+`<id>.<version tag>.tif`, `.damaged` or `<id>.unrecorded.tif`, `.2`/`.3` when taken. The inventory is format 1
+version 2 (`_inventory` refuses one holding a line without `"v": 2`; an "unread" line is no line;
+`_inventory_problem` gives a refusal's reason). `spain-adopt` hard-links an earlier fetch's files decoded "ok" with
+no open_messages (`--take-sparse`, `--take-messages` widen it) into the area, never a copy, `list_fit` in its rows,
+"no checksum: not verified" counted apart, every refusal counted by reason, and with `--link` a damaged row
+(`was_sha256`, `adopted: false`) for a failed, sparse, zeros or open-messages file; the area and `--from` never one
+inside the other by identity. `spain-diff` (a report: new, changed by id or size with `fits_new`, superseded, gone,
+damaged, served, missing, same, `held_misfit`, case clashes of the lists and the ledger; diff.json) and `spain-plan`
+(manifest.jsonl, held files no longer listed kept as `gone`, refused beyond `--allow-gone` and always on a case
+clash); `spain-fetch` (`SpainJob`, `SpainRun`: plain GETs of CNIG's file server only, http allowed there,
+Content-Length and TIFF magic checked, ETag and Last-Modified into done.jsonl; a file at the path moved to `old/`
+first, under its row's version only when its sha256 is the row's, else `.unrecorded`; `SpainJob.place`: bytes equal
+to the last damaged row's `was_sha256` are not kept and give a "damaged as served" row, not asked again until the
+manifest's version changes); `spain-check` marks rows decoded (with `checked`, `blocks_sparse`, `verified`) or
+damaged from an inventory of the area (a damaged file moved to `old/` before its row, so tools/mirror_tiles.py's
+`Fetched("spain", collection=...)` counts it missing; a move that fails is that file's error, exit 1).
+`Http(headers=, hosts=, redirects=)`, `download(meta=, need_length=)` and the `Job` hooks (`new_run`, `queue`,
+`place`) serve Spain without changing Portugal's or Wallonia's paths. Secrets are masked in every output (`Scrub`);
+`tests/test_cdd_fetch.py` runs it against a fake CDD, `tests/test_cdd_fetch_spain.py` against a fake CNIG.
 
 ## `tools/mirror_publish.py`
 
