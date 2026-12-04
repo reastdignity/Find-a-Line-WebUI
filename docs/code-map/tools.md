@@ -150,8 +150,24 @@ session lost means one sign-in and one retry, three credential sendings without 
 before an answer's headers is an outage of the step that failed (sign-in, address search, download; waits
 doubling, up to `--outage-hours`, ended only by that step coming through), one after them that file's attempt (three, then failed); no proxy; five failures in a row, low disk or SIGTERM stop cleanly; `fetch.lock`: one fetch per
 folder, `--no-lock` for a filesystem without locks), `fetch-list wallonia` the embedded list of SPW's ten province
-ZIPs (no Range: a broken file starts again), `status` both. Secrets are masked in every output (`Scrub`);
-`tests/test_cdd_fetch.py` runs it against a fake CDD.
+ZIPs (no Range: a broken file starts again), `status` every area. Spain (CNIG's MDT/MDS at 2 m and 0.5 m, the area
+`downloads/spain/`): `spain_name` reads product, zone, sheet and release from a file's name whatever its separators
+and case (collections `<product>-h<zone>`, zones 28 to 31; WGS84 files in none), `spain_version` is CNIG's id and the
+list's size text; `spain-lists` keeps list answers whole under `lists/` with `lists.jsonl` (`--jnlp`: one GET of the
+tool's own `SPAIN_LIST_URL` per JNLP, the download id masked the moment it is read and never written, `User-Agent:
+Java/21.0.11` and `Accept: */*` on every Spanish request, no redirect or retry, a bad answer refused whole;
+`--import`: answers on disk), the newest list naming a product with a zone speaks for it (`spain_current`), the
+highest release of each sheet is wanted (`spain_wanted`); `spain-adopt` hard-links an earlier fetch's decoded files
+into the area from an inventory (tools/raster_inventory.py), never a copy; `spain-diff` (a report: new, changed by
+id or size with `fits_new`, superseded, gone, damaged, same; diff.json) and `spain-plan` (manifest.jsonl, held files
+no longer listed kept as `gone`, refused beyond `--allow-gone`); `spain-fetch` (`SpainJob`, `SpainRun`: plain GETs
+of CNIG's file server only, http allowed there, Content-Length and TIFF magic checked, ETag and Last-Modified into
+done.jsonl; a held file of another version or a damaged one moved to `old/` by a rename first); `spain-check` marks
+rows decoded or damaged from an inventory of the area (a damaged file moved to `old/`, so tools/mirror_tiles.py's
+`Fetched("spain", collection=...)` counts it missing). `Http(headers=, hosts=, redirects=)`, `download(meta=,
+need_length=)` and the `Job` hooks (`new_run`, `queue`) serve Spain without changing Portugal's or Wallonia's
+paths. Secrets are masked in every output (`Scrub`); `tests/test_cdd_fetch.py` runs it against a fake CDD,
+`tests/test_cdd_fetch_spain.py` against a fake CNIG.
 
 ## `tools/mirror_publish.py`
 
