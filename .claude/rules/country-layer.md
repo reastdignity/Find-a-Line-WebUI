@@ -36,7 +36,8 @@ docs/country-precompute/contract.md; the measurements: docs/country-precompute.m
   any subset of the anchors the values it has among all of them:
   `tests/test_units.py::test_prominence_and_drop_of_a_subset`, `tests/test_count_mode.py`); `find_valid_lines` with
   and without a sink gives the same lines and stats, the sink's parts evaluated by `evaluate_lines` as the others
-  (`tests/test_count_mode.py`); `fixed_tiles` and `_tiles` build their grids through `tile_grid` with `_overlap`, so
+  (`tests/test_count_mode.py`); `_anchors(deferred=True)` has a second caller, the web worker's tiled estimate
+  (`search._estimate_tiles`), so a change of what it leaves out reaches both; `fixed_tiles` and `_tiles` build their grids through `tile_grid` with `_overlap`, so
   `count_tile` over fixed tiles gives one grid's lines (`test_count_tile_over_fixed_tiles`); `covered_pixels > 0`
   equals `covered_metres > 0` (the same kernel) at 0.5 m or coarser, the water flag of the cube. Across a border
   (docs/country-precompute/contract.md section 6, "The borders"): `search._pair_search`'s marks (the partners and the

@@ -42,8 +42,7 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   memory-mapped read-only files and argument types as the plain path,
   `tests/test_country.py::test_tile_in_strips_as_plain`); the cross-CRS caveat applies to them as well: a tile whose
   gaps FABDEM fills, or whose water mask flips a pixel, may count a few lines differently from a count before the
-  strips (Slovakia's M2 tiles measured: FABDEM-filled pixels off by up to 0.66 m, median 6 mm, outside the outline; 10
-  of 50 M water pixels; the counts of the three tiles equal). A new search field leaves `_search_hash` as before when
+  strips. A new search field leaves `_search_hash` as before when
   unset (`min_elevation`/`max_elevation` are dropped when None), so unfinished tiled searches of before resume.
   `_open_run` also takes a second key (`_search_keys`): a sag search at 3 m resumes a run hashed before migration 17
   of jobs.sqlite (the default's int 3, a float 3.0 since) and rewrites its `progress.json` with today's key;
@@ -91,9 +90,13 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   where `_early_check` checks (`_samples`: never the command line, so the regression's files and seconds stay) and
   refuses on a prediction, not a lower bound: an estimate over `REFUSE_FACTOR` times a limit may be a search under it
   (1 of 390 at 2 %), so the full search's checks always stay and decide at its end. It samples the anchors pairs
-  start from (`_open_anchors` repeats `find_valid_lines`' set-up of `free_directions`: change both together;
-  `tests/test_sample_estimate.py`), with the square rule its squares and the keys seen from their first square (the
-  lines kept, as the limits count them), and its result never depends on the number of threads.
+  start from (`_open_directions` repeats `find_valid_lines`' set-up of `free_directions`, its three arrays handed to
+  the sample's pair search: change both together; `tests/test_sample_estimate.py`), with the square rule its squares
+  and the keys seen from their first square (the lines kept, as the limits count them), and its result never
+  depends on the number of threads. The pass stops only where its refusal is certain and work is left
+  (`_stop_limit`: the line limit when set, else the memory; with the square rule the distinct keys after a
+  compaction; acted on at the next part or before the next tile): the stop decides only what the whole pass would;
+  a tiled estimate's anchors are `_anchors(deferred=True)`.
 - The square rule (`--same-line-square`, `samelines.py`; off by default): with it off no file of a run, no tile file
   and no hash changes by a byte (`tests/test_same_lines.py` pins the CSV export of two clip searches); with it on, the
   order of a pair's lines must stay total and the same for every part, tile and thread ("first of a key" and "sum of
@@ -166,7 +169,4 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   process, which may not start a process pool: speed a step up inside its process (numpy, numba `prange`, GDAL's
   threads). A country band is compared with its own base commit, on the same day, one run after the other, on a band's
   whole wall: one ended by a single tile moves by about a minute between runs of equal code (Slovakia's L band 16.6
-  and 17.4 min), and its tile seconds rise when tiles compete, so its CPU seconds measure the work. A replay of the
-  claims with fixed tile seconds overstates a change of order (37 % promised, 8 % measured).
-- The Polish set (R13, R1–R5) takes about 3 min with an empty geoportal cache; run the tests one after another, never
-  two searches at once.
+  and 17.4 min), and its tile seconds rise when tiles compete, so its CPU seconds measure the work.

@@ -1648,7 +1648,9 @@ is no better (10-20 min of heavy tiles plus 23 of light ones). Lower means a sho
   transformer (wave 4's caveat: up to 0.66 m, a median of 6 mm, in the filled pixels of a border
   tile), which the user accepted for the country layer: a tile counted again may differ by a few
   lines where FABDEM fills a gap inside the outline. Slovakia's M2 band counted again: all 575
-  tiles identical.
+  tiles identical. A tile whose gaps FABDEM fills, or whose water mask flips a pixel, may count a few lines
+  differently from a count before the strips
+  (Slovakia's M2 tiles measured: FABDEM-filled pixels off by up to 0.66 m, median 6 mm, outside the outline; 10 of 50 M water pixels; the counts of the three tiles equal).
 - **OpenBLAS's reservations** (found while measuring C1): numpy and SciPy each load their own
   OpenBLAS, the library of their vector and matrix routines (`libscipy_openblas64_` with `import
   numpy`, `libscipy_openblas` with the first SciPy module), and each starts a thread per logical core
@@ -1821,6 +1823,7 @@ run, 1259 s in the rowid M + L run, its last 9.7 min alone, and 1751 s with the 
 other tiles for its first 22 min. The tiles' CPU stays 8.7-8.9 h in any order, so a better order only
 fills the machine sooner (90 → 94 %, the median tile 8.9 → 10.3 s) and shortens the tail of one tile
 (9.7 → 7.4 min). A first run of all four bands was not measured; the replay is no estimate of it.
+A replay of the claims with fixed tile seconds overstates a change of order (37 % promised, 8 % measured).
 
 45° or 30° (the user's request, 2026-11-05: on the done tiles, then by those M + L runs, with the
 constants fitted again for 30°: `RELIEF_LINES` 1.2e4, `RELIEF_EXPONENT` 1.85). **45° stays.** The two
