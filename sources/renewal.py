@@ -3,8 +3,9 @@ answer was cached reach the cache.
 
 An index answer (sources/indexes/cached.py) is cached per 0.25° tile and a search never asks it again, so a new
 project of The National Map would stay unseen. renew(layers, grid, cache_dir) brings the index of an area up to
-date, for every layer that renews (`renews`: the TNM datasets, tnm.TnmBlocks: the 1 m DEM, Alaska's IfSAR, later
-OPR); any other layer is left alone, without a request:
+date, for every layer that renews (`renews`: the TNM datasets, tnm.TnmBlocks: the 1 m DEM, Alaska's IfSAR, and OPR
+as a member of usa's and alaska's stack, only its answers already cached: renewing, OprIndex.renews_cached_only);
+any other layer is left alone, without a request:
 
 1. the list of the bucket's 1 m files the TNM index does not list (sources/layers/tnmbucket.py), for a layer whose
    index has one (tnm.UnlistedIndex): made when the cached list is missing or older than

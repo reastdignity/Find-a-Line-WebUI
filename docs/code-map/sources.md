@@ -52,7 +52,11 @@ service is one new part (tests: `tests/test_parts.py`)
 ## `sources/renewal.py`
 
 The renewal of an area's index (wave A of the USA, part A-2): `renew(layers, grid, cache_dir, say, asked)` for the
-layers that renew (`renews`: `TnmBlocks`; any other layer untouched, no request). (1) The list of the bucket's
+layers that renew (`renews`: `TnmBlocks`; any other layer untouched, no request). A stack's members renew each by
+itself (`renewing`, through `members_of`: usa's and alaska's `USA_TERRAIN`), OPR only at its answers already cached
+(`OprIndex.renews_cached_only`); USGS's table of surveys (WESM) is made again for a layer whose index reads it
+(`wesm`: `oprsurveys.renew_wesm`) and by `cache update` (`update._wesm_check`), a survey record when its row changes
+(`oprsurveys.py` under `sources/layers/`). (1) The list of the bucket's
 unlisted 1 m files (`renew_list`, for an index with `has_list`): made when the cached one is missing or older than
 `tnmbucket.LIST_MAX_AGE_DAYS` (28; the shipped copy does not count), one process at a time (a `FileLock`
 `cache/locks/renewal/<top>-bucket1m.lock`, `LIST_LOCK_WAIT_S`, then the list there is), a failed or refused listing
@@ -515,6 +519,9 @@ main island; the data found through the TNM Access API (`tnmaccess.nationalmap.g
 file (10–450 MB); the 1 m DEM (lidar, NAD83 / UTM with NAVD88 heights, 10 km tiles) is published per project, and a
 newer project often covers only part of a tile: each 1 km block takes the newest project and fills its holes from
 the older ones, and the working grid is the NAD83 / UTM zone of the centre, so the blocks are used as they are;
+the terrain of `usa` (and of `alaska` since wave B-3) is the stack `USA_TERRAIN`: the 1 m DEM, then the lidar
+surveys' own DEMs (OPR) in its holes (`Stack`, wave B-2, and `OprBlocks` under `sources/layers/`); `usa_opr` is OPR
+alone, for single searches (no countries, no coverage), administrators only on the public site (`web.ADMIN_SOURCES`);
 Alaska has the IfSAR DTM (radar, 5 m, Alaska Albers, statewide 2012–2019); orthophoto: USGS Imagery (USDA NAIP)
 tiles from `basemap.nationalmap.gov`, cached up to zoom 16 (the service has none deeper)), `austria`,
 `uk` (England: WCS with `split_on_error`, its
@@ -814,7 +821,8 @@ start with a ZIP's local header) for `S3SheetSets`, first in `STRATEGIES` (as an
 Data folder (`cache/`, `runs/`, `work/`), cache layout (Polish data cached per map sheet (1:5000, about 2.3 × 2.3
 km, one GeoTIFF of about 9 MB each), Swiss data per 1 km tile and survey as published (0.5 m: about 17–20 MB, 2 m:
 about 1.3 MB), Slovak data in our own 2 km tiles, US data in blocks read from the USGS files (1 km of the 1 m DEM,
-about 2 MB; 5 km of Alaska's IfSAR; 0.1° of the 1/3 arc-second DEM), Malta and Spain in WCS tiles of 2000 × 2000
+about 2 MB; 1 km blocks of 1 m of OPR under `usa/3dep-opr/epsg<code>/<i // 10>_<j // 10>/`, named by year, square
+and key: `OprBlocks`, `versions.block_key`; 5 km of Alaska's IfSAR; 0.1° of the 1/3 arc-second DEM), Malta and Spain in WCS tiles of 2000 × 2000
 pixels at native resolution (2 km and 10 km), the 30 m models in 1°×1° tiles; the same files serve every working
 resolution), `index.sqlite` per top-level folder (`due` of one file on one
 connection, `due_many` of a layer's tiles on one per top-level folder: `Layer.missing`; the answers of before,

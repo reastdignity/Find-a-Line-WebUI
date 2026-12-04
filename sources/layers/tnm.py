@@ -247,8 +247,8 @@ class OprIndex(CachedIndex):
     # None: the catalogue's (sources/catalogue/usa.py USGS_13)
     reference = None
     wesm = True  # reads USGS's table of surveys: renewed by sources/renewal.py and checked by `cache update` (update.py)
-    # A renewal (sources/renewal.py) asks again only the answers already cached (those a usa_opr search read): an area
-    # download given usa_opr by hand would otherwise ask every OPR answer of a state
+    # A renewal (sources/renewal.py) asks again only the answers already cached (those a usa, alaska or usa_opr search
+    # or download read): a download row of a whole state would otherwise ask every OPR answer under it
     renews_cached_only = True
 
     def __init__(self, *args, **kwargs):
@@ -375,8 +375,9 @@ class OprBlocks(TnmBlocks):
     per survey; a survey whose unit is undecided, or coarser than 1.001 m, or not lidar, gives no item and is named).
     IfSAR products are left out. Its answers are cached under <top>/sheet-index/<prefix>/ like the 1 m DEM's and
     asked again by `cache update` after the same 28 days (update_ttl_days; the user's D3a, "every month"); the
-    renewal of a download row or a country run never reaches it in B-1 (no source with countries or a download row
-    holds it: `usa_opr` has neither) and would ask only the answers already cached (OprIndex.renews_cached_only)."""
+    renewal of a download row or a country run reaches it through the stack of `usa` (since wave B-2) and of `alaska`
+    (since B-3), never through `usa_opr` (which has neither countries nor a download row), and asks only the answers
+    already cached (OprIndex.renews_cached_only)."""
     index_class = OprIndex
     update_ttl_days = cache.TTL_DAYS["usgs-1m-index"]
 
