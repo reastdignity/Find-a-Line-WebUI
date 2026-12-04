@@ -6,6 +6,7 @@
 """
 
 import collections
+import dataclasses
 import glob
 import json
 import os
@@ -808,12 +809,50 @@ def _square(path, left: float, bottom: float, right: float, top: float):
     return str(path)
 
 
+def _array_bytes(path: str) -> int:
+    """The bytes of a .npy file's array (its size less its header), read without a view of it."""
+    with open(path, "rb") as f:
+        version = np.lib.format.read_magic(f)
+        (np.lib.format.read_array_header_1_0 if version == (1, 0) else np.lib.format.read_array_header_2_0)(f)
+        return os.path.getsize(path) - f.tell()
+
+
+class _FolderWatch:
+    """The grids (*.npy) of a work folder listed with their arrays' bytes (no view opened) each time
+    filling.remove_grid is called, before it removes: every grid step 1 made is seen (one never removed is listed at
+    the end), and the folder's size just before each removal (its largest is just before one, or at the end)."""
+
+    def __init__(self, monkeypatch, folder):
+        import sources as src
+        self.folder, self.listings = str(folder), []
+        remove = src.filling.remove_grid
+
+        def watched(path):
+            self.listings.append(self.listing())
+            return remove(path)
+        monkeypatch.setattr(src.filling, "remove_grid", watched)
+
+    def listing(self) -> dict:
+        return {os.path.basename(p): _array_bytes(p) for p in glob.glob(os.path.join(glob.escape(self.folder), "*.npy"))}
+
+    def ever(self) -> dict:
+        found = {}
+        for listing in self.listings + [self.listing()]:
+            found.update(listing)
+        return found
+
+    def largest(self) -> int:
+        return max(sum(listing.values()) for listing in self.listings + [self.listing()])
+
+
 def test_work_estimate_counts_the_grids_written(tmp_path, monkeypatch):
     """estimate_search's working grids (search.work_bytes) are what step 1 writes into the work folder:
     terrain and surface, the obstacles, the water body mask, the water, a fallback's terrain and surface
     and its filled pixels, each the size of the grid (a sea and gaps on land that the fallback fills).
     A tiled area: the area's grids (and the area mask, among step 1's temporaries: AREA_TEMP_BYTES)
-    plus one tile's copies of them (search.tile_bytes), the largest tile's."""
+    plus one tile's copies of them (search.tile_bytes), the largest tile's; step 1 writes the same grids, of which
+    four kinds leave during it (search.OWN_GRIDS), so the folder after step 1 holds less and at its largest no more
+    than the estimate's area grids."""
     import search
     import sources as src
     from params import SearchParams
@@ -870,15 +909,24 @@ def test_work_estimate_counts_the_grids_written(tmp_path, monkeypatch):
     paths = search.Paths(str(tmp_path), str(tmp_path / "work-tiled"))
     plan = search.plan_search(tiled, paths, lambda kind, text: None)
     assert plan.tiles and len(plan.tiles) == 4
+    watch = _FolderWatch(monkeypatch, paths.work)
     data = search.prepare_data(plan, strips=True)
     assert data.filled.any() and data.water.any() and len(data.tile_terrain) == 4 and data.mask.any()
     assert data.shore and data.shore["totals"]["surface_px"] > 0  # the area's, found strip by strip
-    written = written_in(paths.work, (plan.grid.height, plan.grid.width))
-    assert sorted(written) == ["covered.npy", "filled.npy", "gap_nmpt.npy", "gap_nmt.npy", "mask.npy", "nmpt.npy",
-                               "nmt.npy", "obstacles.npy", "water.npy", "wbm.npy"]
+    # Step 1 wrote the grids work_bytes counts (each seen in the folder before its removal), and four kinds left
+    # during it (the fallback's grids, the water body mask, the surface model the obstacles stand in for)
     pixels = plan.grid.height * plan.grid.width
-    assert sum(written.values()) == (search.work_bytes(plan) + 1) * pixels  # the mask among AREA_TEMP_BYTES
+    grids = {name: size for name, size in watch.ever().items() if name in [
+        "covered.npy", "filled.npy", "gap_nmpt.npy", "gap_nmt.npy", "mask.npy", "nmpt.npy", "nmt.npy",
+        "obstacles.npy", "water.npy", "wbm.npy"]}
+    assert len(grids) == 10
+    assert sum(grids.values()) == (search.work_bytes(plan) + 1) * pixels  # the mask among AREA_TEMP_BYTES
     assert 1 < search.AREA_TEMP_BYTES
+    written = written_in(paths.work, (plan.grid.height, plan.grid.width))
+    assert sorted(written) == ["covered.npy", "filled.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"]
+    assert sum(written.values()) == (search.work_bytes(plan) + 1 - 13) * pixels  # 4 + 4 + 4 + 1 B a pixel left
+    # what the folder held at its largest during step 1 stays within the estimate's area grids
+    assert watch.largest() <= (search.work_bytes(plan) + search.AREA_TEMP_BYTES) * pixels
     largest = max((t for _, t in plan.tiles), key=lambda t: t.width * t.height)
     os.makedirs(os.path.join(paths.work, "tile0"))
     tile = search._tile_data(data, plan.grid, largest, os.path.join(paths.work, "tile0"), data.tile_terrain[0])
@@ -889,6 +937,157 @@ def test_work_estimate_counts_the_grids_written(tmp_path, monkeypatch):
     assert tile.mask.shape == (largest.height, largest.width) and tile.terrain is data.tile_terrain[0]
     assert search.estimate_search(plan).work_gb == (28 * pixels + 11 * tile_pixels) / 1e9  # the area's, a tile's
     del tile, data
+
+
+def _step1_scene(tmp_path, monkeypatch, case: str):
+    """The plan of a tiled area (4 tiles of 1 m) with a sea and a lake filled, a gap on land the fallback fills, a gap
+    of the surface model alone, a shore face and the obstacle rule (case "all"); "no obstacles": the source without
+    the obstacle rule (Data.surface is nmpt.npy); "two fallbacks": a second fallback fills what the first leaves;
+    "neighbour": a neighbour fills a gap at the area's edge first; "no water": --water off, the gaps still filled
+    (the water body mask only for the sea zone and the statistics)."""
+    import search
+    import sources as src
+    from params import SearchParams
+    left, top, size = 500000, 300000, 240
+    terrain = np.full((size, size), 240.0)
+    terrain[:, 100:140] = 200.0
+    terrain[:, 200:] = np.nan  # the sea (the water body mask's ocean) without data
+    terrain[60:80, 60:90] = np.nan  # a gap on land: the fallback's
+    surface = terrain + 3.0
+    surface[150:170, 60:80] = np.nan  # a gap of the surface model only
+    surface[:, 200:212] = np.linspace(199.0, 188.0, 12)  # the shore face: the surface model only
+    fallback = np.full((size, size), 238.0)
+    if case == "two fallbacks":
+        fallback[60:70, 60:90] = np.nan  # left to the second
+    if case == "neighbour":
+        terrain[0:80, 120:190] = surface[0:80, 120:190] = np.nan  # across the area's northern edge
+    write_raster(tmp_path / "nmt.tif", terrain, left, top)
+    write_raster(tmp_path / "nmpt.tif", surface, left, top)
+    water = np.zeros((size, size), np.uint8)
+    water[:, 205:] = src.OCEAN
+    water[100:110, 20:30] = src.LAKE
+    _water_and_fallback(tmp_path, monkeypatch, water, fallback, left, top)
+    credit = src.Credit("more", "© more", "CC BY 4.0", "https://example.org")
+    box = (("pl", (49.0, 52.0, 18.0, 20.0)),)
+    write_raster(tmp_path / "second.tif", np.full((size, size), 236.0), left, top)
+    monkeypatch.setitem(src.SOURCES, "test_second", src.Source(
+        id="test_second", name="test second", description="second",
+        nmt=src.FileLayer("Second terrain", str(tmp_path / "second.tif")), credits=(credit,)))
+    near = np.full((size, size), np.nan)
+    near[0:90, 110:200] = 241.0
+    write_raster(tmp_path / "near.tif", near, left, top)
+    write_raster(tmp_path / "near_s.tif", near + 4.0, left, top)
+    monkeypatch.setitem(src.SOURCES, "test_near", src.Source(
+        id="test_near", name="test near", description="near", offline=box, credits=(credit,),
+        nmt=src.FileLayer("Near terrain", str(tmp_path / "near.tif")),
+        nmpt=src.FileLayer("Near surface", str(tmp_path / "near_s.tif"))))
+    choose = src.choose_source  # _water_and_fallback's: the fallback set
+
+    def chosen(*args, **kwargs):
+        source, reason = choose(*args, **kwargs)
+        if case == "no obstacles":
+            source.obstacles = False
+        if case == "two fallbacks":
+            source.more_fallbacks = ("test_second",)
+        if case == "neighbour":
+            source.neighbours = ("test_near",)
+        return source, reason
+    monkeypatch.setattr(src, "choose_source", chosen)
+    area = _square(tmp_path / "square.geojson", left + 30, top - size + 30, left + size - 30, top - 30)
+    params = SearchParams(elevation_file=str(tmp_path / "nmt.tif"), surface_file=str(tmp_path / "nmpt.tif"),
+                          water="off" if case == "no water" else "fill", fill_gaps="on", coastline="copernicus",
+                          ortho="never", area=area, tile_size=100, resolution=1)
+    paths = search.Paths(str(tmp_path), str(tmp_path / "work"))
+    plan = search.plan_search(params, paths, lambda kind, text: None)
+    assert plan.tiles and len(plan.tiles) == 4
+    assert bool(plan.obstacles) == (case != "no obstacles")
+    return plan
+
+
+STEP1_LEFT = {  # what the area's work folder holds after step 1: the grids a tile or the access mark reads
+    "all": ["covered.npy", "filled.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
+    "no obstacles": ["covered.npy", "filled.npy", "mask.npy", "nmpt.npy", "nmt.npy", "water.npy"],
+    # the numbered masks stay: filled1.npy (the second fallback's pixels, read by the terrain sources), joined0.npy
+    # (the neighbour's, before joined.npy): not among step 1's own grids (search.OWN_GRIDS)
+    "two fallbacks": ["covered.npy", "filled.npy", "filled1.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
+    "neighbour": ["covered.npy", "filled.npy", "joined.npy", "joined0.npy", "mask.npy", "nmt.npy", "obstacles.npy",
+                  "water.npy"],
+    "no water": ["filled.npy", "mask.npy", "nmt.npy", "obstacles.npy"],
+}
+
+
+@pytest.mark.parametrize("case", list(STEP1_LEFT))
+def test_a_tiled_step_1_leaves_only_what_later_steps_read(tmp_path, monkeypatch, caplog, case):
+    """After the area's step 1 of a tiled search (prepare_data in strips with plan.tiles) the work folder holds none
+    of step 1's own grids (search.OWN_GRIDS: a fallback's or neighbour's grids, the water body mask, the surface model
+    where the obstacles' surface stands in for it), each removed after its last reader and none left for the
+    fall-back at the end (it names what it finds: a view left open on Windows would show here), and every array of
+    Data reads to its last row (a grid removed too early would fail here)."""
+    import logging
+    import search
+    caplog.set_level(logging.INFO, logger="search")
+    plan = _step1_scene(tmp_path, monkeypatch, case)
+    watch = _FolderWatch(monkeypatch, plan.paths.work)
+    data = search.prepare_data(plan, strips=True)
+    made = set(watch.ever())
+    assert {"wbm.npy", "gap_nmt.npy", "nmpt.npy"} <= made  # made, then removed (nmpt.npy kept without the rule)
+    assert ({"gap1_nmt.npy", "gap1_nmpt.npy"} <= made) == (case == "two fallbacks")
+    assert ({"border0_nmt.npy", "border0_nmpt.npy"} <= made) == (case == "neighbour")
+    assert sorted(watch.listing()) == STEP1_LEFT[case]
+    assert not [r for r in caplog.records if "removed at the end" in r.getMessage()]
+    assert not search._remove_own_grids(plan.paths.work, surface_replaced=bool(plan.obstacles))
+    for field in dataclasses.fields(data):
+        array = getattr(data, field.name)
+        if isinstance(array, np.ndarray):
+            assert np.asarray(array[-1]).shape[0] == plan.grid.width, field.name
+    assert data.filled.any() and (data.joined is not None) == (case == "neighbour")
+    if case == "neighbour":
+        assert data.joined.any()
+    del data
+
+
+def test_one_grid_and_a_country_tile_keep_their_files(tmp_path, monkeypatch):
+    """prepare_data without strips (one grid) and with strips for a plan without tiles (a country tile, a profile)
+    keep step 1's grids in the folder as before: the fallback's, the water body mask, the surface model."""
+    import search
+    plan = _step1_scene(tmp_path, monkeypatch, "all")
+    every = ["covered.npy", "filled.npy", "gap_nmpt.npy", "gap_nmt.npy", "nmpt.npy", "nmt.npy", "obstacles.npy",
+             "water.npy", "wbm.npy"]
+    for name, strips in (("one", False), ("country", True)):
+        work = tmp_path / name
+        os.makedirs(work)
+        single = dataclasses.replace(plan, tiles=None, paths=search.Paths(str(tmp_path), str(work)))
+        data = search.prepare_data(single, strips=strips)
+        found = sorted(os.path.basename(p) for p in glob.glob(str(work / "*.npy")))
+        assert found == (sorted(every + ["mask.npy"]) if strips else every), name
+        del data
+
+
+def test_a_resumed_tiled_search_builds_step_1_again(tmp_path, monkeypatch):
+    """A tiled search stopped after its first tile and started again builds step 1 anew (nothing reads a grid an
+    earlier step 1 removed) and saves the run of one unbroken search (_same_run), with the sea, a lake, gaps a
+    fallback fills, a surface model and the access mark (_resume_scene's "water")."""
+    import search
+    params = _resume_scene(tmp_path, monkeypatch, "water")
+    one = _tiled_search(params, tmp_path / "one")
+    tile_data, calls = search._tile_data, []
+
+    class Stopped(Exception):
+        pass
+
+    def stopping(*args, **kwargs):  # the second tile never starts
+        calls.append(1)
+        if len(calls) > 1:
+            raise Stopped()
+        return tile_data(*args, **kwargs)
+    monkeypatch.setattr(search, "_tile_data", stopping)
+    with pytest.raises(Stopped):
+        _tiled_search(params, tmp_path / "resumed")
+    monkeypatch.setattr(search, "_tile_data", tile_data)
+    assert glob.glob(str(tmp_path / "resumed" / "runs" / "*" / "tiles" / "*"))  # the first tile is kept
+    count = _StepCount(monkeypatch)
+    _same_run(one, _tiled_search(params, tmp_path / "resumed"))
+    assert count.steps == 1
 
 
 MOSAICS = ("gap*_nmt.npy", "gap*_nmpt.npy", "border*_nmt.npy", "border*_nmpt.npy")  # the gap filling's input grids
