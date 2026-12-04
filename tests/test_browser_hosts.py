@@ -89,10 +89,15 @@ def _text(node) -> str:
     return ""
 
 
+BROWSER_WORDS = {"edge", "msedge", "browser"}
+
+
 def _names_a_browser(node) -> bool:
-    """A name with "edge" or "browser" in it (EDGE, MSEDGE_EXE, edge, BROWSER), or a string naming msedge."""
-    name = _name(node).lower()
-    return bool(name) and ("edge" in name or "browser" in name) or "msedge" in _text(node).lower()
+    """A name with the word "edge", "msedge" or "browser" among its parts (EDGE, MSEDGE_EXE, edge, BROWSER; not
+    knowledge or ledges), or a string naming msedge. A list that starts with a name like `edge` or `cliff_edge`
+    and holds `*more` is still taken for a command line."""
+    words = set(re.split(r"[^a-z0-9]+", _name(node).lower()))
+    return bool(words & BROWSER_WORDS) or "msedge" in _text(node).lower()
 
 
 def _is_edge_offline(node) -> bool:
@@ -233,7 +238,7 @@ def request_api(sources):
             for url in urls:
                 text = _text(url)
                 host = urlsplit(text).hostname if text.startswith(("http://", "https://")) else None
-                if host and not browser_hosts.local(host):
+                if host and not browser_hosts.local(host) and not host.endswith(browser_hosts.TEST_SUFFIXES):
                     found.append(f"tests/{name}:{node.lineno} Playwright's HTTP client asks {host} (not refused: "
                                  "ask this PC's server)")
     return found
@@ -420,7 +425,9 @@ SAMPLES = {
     "test_request_api_local.py": (_sample(
         'def test_api(page, context, address, port):', '    page.request.get(address)',
         '    context.request.get(f"http://127.0.0.1:{port}/x")', '    page.request.get(f"https://{address}/x")',
-        '    page.route("**/*", lambda route: route.fetch())'), set()),
+        '    page.route("**/*", lambda route: route.fetch())', '    page.request.get("https://walks.test/x")'), set()),
+    "test_edge_words.py": (_sample('def test_words(knowledge, facts, ledges):', '    assert [knowledge, *facts]',
+                                   '    assert (ledges, *facts, "--headless")'), set()),
     "test_xfail.py": (_sample('import pytest', '@pytest.mark.xfail', 'def test_x(page):', '    pass'), {"xfails"}),
     "test_xfail_getattr.py": (_sample('import pytest', '@getattr(pytest.mark, "xfail")', 'def test_known_bug(page):',
                                       '    page.goto("http://127.0.0.1:1/")'), {"xfails"}),
