@@ -96,6 +96,7 @@ while True:
     pass
 """
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+WAIT_ROUND = 0.25  # seconds of one round of waiting for a run (run_once)
 
 
 def default_root() -> str:
@@ -149,11 +150,17 @@ def stop_load(procs: list):
 
 
 def run_once(command: list, env: dict, log_path: str) -> int:
-    """One pytest process, its output into `log_path`: its exit status. Interrupted, it ends the child first."""
+    """One pytest process, its output into `log_path`: its exit status. Interrupted, it ends the child first. The wait
+    is in short rounds: on Windows a signal's handler runs only when a blocking wait returns, so a child that outlives
+    a Ctrl+Break would hold the interruption until its own end."""
     with open(log_path, "wb") as log:
         child = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env)
         try:
-            return child.wait()
+            while True:
+                try:
+                    return child.wait(timeout=WAIT_ROUND)
+                except subprocess.TimeoutExpired:
+                    pass
         except BaseException:
             child.kill()
             child.wait()
@@ -262,8 +269,12 @@ def main(argv=None) -> int:
                 if error:
                     record["cleanup_error"] = error  # noted, not counted: the run passed
                 if not args.keep_logs:
-                    os.remove(log)
-                    record["log_kept"] = False
+                    try:
+                        os.remove(log)
+                        record["log_kept"] = False
+                    except OSError as e:
+                        error = f"{error}; " if error else ""
+                        record["cleanup_error"] = f"{error}{type(e).__name__}: {e}"
                 counts["passed"] += 1
             elif result == "failed":
                 counts["failed"] += 1
@@ -281,7 +292,7 @@ def main(argv=None) -> int:
             if result != "passed" and record["basetemp_kept"]:
                 text += f"; basetemp kept {basetemp}"
             if record.get("cleanup_error"):
-                text += f"; basetemp not removed ({record['cleanup_error']})"
+                text += f"; not removed: {record['cleanup_error']}"
             print(text, flush=True)
             if result == "failed" and args.until_fail:
                 summary["stopped_at_first_failure"] = True

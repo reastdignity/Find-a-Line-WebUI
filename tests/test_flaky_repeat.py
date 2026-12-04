@@ -3,6 +3,7 @@ count, the evidence kept and removed, "not run", --until-fail, the child's envir
 while a run goes, gone after the tool ended, failed, was interrupted or killed) and its refusals. Offline, no
 browser; every load process is found by its mark and none is left."""
 
+import contextlib
 import json
 import os
 import signal
@@ -179,16 +180,22 @@ def spinners(mark):
 
 
 def test_the_load_runs_beside_each_run_and_ends_after_a_failed_one(tmp_path):
+    """K spinners while each run goes, at the run's own priority (the tool's: both inherit it), none after the tool
+    ended with a failed run last."""
     test = ("    mark = json.loads((OUT / 'summary.json').read_text())['load_mark']\n"
+            "    found = spinners(mark)\n"
             "    with open(SEEN, 'a') as f:\n"
-            "        f.write(f'{len(spinners(mark))}\\n')\n")
+            "        f.write(json.dumps([len(found), sorted({p.nice() for p in found}), psutil.Process().nice()]))\n"
+            "        f.write('\\n')\n")
     folder = _scratch(tmp_path, _counted(tmp_path, {2}, extra=LOAD_SEEN, test=test))
     done = _tool(tmp_path, folder, ["--runs", "2", "--load", "2"])
     assert done.returncode == 0, done.stdout + done.stderr
     assert "1 failed of 2 runs (load 2)" in done.stdout
     mark = _summary(tmp_path)["load_mark"]
     assert mark.startswith(fr.MARK + ":")
-    assert (folder / "load_seen.txt").read_text().split() == ["2", "2"]
+    seen = [json.loads(line) for line in (folder / "load_seen.txt").read_text().split("\n") if line]
+    assert [count for count, _, _ in seen] == [2, 2]
+    assert all(nices == [own] for _, nices, own in seen)
     assert _gone(mark, 5) == []
 
 
@@ -215,7 +222,9 @@ def test_the_load_ends_when_a_run_is_interrupted_or_raises(tmp_path, monkeypatch
 
 
 HOLD = """
-import pathlib, time
+import pathlib, signal, time
+if hasattr(signal, 'SIGBREAK'):  # a Ctrl+Break sent to the tool's group must not end it: the tool has to
+    signal.signal(signal.SIGBREAK, signal.SIG_IGN)
 HERE = pathlib.Path(__file__).parent
 def test_held():
     (HERE / 'started').write_text('1')
@@ -232,56 +241,66 @@ def _wait_for(path, seconds=60):
     assert path.exists(), f"{path} did not appear"
 
 
-def _start_held(tmp_path, **popen):
+@contextlib.contextmanager
+def _held(tmp_path, **popen):
+    """The tool with a load of 2 and a run held until released: (folder, proc, mark). Whatever happens in the
+    block, the run is released and every process of this test (its basetemps in their command line) ended."""
     folder = _scratch(tmp_path, HOLD)
     proc = subprocess.Popen(_tool_command(tmp_path, ["--runs", "2", "--load", "2"], ["test_scratch.py", "-q"]),
                             cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             env=_env(), **popen)
-    _wait_for(folder / "started")
-    mark = _summary(tmp_path)["load_mark"]
-    assert len(_spinners(mark)) == 2
-    return folder, proc, mark
+    tree = []
+    try:
+        _wait_for(folder / "started")
+        tree = psutil.Process(proc.pid).children(recursive=True)
+        mark = _summary(tmp_path)["load_mark"]
+        assert len(_spinners(mark)) == 2
+        yield folder, proc, mark
+    finally:
+        (folder / "release").write_text("1")
+        for p in tree + _marked(str(tmp_path / "bt")):
+            try:
+                p.kill()
+            except psutil.Error:
+                pass
+        if proc.poll() is None:
+            proc.kill()
+        proc.communicate(timeout=30)
+        psutil.wait_procs(tree, timeout=30)
 
 
 def test_the_load_ends_when_the_tool_is_interrupted(tmp_path):
-    """A real Ctrl+Break (Windows: the tool in a process group of its own) or SIGINT while a run goes: the tool ends
-    its pytest child, stops the load, says so and exits 2."""
-    if os.name == "nt":
-        folder, proc, mark = _start_held(tmp_path, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-        os.kill(proc.pid, signal.CTRL_BREAK_EVENT)
-    else:
-        folder, proc, mark = _start_held(tmp_path)
-        proc.send_signal(signal.SIGINT)
-    try:
+    """A real Ctrl+Break (Windows: the tool in a process group of its own; the held run ignores it) or SIGINT (to the
+    tool alone) while a run goes: the tool ends its pytest child itself, stops the load, says so and exits 2."""
+    flags = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}
+    with _held(tmp_path, **flags) as (folder, proc, mark):
+        if os.name == "nt":
+            os.kill(proc.pid, signal.CTRL_BREAK_EVENT)
+        else:
+            proc.send_signal(signal.SIGINT)
+        t0 = time.monotonic()
         out, _ = proc.communicate(timeout=60)
-    finally:
-        (folder / "release").write_text("1")
-    assert proc.returncode == 2, out
-    assert "interrupted after" in out
-    summary = _summary(tmp_path)
-    assert summary["interrupted"] is True and summary["ended"]
-    assert _gone(mark) == []
-    assert _gone("test_scratch.py") == []  # its pytest child too
+        assert time.monotonic() - t0 < 20  # not the held run's own end (60 s)
+        assert proc.returncode == 2, out
+        assert "interrupted after 0 runs" in out
+        summary = _summary(tmp_path)
+        assert summary["interrupted"] is True and summary["ended"]
+        assert _gone(mark) == []
+        assert _gone(str(tmp_path / "bt")) == []  # its pytest child too
+        assert not (folder / "release").exists()  # ended, not released
 
 
 def test_the_load_ends_when_the_tool_is_killed(tmp_path):
     """The tool's process killed outright: its load processes end with it (their standard input closes); its pytest
-    child is not ended by the tool and runs on until released here."""
-    folder, proc, mark = _start_held(tmp_path)
-    tool = psutil.Process(proc.pid)
-    # on Windows a venv's python.exe is a launcher: the tool is the child that runs flaky_repeat.py
-    real = next((c for c in tool.children() if any("flaky_repeat.py" in a for a in c.cmdline())), tool)
-    children = real.children(recursive=True)
-    real.kill()
-    real.wait(30)
-    try:
+    child is not ended by the tool (on Windows a venv launcher's job may end it), released here."""
+    with _held(tmp_path) as (folder, proc, mark):
+        tool = psutil.Process(proc.pid)
+        # on Windows a venv's python.exe is a launcher: the tool is the child that runs flaky_repeat.py
+        real = next((c for c in tool.children() if any("flaky_repeat.py" in a for a in c.cmdline())), tool)
+        real.kill()
+        real.wait(30)
         assert _gone(mark) == []
-    finally:
-        (folder / "release").write_text("1")
-        proc.wait(30)
-        proc.stdout.close()
-        psutil.wait_procs(children, timeout=60)
-    assert _gone("test_scratch.py") == []
+    assert _gone(str(tmp_path / "bt")) == []
 
 
 HOLDER = """
