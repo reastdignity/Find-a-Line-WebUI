@@ -1,6 +1,8 @@
 """Water and gaps: the water body mask, water filled to the surface level, gaps from fallback sources."""
 
 import math
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import os
 import shutil
@@ -64,6 +66,39 @@ NEIGHBOUR_RESAMPLING: Optional[str] = None
 # temporary of the whole grid; the functions take `rows` (None: the whole grid at once, as a
 # search of one grid does) and give the same values (tests/test_units.py, the *_rows_* tests)
 STRIP_PX = 1 << 22
+# The passes whose strips do not depend on one another take `threads` (1 by default: the plain loop) and run
+# their strips side by side on that many threads (imap_strips; numpy and scipy.ndimage release the GIL). The
+# invariant of such a pass: a strip reads only rows within its halo, of grids that are not written in that pass;
+# it writes only its own rows; what the strips return is merged in the strips' order or is free of order
+# (whole-number sums, minimum, maximum); no GDAL call and no call that holds the GIL (rasterio's shapes) runs in
+# a strip's function, nor a progress bar. No float is summed across strips in another order than at one thread.
+# A new strip pass decides threaded or not; the serial ones and why: docs/search-limits/spec.md, 5.6.
+
+
+def imap_strips(fn: Callable, parts: Iterable, threads: int = 1) -> Iterable:
+    """fn(part) of each part, yielded in the parts' order. threads 1 (or one part): the plain loop, no pool.
+    More: on a pool of that many threads with at most threads + 1 parts submitted and not yet taken (the memory
+    of that many strips' results at once). A worker's error is raised here when its part's turn comes (the
+    lowest failing part's), the parts not started are cancelled. Every pass takes it to its end, so the pool's
+    threads are joined before the pass returns and no view a strip's function made outlives it."""
+    parts = list(parts)
+    n = min(threads, len(parts))
+    if n <= 1:
+        for part in parts:
+            yield fn(part)
+        return
+    with ThreadPoolExecutor(n, thread_name_prefix="strip") as pool:
+        window = deque()
+        try:
+            for part in parts:
+                window.append(pool.submit(fn, part))
+                if len(window) > n:
+                    yield window.popleft().result()
+            while window:
+                yield window.popleft().result()
+        finally:  # an error, or a consumer that stopped: what has not started is not computed
+            for future in window:
+                future.cancel()
 
 
 def strip_rows(width: int) -> int:
@@ -177,22 +212,28 @@ def near(mask: np.ndarray, metres: float, res: float) -> np.ndarray:
 
 
 def near_rows(mask_rows: Callable[[int, int], np.ndarray], metres: float, res: float, out: np.ndarray,
-              rows: int) -> np.ndarray:
+              rows: int, threads: int = 1) -> np.ndarray:
     """near() in strips of `rows` rows into out (a new boolean grid, memory-mapped, all False: a strip
     with nothing near it is left as it is), returned: mask_rows(r0, r1) gives the rows [r0, r1) of the
     mask; each strip is computed from the rows within n of it, so every pixel gets what near() gives on
-    the whole grid (tests/test_units.py::test_near_rows_as_near)."""
+    the whole grid (tests/test_units.py::test_near_rows_as_near). threads: the strips side by side
+    (imap_strips; mask_rows must not read out)."""
     from scipy import ndimage
     n = max(1, math.ceil(metres / res)) if metres > 0 else 0
     size = 2 * n + 1
-    for r0, r1, h0, h1 in strips(out.shape[0], rows, n):
+
+    def strip(part):
+        r0, r1, h0, h1 = part
         block = np.asarray(mask_rows(h0, h1), dtype=bool)
         if not block.any():
-            continue
+            return
         if n:
             block = ndimage.maximum_filter1d(block, size, axis=0, mode="constant", cval=0)[r0 - h0:r1 - h0]
             block = ndimage.maximum_filter1d(block, size, axis=1, mode="constant", cval=0)
         out[r0:r1] = block
+
+    for _ in imap_strips(strip, strips(out.shape[0], rows, n), threads):
+        pass
     return out
 
 
@@ -216,7 +257,8 @@ def water_with_data(z: np.ndarray, wbm: Optional[np.ndarray], sea_zone: Optional
 
 
 def fill_shore_from_surface(elevation_path: str, surface_path: str, grid: Grid, sea_zone: np.ndarray,
-                            out_path: str, sea_value: Optional[float] = None, rows: Optional[int] = None) -> Tuple[str, int]:
+                            out_path: str, sea_value: Optional[float] = None, rows: Optional[int] = None,
+                            threads: int = 1) -> Tuple[str, int]:
     """Give the shore faces the terrain model lacks the heights of the surface model.
 
     LiDAR terrain models often have no data on the lower part of a sea cliff (no ground
@@ -239,19 +281,22 @@ def fill_shore_from_surface(elevation_path: str, surface_path: str, grid: Grid, 
     The candidates are found strip by strip (rows: step 1 in strips, the mask memory-mapped;
     None: the grid at once, the mask saved) and the rest works on their indices: numpy only
     (the quick lane runs it too). Nothing without a surface model (prepare_data calls it with one).
+    threads: the candidates' strips side by side (imap_strips), their indices joined in the strips' order;
+    the reach loop after them stays one.
     """
     elevation = np.load(elevation_path, mmap_mode="r+")
     surface = np.load(surface_path, mmap_mode="r")
     progress.compute.start("shore from surface", 1, unit="step")
     height, width = elevation.shape
-    # The candidates' flat indices: no terrain, in the zone, the surface model above its sea surface
-    parts = []
-    for r0, r1, _, _ in strips(height, rows or height):
+
+    def strip(part):  # the candidates' flat indices: no terrain, in the zone, the surface model above its sea surface
+        r0, r1, _, _ = part
         z, s = np.asarray(elevation[r0:r1]), np.asarray(surface[r0:r1])
         zone = np.asarray(sea_zone[r0:r1], dtype=bool)
         candidates = np.isnan(z) & zone & np.isfinite(s) & ~water_with_data(s, None, zone, sea_value)
-        parts.append(np.flatnonzero(candidates) + r0 * width)
-        del z, s, zone, candidates
+        return np.flatnonzero(candidates) + r0 * width
+
+    parts = list(imap_strips(strip, strips(height, rows or height), threads))
     idx = np.concatenate(parts) if parts else np.zeros(0, np.int64)
     del parts
     count = 0
@@ -333,7 +378,7 @@ def shore_rows(elevation: np.ndarray, water: np.ndarray, face: Optional[np.ndarr
 
 
 def shore_segments(elevation_path: str, water_path: str, face_path: Optional[str], grid: Grid,
-                   rows: Optional[int] = None, rim_min: float = SHORE_RIM_MIN) -> dict:
+                   rows: Optional[int] = None, rim_min: float = SHORE_RIM_MIN, threads: int = 1) -> dict:
     """The uncertain shore of a search as segments for its run (run.json and data.js "shore"):
     the regions of each kind of shore_rows grown by SHORE_BAND pixels each way (so a shore's
     scattered pixels join into one band and draw as a stroke), 8-connected, found strip by strip
@@ -342,7 +387,9 @@ def shore_segments(elevation_path: str, water_path: str, face_path: Optional[str
     longer side less the growth (about the length along the shore). Segments shorter than
     SHORE_MIN_M are left out (the totals count every pixel of a kind, and the segments listed).
     {"rim_min": rim_min, "segments": [{"kind": "surface"|"sea", "px", "m", "ring": [[lon, lat], ...]}, ...]
-    (the longest first), "totals": {"surface_m", "sea_m", "surface_px", "sea_px"}}."""
+    (the longest first), "totals": {"surface_m", "sea_m", "surface_px", "sea_px"}}.
+    threads: each strip's kinds, counts and bands side by side (imap_strips); the outlines (rasterio's shapes,
+    which holds the GIL) in this thread, in the strips' order."""
     from pyproj import Transformer
     from rasterio.features import shapes
     from rasterio.transform import Affine
@@ -359,16 +406,26 @@ def shore_segments(elevation_path: str, water_path: str, face_path: Optional[str
     pixels = {kind: 0 for kind in names}
     from scipy import ndimage
     size = 2 * SHORE_BAND + 1
-    for r0, r1, _, _ in strips(height, rows or height):
+
+    def strip(part):  # one strip's counts of each kind and each kind's band (None: no shore in it)
+        r0, r1, _, _ = part
         h0, h1 = max(0, r0 - SHORE_BAND), min(height, r1 + SHORE_BAND)
         kinds = shore_rows(elevation, water, face, h0, h1, rim_min)
         if not kinds.any():
+            return r0, None, None
+        counts = {kind: int((kinds[r0 - h0:r1 - h0] == kind).sum()) for kind in names}
+        bands = {kind: ndimage.maximum_filter(kinds == kind, size, mode="constant", cval=0)[r0 - h0:r1 - h0]
+                 for kind in names}  # each kind's band: its pixels grown SHORE_BAND each way
+        return r0, counts, bands
+
+    for r0, counts, bands in imap_strips(strip, strips(height, rows or height), threads):
+        if counts is None:
             continue
         for kind in names:
-            pixels[kind] += int((kinds[r0 - h0:r1 - h0] == kind).sum())
+            pixels[kind] += counts[kind]
         transform = grid.transform @ Affine.translation(0, r0)
-        for kind in names:  # each kind's band: its pixels grown SHORE_BAND each way
-            band = ndimage.maximum_filter(kinds == kind, size, mode="constant", cval=0)[r0 - h0:r1 - h0]
+        for kind in names:
+            band = bands[kind]
             if band.any():
                 for geometry, _ in shapes(band.astype(np.uint8), mask=band, transform=transform, connectivity=8):
                     polygons[kind].append(shape(geometry))
@@ -401,7 +458,8 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
                     joined_path: Optional[str], neighbours: List[str], fallback_paths: List[str],
                     fallbacks: List[Tuple[str, float]], wbm: Optional[np.ndarray] = None,
                     sea_zone: Optional[np.ndarray] = None, sea_value: Optional[float] = None,
-                    rows: Optional[int] = None, members: Sequence[Tuple[str, float, str]] = ()) -> Dict:
+                    rows: Optional[int] = None, members: Sequence[Tuple[str, float, str]] = (),
+                    threads: int = 1) -> Dict:
     """Where the terrain of a search area's land came from, after the neighbours' and the fallbacks'
     filling (fill_from_neighbours, fill_gaps_chain) and before the water's (run.json and data.js
     "terrain_sources"). The land takes the terrain statistics' rule (hypsometry.py) after the filling:
@@ -421,7 +479,9 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
     share is 0 and a lower member gave land (a region's "layer" still points at its fallback's entry).
     {"land_km2", "fallback_share", "layers": [{"role": "source"|"neighbour"|"fallback", "name",
     "resolution", "share"}], "regions": [{"layer": index in layers, "km2", "rings": [[[lon, lat],
-    ...], ...]}] (the outline first, then its holes), "totals": {"fallback_km2", "listed_km2"}}."""
+    ...], ...]}] (the outline first, then its holes), "totals": {"fallback_km2", "listed_km2"}}.
+    threads: each strip's counts and fallback masks side by side (imap_strips); the outlines (rasterio's shapes)
+    in this thread, in the strips' order."""
     from pyproj import Transformer
     from rasterio.features import shapes
     from rasterio.transform import Affine
@@ -438,16 +498,15 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
     member_px = [0] * len(members)
     fallback_px = [0] * len(fallbacks)
     polygons: List[list] = [[] for _ in fallbacks]
-    for r0, r1, _, _ in strips(height, rows or height):
+
+    def strip(part):  # one strip's land, neighbours' and members' counts and each fallback's own pixels
+        r0, r1, _, _ = part
         z = elevation[r0:r1]
         land = np.asarray(area[r0:r1], dtype=bool) & np.isfinite(z)
         land &= ~water_with_data(z, None if wbm is None else wbm[r0:r1],
                                  None if sea_zone is None else sea_zone[r0:r1], sea_value)
-        land_px += int(land.sum())
-        if joined is not None:
-            joined_px += int((joined[r0:r1] & land).sum())
-        for k, mask in enumerate(member_masks):
-            member_px[k] += int((mask[r0:r1] & land).sum())
+        counts = (int(land.sum()), int((joined[r0:r1] & land).sum()) if joined is not None else 0,
+                  [int((mask[r0:r1] & land).sum()) for mask in member_masks])
         later = np.zeros(land.shape, bool)  # the later fallbacks' pixels: the first's are the union less these
         own = []
         for k in range(len(fallbacks) - 1, -1, -1):
@@ -461,6 +520,13 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
                 later |= masks[k][r0:r1]
             own.append(mine)
         own.reverse()
+        return r0, counts, own
+
+    for r0, (land_n, joined_n, members_n), own in imap_strips(strip, strips(height, rows or height), threads):
+        land_px += land_n
+        joined_px += joined_n
+        for k, n in enumerate(members_n):
+            member_px[k] += n
         transform = grid.transform @ Affine.translation(0, r0)
         for k, mine in enumerate(own):
             if mine is None or not mine.any():
@@ -509,7 +575,7 @@ def terrain_origins(elevation_path: str, area: np.ndarray, grid: Grid, source: T
 
 def fill_water(elevation_path: str, surface_path: Optional[str], grid: Grid, wbm: np.ndarray,
                sea_zone: np.ndarray, out_path: str, sea_value: Optional[float] = None,
-               rows: Optional[int] = None, bare_path: Optional[str] = None) -> str:
+               rows: Optional[int] = None, bare_path: Optional[str] = None, threads: int = 1) -> str:
     """Give the sea and lakes an elevation where the data has none.
 
     National LiDAR models have no data over water, so lines across the sea (and
@@ -525,13 +591,15 @@ def fill_water(elevation_path: str, surface_path: Optional[str], grid: Grid, wbm
     rows: in strips of that many rows (wbm and sea_zone memory-mapped grids), the lakes' labels
     the one array of the whole grid; bare_path then gets the mask of the pixels filled (water
     where the terrain model had none: obstacles.py's bare pixels). The same values
-    (tests/test_units.py::test_fill_water_rows_as_before).
+    (tests/test_units.py::test_fill_water_rows_as_before). threads (with rows): the sea and lake pass and
+    the with-data pass side by side (imap_strips); the lakes' labels and levels stay one.
     """
     from scipy import ndimage
 
-    if rows is not None:
+    if rows is not None:  # at one thread the call of before (a test puts a reference of that signature in its place)
+        more = {"threads": threads} if threads > 1 else {}
         return _fill_water_rows(elevation_path, surface_path, grid, wbm, sea_zone, out_path, sea_value, rows,
-                                bare_path)
+                                bare_path, **more)
     elevation = np.load(elevation_path, mmap_mode="r+")
     surface = np.load(surface_path, mmap_mode="r+") if surface_path else None
     progress.compute.start("filling sea and lakes", 3, unit="step")
@@ -608,14 +676,16 @@ def remove_grid(path: str):
 
 def _fill_water_rows(elevation_path: str, surface_path: Optional[str], grid: Grid, wbm: np.ndarray,
                      sea_zone: np.ndarray, out_path: str, sea_value: Optional[float], rows: int,
-                     bare_path: Optional[str]) -> str:
+                     bare_path: Optional[str], threads: int = 1) -> str:
     """fill_water in strips of rows (its values): the sea and the lake mask strip by strip, the
     lakes' labels over the whole grid (none without a lake to fill), each lake's level from its own
     box as before, the water with data strip by strip. Masks start all False: a strip with nothing
     to mark is not written (a tile of the country layer without water writes neither). A dry strip,
     no sea zone in it and no lake within SHORE_BUFFER of it, has nothing to fill and no water with
     data: it is left out of both passes, its elevation never read (the values are the same:
-    tests/test_units.py::test_fill_water_rows_dry_strips)."""
+    tests/test_units.py::test_fill_water_rows_dry_strips). threads: both strip passes side by side
+    (imap_strips): the first reads the water body mask within n rows and writes its own rows of the
+    terrain, the surface, water and the lake mask; the second its own rows of water and bare."""
     from scipy import ndimage
 
     elevation = np.load(elevation_path, mmap_mode="r+")
@@ -631,14 +701,16 @@ def _fill_water_rows(elevation_path: str, surface_path: Optional[str], grid: Gri
     sea_px = 0
     any_lake = False
     wet = set()  # the strips (r0) that are not dry
-    for r0, r1, h0, h1 in strips(shape[0], rows, n):
+
+    def sea_strip(part):  # (r0 or None when dry, whether a lake was marked, the sea's pixels filled) of a strip
+        r0, r1, h0, h1 = part
         zone = np.asarray(sea_zone[r0:r1], dtype=bool)
         # near(wbm == LAKE, SHORE_BUFFER) of the strip from the rows within n of it (near_rows)
         shore = np.asarray(wbm[h0:h1]) == LAKE
         lakes = shore.any()
         if not lakes and not zone.any():
-            continue  # a dry strip: no sea to fill, no lake's shore (sea_fill and here would be all False)
-        wet.add(r0)
+            return None, False, 0  # a dry strip: no sea to fill, no lake's shore (sea_fill and here would be all False)
+        found = False
         empty = np.isnan(elevation[r0:r1])
         sea_fill = empty & zone
         del zone
@@ -648,8 +720,9 @@ def _fill_water_rows(elevation_path: str, surface_path: Optional[str], grid: Gri
             here = empty & shore & ~sea_fill
             if here.any():
                 lake[r0:r1] = here
-                any_lake = True
+                found = True
         del empty, shore
+        filled = 0
         if sea_fill.any():
             block = elevation[r0:r1]
             block[sea_fill] = 0.0
@@ -657,7 +730,14 @@ def _fill_water_rows(elevation_path: str, surface_path: Optional[str], grid: Gri
                 sblock = surface[r0:r1]
                 sblock[sea_fill & np.isnan(sblock)] = 0.0
             water[r0:r1] = sea_fill
-            sea_px += int(sea_fill.sum())
+            filled = int(sea_fill.sum())
+        return r0, found, filled
+
+    for r0, found, filled in imap_strips(sea_strip, strips(shape[0], rows, n), threads):
+        if r0 is not None:
+            wet.add(r0)
+        any_lake |= found
+        sea_px += filled
     progress.compute.update(1, part="lakes")
     if any_lake:
         labels = np.zeros(shape, np.int32)  # the one array of the whole grid
@@ -690,15 +770,20 @@ def _fill_water_rows(elevation_path: str, surface_path: Optional[str], grid: Gri
         lake_px += int(area.sum())
     labels = None
     bare = new_mask(bare_path, shape) if bare_path else None
-    for r0, r1, _, _ in strips(shape[0], rows):
-        if r0 not in wet:
-            continue  # nothing filled there (a lake's pixels lie in the strips that found it) and no water with data
+
+    def data_strip(part):
+        r0, r1, _, _ = part
         if bare is not None:
             bare[r0:r1] = water[r0:r1]  # what was filled: the sea and the lakes without data
         # Water that the elevation data covers (as fill_water: the pixels filled are in water already)
         with_data = water_with_data(np.asarray(elevation[r0:r1]), wbm[r0:r1], sea_zone[r0:r1], sea_value)
         if with_data.any():
             water[r0:r1] |= with_data
+
+    # a dry strip is left out: nothing filled there (a lake's pixels lie in the strips that found it) and no
+    # water with data
+    for _ in imap_strips(data_strip, [part for part in strips(shape[0], rows) if part[0] in wet], threads):
+        pass
     flush_grid(elevation)
     if surface is not None:
         flush_grid(surface)
@@ -723,7 +808,8 @@ def fill_gaps(elevation_path: str, surface_path: Optional[str], grid: Grid, fall
               window: Optional[Tuple[slice, slice]] = None, surface_from_terrain: bool = True,
               rows: Optional[int] = None, resampling: Optional[str] = None,
               same_resolution: Optional[str] = None, surface_with_terrain: bool = False,
-              on_lower: Optional[Callable] = None, remove_mosaics: bool = False) -> Tuple[str, int, int]:
+              on_lower: Optional[Callable] = None, remove_mosaics: bool = False,
+              threads: int = 1) -> Tuple[str, int, int]:
     """Fill the remaining gaps in the data on land from another source.
 
     Each gap gets the other source shifted by the median height difference in a
@@ -752,11 +838,14 @@ def fill_gaps(elevation_path: str, surface_path: Optional[str], grid: Grid, fall
     remove_mosaics (with rows only; the area of a tiled search, search.prepare_data): each of the fallback's grids
     (<name>_nmt.npy, <name>_nmpt.npy) is removed as soon as its pair is filled, its views closed first: nothing reads
     it after that, and the next pair's mosaic is built without it. Without rows it changes nothing.
+    threads (with rows): the strip passes of the gaps' masks, of _fill and of the count side by side
+    (imap_strips); the mosaics, the labels and the medians stay one. Every pass has joined its threads before
+    a grid is removed, so no thread holds a view of it.
     """
     if rows is not None:
         return _fill_gaps_rows(elevation_path, surface_path, grid, fallback, cache_dir, out_path, update, exclude,
                                name, window, surface_from_terrain, rows, resampling, same_resolution,
-                               surface_with_terrain, on_lower, remove_mosaics)
+                               surface_with_terrain, on_lower, remove_mosaics, threads=threads)
     work = os.path.dirname(out_path)
     elevation = np.load(elevation_path, mmap_mode="r+")
     filled = np.isnan(elevation)
@@ -801,11 +890,12 @@ def fill_gaps(elevation_path: str, surface_path: Optional[str], grid: Grid, fall
 
 
 def _gaps_rows(target: np.ndarray, exclude: Optional[np.ndarray], out: np.ndarray, rows: int,
-               within: Optional[np.ndarray] = None) -> bool:
+               within: Optional[np.ndarray] = None, threads: int = 1) -> bool:
     """The gaps of target (NaN, outside exclude, inside the mask within when given) into out (a new
-    mask: a strip without gaps stays pages nothing ever wrote), strip by strip; whether there is any."""
-    found = False
-    for r0, r1, _, _ in strips(target.shape[0], rows):
+    mask: a strip without gaps stays pages nothing ever wrote), strip by strip; whether there is any.
+    threads: the strips side by side (imap_strips; out is none of the others)."""
+    def strip(part):
+        r0, r1, _, _ = part
         gaps = np.isnan(target[r0:r1])
         if exclude is not None:
             gaps &= ~np.asarray(exclude[r0:r1], dtype=bool)
@@ -813,7 +903,12 @@ def _gaps_rows(target: np.ndarray, exclude: Optional[np.ndarray], out: np.ndarra
             gaps &= np.asarray(within[r0:r1], dtype=bool)
         if gaps.any():
             out[r0:r1] = gaps
-            found = True
+            return True
+        return False
+
+    found = False
+    for any_here in imap_strips(strip, strips(target.shape[0], rows), threads):
+        found |= any_here
     return found
 
 
@@ -823,12 +918,12 @@ def _fill_gaps_rows(elevation_path: str, surface_path: Optional[str], grid: Grid
                     rows: int, resampling: Optional[str] = None,
                     same_resolution: Optional[str] = None,
                     surface_with_terrain: bool = False, on_lower: Optional[Callable] = None,
-                    remove_mosaics: bool = False) -> Tuple[str, int, int]:
-    """fill_gaps in strips of rows (its values); remove_mosaics: fill_gaps'."""
+                    remove_mosaics: bool = False, threads: int = 1) -> Tuple[str, int, int]:
+    """fill_gaps in strips of rows (its values); remove_mosaics, threads: fill_gaps'."""
     work = os.path.dirname(out_path)
     elevation = np.load(elevation_path, mmap_mode="r+")
     filled = new_mask(out_path, elevation.shape)
-    if not _gaps_rows(elevation, exclude, filled, rows):
+    if not _gaps_rows(elevation, exclude, filled, rows, threads=threads):
         flush_grid(filled)
         return out_path, 0, 0
     written = 0
@@ -845,7 +940,8 @@ def _fill_gaps_rows(elevation_path: str, surface_path: Optional[str], grid: Grid
             gaps_path = os.path.join(work, f"{name}_{which}_gaps.npy")
             gaps = new_mask(gaps_path, target.shape)
             # surface_with_terrain: only on the terrain's gaps of the start (filled changes only after the loop)
-            if not _gaps_rows(target, exclude, gaps, rows, within=filled if surface_with_terrain else None):
+            if not _gaps_rows(target, exclude, gaps, rows, within=filled if surface_with_terrain else None,
+                              threads=threads):
                 del gaps
                 remove_grid(gaps_path)
                 continue
@@ -857,7 +953,7 @@ def _fill_gaps_rows(elevation_path: str, surface_path: Optional[str], grid: Grid
         records = used_data[first:]  # prepare_layer's (Layer.used_entries: one per owner of the files)
         other = np.load(path, mmap_mode="r")
         count = _fill(target, other, gaps, grid.res, f"gap filling ({fallback.name}): {which}", rows=rows,
-                      window=window, work=work)
+                      window=window, work=work, threads=threads)
         written += count
         if count == 0:
             _forget_entries(records)  # no credit either
@@ -866,11 +962,15 @@ def _fill_gaps_rows(elevation_path: str, surface_path: Optional[str], grid: Grid
             remove_grid(gaps_path)
         if remove_mosaics:
             remove_grid(path)  # its last reader was _fill: every view of it is closed above
-    count = 0
-    for r0, r1, _, _ in strips(elevation.shape[0], rows):
+    def strip(part):  # one strip's filled pixels that hold terrain now, counted
+        r0, r1, _, _ = part
         block = filled[r0:r1]
         block &= np.isfinite(elevation[r0:r1])
-        count += int(block.sum())
+        return int(block.sum())
+
+    count = 0
+    for here in imap_strips(strip, strips(elevation.shape[0], rows), threads):
+        count += here
     flush_grid(filled)
     del filled
     return out_path, count, written
@@ -899,17 +999,18 @@ def _footprint_shape(grid: Grid):
 
 def _fill(target: np.ndarray, other: np.ndarray, gaps: np.ndarray, res: float, label: str = "gap filling",
           rows: Optional[int] = None, window: Optional[Tuple[slice, slice]] = None,
-          work: Optional[str] = None) -> int:
+          work: Optional[str] = None, threads: int = 1) -> int:
     """Fill the gaps of target (a memory-mapped grid) from other, each gap shifted to the heights
     around it (fill_gaps); returns the number of pixels filled. A Compute bar `label` of three
     parts: the slopes (where the offsets may be matched), the rings around the gaps, the medians.
     rows: in strips of that many rows (_fill_rows: other the grid of `window` (rows, columns) of
     target, or of the whole grid; gaps a memory-mapped mask; a mask of the matched pixels
-    memory-mapped in `work` meanwhile): the same values (tests/test_units.py::test_fill_rows_as_before)."""
+    memory-mapped in `work` meanwhile): the same values (tests/test_units.py::test_fill_rows_as_before).
+    threads (with rows): _fill_rows' strip passes side by side."""
     from scipy import ndimage
 
     if rows is not None:
-        return _fill_rows(target, other, gaps, res, label, rows, window, work)
+        return _fill_rows(target, other, gaps, res, label, rows, window, work, threads=threads)
     values = np.asarray(target)
     progress.compute.start(label, 3, unit="step")
     progress.compute.update(0, part="slopes")
@@ -964,11 +1065,15 @@ def _window_rows(other: np.ndarray, window: Optional[Tuple[slice, slice]], r0: i
 
 
 def _fill_rows(target: np.ndarray, other: np.ndarray, gaps: np.ndarray, res: float, label: str, rows: int,
-               window: Optional[Tuple[slice, slice]], work: Optional[str]) -> int:
+               window: Optional[Tuple[slice, slice]], work: Optional[str], threads: int = 1) -> int:
     """_fill in strips of rows: the slopes with a row of halo, the matched pixels (`both`) kept
     memory-mapped, the overall offset an exact selection over the strips (_median_of), the
     rings with GAP_RING rows of halo and only their pixels collected for the medians, the gaps
-    filled strip by strip; the labels of the gaps the one array of the whole grid."""
+    filled strip by strip; the labels of the gaps the one array of the whole grid.
+    threads: the slopes (reading the target, other and gaps within a row, writing their rows of both; the
+    keys' range merged: count, minimum, maximum), the selection's passes (_StripChunks), the rings (reading the
+    labels within GAP_RING rows, both, the target and other; their pixels joined in the strips' order) and the
+    fill (writing their rows of the target) side by side (imap_strips); the labels and the medians stay one."""
     from scipy import ndimage
 
     height, width = target.shape
@@ -978,7 +1083,9 @@ def _fill_rows(target: np.ndarray, other: np.ndarray, gaps: np.ndarray, res: flo
     progress.compute.start(label, 3, unit="step")
     progress.compute.update(0, part="slopes")
     keys = _KeyRange()
-    for r0, r1, h0, h1 in strips(height, rows, 1):
+
+    def slopes(part):  # one strip's matched pixels into both; the range of their differences' keys returned
+        r0, r1, h0, h1 = part
         values = np.asarray(target[h0:h1])
         o = other_rows(h0, h1)
         finite = np.isfinite(values)
@@ -991,39 +1098,54 @@ def _fill_rows(target: np.ndarray, other: np.ndarray, gaps: np.ndarray, res: flo
         matched = (~np.asarray(gaps[h0:h1], dtype=bool) & finite & np.isfinite(o) & flat)[r0 - h0:r1 - h0]
         del finite, flat
         both[r0:r1] = matched
+        part_keys = _KeyRange()
         with np.errstate(invalid="ignore"):
-            keys.add((values[r0 - h0:r1 - h0] - o[r0 - h0:r1 - h0])[matched])
-        del values, o, matched
+            part_keys.add((values[r0 - h0:r1 - h0] - o[r0 - h0:r1 - h0])[matched])
+        return part_keys
 
-    def diffs():  # the differences of the matched pixels, strip by strip (read again per pass)
-        for r0, r1, _, _ in strips(height, rows):
-            matched = np.asarray(both[r0:r1])
-            if matched.any():
-                with np.errstate(invalid="ignore"):
-                    yield (np.asarray(target[r0:r1]) - other_rows(r0, r1))[matched]
+    for part_keys in imap_strips(slopes, strips(height, rows, 1), threads):
+        keys.merge(part_keys)
 
+    def diff_rows(part):  # the differences of one strip's matched pixels (None: none there)
+        r0, r1, _, _ = part
+        matched = np.asarray(both[r0:r1])
+        if not matched.any():
+            return None
+        with np.errstate(invalid="ignore"):
+            return (np.asarray(target[r0:r1]) - other_rows(r0, r1))[matched]
+
+    # the differences of the matched pixels, strip by strip (read again per pass)
+    diffs = _StripChunks(diff_rows, list(strips(height, rows)), threads)
     overall = _median_of(diffs, keys) if keys.n else 0.0
+    del diffs
     # Offset of every gap from the ring of pixels around it
     progress.compute.update(1, part="rings")
     labels = np.zeros((height, width), np.int32)  # the one array of the whole grid
     count = ndimage.label(gaps, structure=np.ones((3, 3)), output=labels)
     ring_labels, ring_diffs = [], []
-    for r0, r1, h0, h1 in strips(height, rows, GAP_RING):
+
+    def rings(part):  # one strip's ring pixels: (their labels, their differences), or None
+        r0, r1, h0, h1 = part
         # The dilation only over the columns within GAP_RING of a gap of the strip's rows (with their
         # halo): 0 beyond them, and the same values in them (the reflection at the part's edges brings
         # in 0s as the columns outside it hold); a strip with no gap near it has no ring
         cols = np.flatnonzero(labels[h0:h1].any(axis=0))
         if not cols.size:
-            continue
+            return None
         c0, c1 = max(0, int(cols[0]) - GAP_RING), min(width, int(cols[-1]) + GAP_RING + 1)
         ring = ndimage.grey_dilation(labels[h0:h1, c0:c1], size=(GAP_RING * 2 + 1,) * 2)[r0 - h0:r1 - h0]
         ring *= np.asarray(both[r0:r1, c0:c1]) & (labels[r0:r1, c0:c1] == 0)  # integers, in place
         near = ring > 0
-        if near.any():
-            ring_labels.append(ring[near])  # row by row as over the whole strip: every ring pixel lies in c0:c1
-            with np.errstate(invalid="ignore"):
-                ring_diffs.append((np.asarray(target[r0:r1, c0:c1]) - other_rows(r0, r1)[:, c0:c1])[near])
-        del ring, near
+        if not near.any():
+            return None
+        # row by row as over the whole strip: every ring pixel lies in c0:c1
+        with np.errstate(invalid="ignore"):
+            return ring[near], (np.asarray(target[r0:r1, c0:c1]) - other_rows(r0, r1)[:, c0:c1])[near]
+
+    for found in imap_strips(rings, strips(height, rows, GAP_RING), threads):
+        if found is not None:
+            ring_labels.append(found[0])
+            ring_diffs.append(found[1])
     del both
     remove_grid(both_path)
     offsets = np.full(count + 1, overall)
@@ -1035,15 +1157,21 @@ def _fill_rows(target: np.ndarray, other: np.ndarray, gaps: np.ndarray, res: flo
         usable = np.isfinite(local) & (np.abs(local - overall) <= GAP_MAX_LOCAL_SHIFT)
         offsets[1:] = np.where(usable, local, overall)
     del ring_labels, ring_diffs
-    filled = 0
-    for r0, r1, _, _ in strips(height, rows):
+
+    def fill(part):  # one strip's gaps filled; their pixels with data in other counted
+        r0, r1, _, _ = part
         g = np.asarray(gaps[r0:r1], dtype=bool)
         if not g.any():
-            continue
+            return 0
         o = other_rows(r0, r1)
-        filled += int((g & np.isfinite(o)).sum())
+        here = int((g & np.isfinite(o)).sum())
         block = target[r0:r1]
         block[g] = o[g] + offsets[labels[r0:r1][g]]
+        return here
+
+    filled = 0
+    for here in imap_strips(fill, strips(height, rows), threads):
+        filled += here
     flush_grid(target)
     progress.compute.update(1)
     progress.compute.finish(f"{filled} px")
@@ -1083,6 +1211,55 @@ class _KeyRange:
             self.lo = lo if self.lo is None else min(self.lo, lo)
             self.hi = hi if self.hi is None else max(self.hi, hi)
 
+    def merge(self, other: "_KeyRange"):
+        """What `other` saw, added to this: the same as adding its values here (a count, a minimum, a maximum)."""
+        if other.n:
+            self.n += other.n
+            self.lo = other.lo if self.lo is None else min(self.lo, other.lo)
+            self.hi = other.hi if self.hi is None else max(self.hi, other.hi)
+
+
+class _StripChunks:
+    """The chunks of _median_of as fn(part) of each strip's part (None: no values there): called, they come in
+    the strips' order; _select's two kinds of pass over them (the histogram's counts and the last collection)
+    run on `threads` threads (imap_strips), the counts summed (whole numbers) and the values joined in the
+    strips' order, so the same numbers come out at any thread count."""
+
+    def __init__(self, fn: Callable, parts: list, threads: int = 1):
+        self.fn, self.parts, self.threads = fn, parts, threads
+
+    def __call__(self):
+        for values in imap_strips(self.fn, self.parts, self.threads):
+            if values is not None:
+                yield values
+
+    def counts(self, lo: int, hi: int, width: int) -> np.ndarray:
+        """The histogram of one pass of _select: SELECT_BINS bins of `width` keys from lo, of the keys in [lo, hi]."""
+        def part(p):
+            values = self.fn(p)
+            if values is None:
+                return None
+            keys = _keys32(values)  # compared as int32 (lo and hi are keys), only those in range made int64
+            keys = keys[(keys >= lo) & (keys <= hi)].astype(np.int64)
+            return np.bincount((keys - lo) // width, minlength=SELECT_BINS)
+
+        counts = np.zeros(SELECT_BINS, np.int64)
+        for c in imap_strips(part, self.parts, self.threads):
+            if c is not None:
+                counts += c
+        return counts
+
+    def collect(self, lo: int, hi: int) -> list:
+        """The values whose keys lie in [lo, hi], strip by strip in the strips' order (the last pass of _select)."""
+        def part(p):
+            values = self.fn(p)
+            if values is None:
+                return None
+            keys = _keys32(values)
+            return np.asarray(values, dtype=np.float32)[(keys >= lo) & (keys <= hi)]
+
+        return [v for v in imap_strips(part, self.parts, self.threads) if v is not None]
+
 
 def _median_of(chunks: Callable[[], Iterable[np.ndarray]], keys: _KeyRange) -> float:
     """np.median of the float32 values that chunks() yields (read again for each pass, never held
@@ -1107,11 +1284,14 @@ def _select(chunks: Callable[[], Iterable[np.ndarray]], k: int, lo: int, hi: int
     order statistic of the keys, so the values are those of two calls."""
     while lo < hi:
         width = -(-(hi - lo + 1) // SELECT_BINS)  # keys per bin, at least 1
-        counts = np.zeros(SELECT_BINS, np.int64)
-        for values in chunks():
-            keys = _keys32(values)  # compared as int32 (lo and hi are keys), only those in range made int64
-            keys = keys[(keys >= lo) & (keys <= hi)].astype(np.int64)
-            counts += np.bincount((keys - lo) // width, minlength=SELECT_BINS)
+        if isinstance(chunks, _StripChunks):  # the same counts, the strips on their threads
+            counts = chunks.counts(lo, hi, width)
+        else:
+            counts = np.zeros(SELECT_BINS, np.int64)
+            for values in chunks():
+                keys = _keys32(values)  # compared as int32 (lo and hi are keys), only those in range made int64
+                keys = keys[(keys >= lo) & (keys <= hi)].astype(np.int64)
+                counts += np.bincount((keys - lo) // width, minlength=SELECT_BINS)
         cum = np.cumsum(counts)
         b = int(np.searchsorted(cum, k, side="right"))  # the first bin whose count reaches past k
         if pair and int(cum[b]) == k + 1:  # the (k+1)-th lies in a later bin: each value on its own
@@ -1119,10 +1299,13 @@ def _select(chunks: Callable[[], Iterable[np.ndarray]], k: int, lo: int, hi: int
         k -= int(cum[b - 1]) if b else 0
         lo, hi = lo + b * width, min(hi, lo + (b + 1) * width - 1)
         if counts[b] <= SELECT_COLLECT:
-            found = []
-            for values in chunks():
-                keys = _keys32(values)
-                found.append(np.asarray(values, dtype=np.float32)[(keys >= lo) & (keys <= hi)])
+            if isinstance(chunks, _StripChunks):
+                found = chunks.collect(lo, hi)
+            else:
+                found = []
+                for values in chunks():
+                    keys = _keys32(values)
+                    found.append(np.asarray(values, dtype=np.float32)[(keys >= lo) & (keys <= hi)])
             found = np.sort(np.concatenate(found))
             return (found[k], found[k + 1]) if pair else found[k]
     return (_key_value(lo), _key_value(lo)) if pair else _key_value(lo)
@@ -1141,7 +1324,7 @@ def fill_gaps_chain(elevation_path: str, surface_path: Optional[str], grid: Grid
                     exclude: Optional[np.ndarray] = None, rows: Optional[int] = None,
                     steps: Optional[List[str]] = None,
                     surface_with_terrain: bool = False,
-                    remove_mosaics: bool = False) -> Tuple[str, List[Tuple["Source", int]]]:
+                    remove_mosaics: bool = False, threads: int = 1) -> Tuple[str, List[Tuple["Source", int]]]:
     """Fill the gaps on land from each fallback in turn (fill_gaps), each only what the ones
     before it left (most sources have one; Alaska: its IfSAR, then the 1/3″ DEM). Saves the
     mask of all filled pixels to out_path; returns (out_path, [(fallback, filled pixels)]).
@@ -1151,13 +1334,15 @@ def fill_gaps_chain(elevation_path: str, surface_path: Optional[str], grid: Grid
     steps: a list the masks' paths are appended to, one per fallback: the first is out_path (all
     the fallbacks' pixels once the chain is done), each later one that fallback's own pixels (the
     fallbacks fill disjoint pixels: terrain_origins tells the first's from the union less the rest).
-    remove_mosaics: fill_gaps' (gap_*.npy, gap<n>_*.npy each removed once its pair is filled; with rows only)."""
+    remove_mosaics: fill_gaps' (gap_*.npy, gap<n>_*.npy each removed once its pair is filled; with rows only).
+    threads: fill_gaps' (the joining of the masks stays one)."""
     filled, counts = None, []
     for n, fallback in enumerate(fallbacks):
         step = out_path if n == 0 else f"{os.path.splitext(out_path)[0]}{n}.npy"
         _, pixels, _ = fill_gaps(elevation_path, surface_path, grid, fallback, cache_dir, step, update,
                                  exclude=exclude, name="gap" if n == 0 else f"gap{n}", rows=rows,
-                                 surface_with_terrain=surface_with_terrain, remove_mosaics=remove_mosaics)
+                                 surface_with_terrain=surface_with_terrain, remove_mosaics=remove_mosaics,
+                                 threads=threads)
         counts.append((fallback, pixels))
         if steps is not None:
             steps.append(step)
@@ -1325,7 +1510,8 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
                          rows: Optional[int] = None,
                          partner: Optional[np.ndarray] = None,
                          on_lower: Optional[Callable] = None,
-                         remove_mosaics: bool = False) -> Tuple[Optional[str], List[Tuple[Source, int]]]:
+                         remove_mosaics: bool = False,
+                         threads: int = 1) -> Tuple[Optional[str], List[Tuple[Source, int]]]:
     """Fill the gaps on land at a border from the national data of the neighbours, in turn,
     before the fallbacks (fill_gaps_chain): each only what the ones before it left, the same
     offset per gap as fill_gaps, its surface gaps from its surface model only. A neighbour
@@ -1346,7 +1532,8 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
     leaving the gaps to the next one (the code review's C3); None: one printed line, the fill goes on.
     remove_mosaics (with rows only): fill_gaps' for each neighbour's grids (border<n>_nmt.npy, border<n>_nmpt.npy);
     the grid of one whose fill failed after its mosaic was written is removed once the last neighbour is done (the
-    failure's views are closed by then)."""
+    failure's views are closed by then).
+    threads: each neighbour's fill_gaps'; the border gaps, the window and the joining of the masks stay one."""
     from .choose import source_unavailable
     from .layer import LowerNotRead
 
@@ -1384,7 +1571,7 @@ def fill_from_neighbours(elevation_path: str, surface_path: Optional[str], grid:
                                            exclude=exclude, name=f"border{n}", window=window,
                                            surface_from_terrain=False, rows=rows, resampling=NEIGHBOUR_RESAMPLING,
                                            same_resolution=NEIGHBOUR_SAME_RESOLUTION, on_lower=on_lower,
-                                           remove_mosaics=remove_mosaics)
+                                           remove_mosaics=remove_mosaics, threads=threads)
         except LowerNotRead:
             raise
         except (RuntimeError, requests.RequestException) as e:
