@@ -21,12 +21,22 @@ What of a run is ended, and when:
   way a console would (Windows: Ctrl+Break to its process group, which RUN_BOOT turns into Ctrl+C; POSIX: SIGINT to
   its process group), so pytest's teardown and the fixtures' finalizers run; after GRACE seconds (5), or at a second
   interruption, its whole tree is ended (the same means as above). Python takes a signal between two bytecodes: a
-  test blocked in one long call gets its teardown only if that call returns within the grace.
+  test blocked in one long call gets its teardown only if that call returns within the grace. With `-n N` (xdist)
+  the teardown is the main process's only: on Windows the workers keep the default Ctrl+Break and end at once
+  without their fixtures' finalizers (the job still ends them and what they started); on POSIX they get the SIGINT
+  as well (what they do with it is not checked; the group is killed after the grace all the same).
 - Escapes: a process that leaves the job by asking to (breakaway) or, on POSIX, starts a session of its own.
+- A run without its job (Windows: the job could not be made, e.g. inside a job that forbids it): the run goes on;
+  its record says `"job": false` with `job_problem`, and the tool prints a warning the first time. An interrupted
+  run's tree is then not ended whole, nor what a run leaves running.
 - The tool killed outright: the load ends (below), the running run is not ended by the tool and runs to its own end.
   To find it: its pytest process has the run's basetemp in its command line (PowerShell: `Get-CimInstance
   Win32_Process | Where-Object CommandLine -match 'rep-3'`); ending that process (on Windows the interpreter, or its
-  launcher) ends the rest through the job; on POSIX kill its process group (`kill -9 -<its pid>`).
+  launcher) ends the rest through the job; on POSIX kill its process group (`kill -9 -<its pid>`). On POSIX the run
+  is in a session of its own, so a kill of the tool's process group (the test lock's stop or timeout:
+  `os.killpg(<pid>, SIGKILL)`) ends the tool and not the run. A SIGTERM to the tool is taken as an interruption:
+  its handler stops the run as above; a SIGKILL leaves the run to its own end. On Windows the test lock's stop
+  (`taskkill /T /F`, parent ids) takes the run with the tool.
 
 Each run has its own short basetemp, `ROOT-<i>` (default ROOT `C:\\fal\\rep` on Windows, `<temp>/rep` elsewhere:
 a long path makes Edge exit at once, .claude/rules/browser-tests.md). After a passed run it is removed; after a failed
@@ -61,8 +71,8 @@ refused, as is one that is, lies in or holds the runs' folders): `run-<i>.log` w
 and `summary.json` (written at the start and after each run): the command, the variables added and removed, the load
 and its mark, the counts, each run (its number, "passed" / "failed" / "not run", pytest's exit status, the seconds,
 the failed tests as JUnit names them, its log, JUnit file and basetemp and whether they were kept, `interrupted` for
-the run an interruption stopped), the Python and the platform, the start and end times. A run passed when pytest's
-exit status is 0; it failed when the status is 1 and its JUnit file is complete and names a failed test or one in
+the run an interruption stopped, `job`: on Windows whether it had its job, null elsewhere), the Python and the
+platform, the start and end times. A run passed when pytest's exit status is 0; it failed when the status is 1 and its JUnit file is complete and names a failed test or one in
 error (pytest finished its session with failures); anything else is "not run" (no test collected, a usage error such
 as an unknown node id, an internal error, an interruption, a process ended from outside, which on Windows also ends
 with 1): counted apart, never as a pass or a failure.
@@ -118,11 +128,14 @@ NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 OWN_OPTIONS = ("--basetemp", "--junitxml", "--junit-xml")  # pytest options the tool gives each run itself
 WAIT_ROUND = 0.25  # seconds of one round of waiting for a run (run_once)
 GRACE = 5.0  # seconds an interrupted run has for pytest's teardown before its tree is ended (stop_run)
-# A run on Windows: `python -c RUN_BOOT <pytest arguments>`. Its interpreter joins a job of its own that ends every
-# process still in it when the interpreter ends (kill on close; a process may leave it only by asking to, breakaway
-# allowed but never silent), so what the run started cannot outlive it; and Ctrl+Break (the only console event that
-# can be sent to one process group) is taken as Ctrl+C, so pytest's teardown runs. Then pytest as `-m pytest` runs it.
+# A run on Windows: `python -c RUN_BOOT <job file> <pytest arguments>`. Its interpreter joins a job of its own that
+# ends every process still in it when the interpreter ends (kill on close; a process may leave it only by asking to,
+# breakaway allowed but never silent), so what the run started cannot outlive it; and Ctrl+Break (the only console
+# event that can be sent to one process group) is taken as Ctrl+C, so pytest's teardown runs. It writes "ok", or why
+# it has no job, into the job file (read by job_state). Then pytest as `-m pytest` runs it.
 RUN_BOOT = """import sys
+_job_file = sys.argv.pop(1)
+_state = 'no job: the boot stopped before it'
 try:
     import ctypes, signal
     from ctypes import wintypes
@@ -140,10 +153,19 @@ try:
     _info.basic.flags = 0x2000 | 0x800  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK
     if not (_job and k.SetInformationJobObject(_job, 9, ctypes.byref(_info), ctypes.sizeof(_info))
             and k.AssignProcessToJobObject(_job, wintypes.HANDLE(-1))):
-        print('flaky_repeat: no job for the run, error', ctypes.get_last_error(), file=sys.stderr)
+        _state = f'no job: Windows error {ctypes.get_last_error()}'
+    else:
+        _state = 'ok'
     signal.signal(signal.SIGBREAK, signal.default_int_handler)
 except Exception as e:
-    print('flaky_repeat: no job for the run:', e, file=sys.stderr)
+    _state = f'no job: {type(e).__name__}: {e}'
+if _state != 'ok':
+    print('flaky_repeat:', _state, file=sys.stderr)
+try:
+    with open(_job_file, 'w', encoding='utf-8') as f:
+        f.write(_state)
+except OSError:
+    pass
 import pytest
 sys.exit(pytest.console_main())
 """
@@ -199,10 +221,23 @@ def stop_load(procs: list):
             pass
 
 
-def run_prefix() -> list:
-    """The start of a run's command: on Windows the interpreter first joins a job of its own (RUN_BOOT), elsewhere
-    `-m pytest` (the run gets a session of its own)."""
-    return [sys.executable, "-c", RUN_BOOT] if os.name == "nt" else [sys.executable, "-m", "pytest"]
+def run_prefix(job_file: str) -> list:
+    """The start of a run's command: on Windows the interpreter first joins a job of its own (RUN_BOOT, which says
+    in `job_file` whether it has one), elsewhere `-m pytest` (the run gets a session of its own)."""
+    return [sys.executable, "-c", RUN_BOOT, job_file] if os.name == "nt" else [sys.executable, "-m", "pytest"]
+
+
+def job_state(job_file: str):
+    """Whether a Windows run had its job: (True, None), (False, why), the file removed; (None, None) elsewhere."""
+    if os.name != "nt":
+        return None, None
+    try:
+        with open(job_file, encoding="utf-8") as f:
+            text = f.read().strip()
+        os.remove(job_file)
+    except OSError:
+        return False, "no job: the run did not say (no job file)"
+    return (True, None) if text == "ok" else (False, text)
 
 
 def _wait(child, seconds=None):
@@ -375,8 +410,8 @@ def main(argv=None) -> int:
     os.makedirs(args.out)
     os.makedirs(os.path.dirname(args.basetemp), exist_ok=True)
     mark = f"{MARK}:{uuid.uuid4().hex[:12]}"
-    base = run_prefix() + ["-p", "no:cacheprovider"]
-    shown = [a if a != RUN_BOOT else "<RUN_BOOT>" for a in base]
+    job_files = os.path.join(args.out, "run-<i>.job")
+    shown = [{RUN_BOOT: "<RUN_BOOT>"}.get(a, a) for a in run_prefix(job_files)] + ["-p", "no:cacheprovider"]
     summary = {
         "command": shown + ["--basetemp", args.basetemp + "-<i>", "--junitxml", os.path.join(args.out, "run-<i>.xml")]
         + tests, "cwd": os.getcwd(),
@@ -406,15 +441,18 @@ def main(argv=None) -> int:
 
     load = []
     i = 0
+    warned = False
     try:
         load = start_load(args.load, mark)
         for i in range(1, args.runs + 1):
             basetemp = f"{args.basetemp}-{i}"
             log = os.path.join(args.out, f"run-{i}.log")
             xml = os.path.join(args.out, f"run-{i}.xml")
+            job_file = os.path.join(args.out, f"run-{i}.job")
+            command = run_prefix(job_file) + ["-p", "no:cacheprovider", "--basetemp", basetemp, "--junitxml", xml]
             t0 = time.monotonic()
             try:
-                code, interrupted = run_once(base + ["--basetemp", basetemp, "--junitxml", xml] + tests, env, log)
+                code, interrupted = run_once(command + tests, env, log)
             except OSError as e:  # the run could not be started, or its log not opened
                 summary["error"] = f"run {i} could not be started: {type(e).__name__}: {e}"
                 print(summary["error"], flush=True)
@@ -427,6 +465,13 @@ def main(argv=None) -> int:
                       "junit": xml, "basetemp": basetemp, "basetemp_kept": os.path.isdir(basetemp)}
             if interrupted:
                 record["interrupted"] = True
+            record["job"], why = job_state(job_file)
+            if why:
+                record["job_problem"] = why
+                if not warned:
+                    warned = True
+                    print(f"warning: run {i} had no job of its own ({why}): an interrupted run's tree may not be "
+                          "ended whole, and what a run leaves running is not ended with it", flush=True)
             if result == "passed":
                 errors = [remove(basetemp)]
                 record["basetemp_kept"] = os.path.isdir(basetemp)

@@ -115,7 +115,10 @@ def test_counts_failed_runs_and_keeps_their_evidence(tmp_path):
     assert summary["counts"] == {"runs": 5, "passed": 3, "failed": 2, "not_run": 0}
     assert [r["result"] for r in summary["runs"]] == ["passed", "failed", "passed", "failed", "passed"]
     assert summary["command"][1:2] == (["-c"] if os.name == "nt" else ["-m"])
-    assert summary["command"][3:5] == ["-p", "no:cacheprovider"] and "--junitxml" in summary["command"]
+    after = 4 if os.name == "nt" else 3  # on Windows the job file follows RUN_BOOT
+    assert summary["command"][after:after + 2] == ["-p", "no:cacheprovider"] and "--junitxml" in summary["command"]
+    if os.name == "nt":
+        assert summary["command"][2:4] == ["<RUN_BOOT>", str(tmp_path / "out" / "run-<i>.job")]
     assert summary["started"] and summary["ended"] and summary["python"] and summary["platform"]
     for r in summary["runs"]:
         i, failed = r["run"], r["result"] == "failed"
@@ -126,6 +129,7 @@ def test_counts_failed_runs_and_keeps_their_evidence(tmp_path):
         assert log.is_file() is failed and r["log_kept"] is failed
         assert (tmp_path / "out" / f"run-{i}.xml").is_file() is failed
         assert r["failed_tests"] == (["test_scratch::test_counted"] if failed else [])
+        assert r["job"] is (True if os.name == "nt" else None) and "job_problem" not in r
         if failed:  # the failed test's tmp_path within it, and its output in the log
             assert any(p.name == "evidence.txt" for p in basetemp.rglob("evidence.txt"))
             assert "1 failed" in log.read_text(encoding="utf-8", errors="replace")
@@ -266,7 +270,7 @@ def test_the_load_ends_when_a_run_is_interrupted_or_raises(tmp_path, monkeypatch
 
 def test_a_run_that_cannot_start_ends_the_tool_with_2(tmp_path, monkeypatch, capsys):
     """An OSError when a run is started (here: no such program): one line, exit 2, the load stopped."""
-    monkeypatch.setattr(fr, "run_prefix", lambda: [str(tmp_path / "no-such-python.exe")])
+    monkeypatch.setattr(fr, "run_prefix", lambda job_file: [str(tmp_path / "no-such-python.exe")])
     argv = ["--runs", "2", "--load", "2", "--basetemp", str(tmp_path / "bt" / "r"), "--out", str(tmp_path / "out"),
             "--", "x"]
     try:
@@ -432,11 +436,15 @@ def test_the_load_ends_with_its_holder_alone(tmp_path):
         assert holder.stdout.readline().strip() == "started"
         assert len(_spinners(mark)) == 2
         assert {p.ppid() for p in _spinners(mark)} == {holder.pid}  # no launcher between them
-    finally:
         holder.kill()
         holder.wait(30)
+        assert _gone(mark) == []
+    finally:  # whatever failed, no spinner stays (with a broken pipe nobody else would end them)
+        if holder.poll() is None:
+            holder.kill()
+            holder.wait(30)
         holder.stdout.close()
-    assert _gone(mark) == []
+        _kill(_marked(mark))
 
 
 def test_an_existing_basetemp_root_is_refused_and_kept(tmp_path, capsys):
@@ -494,3 +502,24 @@ def test_the_defaults_of_the_root_and_the_out_folder(tmp_path):
     args, tests = fr.parse(["--runs", "1", "--basetemp", str(tmp_path / "r"), "--", "x", "-q"])
     assert re.fullmatch(re.escape(str(tmp_path / "r")) + r"-out-\d{8}-\d{6}", args.out)
     assert tests == ["x", "-q"] and not os.path.exists(args.out)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the run's job object is Windows only")
+def test_a_run_without_its_job_is_recorded_and_warned_once(tmp_path, monkeypatch, capsys):
+    """The job's setup made to fail (a test hook: RUN_BOOT with its assignment replaced by False): the runs go on,
+    each record says `"job": false` with why, and one warning line says what it means."""
+    assignment = "and k.AssignProcessToJobObject(_job, wintypes.HANDLE(-1))"
+    assert fr.RUN_BOOT.count(assignment) == 1
+    monkeypatch.setattr(fr, "RUN_BOOT", fr.RUN_BOOT.replace(assignment, "and False"))
+    folder = _scratch(tmp_path, "def test_ok():\n    pass\n")
+    monkeypatch.chdir(folder)
+    argv = ["--runs", "2", "--basetemp", str(tmp_path / "bt" / "r"), "--out", str(tmp_path / "out"), "--",
+            "test_scratch.py", "-q"]
+    assert fr.main(argv) == 0
+    out = capsys.readouterr().out
+    assert out.count("warning: run 1 had no job of its own (no job: Windows error") == 1
+    assert "warning: run 2" not in out and "0 failed of 2 runs (load 0)" in out
+    runs = _summary(tmp_path)["runs"]
+    assert [r["job"] for r in runs] == [False, False]
+    assert all(r["job_problem"].startswith("no job: Windows error") for r in runs)
+    assert not list((tmp_path / "out").glob("*.job"))
