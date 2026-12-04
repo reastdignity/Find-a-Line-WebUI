@@ -44,6 +44,30 @@ def pytest_runtest_teardown(item):
             os.makedirs(folder, exist_ok=True)
 
 
+NOMINATIM_OFF = "off://nominatim.test/"  # no adapter of requests takes it: an InvalidSchema at once, no socket opened
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_real_nominatim():
+    """No test asks the real Nominatim from pytest's own process (a web app or a worker that a test starts as a
+    process of its own reads osm.py's addresses): osm's two addresses are NOMINATIM_OFF for the whole session, so a
+    lookup that reaches the request fails at once as a requests error (a run's name is then its coordinates). A test
+    that serves Nominatim patches above the request (osm._ask, osm.reverse, osm.search, runs.place_name) or sets an
+    address to its own server.
+
+    For the session, not per test: a search whose download fails leaves its name lookup running in a daemon thread
+    (docs/known-bugs.md, "A search whose download fails leaves its name lookup running"), and the lookup's second
+    request waits a second for its turn, so it comes after the test that started it has ended. An address put back
+    at that test's teardown would be the real one by then, asked from a later test: under tests/test_stack.py's
+    guard of outside hosts that was an error of test_counts_at_both_record_paths_never_stale (CI's Ubuntu jobs of
+    47285385377 and 47322488667; the guard printed the thread, search._Background's)."""
+    import osm
+    real = osm.NOMINATIM_URL, osm.SEARCH_URL
+    osm.NOMINATIM_URL, osm.SEARCH_URL = NOMINATIM_OFF + "reverse", NOMINATIM_OFF + "search"
+    yield
+    osm.NOMINATIM_URL, osm.SEARCH_URL = real
+
+
 @pytest.fixture
 def http_server(monkeypatch):
     """A local HTTP server (tests/http_server.py); requests to it never go through a proxy

@@ -84,3 +84,8 @@ What each module holds: docs/code-map/sources.md (`osm.py`, `coast.py`, `osmextr
   of many places fills its tiles over a day or two (kept a year, `cache.TTL_DAYS["osm-theme"]`). OSM maps land cover
   unevenly: a wood without a polygon is `NONE`, not rock, so only `FOREST` and `ROCK` of `tools/study_landcover.py`
   say something.
+- **In the tests Nominatim is off for the whole session** (`tests/conftest.py` `no_real_nominatim`: `osm.NOMINATIM_URL`
+  and `osm.SEARCH_URL` are an address requests refuses at once): a name lookup that a failed download left in a
+  thread asks after its test has ended. A test that serves Nominatim patches above the request (`osm._ask`,
+  `osm.reverse`, `osm.search`, `runs.place_name`) or sets the address to its own server; a new Nominatim address
+  in `osm.py` joins the fixture.

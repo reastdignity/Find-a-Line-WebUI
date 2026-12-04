@@ -1636,6 +1636,13 @@ pytest; that test now stands in for the lookup (`search.rn.place_name`). Found 2
 task, the second code review's D2); no fix here: on a worker the thread asks one place name more, in a process that
 ends with the phase.
 
+It came again in CI's Ubuntu jobs of 2026-12-04 (47285385377, 47322488667), as an error of
+`tests/test_stack.py::test_counts_at_both_record_paths_never_stale` under that file's guard: the lookup's second
+request waits a second for its turn (`osm._nominatim_turn`), so it comes after the test that started it has ended.
+Since then no test reaches the real Nominatim, a left thread's lookup neither: `tests/conftest.py`'s
+`no_real_nominatim` sets `osm.NOMINATIM_URL` and `osm.SEARCH_URL` for the whole session to an address requests
+refuses at once, without a socket (`tests/test_no_real_nominatim.py`). The app is as it was.
+
 ## A `usa` job's download progress starts again between its two phases
 
 The download of a source whose terrain is a stack (`usa`: the 1 m DEM, then USGS's OPR DEMs in its holes) runs in
@@ -1716,7 +1723,11 @@ that specification closes one, it says so there.
   tests/conftest.py's `pytest_runtest_teardown`. What it brought out on Linux, where a file in use is removed
   too: a later test counting a Nominatim request into an earlier test's `jobs.sqlite`
   (`tests/test_public.py::test_lines_limit_counts_earlier_tiles`, "no such table: usage"; ended by conftest's
-  `no_nominatim_quota`), and, once and not explained, `tests/test_stack.py::test_counts_at_both_record_paths_never_stale`
-  in error at its teardown ("the test asked outside hosts: ['nominatim.openstreetmap.org']", the same run; the
-  test's own path asks no Nominatim, so a thread an earlier test left is the first thing to check: the guard
-  prints the asking thread and its stack since then; it did not come again in the second run).
+  `no_nominatim_quota`), and `tests/test_stack.py::test_counts_at_both_record_paths_never_stale` in error at its
+  teardown ("the test asked outside hosts: ['nominatim.openstreetmap.org']": CI 47285385377 and, on `main`
+  181973d2, 47322488667, both on Ubuntu; not in 47298781702 between them, nor in 24 failed runs read before the
+  setting, so it came with it, how is not shown). The test's own path asks no Nominatim: the guard's printout of
+  the second case names the asking thread, `search._Background`'s (a run's name lookup that a failed download
+  left running: "A search whose download fails leaves its name lookup running" above). Which earlier test left
+  it is not known (the printed stack, 14 frames, ends inside requests). Ended in the tests on 2026-12-04:
+  Nominatim's two addresses are off for the whole session (tests/conftest.py's `no_real_nominatim`).
