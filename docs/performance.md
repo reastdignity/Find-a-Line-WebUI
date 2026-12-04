@@ -4790,8 +4790,12 @@ The stop armed and not firing: an accepted estimate just under its limit, the st
   local web app's form: the same tiles, no line limit, a memory that fits 671 000 lines with the last tile's pixels,
   and an estimate of 821 041 (16 825 rows to 16 420 keys). The rows held there repeat a key between parts for about
   2.5 % of them, so they pass a limit just above the estimate only in the sample's last parts. A sample whose parts
-  repeat many keys would pass it earlier and compact on every part after that, each compaction over about
-  `limit · k/n` keys: not met on these cases.
+  repeat many keys would pass it earlier and compact again each time the rows held since the last compaction pass
+  the limit (a compaction leaves the distinct keys held), on every part only once the distinct keys come within one
+  part's rows of it: not met on these cases. A compaction comes only at a part's arrival, so a sample makes at most
+  one per part; at 0.6 ms measured for about 16 800 keys, every part of the steep square's 4 tiles compacting
+  (about 112 parts) would cost about 0.07 s, and about 0.15 s at the public line limit of 1.5 million (about
+  37 500 keys) [estimate, not measured].
 
 The CSV export of the coast at 1 and 2 threads, and of the steep square at 1 and 2, equals the one at 7.
 
