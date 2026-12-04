@@ -8,6 +8,7 @@ The rows are all alike, so a line along a row sees one profile.
 import os
 import sys
 import threading
+from concurrent.futures import Future
 
 import numpy as np
 import pytest
@@ -247,6 +248,55 @@ def test_obstacle_surface_error_on_a_thread_is_raised(monkeypatch):
     with pytest.raises(ValueError, match="block from row 0$"):
         obstacles.obstacle_surface(dtm, dsm, 1.0, block_rows=4, threads=2)
     assert len(started) <= 3 < 20  # at most threads + 1 blocks submitted, of 20
+
+
+class _LazyPool:
+    """A stand-in for ThreadPoolExecutor without threads: a block runs when its result is asked or, if not
+    cancelled, when the pool ends (as shutdown(wait=True) runs the queued ones), so a missing cancel shows."""
+
+    def __init__(self, *args, **kwargs):
+        self.futures = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        for future in self.futures:
+            if not future.done():
+                future.result_now()
+
+    def submit(self, fn, arg):
+        class Lazy(Future):
+            def result_now(self):
+                if self.set_running_or_notify_cancel():
+                    try:
+                        self.set_result(fn(arg))
+                    except BaseException as e:  # noqa: BLE001  (handed to the caller as a pool would)
+                        self.set_exception(e)
+
+            def result(self, timeout=None):
+                if not self.done():
+                    self.result_now()
+                return super().result(timeout)
+
+        self.futures.append(Lazy())
+        return self.futures[-1]
+
+
+def test_obstacle_surface_blocks_not_started_are_cancelled(monkeypatch):
+    """When a block fails, the blocks submitted and not started are cancelled: none is computed after it."""
+    dtm = np.zeros((40, 6), dtype=np.float32)
+    started = []
+
+    def failing(z, *args):
+        started.append(1)
+        raise ValueError("the first block")
+
+    monkeypatch.setattr(obstacles, "ThreadPoolExecutor", _LazyPool)
+    monkeypatch.setattr(obstacles, "_block", failing)
+    with pytest.raises(ValueError, match="the first block"):
+        obstacles.obstacle_surface(dtm, dtm + np.float32(5), 1.0, block_rows=4, threads=3)
+    assert started == [1]  # three more blocks were submitted
 
 
 def test_obstacle_surface_refuses_out_over_elevation_or_bare():

@@ -3,6 +3,7 @@
 stays for fill_water, and the masks the two steps leave."""
 
 import os
+from concurrent.futures import Future
 
 import numpy as np
 import pytest
@@ -505,6 +506,68 @@ def test_strips_come_back_in_order(monkeypatch):
     with pytest.raises(ValueError, match="part 4$"):
         list(filling.imap_strips(failing, range(40), 3))
     assert len(started) < 40  # the pass stopped: the parts after the window never started
+
+
+class _LazyFuture(Future):
+    """A future whose part runs only when its result is asked, or when its pool ends (if not cancelled)."""
+
+    def __init__(self, fn, part):
+        super().__init__()
+        self.fn, self.part = fn, part
+
+    def run(self):
+        if self.set_running_or_notify_cancel():
+            try:
+                self.set_result(self.fn(self.part))
+            except BaseException as e:  # noqa: BLE001  (handed to the caller as a pool would)
+                self.set_exception(e)
+
+    def result(self, timeout=None):
+        if not self.done():
+            self.run()
+        return super().result(timeout)
+
+
+class _LazyPool:
+    """A stand-in for ThreadPoolExecutor without threads: every part submitted and not cancelled runs at the
+    latest when the pool ends (as shutdown(wait=True) runs the queued ones), so a missing cancel shows."""
+
+    def __init__(self, *args, **kwargs):
+        self.futures = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        for future in self.futures:
+            if not future.done():
+                future.run()
+
+    def submit(self, fn, part):
+        self.futures.append(_LazyFuture(fn, part))
+        return self.futures[-1]
+
+
+def test_strips_not_started_are_cancelled(monkeypatch):
+    """The parts submitted and not started when a part fails, or when the consumer stops, are cancelled: none of
+    them is computed after it (with threads, the queued ones; a pool without threads makes it certain)."""
+    monkeypatch.setattr(filling, "ThreadPoolExecutor", _LazyPool)
+    done = []
+
+    def part(k):
+        done.append(k)
+        if k == 0:
+            raise ValueError("part 0")
+        return k
+
+    with pytest.raises(ValueError, match="part 0$"):
+        list(filling.imap_strips(part, range(10), 3))
+    assert done == [0]  # 1, 2 and 3 were submitted
+    done.clear()
+    parts = filling.imap_strips(part, range(1, 11), 3)
+    assert next(parts) == 1
+    parts.close()
+    assert done == [1]
 
 
 def test_near_rows_the_same_on_threads(monkeypatch):
