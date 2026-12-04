@@ -1682,7 +1682,11 @@ that specification closes one, it says so there.
 - **`lines.arrow` of the same search differs between Windows and Linux** on `main`'s own code: 25 of 33 columns on
   a steep 50 km² square, 3 on a 1 km circle; the CSV export and `profiles.arrow` are equal. Seen by a reviewer
   comparing a run of the development PC with one in the repository's Docker image; the cause is not examined. Until
-  it is, a row-by-row comparison of the store proves equality only within one platform.
+  it is, a row-by-row comparison of the store proves equality only within one platform. On the coast of Gozo (6
+  tiles) the CSV export differs too: 29 890 892 bytes on Windows (the regression pin, sha256 dfe5bbfd) against
+  29 890 894 bytes in the repository's image (d117b1ad), with 150 986 lines and an equal funnel on both, the same on
+  f9c4f723 and on the commit after it that removes step 1's own grids (2026-12-04); which values differ is not
+  examined.
 - **A numba kernel with a new name that is not cached is invisible to `tests/test_public.py::test_numba_warm_up`**:
   the test looks for cache files written after the warm-up, and a kernel without `cache=True` writes none, so a
   first search compiles it unseen. The specification's C5 build closes it for its own kernels.
