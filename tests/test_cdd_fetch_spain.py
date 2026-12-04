@@ -1411,3 +1411,37 @@ def test_a_rename_that_fails_in_a_fetch_is_that_files_error(spain, tmp_path, mon
     monkeypatch.setattr(cf, "_move", real)
     assert run(out, "spain-fetch", "--pause", "0") == 0  # the .part removed, the file fetched again
     assert len(cf.spain_ledger(str(area(out)))) == len(H30)
+
+
+def test_adopt_records_a_file_under_the_newest_list_its_bytes_fit(spain, tmp_path, capsys):
+    """Two lists, oldest first: a file whose size text changed after it was fetched keeps the old list's version and
+    is fetched again; one whose new size text caught up with its bytes takes the new version and is not; one fitting
+    neither keeps the oldest list's version (here the same in both lists)."""
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    reissued, caught_up, misfit = H30
+    add(spain, H30)
+    for name in H30:
+        (source / name).write_bytes(spain.files[name])
+    fit = {name: "%.2f" % (len(spain.files[name]) / 2 ** 20) for name in H30}
+    ids = {name: 500 + i for i, name in enumerate(H30)}
+    old = listing(spain, H30, ids=ids, sizes={caught_up: "7.00", misfit: "9.00"})
+    new = listing(spain, H30, ids=ids, sizes={reissued: "5.00", misfit: "9.00"})
+    assert keep(tmp_path, out, old, "2026-11-05T10:00:00Z", name="old.txt") == 0
+    assert keep(tmp_path, out, new, "2026-12-04T20:00:00Z", name="new.txt") == 0
+    first, second = [r["file"] for r in rows(area(out) / "lists.jsonl")]
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(n, source / n) for n in H30])
+    capsys.readouterr()
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", first, second,
+               "--link") == 0
+    assert "fits the newest list 1, fits an older list 1, fits no list 1" in capsys.readouterr().out
+    ledger = cf.spain_ledger(str(area(out)))
+    assert ledger[reissued[:-4]]["version"] == "%d:%s" % (ids[reissued], fit[reissued])
+    assert ledger[caught_up[:-4]]["version"] == "%d:%s" % (ids[caught_up], fit[caught_up])
+    assert ledger[misfit[:-4]]["version"] == "%d:9.00" % ids[misfit]
+    assert [ledger[n[:-4]]["list_fit"] for n in H30] == [True, True, False]
+    assert run(out, "spain-diff", "--json", str(tmp_path / "d.json")) == 0
+    report = json.loads((area(out) / "diff.json").read_text(encoding="utf-8"))["collections"]["mdt50-h30"]
+    assert report["changed"] == 1 and report["same"] == 2
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    assert [path.rsplit("/", 1)[-1] for _, path, _ in spain.log] == [reissued]  # only the re-issued file

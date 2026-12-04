@@ -141,6 +141,9 @@ list, what changed; then it fetches only that.
   names, case, junctions); on two volumes, or a link refused, is one error; never a copy; nothing is written under
   --from. Without --link it only reports. A second run does nothing; a run after a kill between a link and its row
   writes the row (the link is the same file as the source). The lists are named by their number, never by their path.
+  The lists are given oldest first; a file is recorded under the newest list whose size text its bytes fit (that
+  list caught up with the file), else under the oldest naming it (the list it was fetched from: a size text
+  changed since makes it "changed" in spain-diff, and spain-fetch fetches it again).
 - `spain-diff` (a report only: stdout and diff.json, with every id in --json FILE) counts per collection: new (wanted,
   no row), changed (held, wanted, another version: by CNIG's id only, the size text only, both, and how many held
   files' bytes fit the new size within its rounding, +-0.005 MiB), superseded (held, its sheet listed with a higher
@@ -2473,6 +2476,15 @@ def _inventory_problem(line, take_sparse=False, take_messages=False):
     return None
 
 
+def _adopted_entry(given, size):
+    """The list entry an adopted file is recorded under, of the entries of its id in the lists given to spain-adopt
+    (oldest first): the newest whose size text its bytes fit (a list answered after the file was fetched may have
+    caught up with it: then the file is that list's version), else the oldest (the list it was most likely fetched
+    from, so that a size text changed since shows in spain-diff as "changed" and the file is fetched again)."""
+    fitting = [entry for entry in given if _fits(size, entry["mib"])]
+    return fitting[-1] if fitting else given[0]
+
+
 def _verified(line):
     blocks = line.get("blocks") or {}
     return isinstance(blocks.get("total"), int) and blocks.get("checked") == blocks["total"]
@@ -2488,7 +2500,7 @@ def spain_adopt(args, scrub, log):
     if _below(area, source) or _below(source, area):  # by identity: \\?\ spellings, 8.3 names, case, junctions
         log("the area (%s) and --from must not lie one inside the other" % area, error=True)
         return EXIT_ERROR
-    entries = {}
+    entries, named = {}, {}  # named: every given list's entry of an id, in the order of --list (oldest first)
     for number, given in enumerate(args.lists, 1):
         path = given if os.path.isfile(given) else os.path.join(area, "lists", os.path.basename(given))
         try:
@@ -2501,9 +2513,10 @@ def spain_adopt(args, scrub, log):
             log("--list %d of %d: %s" % (number, len(args.lists), error if isinstance(error, BadList) else
                                          type(error).__name__), error=True)
             return EXIT_ERROR
-        for entry in found:  # a later --list wins
+        for entry in found:  # a later --list wins for the name; the version: _adopted_entry
             if entry["id"]:
                 entries[entry["id"]] = entry
+                named.setdefault(entry["id"], []).append(entry)
     lower = {item_id.lower(): item_id for item_id in entries}
 
     def work():
@@ -2514,6 +2527,7 @@ def spain_adopt(args, scrub, log):
                 error=True)
             return EXIT_ERROR
         counts, reasons, matched, others, unverified, copies = {}, {}, set(), 0, [], {}
+        by_list = {"fits the newest list": 0, "fits an older list": 0, "fits no list": 0}  # whose version a file took
         pending, unsafe = {}, []  # pending: {id: its first damaged row}, written after every copy was looked at
         waiting = set()  # ids with a copy only a flag takes (sparse, open messages): no damaged row bars that run
         for name, line in sorted(inventory.items()):
@@ -2552,8 +2566,9 @@ def spain_adopt(args, scrub, log):
                     "id": item_id, "collection": n["collection"], "path": "%s/%s/%s.tif" % (
                         n["collection"], n["folder"], item_id), "sha256": None,
                     "was_sha256": sha if _sha_ok(sha) else None, "size": line.get("bytes"),
-                    "version": spain_version(entries[item_id]), "etag": None, "last_modified": None,
-                    "fetched": line.get("mtime"), "check": "damaged: %s" % problem[1], "adopted": False}
+                    "version": spain_version(_adopted_entry(named[item_id], line.get("bytes"))), "etag": None,
+                    "last_modified": None, "fetched": line.get("mtime"), "check": "damaged: %s" % problem[1],
+                    "adopted": False}
             if problem is not None and problem[0] in ("sparse", "open messages"):
                 waiting.add(item_id)
             if why is None:
@@ -2586,6 +2601,9 @@ def spain_adopt(args, scrub, log):
             held[item_id] = None  # a second line of the id: held already
             if not _verified(line):
                 unverified.append(base)
+            chosen = _adopted_entry(named[item_id], line["bytes"])
+            by_list["fits the newest list" if _fits(line["bytes"], named[item_id][-1]["mib"]) else
+                    "fits an older list" if _fits(line["bytes"], chosen["mib"]) else "fits no list"] += 1
             if not args.link:
                 continue
             if not os.path.lexists(target):  # else the same file: a link made, then a kill before its row
@@ -2599,9 +2617,9 @@ def spain_adopt(args, scrub, log):
                     return EXIT_ERROR
             blocks = line.get("blocks") or {}
             row = {"id": item_id, "collection": n["collection"], "path": rel, "sha256": sha, "size": line["bytes"],
-                   "version": spain_version(entries[item_id]), "etag": None, "last_modified": None,
+                   "version": spain_version(chosen), "etag": None, "last_modified": None,
                    "fetched": line.get("mtime"), "check": "decoded", "adopted": True,
-                   "list_fit": _fits(line["bytes"], entries[item_id]["mib"]),
+                   "list_fit": _fits(line["bytes"], chosen["mib"]),
                    "blocks_sparse": blocks.get("sparse"), "verified": _verified(line)}
             _append_jsonl(os.path.join(area, "done.jsonl"), row)
             ledger[item_id] = held[item_id] = row
@@ -2621,6 +2639,9 @@ def spain_adopt(args, scrub, log):
         verb = "taken" if args.link else "would take"
         log("%s %d files: %s" % (verb, sum(counts.values()), ", ".join("%s %d" % kv for kv in sorted(counts.items()))
                                  or "none"))
+        if counts:
+            log("of them, by the lists' size texts: %s (an older list's version: spain-diff shows it as changed; no "
+                "list's: the oldest list's version)" % ", ".join("%s %d" % kv for kv in by_list.items()))
         if unverified:
             log("of them, no checksum: not verified: %d (%s%s)" % (len(unverified), ", ".join(unverified[:20]),
                                                                     ", ..." if len(unverified) > 20 else ""))
@@ -2866,7 +2887,7 @@ def _parser():
     p.add_argument("--inventory", required=True, help="tools/raster_inventory.py's inventory.jsonl of --from")
     p.add_argument("--from", dest="source", required=True, help="the folder the inventory scanned")
     p.add_argument("--list", dest="lists", nargs="+", required=True, metavar="LISTFILE",
-                   help="list files (a path, or a name under the area's lists/) the files must be in")
+                   help="list files (a path, or a name under the area's lists/) the files must be in, oldest first")
     p.add_argument("--link", action="store_true", help="link and record (without it: only say what it would do)")
     p.add_argument("--take-sparse", action="store_true", help="take files with blocks the file gives no bytes for")
     p.add_argument("--take-messages", action="store_true",

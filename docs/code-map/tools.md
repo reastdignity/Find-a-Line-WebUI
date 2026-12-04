@@ -174,7 +174,8 @@ no open_messages (`--take-sparse`, `--take-messages` widen it) into the area, ne
 (`was_sha256`, `adopted: false`) for a failed or zeros file (a sparse or open-messages one only counted: no row, so
 a later flag takes it or the fetch asks for it), every copy of an id looked at before a damaged row is written, the
 link target always guarded; the area and `--from` never one
-inside the other by identity. `spain-diff` (a report: new, changed by id or size with `fits_new`, superseded, gone,
+inside the other by identity. Its lists come oldest first; `_adopted_entry` records a file under the newest list
+whose size text its bytes fit, else the oldest (so a size text changed since the fetch shows as "changed"). `spain-diff` (a report: new, changed by id or size with `fits_new`, superseded, gone,
 damaged, served, missing, same, `held_misfit`, case clashes of the lists and the ledger; diff.json) and `spain-plan`
 (manifest.jsonl, held files no longer listed kept as `gone`, refused beyond `--allow-gone` and always on a case
 clash); `spain-fetch` (`SpainJob`, `SpainRun`: plain GETs of CNIG's file server only, http allowed there,
