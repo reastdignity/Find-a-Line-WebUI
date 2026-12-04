@@ -809,26 +809,36 @@ def _square(path, left: float, bottom: float, right: float, top: float):
     return str(path)
 
 
-def _array_bytes(path: str) -> int:
-    """The bytes of a .npy file's array (its size less its header), read without a view of it."""
+def _array_header(path: str) -> tuple:
+    """A .npy file's array shape and bytes (its size less its header), read from its header without a view of it
+    (the file is closed on return)."""
     with open(path, "rb") as f:
         version = np.lib.format.read_magic(f)
-        (np.lib.format.read_array_header_1_0 if version == (1, 0) else np.lib.format.read_array_header_2_0)(f)
-        return os.path.getsize(path) - f.tell()
+        shape, _, _ = (np.lib.format.read_array_header_1_0 if version == (1, 0)
+                       else np.lib.format.read_array_header_2_0)(f)
+        return shape, os.path.getsize(path) - f.tell()
+
+
+def _array_bytes(path: str) -> int:
+    """The bytes of a .npy file's array (its size less its header), read without a view of it."""
+    return _array_header(path)[1]
 
 
 class _FolderWatch:
     """The grids (*.npy) of a work folder listed with their arrays' bytes (no view opened) each time
     filling.remove_grid is called, before it removes: every grid step 1 made is seen (one never removed is listed at
-    the end), and the folder's size just before each removal (its largest is just before one, or at the end)."""
+    the end), and the folder's size just before each removal (its largest is just before one, or at the end); the
+    shape of each grid of the folder that is removed, read from its header just before (shapes, by name)."""
 
     def __init__(self, monkeypatch, folder):
         import sources as src
-        self.folder, self.listings = str(folder), []
+        self.folder, self.listings, self.shapes = str(folder), [], {}
         remove = src.filling.remove_grid
 
         def watched(path):
             self.listings.append(self.listing())
+            if os.path.dirname(os.path.abspath(path)) == os.path.abspath(self.folder) and os.path.exists(path):
+                self.shapes[os.path.basename(path)] = _array_header(path)[0]
             return remove(path)
         monkeypatch.setattr(src.filling, "remove_grid", watched)
 
@@ -851,8 +861,8 @@ def test_work_estimate_counts_the_grids_written(tmp_path, monkeypatch):
     and its filled pixels, each the size of the grid (a sea and gaps on land that the fallback fills).
     A tiled area: the area's grids (and the area mask, among step 1's temporaries: AREA_TEMP_BYTES)
     plus one tile's copies of them (search.tile_bytes), the largest tile's; step 1 writes the same grids, of which
-    four kinds leave during it (search.OWN_GRIDS), so the folder after step 1 holds less and at its largest no more
-    than the estimate's area grids."""
+    four kinds leave during it (search.OWN_GRIDS; their shapes read before their removal), so the folder after step 1
+    holds less and at its largest no more than the estimate's area grids."""
     import search
     import sources as src
     from params import SearchParams
@@ -925,6 +935,10 @@ def test_work_estimate_counts_the_grids_written(tmp_path, monkeypatch):
     written = written_in(paths.work, (plan.grid.height, plan.grid.width))
     assert sorted(written) == ["covered.npy", "filled.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"]
     assert sum(written.values()) == (search.work_bytes(plan) + 1 - 13) * pixels  # 4 + 4 + 4 + 1 B a pixel left
+    # the four kinds that left, each the grid's shape, read from its header just before its removal
+    removed = ["gap_nmpt.npy", "gap_nmt.npy", "nmpt.npy", "wbm.npy"]
+    assert {name: watch.shapes.get(name) for name in removed} == {
+        name: (plan.grid.height, plan.grid.width) for name in removed}
     # what the folder held at its largest during step 1 stays within the estimate's area grids
     assert watch.largest() <= (search.work_bytes(plan) + search.AREA_TEMP_BYTES) * pixels
     largest = max((t for _, t in plan.tiles), key=lambda t: t.width * t.height)
