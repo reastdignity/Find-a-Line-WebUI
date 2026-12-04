@@ -995,7 +995,7 @@ def test_check_marks_decoded_and_damaged(spain, tmp_path):
     assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "c.jsonl", current))) == 0
     third = cf.spain_ledger(str(area(out)))[H30[2][:-4]]
     assert third["sha256"] is None and third["check"] == "damaged: its sha256 is not its row's"
-    assert third["was_sha256"] == hashlib.sha256(tiff(3000, "changed on disk")).hexdigest()
+    assert third["was_sha256"] is None  # undescribed bytes, not shown damaged
     assert (area(out) / "old" / "mdt50-h30" / "045" / ("%s.unrecorded.tif" % H30[2][:-4])).read_bytes() == \
         tiff(3000, "changed on disk")  # never filed under the row's version
     spain.files[H30[1]] = tiff(3000, "good " + H30[1])
@@ -1122,7 +1122,140 @@ def test_damaged_bytes_served_again_are_asked_once_per_version(spain, tmp_path, 
     assert (area(out) / last["path"]).read_bytes() == spain.files[H30[0]]
 
 
-def test_old_never_overwrites_a_name(tmp_path):
+def test_retry_served_undoes_a_false_failed_verdict(spain, tmp_path, capsys):
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    add(spain, H30[:1])
+    (source / H30[0]).write_bytes(spain.files[H30[0]])
+    assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(H30[0], source / H30[0], failed=1)])
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["check"].startswith("damaged as served") and \
+        len(spain.log) == 1
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == 1  # without the flag: nothing
+    capsys.readouterr()
+    assert run(out, "spain-fetch", "--pause", "0", "--retry-served") == 0 and len(spain.log) == 2
+    assert "asked again: --retry-served" in capsys.readouterr().out
+    last = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert last["check"] == "fetched" and last["retried"] is True
+    assert last["sha256"] == hashlib.sha256(spain.files[H30[0]]).hexdigest()  # the same bytes, recorded
+    path = area(out) / last["path"]
+    assert path.read_bytes() == spain.files[H30[0]]
+    assert run(out, "spain-fetch", "--pause", "0", "--retry-served") == 0 and len(spain.log) == 2  # held now
+    check = write_inventory(tmp_path / "area.jsonl", [inventory_line(last["path"], path)])
+    assert run(out, "spain-check", "--inventory", str(check)) == 0  # judged like any fetched file
+    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["check"] == "decoded"
+
+
+def test_undescribed_bytes_are_never_damaged_as_served(spain, tmp_path):
+    """The code review's case S: a fetch killed after place() renamed a good file in and before its row; spain-check
+    of the area moves it to .unrecorded; CNIG's same good bytes then end "fetched", never "damaged as served"."""
+    out = fetched_area(spain, tmp_path, H30[:1])
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    spain.files[H30[0]] = tiff(3000, "version 2 " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    rel = "mdt50-h30/045/" + H30[0]
+    path = area(out) / rel
+    cf._aside(str(area(out)), rel, "1000:0.00", "", lambda *a, **k: None)  # address() of the new fetch ...
+    path.write_bytes(spain.files[H30[0]])  # ... place() renamed the good .part in, then a kill before its row
+    check = write_inventory(tmp_path / "area.jsonl", [inventory_line(rel, path)])
+    assert run(out, "spain-check", "--inventory", str(check)) == 0
+    row = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert row["check"] == "damaged: its sha256 is not its row's" and row["was_sha256"] is None
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1
+    last = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert last["check"] == "fetched" and last["version"] == "2000:0.00"
+    assert last["sha256"] == hashlib.sha256(spain.files[H30[0]]).hexdigest() and path.exists()
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1  # held: nothing asked
+
+
+def test_adopt_takes_a_good_copy_when_a_failed_copy_of_the_id_sorts_first(spain, tmp_path, capsys):
+    out, source = tmp_path / "out", tmp_path / "src"
+    add(spain, H30[:2])
+    for sub, body in (("a", tiff(3000, "zeroed " + H30[0])), ("b", spain.files[H30[0]])):
+        (source / sub).mkdir(parents=True)
+        (source / sub / H30[0]).write_bytes(body)
+    (source / "a" / H30[1]).write_bytes(spain.files[H30[1]])
+    (source / "b" / H30[1]).write_bytes(spain.files[H30[1]])
+    assert keep(tmp_path, out, listing(spain, H30[:2]), "2026-11-20T10:00:00Z") == 0
+    inventory = write_inventory(tmp_path / "inv.jsonl", [
+        inventory_line("a/" + H30[0], source / "a" / H30[0], failed=1),
+        inventory_line("b/" + H30[0], source / "b" / H30[0]),
+        inventory_line("a/" + H30[1], source / "a" / H30[1], failed=1),
+        inventory_line("b/" + H30[1], source / "b" / H30[1], magic="zeros", decode="skipped")])
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    capsys.readouterr()
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    said = capsys.readouterr().out
+    assert "ids with more than one copy in the inventory: 2" in said and "marked damaged in the ledger" in said
+    done = rows(area(out) / "done.jsonl")
+    first = [r for r in done if r["id"] == H30[0][:-4]]
+    assert len(first) == 1 and first[0]["adopted"] is True  # no damaged row for an id that got adopted
+    assert os.path.samefile(area(out) / first[0]["path"], source / "b" / H30[0])
+    second = [r for r in done if r["id"] == H30[1][:-4]]  # both copies damaged: one row, from the first copy
+    assert len(second) == 1 and second[0]["sha256"] is None and second[0]["check"].startswith("damaged: decode")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="junctions are Windows'")
+def test_a_junction_inside_the_area_gets_nothing_made_or_recorded_behind_it(spain, tmp_path, capsys):
+    import _winapi
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    add(spain, H30[:1])
+    (source / H30[0]).write_bytes(spain.files[H30[0]])
+    assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(H30[0], source / H30[0])])
+    before = stamps(source)
+    links = []
+    try:
+        # G1: area/mdt50-h30/045 leads to the flat --from: the target "exists" as the user's own file
+        (area(out) / "mdt50-h30").mkdir()
+        _winapi.CreateJunction(str(source), str(area(out) / "mdt50-h30" / "045"))
+        links.append(area(out) / "mdt50-h30" / "045")
+        capsys.readouterr()
+        assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+                   "--link") == cf.EXIT_ERROR
+        said = capsys.readouterr()
+        assert "not taken, its path in the area leads outside the area: 1" in said.out
+        assert "1 files' paths in the area lead outside it" in said.err
+        assert not os.path.exists(area(out) / "done.jsonl")
+        os.rmdir(links.pop())
+        # G2 and the fetch: area/mdt50-h30 leads elsewhere; the other collection's file is still fetched
+        outside = tmp_path / "elsewhere"
+        outside.mkdir()
+        os.rmdir(area(out) / "mdt50-h30")
+        _winapi.CreateJunction(str(outside), str(area(out) / "mdt50-h30"))
+        links.append(area(out) / "mdt50-h30")
+        other = "MDT02-ETRS89-HU30-0914C-1-COB2.tif"
+        add(spain, [other])
+        assert keep(tmp_path, out, listing(spain, H30[:1] + [other], start=3000), "2026-12-01T10:00:00Z") == 0
+        assert run(out, "spain-plan") == 0
+        capsys.readouterr()
+        assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == cf.EXIT_ERROR
+        assert "refused by the guard" in capsys.readouterr().err
+        assert os.listdir(outside) == []  # no folder made behind the junction
+        assert rows(area(out) / "failed.jsonl")[-1]["id"] == H30[0][:-4]
+        assert cf.spain_ledger(str(area(out)))[other[:-4]]["check"] == "fetched"  # the run went on
+        assert (area(out) / "mdt02-h30" / "091" / other).read_bytes() == spain.files[other]
+        # a list's folder leading out: nothing opened there
+        os.rename(area(out) / "lists", tmp_path / "lists-kept")
+        _winapi.CreateJunction(str(outside), str(area(out) / "lists"))
+        links.append(area(out) / "lists")
+        answer = tmp_path / "again.txt"
+        answer.write_bytes(listing(spain, [other], start=4000))
+        assert run(out, "spain-lists", "--import", str(answer), "--taken", "2026-12-02T10:00:00Z") == cf.EXIT_ERROR
+        assert os.listdir(outside) == []
+    finally:
+        for link in links:
+            os.rmdir(link)
+    assert stamps(source) == before
     spot = tmp_path / "spain"
     rel = "mdt50-h30/045/" + H30[0]
     made = []

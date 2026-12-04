@@ -163,23 +163,28 @@ file at a path no whole row describes is never recorded. Every rename, link and 
 old/, lists/, the manifest, `.part`; not the state files or `--json FILE`) passes `_guard` (below the area's own
 folder by identity: `_below` compares each parent with os.path.samefile, so `\\?\`, 8.3 names, case and
 junctions fall under one rule); `_move` is the one rename, never over a file; `_aside` files a file in `old/` as
-`<id>.<version tag>.tif`, `.damaged` or `<id>.unrecorded.tif`, `.2`/`.3` when taken. The inventory is format 1
+`<id>.<version tag>.tif`, `.damaged` or `<id>.unrecorded.tif`, `.2`/`.3` when taken. Nothing is made or opened
+before its guard (an item's folder, the `.part` files, status.json, diff.json, the manifest's dated copy); a refused
+path is that file's error in spain-fetch (`SpainJob.trouble`: failed.jsonl, exit 1) and spain-check. Where the
+filesystem gives no file identity (`st_ino` 0) the guard refuses everything, by design. The inventory is format 1
 version 2 (`_inventory` refuses one holding a line without `"v": 2`; an "unread" line is no line;
 `_inventory_problem` gives a refusal's reason). `spain-adopt` hard-links an earlier fetch's files decoded "ok" with
 no open_messages (`--take-sparse`, `--take-messages` widen it) into the area, never a copy, `list_fit` in its rows,
 "no checksum: not verified" counted apart, every refusal counted by reason, and with `--link` a damaged row
 (`was_sha256`, `adopted: false`) for a failed or zeros file (a sparse or open-messages one only counted: no row, so
-a later flag takes it or the fetch asks for it); the area and `--from` never one
+a later flag takes it or the fetch asks for it), every copy of an id looked at before a damaged row is written, the
+link target always guarded; the area and `--from` never one
 inside the other by identity. `spain-diff` (a report: new, changed by id or size with `fits_new`, superseded, gone,
 damaged, served, missing, same, `held_misfit`, case clashes of the lists and the ledger; diff.json) and `spain-plan`
 (manifest.jsonl, held files no longer listed kept as `gone`, refused beyond `--allow-gone` and always on a case
 clash); `spain-fetch` (`SpainJob`, `SpainRun`: plain GETs of CNIG's file server only, http allowed there,
 Content-Length and TIFF magic checked, ETag and Last-Modified into done.jsonl; a file at the path moved to `old/`
 first, under its row's version only when its sha256 is the row's, else `.unrecorded`; `SpainJob.place`: bytes equal
-to the last damaged row's `was_sha256` are not kept and give a "damaged as served" row, not asked again until the
-manifest's version changes); `spain-check` marks rows decoded (with `checked`, `blocks_sparse`, `verified`) or
+to the last damaged row's `was_sha256` (non-null only for "failed" and "zeros" bytes) are not kept and give a
+"damaged as served" row, not asked again until the manifest's version changes or `--retry-served`, which records
+what comes as fetched with `"retried": true`); `spain-check` marks rows decoded (with `checked`, `blocks_sparse`, `verified`) or
 damaged from an inventory of the area (a sha256 not the row's, the line still current, moves the file to
-`.unrecorded`; a damaged file moved to `old/` before its row, so tools/mirror_tiles.py's
+`.unrecorded`, `was_sha256` null; a damaged file moved to `old/` before its row, so tools/mirror_tiles.py's
 `Fetched("spain", collection=...)` counts it missing; a move that fails is that file's error, exit 1).
 `Http(headers=, hosts=, redirects=)`, `download(meta=, need_length=)` and the `Job` hooks (`new_run`, `queue`,
 `place`) serve Spain without changing Portugal's or Wallonia's paths. Secrets are masked in every output (`Scrub`);

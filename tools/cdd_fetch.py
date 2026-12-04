@@ -15,7 +15,7 @@ Cutting the files into mirror tiles is a later step, not this tool's.
                                     [--take-messages]
     python cdd_fetch.py spain-diff [--json FILE]
     python cdd_fetch.py spain-plan [--allow-gone N]
-    python cdd_fetch.py spain-fetch [the options of fetch-list]
+    python cdd_fetch.py spain-fetch [the options of fetch-list] [--retry-served]
     python cdd_fetch.py spain-check --inventory FILE        (lists, adopt --link, plan, check: also --no-lock)
     python cdd_fetch.py status
 
@@ -112,9 +112,13 @@ list, what changed; then it fetches only that.
 - Every rename, link and removal of the area's files (the rasters, old/, lists/, the manifest, the .part files)
   passes `_guard`: its paths must lie below the area's own folder, compared by identity (os.path.samefile on each
   folder above, after realpath), never the area itself; `_move` (the one rename of a raster) never goes over an
-  existing file. Nothing in old/ is overwritten or deleted. Outside the guard: the state files (status.json,
-  diff.json, done.jsonl and failed.jsonl's repair) the shared machinery writes at fixed names in the area, and
-  spain-diff's --json FILE, where the user names it.
+  existing file. Nothing in old/ is overwritten or deleted. Nothing is made or opened before its guard (an item's
+  folder, a list's and the manifest's .part, the manifest's dated copy, status.json, diff.json), so a junction
+  inside the area leading out gets nothing created behind it; a refused path in spain-fetch or spain-check is that
+  file's error (logged, failed.jsonl for the fetch, exit 1 at the end) and the run goes on. Outside the guard: the
+  appended jsonl files and their repair at fixed names in the area, and spain-diff's --json FILE, where the user
+  names it. Where the filesystem gives no file identity (st_ino 0 on some network shares, where samefile holds for
+  any two paths) the guard refuses everything, by design.
 - The inventory (tools/raster_inventory.py, format 1 version 2): an inventory holding a line without "v": 2 is
   refused whole; an "unread" line is no line (it drops what an earlier line of its name said).
 - `spain-adopt` takes the files of an earlier fetch into the area without a byte copied: for each line of an
@@ -125,11 +129,15 @@ list, what changed; then it fetches only that.
   all checked (`checked` below `total`) is counted apart: "no checksum: not verified". Every file not taken is
   counted by its reason (not in a list, a name the rule cannot read, not wanted (no zone), held already, recorded,
   file missing, damaged in the ledger, zeros, not a TIFF, not decoded, failed, sparse, open messages, missing under
-  --from, changed since the inventory, another file at its path in the area). With --link a wanted file refused as
+  --from, changed since the inventory, another file at its path in the area, its path in the area leads outside
+  the area: exit 1). With --link a wanted file refused as
   failed or zeros gets a damaged row (`"adopted": false`, was_sha256 its bytes; no file moved, no link made): the
   fetch then knows the bytes it must not accept again, and adopt never takes it later. A file refused as sparse or
   for its open messages gets no row, only its count: a later run with --take-sparse or --take-messages takes it,
-  and without that spain-fetch asks for it and spain-check judges what the server gave. The area and --from must not lie one inside the other (by identity: \\\\?\\ spellings, 8.3
+  and without that spain-fetch asks for it and spain-check judges what the server gave. Every copy of an id is
+  looked at (two inventory names for one id): a good copy is taken even when a failed one sorts first, no damaged
+  row is written for an id that got adopted, and the ids with more than one copy are counted. The link target
+  passes the guard always, there or not (a junction inside the area leading to --from is refused). The area and --from must not lie one inside the other (by identity: \\\\?\\ spellings, 8.3
   names, case, junctions); on two volumes, or a link refused, is one error; never a copy; nothing is written under
   --from. Without --link it only reports. A second run does nothing; a run after a kill between a link and its row
   writes the row (the link is the same file as the source). The lists are named by their number, never by their path.
@@ -156,14 +164,19 @@ list, what changed; then it fetches only that.
   then takes the path by a rename: an adopted hard link's source keeps its bytes. Damaged as served: a fetched file
   whose sha256 is the was_sha256 of the id's last damaged row is not kept (the damaged bytes are already in old/ or
   under --from); its row is `sha256: null, was_sha256, check "damaged as served: <why>"`, and the id is not asked
-  again until the manifest names another version of it. Rows marked gone are not fetched.
+  again until the manifest names another version of it. Only a non-null was_sha256 does this, and only "failed"
+  and "zeros" bytes get one (at adopt or at check): bytes merely undescribed by a row never do. A false "failed"
+  verdict is undone by `--retry-served`: every id whose last row is "damaged as served" is asked again and what
+  comes is recorded as "fetched" whatever its sha256 (`"retried": true`); spain-check then judges it like any
+  fetched file. Rows marked gone are not fetched.
 - `spain-check --inventory FILE`: an inventory of the area's own files (names `<collection>/<folder>/<id>.tif`), for
   held files whose line's sha256 is the row's: decode "ok" or "sparse" makes the row "decoded" (with checked,
   blocks_sparse, verified); "failed" moves the file to old/ first (`.damaged` before the extension) and then appends
   a damaged row (was_sha256), so tools/mirror_tiles.py (which skips a row without a sha256 and keeps the one before)
   finds its file gone and counts it missing; "skipped" and "unread" change nothing. A line whose sha256 is not the
   row's: when the file's size and time are still the line's, the bytes at the path are not the row's: moved to
-  `<id>.unrecorded.tif` and a damaged row (was_sha256 the line's); else the line is older than the file and nothing
+  `<id>.unrecorded.tif` and a damaged row with was_sha256 null (undescribed, not shown damaged: a fetch of the
+  same bytes records them as fetched); else the line is older than the file and nothing
   changes (counted). A move that fails (a file held open) is that file's error: no row, the check goes on, exit 1.
 - tools/mirror_tiles.py `Fetched("spain", collection=...)` reads the area: the manifest's rows of a collection, a file
   an input when its done row's version is the manifest's and the file is there with its size.
@@ -1336,6 +1349,7 @@ def _fetch_loop(job, args, http, log, run):
                 step = "address"
                 url = job.address(http, item, pending)
                 came[step] = _clock()
+                os.makedirs(os.path.dirname(path), exist_ok=True)  # after address(): Spain's guards the path first
                 step = "download"
                 try:
                     done = download(http, url, path + ".part", item["size"], job.magic, min_free,
@@ -1390,7 +1404,6 @@ def _fetch_loop(job, args, http, log, run):
                 raise DiskLow()
             attempts[item["id"]] = attempts.get(item["id"], 0) + 1
             path = os.path.join(job.area, item["path"])
-            os.makedirs(os.path.dirname(path), exist_ok=True)
             started, error = time.monotonic(), None
             while True:
                 try:
@@ -1436,7 +1449,11 @@ def _fetch_loop(job, args, http, log, run):
                     break
             run.state = "running"
             if error is None:
-                job.place(run, item, path, size, sha)
+                try:
+                    job.place(run, item, path, size, sha)
+                except BadFile as e:  # Spain: a path the guard refuses is that file's failure
+                    error = str(e)
+            if error is None:
                 run.files += 1
                 run.bytes += size
                 run.last_good = time.monotonic()
@@ -1763,17 +1780,18 @@ def _spain_keep(area, data, entries, taken, origin, log):
     """A list answer kept as it came, lists/<taken>-<n>.list (n: its row's number in lists.jsonl, or the next free
     one), written whole, then its row in lists.jsonl."""
     folder = os.path.join(area, "lists")
+    _guard(area, folder)  # before anything is made or opened
     os.makedirs(folder, exist_ok=True)
     n = len(_spain_list_rows(area)) + 1
     while os.path.lexists(os.path.join(folder, "%s-%d.list" % (_compact(taken), n))):
         n += 1
     name = "%s-%d.list" % (_compact(taken), n)
     path = os.path.join(folder, name)
+    _guard(area, path + ".part", path)
     with open(path + ".part", "wb") as f:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
-    _guard(area, path + ".part", path)
     os.replace(path + ".part", path)
     _append_jsonl(os.path.join(area, "lists.jsonl"), {"file": name, "taken": taken, "entries": len(entries),
                                                       "sha256": hashlib.sha256(data).hexdigest(), "origin": origin})
@@ -2119,7 +2137,9 @@ def spain_diff(args, scrub, log):
     print("served: damaged as served (not asked again for this version); missing: recorded, file missing; misfit: "
           "held and the same, its bytes not fitting the size text")
     print("to fetch (new, changed, damaged, missing): %.0f MiB by the lists' sizes" % report["mib_to_fetch"])
-    _write_json(os.path.join(area, "diff.json"), report)
+    diff = os.path.join(area, "diff.json")
+    _guard(area, diff, diff + ".part")  # written only below the area's own folder
+    _write_json(diff, report)
     if args.json:
         _write_json(args.json, dict(report, ids=ids))
     return EXIT_OK
@@ -2185,12 +2205,14 @@ def spain_plan(args, scrub, log):
                     log("manifest unchanged: %d files; recorded, file missing (not held): %d" % (
                         len(rows), len(missing)))
                     return EXIT_OK
-            shutil.copyfile(path, os.path.join(area, "manifest.%s.jsonl" % _compact(now())))
+            copy = os.path.join(area, "manifest.%s.jsonl" % _compact(now()))
+            _guard(area, copy)
+            shutil.copyfile(path, copy)
+        _guard(area, path + ".part", path)  # before the .part is opened
         with open(path + ".part", "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        _guard(area, path + ".part", path)
         os.replace(path + ".part", path)
         counts = {}
         for row in rows:
@@ -2222,16 +2244,24 @@ class SpainRun(Run):
             if item["id"] in held and row.get("version") == item["version"]:
                 self.done[item["id"]] = row
             elif _served(row, item["version"]):
-                self.done[item["id"]] = row
                 job.served.append(item["id"])
+                if not job.retry_served:  # --retry-served asks again
+                    self.done[item["id"]] = row
 
-    def record_done(self, item, size, sha):
+    def record_done(self, item, size, sha, retried=False):
         meta = self.job.meta or {}
         row = {"id": item["id"], "collection": item["collection"], "path": item["path"], "sha256": sha, "size": size,
                "version": item["version"], "etag": meta.get("etag"), "last_modified": meta.get("last_modified"),
                "fetched": now(), "check": "fetched"}
+        if retried:
+            row["retried"] = True
         _append_jsonl(os.path.join(self.job.area, "done.jsonl"), row)
         self.done[item["id"]] = self.job.ledger[item["id"]] = row
+
+    def save(self, current=None):
+        status = os.path.join(self.job.area, "status.json")
+        _guard(self.job.area, status, status + ".part")  # written only below the area's own folder
+        super().save(current)
 
 
 class SpainJob(Job):
@@ -2243,13 +2273,19 @@ class SpainJob(Job):
 
     need_length = True
 
-    def __init__(self, area, items, log):
+    def __init__(self, area, items, log, retry_served=False):
         super().__init__(area, items, TIFF_MAGIC)
         self.log, self.ledger, self.meta, self.missing, self.served = log, {}, {}, [], []
-        self.served_now = 0
+        self.served_now, self.retry_served, self.troubles = 0, retry_served, []
 
     def new_run(self, log):
         return SpainRun(self, log)
+
+    def trouble(self, item_id, error):
+        """A path the guard refuses (or a move that fails) is that file's error: noted for the exit code, and a
+        BadFile for the fetch loop (failed.jsonl, the next item)."""
+        self.troubles.append("%s: %s: %s" % (item_id, type(error).__name__, error))
+        return BadFile("%s: %s" % (type(error).__name__, error))
 
     def queue(self, run, args, log):
         paths = {item["path"] for item in self.items}
@@ -2261,13 +2297,20 @@ class SpainJob(Job):
             for name in files:
                 rel = name if rel_root == "." else rel_root + "/" + name
                 if rel.endswith(".part") and rel[:-5] in paths:
-                    _guard(self.area, os.path.join(root, name))
+                    try:
+                        _guard(self.area, os.path.join(root, name))
+                    except Unsafe as error:  # not touched
+                        self.trouble(rel, error)
+                        log("%s: not removed (%s)" % (rel, error), error=True)
+                        continue
                     _remove(os.path.join(root, name))  # left by a kill: fetched again
         if self.missing:
             log("recorded, file missing (not held, fetched again): %d (%s%s)" % (
                 len(self.missing), ", ".join(self.missing[:5]), ", ..." if len(self.missing) > 5 else ""))
         if self.served:
-            log("damaged as served (not asked again until the manifest names another version): %d" % len(self.served))
+            log("damaged as served (%s): %d" % (
+                "asked again: --retry-served" if self.retry_served else
+                "not asked again until the manifest names another version", len(self.served)))
         seen, fresh, again = set(), [], []
         for item in self.items:
             if item["id"] in run.done or item["id"] in seen:
@@ -2279,21 +2322,31 @@ class SpainJob(Job):
 
     def address(self, http, item, pending):
         path = os.path.join(self.area, *item["path"].split("/"))
-        _guard(self.area, path, path + ".part")  # download() writes and removes the .part, place() renames it
-        if os.path.lexists(path):
-            row = self.ledger.get(item["id"]) or {}
-            if row.get("sha256") and os.path.isfile(path) and _sha256(path) == row["sha256"]:
-                _aside(self.area, item["path"], row.get("version"), "", self.log)
-            else:  # bytes no whole row describes: never filed under a version's name
-                _aside(self.area, item["path"], None, "unrecorded", self.log)
+        try:  # before anything is made or opened: download() writes the .part, place() renames it
+            _guard(self.area, path, path + ".part", os.path.dirname(path))
+            if os.path.lexists(path):
+                row = self.ledger.get(item["id"]) or {}
+                if row.get("sha256") and os.path.isfile(path) and _sha256(path) == row["sha256"]:
+                    _aside(self.area, item["path"], row.get("version"), "", self.log)
+                else:  # bytes no whole row describes: never filed under a version's name
+                    _aside(self.area, item["path"], None, "unrecorded", self.log)
+        except (Unsafe, OSError) as error:
+            raise self.trouble(item["id"], error) from None
         return item["url"]
 
     def place(self, run, item, path, size, sha):
         """The fetched file put at its path and recorded; when its sha256 is the was_sha256 of the id's last
         damaged row (the server gives the same damaged bytes), a "damaged as served" row instead, the copy not
-        kept twice."""
+        kept twice; with --retry-served a served id's file is recorded whatever its sha256 ("retried")."""
+        try:
+            self._place(run, item, path, size, sha)
+        except Unsafe as error:
+            raise self.trouble(item["id"], error) from None
+
+    def _place(self, run, item, path, size, sha):
         row = self.ledger.get(item["id"]) or {}
-        if not row.get("sha256") and row.get("was_sha256") and row["was_sha256"] == sha:
+        retried = self.retry_served and _served(row, item["version"])
+        if not retried and not row.get("sha256") and row.get("was_sha256") and row["was_sha256"] == sha:
             _guard(self.area, path + ".part")
             _remove(path + ".part")
             why = re.sub(r"^damaged(?: as served)?: ?", "", str(row.get("check") or "")) or "damaged"
@@ -2309,7 +2362,7 @@ class SpainJob(Job):
                      "not asked again until the manifest names another version" % why, error=True)
             return
         _move(self.area, path + ".part", path)
-        run.record_done(item, size, sha)
+        run.record_done(item, size, sha, retried)
 
 
 def _spain_items(area, log):
@@ -2350,7 +2403,13 @@ def spain_fetch(args, scrub, log):
         if lost:
             log("%d files no longer listed are not held whole and cannot be fetched: %s%s" % (
                 len(lost), ", ".join(lost[:5]), ", ..." if len(lost) > 5 else ""), error=True)
-        return fetch_run(SpainJob(area, items, log), args, Http(scrub, SPAIN_HEADERS, SPAIN_FILE_HOSTS), log)
+        job = SpainJob(area, items, log, args.retry_served)
+        code = fetch_run(job, args, Http(scrub, SPAIN_HEADERS, SPAIN_FILE_HOSTS), log)
+        if job.troubles:
+            log("%d paths refused by the guard or moves that failed (each that file's error):%s" % (
+                len(job.troubles), "".join("\n  " + t for t in job.troubles[:20])), error=True)
+            return code or EXIT_ERROR
+        return code
     return _locked_run(area, log, run, args.no_lock)
 
 
@@ -2450,7 +2509,8 @@ def spain_adopt(args, scrub, log):
             log("--from and the area are on two volumes: a hard link cannot cross them, and nothing is copied",
                 error=True)
             return EXIT_ERROR
-        counts, reasons, matched, others, unverified, marked = {}, {}, set(), 0, [], 0
+        counts, reasons, matched, others, unverified, copies = {}, {}, set(), 0, [], {}
+        pending, unsafe = {}, []  # pending: {id: its first damaged row}, written after every copy was looked at
         for name, line in sorted(inventory.items()):
             base = name.rsplit("/", 1)[-1]
             stem = _SPAIN_FILE.fullmatch(base)
@@ -2462,6 +2522,7 @@ def spain_adopt(args, scrub, log):
             n = spain_name(entries[item_id]["name"]) if item_id else None
             if item_id is not None:
                 matched.add(item_id)
+                copies[item_id] = copies.get(item_id, 0) + 1
             sha = line.get("sha256")
             if item_id is None:
                 why = "not in a list"
@@ -2479,17 +2540,15 @@ def spain_adopt(args, scrub, log):
                 problem = _inventory_problem(line, args.take_sparse, args.take_messages)
                 if problem is not None:
                     why = problem[0]
-            if why is not None and problem is not None and problem[0] in ("failed", "zeros"):  # sparse, messages:
-                # no row, only counted: a later --take-sparse/--take-messages takes them, else the fetch asks for them
-                rel = "%s/%s/%s.tif" % (n["collection"], n["folder"], item_id)
-                if args.link:  # the fetch then knows the bytes it must not accept again; no file moved or linked
-                    row = {"id": item_id, "collection": n["collection"], "path": rel, "sha256": None,
-                           "was_sha256": sha if _sha_ok(sha) else None, "size": line.get("bytes"),
-                           "version": spain_version(entries[item_id]), "etag": None, "last_modified": None,
-                           "fetched": line.get("mtime"), "check": "damaged: %s" % problem[1], "adopted": False}
-                    _append_jsonl(os.path.join(area, "done.jsonl"), row)
-                    ledger[item_id] = row
-                marked += 1
+            if why is not None and problem is not None and problem[0] in ("failed", "zeros") \
+                    and item_id not in pending:  # sparse, messages: no row, only counted (a later flag takes them,
+                # else the fetch asks for them); the row waits until every copy of the id was looked at
+                pending[item_id] = {
+                    "id": item_id, "collection": n["collection"], "path": "%s/%s/%s.tif" % (
+                        n["collection"], n["folder"], item_id), "sha256": None,
+                    "was_sha256": sha if _sha_ok(sha) else None, "size": line.get("bytes"),
+                    "version": spain_version(entries[item_id]), "etag": None, "last_modified": None,
+                    "fetched": line.get("mtime"), "check": "damaged: %s" % problem[1], "adopted": False}
             if why is None:
                 src = os.path.join(source, *name.split("/"))
                 rel = "%s/%s/%s.tif" % (n["collection"], n["folder"], item_id)
@@ -2499,7 +2558,15 @@ def spain_adopt(args, scrub, log):
                 except OSError:
                     st = None
                 when = _epoch(line.get("mtime"))
-                if st is None:
+                try:  # always, the target there or not: a junction inside the area must not lead to --from
+                    _guard(area, target)
+                    safe = True
+                except Unsafe as error:
+                    safe = False
+                    unsafe.append("%s: %s" % (item_id, error))
+                if not safe:
+                    why = "its path in the area leads outside the area"
+                elif st is None:
                     why = "missing under --from"
                 elif st.st_size != line.get("bytes") or when is None or abs(st.st_mtime - when) >= 2:
                     why = "changed since the inventory"
@@ -2515,7 +2582,6 @@ def spain_adopt(args, scrub, log):
             if not args.link:
                 continue
             if not os.path.lexists(target):  # else the same file: a link made, then a kill before its row
-                _guard(area, target)
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 try:
                     os.link(src, target)
@@ -2532,6 +2598,14 @@ def spain_adopt(args, scrub, log):
                    "blocks_sparse": blocks.get("sparse"), "verified": _verified(line)}
             _append_jsonl(os.path.join(area, "done.jsonl"), row)
             ledger[item_id] = held[item_id] = row
+        marked = 0
+        for item_id, row in sorted(pending.items()):
+            if item_id in held:  # another copy of the id was taken: no damaged row
+                continue
+            marked += 1
+            if args.link:  # the fetch then knows the bytes it must not accept again; no file moved or linked
+                _append_jsonl(os.path.join(area, "done.jsonl"), row)
+                ledger[item_id] = row
         missing = {}
         for item_id, entry in entries.items():
             n = spain_name(entry["name"])
@@ -2549,11 +2623,19 @@ def spain_adopt(args, scrub, log):
         if marked:
             log("%s damaged in the ledger (failed or zeros: the fetch will not accept those bytes again): %d" % (
                 "marked" if args.link else "would mark", marked))
+        many = sorted(item_id for item_id, k in copies.items() if k > 1)
+        if many:
+            log("ids with more than one copy in the inventory: %d (%s%s)" % (len(many), ", ".join(many[:5]),
+                                                                           ", ..." if len(many) > 5 else ""))
         if others:
             log("inventory lines of other files (no .tif): %d" % others)
         for collection, found in sorted(missing.items()):
             log("listed, no inventory line: %s %d (%s%s)" % (collection, len(found), ", ".join(found[:5]),
                                                             ", ..." if len(found) > 5 else ""))
+        if unsafe:
+            log("%d files' paths in the area lead outside it (a junction or link inside the area?): nothing done for "
+                "them:%s" % (len(unsafe), "".join("\n  " + u for u in unsafe[:20])), error=True)
+            return EXIT_ERROR
         return EXIT_OK
     if args.link:
         return _locked_run(area, log, work, args.no_lock)
@@ -2592,8 +2674,9 @@ def spain_check(args, scrub, log):
                     log("%s: its inventory line's sha256 is not its row's, and the file changed since the scan: "
                         "unchanged" % item_id, error=True)
                     continue
-                why, kind = "its sha256 is not its row's", "unrecorded"  # bytes no whole row describes
-                was = line.get("sha256") if _sha_ok(line.get("sha256")) else None
+                # bytes no whole row describes: undescribed, not shown damaged, so no was_sha256 (a fetch that gets
+                # the same bytes records them as fetched); only "failed" and "zeros" bytes are known to be damaged
+                why, kind, was = "its sha256 is not its row's", "unrecorded", None
             elif line.get("decode") == "failed":
                 why, kind = (_inventory_problem(line) or ("failed", "decode failed"))[1], "damaged"
                 was = row["sha256"]
@@ -2795,6 +2878,10 @@ def _parser():
                                   "fetch a named list of plain addresses (%s)" % ", ".join(LISTS))))
         if name == "fetch-list":
             p.add_argument("name", choices=sorted(LISTS))
+        elif name == "spain-fetch":
+            p.add_argument("--retry-served", action="store_true",
+                           help="ask again for every file whose last row is \"damaged as served\" and record what "
+                                "comes as fetched (a false \"failed\" verdict; spain-check judges it afterwards)")
         elif name == "fetch":
             p.add_argument("--collections", nargs="+", help="only these collections of the manifest")
             p.add_argument("--max-signins-per-hour", type=int, default=6,
