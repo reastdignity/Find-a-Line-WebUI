@@ -72,8 +72,9 @@ and `summary.json` (written at the start and after each run): the command, the v
 and its mark, the counts, each run (its number, "passed" / "failed" / "not run", pytest's exit status, the seconds,
 the failed tests as JUnit names them, its log, JUnit file and basetemp and whether they were kept, `interrupted` for
 the run an interruption stopped, `job`: on Windows whether it had its job, null elsewhere), the Python and the
-platform, the start and end times. A run passed when pytest's exit status is 0; it failed when the status is 1 and its JUnit file is complete and names a failed test or one in
-error (pytest finished its session with failures); anything else is "not run" (no test collected, a usage error such
+platform, the start and end times. A run passed when pytest's exit status is 0; it failed when the status is 1 and
+its JUnit file is complete and names a failed test or one in error (pytest finished its session with failures);
+anything else is "not run" (no test collected, a usage error such
 as an unknown node id, an internal error, an interruption, a process ended from outside, which on Windows also ends
 with 1): counted apart, never as a pass or a failure.
 
