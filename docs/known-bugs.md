@@ -124,14 +124,31 @@ Edge) timed out once, with other sessions running under the test lock; alone it 
 
 Each failed once in a parallel full pytest (six workers, under the test lock) of a branch that touches nothing of the
 result view, and each passed alone five times of five on the same tree; the next full run of the same tree was
-clean both times. The cause is not found.
+clean both times.
 - `tests/test_view_parity_pages.py::test_share_page_in_the_view[phone]` (the slope default's branch at 18b167b8): its
-  S7 assertion, `view["seen"] and set(view["seen"]) == {"none"} and view["served"]`, saw an empty `seen` (the
-  page's watch of the disk notice recorded nothing).
+  S7 assertion, `view["seen"] and set(view["seen"]) == {"none"} and view["served"]`, saw an empty `seen`. Mended
+  2026-12-04: the next section.
 - `tests/test_view_parity.py::test_details_and_profile` (the search form's warnings at 58296f90): "KB8: the focus
-  handed to the line before: not reached in 30000 ms" (`Page.wait_for_function` timed out).
+  handed to the line before: not reached in 30000 ms" (`Page.wait_for_function` timed out). The cause is not found:
+  run it alone before calling a failure of it a regression.
 
-Run either alone before calling a failure of it a regression.
+## The disk notice's recorder saw nothing now and then (mended 2026-12-04)
+
+`tests/test_view_parity_pages.py::test_disk_notice_with_the_view` (M2) and `::test_share_page_in_the_view` (S7,
+desktop and phone) failed now and then with an empty `seen` (2026-11-29, 12-02, 12-03, and twice in one full run of
+2026-12-04). The fault was the tests': their recorder, `NOTICE_SEEN`, was a MutationObserver only. The disk notice
+is the map page's last element; when the parser inserted it and reached the page's end in one go, Chromium fired
+DOMContentLoaded with the observer's records still waiting, the page's own listener (`viewer/src/map/main.tsx`
+`start`) removed the notice, and the observer's one callback found no notice to read. Seen in a probe that read the
+observer's own records (a browser of its own per load, a CPU load beside): 21 of 150 loads had that order, each with
+`seen` empty. The recorder now reads the notice also from a capturing DOMContentLoaded listener on window, which
+runs before the page's listener on document: 23 of 150 loads had the order, each recorded `["none", "none"]`, and
+none ended empty. With the rule that hides the notice taken out of viewer.css, or the page marked served only at
+DOMContentLoaded, both tests still fail (the code review's runs). Not explained: the rate rose with the bundle
+rebuilt by the Popover change of the same day (0 of 36 runs with the bundle before, 8 of 33 with the rebuilt one),
+though the two differ only in minified names. `tests/test_disk_notice.py`'s pages with the same observer have a
+script after the notice, before which the callback runs (0 of 60 in the review's probe), and its failing-module
+page never removes the notice: left as they are.
 
 ## Browser tests of the new-search page wait for OpenTopoMap's tiles
 
@@ -1711,8 +1728,8 @@ that specification closes one, it says so there.
   `tests/test_view_parity_pages.py::test_share_page_in_the_view[desktop]` (`('S7', [])`: the disk notice's observer
   had recorded nothing; 2026-11-29 and 2026-12-02, each beside another full run) and, on CI's Ubuntu runner,
   `tests/test_osm.py::test_overpass_no_fallback` (`len(served) == 0` after the expected `HTTPError`: the fake
-  server recorded no request; 2026-12-02). Run the first alone before calling a failure of it a regression. The
-  second is mended (2026-12-04), and the fault was the test's: the fake server's handler recorded a request
+  server recorded no request; 2026-12-02). Both are mended (2026-12-04). The first: "The disk notice's recorder saw
+  nothing now and then". The second's fault was the test's: the fake server's handler recorded a request
   after it had written the whole answer, in its own thread, so the client could hold the answer and count before
   the record existed. Made to happen with a hold between the answer and the record, in a scratch copy:
   `test_overpass_no_fallback` 5 failed of 5 (hold 0.7 s; with 0.2 s 0 of 5, because the test counts after

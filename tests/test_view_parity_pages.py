@@ -1126,13 +1126,20 @@ def test_map_page_loading_and_its_failures(tmp_path, view_clip):
         assert got["csp"] == [] and got["errors"] == [], ("X1/X2", name, got["csp"], got["errors"])
 
 
-# Over http, from the page's start (test_disk_notice.HTTP_HEAD as an init script): the notice's style at each change
+# Over http, from the page's start (test_disk_notice.HTTP_HEAD as an init script): the notice's style at each change,
+# and once more when the page is parsed, before the page's own DOMContentLoaded listener (on document: map/main.tsx
+# `start`, which removes the notice) runs: a capturing listener on window comes first. The observer alone could see
+# nothing: the notice is the page's last element, and when the parser put it in and reached the page's end in one go,
+# the observer's callback (a microtask) ran only after `start` had removed it (`seen` empty in a full pytest,
+# docs/known-bugs.md; test_disk_notice's pages have a script after the notice, before which the callback runs)
 NOTICE_SEEN = """
 window.NOTICE_SEEN = [];
-new MutationObserver(() => {
+const noticeSeen = () => {
   const notice = document.getElementById("disk-notice");
   if (notice) NOTICE_SEEN.push(getComputedStyle(notice).display);
-}).observe(document, {childList: true, subtree: true, attributes: true});
+};
+new MutationObserver(noticeSeen).observe(document, {childList: true, subtree: true, attributes: true});
+addEventListener("DOMContentLoaded", noticeSeen, true);
 """
 
 
