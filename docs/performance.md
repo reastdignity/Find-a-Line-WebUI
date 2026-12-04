@@ -4190,6 +4190,14 @@ their texts. No result changes.
   searches (and 6 dry runs before them, on the shared lane), 0.7-3.5 million lines; P4's nine case × configuration
   pairs (round 1) again, and four goals with the square rule (M1's cases).
 - Windows' numbers: a container on Linux was not measured. MB, MiB and B a line below are of 2^20 bytes.
+- Two pieces of `.claude/rules/search-pipeline.md`'s bullet on `search.LINE_BYTES`, moved here word for word on
+  2026-12-04 (the rule keeps what a change must do, this section what was measured). After "(`tools/perf_slot_memory.py`'s
+  `peak_tree_uss_mb`": "; until store wave 4
+  saving's children shared hand-over files, added once: `uss_plus_handover_mb`, which records made before carry".
+  After "docs/performance.md "The memory constant"": "(2026-11-15: 440 B a line without the square rule, 649-762 B a kept line
+  with it, so 900 B, the peak then at step 5's children; without them it can only be lower: kept until measured again;
+  measured with `tools/perf_slot_memory.py --cores 7 --memory <a slot's bytes> --uss`, full searches of 0.7-3.5
+  million lines; Windows, a tiled join not measured again)".
 
 ### What the peak is
 Every search of a million lines or more peaks in step 5, while saving's children write the text files. The children

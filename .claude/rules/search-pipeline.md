@@ -67,12 +67,8 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   quick lane's reserve of `slot_memory` and the refusals of lines, and public-site.md's `GRID_MPX_MAX` row and
   `settings.Limits.grid_mpx_max`'s description name its value.
 - The memory of the lines (`search.LINE_BYTES`) is the largest per-line peak of a search's process tree with a margin,
-  counted as the processes' unique sets summed (`tools/perf_slot_memory.py`'s `peak_tree_uss_mb`; until store wave 4
-  saving's children shared hand-over files, added once: `uss_plus_handover_mb`, which records made before carry):
-  docs/performance.md "The memory constant" (2026-11-15: 440 B a line without the square rule, 649-762 B a kept line
-  with it, so 900 B, the peak then at step 5's children; without them it can only be lower: kept until measured again;
-  measured with `tools/perf_slot_memory.py --cores 7 --memory <a slot's bytes> --uss`, full searches of 0.7-3.5
-  million lines; Windows, a tiled join not measured again). A change of what steps 3-5 hold per
+  counted as the processes' unique sets summed (`tools/perf_slot_memory.py`'s `peak_tree_uss_mb`):
+  docs/performance.md "The memory constant". A change of what steps 3-5 hold per
   line (`find_valid_lines`' parts, `search.line_coordinates`, `mapping.group_lines`, the profiles, `LineTable.join`,
   the store) is measured again that way, and `tools/perf_country.py`'s copy follows the constant.
   `search._early_check` refuses only what `_check_lines` would refuse too (the same tests without the profile points:
