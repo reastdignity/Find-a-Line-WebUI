@@ -1,7 +1,8 @@
-"""tools/raster_inventory.py: a read-only scan of a folder of rasters (hash, header, every block decoded, one JSON
-line per file), on small GeoTIFFs written here and damaged on purpose: zeroed headers, blocks and offsets, a file cut
-short, an uncompressed strip of zeros, a BigTIFF, a file that is no TIFF; the resume, the order, Ctrl-C, the memory
-bound and the summary."""
+"""tools/raster_inventory.py: a read-only scan of a folder of rasters (hash, header, every block decoded and a
+DEFLATE block's own checksum verified, one JSON line of version 2 per file), on small GeoTIFFs written here and
+damaged on purpose: zeroed headers, blocks, offsets and stretches inside a tile (plain, BigTIFF, COG; predictors 1, 2,
+3), a file cut short, an uncompressed strip of zeros, a file that is no TIFF; messages at open; --out by identity; the
+resume, the order, Ctrl-C, the memory bound and the summary."""
 
 import hashlib
 import json
@@ -19,6 +20,7 @@ import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 import rasterio  # noqa: E402
 import rasterio.io  # noqa: E402
+import rasterio.shutil  # noqa: E402
 from rasterio.transform import from_origin  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
@@ -27,9 +29,10 @@ import raster_inventory as ri  # noqa: E402
 _ENV_AFTER_IMPORT = {k: os.environ.get(k) for k in _GDAL_KEYS}
 
 W, H, B = 600, 500, 256          # 3 x 2 blocks of 256 px
-KEYS = {"name", "bytes", "mtime", "magic", "sha256", "header", "blocks", "values", "decode", "error", "seconds"}
+KEYS = {"v", "name", "bytes", "mtime", "magic", "sha256", "header", "open_messages", "blocks", "values", "decode",
+        "error", "seconds"}
 HEADER_KEYS = {"crs", "width", "height", "res", "origin", "dtype", "bands", "nodata", "area_or_point", "compression",
-               "predictor", "tiled", "block", "overviews", "bigtiff"}
+               "predictor", "tiled", "block", "overviews", "bigtiff", "datetime", "software"}
 
 
 def test_importing_the_tool_changes_no_setting_of_this_process():
@@ -120,7 +123,9 @@ def test_a_good_tiled_deflate_file(tmp_path):
     assert h["dtype"] == "float32" and h["bands"] == 1 and h["nodata"] == -9999
     assert h["compression"] == "DEFLATE" and h["tiled"] is True and h["block"] == [B, B]
     assert h["bigtiff"] is False and h["overviews"] == [] and h["area_or_point"] == "Area"
-    assert row["blocks"] == {"total": 6, "sparse": 0, "failed": 0, "zero": 0}
+    assert h["datetime"] is None and h["software"] is None and row["v"] == 2 and row["open_messages"] == []
+    assert row["blocks"] == {"total": 6, "sparse": 0, "failed": 0, "checked": 6, "checksum": 0, "zero": 0}
+    assert row["values"]["zero_share"] == 0
     assert row["values"]["min"] == 1.0 and row["values"]["max"] == 997.0
     assert row["values"]["valid_share"] == pytest.approx(1 - 100 / (W * H))
 
@@ -140,8 +145,8 @@ def test_a_zeroed_middle_block_is_failed(tmp_path):
         offset, size = _block(p, 1, 0)
         _patch(p, offset, bytes(size))
     row = _one(tmp_path, "block.tif", make)
-    assert row["blocks"] == {"total": 6, "sparse": 0, "failed": 1, "zero": 0}
-    assert row["decode"] == "failed" and row["error"].startswith("block 1,0: ")
+    assert row["blocks"] == {"total": 6, "sparse": 0, "failed": 1, "checked": 6, "checksum": 1, "zero": 0}
+    assert row["decode"] == "failed" and row["error"].startswith("block 1,0: checksum: ")
     assert row["values"]["valid_share"] < 1 - 100 / (W * H) - 0.1   # a sixth of the pixels not valid
 
 
@@ -151,7 +156,8 @@ def test_a_zeroed_offset_is_sparse(tmp_path):
         _patch(p, _tile_offsets_entry(p, 1 * 3 + 1), struct.pack("<I", 0))
     row = _one(tmp_path, "sparse.tif", make)
     assert row["blocks"]["sparse"] == 1 and row["blocks"]["failed"] == 0
-    assert row["decode"] == "failed" and "sparse" in row["error"] and row["error"].startswith("block 1,1")
+    assert row["blocks"]["checked"] == 5 and row["blocks"]["checksum"] == 0
+    assert row["decode"] == "sparse" and "sparse" in row["error"] and row["error"].startswith("block 1,1")
 
 
 def test_a_file_cut_short_is_not_ok(tmp_path):
@@ -161,9 +167,8 @@ def test_a_file_cut_short_is_not_ok(tmp_path):
         with open(p, "r+b") as f:
             f.truncate(size - 6000)
     row = _one(tmp_path, "short.tif", make)
-    assert row["decode"] != "ok" and row["error"]
-    if row["blocks"] is not None:
-        assert row["blocks"]["failed"] >= 1
+    assert row["decode"] == "failed" and row["error"]
+    assert row["blocks"]["failed"] >= 1 and row["blocks"]["checksum"] >= 1
 
 
 def test_an_uncompressed_strip_of_zeros_decodes_and_shows_in_zero(tmp_path):
@@ -175,7 +180,8 @@ def test_an_uncompressed_strip_of_zeros_decodes_and_shows_in_zero(tmp_path):
     h = row["header"]
     assert h["tiled"] is False and h["compression"] is None and h["block"][0] == W
     assert row["decode"] == "ok" and row["blocks"]["zero"] == 1 and row["blocks"]["failed"] == 0
-    assert row["values"]["min"] == 0.0
+    assert row["blocks"]["checked"] == 0 and row["values"]["min"] == 0.0
+    assert row["values"]["zero_share"] == pytest.approx(3 * W / (W * H))   # one strip of 3 rows
 
 
 def test_a_bigtiff(tmp_path):
@@ -246,17 +252,19 @@ def test_a_block_larger_than_the_cap_is_read_in_parts(tmp_path, monkeypatch):
     monkeypatch.setattr(rasterio.io.DatasetReader, "read", read)
     row = _one(tmp_path, "parts.tif", _tiled)
     # rows of blocks 256 and 244 px high: 16 parts each, three columns
-    assert row["blocks"] == {"total": 6, "sparse": 0, "failed": 0, "zero": 0} and len(calls) == 3 * (16 + 16)
+    assert row["blocks"] == {"total": 6, "sparse": 0, "failed": 0, "checked": 6, "checksum": 0, "zero": 0}
+    assert len(calls) == 3 * (16 + 16)
     assert row["decode"] == "ok" and row["values"]["max"] == 997.0
     assert row["values"]["valid_share"] == pytest.approx(1 - 100 / (W * H))
 
 
-def test_an_unforeseen_error_ends_in_the_line(tmp_path, monkeypatch):
+def test_no_room_for_the_bytes_is_unread(tmp_path, monkeypatch):
     def boom(*args, **kwargs):
         raise MemoryError("no room")
     monkeypatch.setattr(ri, "_read_and_hash", boom)
     row = _one(tmp_path, "g.tif", _tiled)
-    assert row["sha256"] is None and row["decode"] == "skipped" and row["error"] == "MemoryError: no room"
+    assert row["magic"] == "unread" and row["sha256"] is None and row["decode"] == "skipped"
+    assert row["error"] == "read: MemoryError: no room" and row["header"] is None
 
 
 # --------------------------------------------------------------------------------------------- read-only
@@ -501,3 +509,328 @@ def test_summary(tmp_path, monkeypatch, capsys):
     assert "edges on multiples of the pixel: no (1 of 5 off)" in text
     assert ri.main(["summary", str(out), "--json"]) == 0
     assert len(json.loads(capsys.readouterr().out)["not_ok"]) == 4
+
+
+def _line(name, **kw):
+    """A version-2 line for the summary's tests."""
+    row = {"v": 2, "name": name, "bytes": 1000, "mtime": "2026-11-11T10:00:00Z", "magic": "tiff", "sha256": "ab",
+           "header": {"crs": "EPSG:25830", "width": 10, "height": 10, "res": [1.0, 1.0], "origin": [0.0, 10.0],
+                      "dtype": "float32", "bands": 1, "nodata": -9999, "area_or_point": "Area",
+                      "compression": "DEFLATE", "predictor": None, "tiled": True, "block": [256, 256],
+                      "overviews": [], "bigtiff": False, "datetime": "2026:11:11 10:00:00", "software": "x"},
+           "open_messages": [], "blocks": {"total": 4, "sparse": 0, "failed": 0, "checked": 4, "checksum": 0,
+                                           "zero": 0},
+           "values": {"min": 1.0, "max": 2.0, "valid_share": 1.0, "zero_share": 0.0}, "decode": "ok", "error": None,
+           "seconds": 0.1}
+    for k, v in kw.items():
+        if isinstance(v, dict) and isinstance(row.get(k), dict):
+            row[k] = dict(row[k], **v)
+        else:
+            row[k] = v
+    return row
+
+
+def test_summary_of_version_2(tmp_path, monkeypatch, capsys):
+    rows = [
+        _line("good.tif"),
+        _line("lzw.tif", header={"compression": "LZW", "software": "y", "datetime": "2026:12:01 00:00:00"},
+              blocks={"checked": 0}, values={"min": 0.0, "zero_share": 0.01}),
+        _line("refused.tif", blocks={"checksum": 1}, decode="failed", error="block 1,0: checksum: Error -3"),
+        _line("gdal.tif", blocks={"failed": 1, "checksum": 1}, decode="failed", error="block 0,0: checksum: x"),
+        _line("sparse.tif", blocks={"sparse": 1, "checked": 3}, decode="sparse", error="block 1,1: sparse"),
+        _line("msg.tif", open_messages=["GeoTIFF tags apparently corrupt, they are being ignored."]),
+        _line("msg2.tif", open_messages=["GeoTIFF tags apparently corrupt, they are being ignored."]),
+        _line("locked.tif", magic="unread", sha256=None, header=None, blocks=None, values=None, decode="skipped",
+              error="read: PermissionError: locked"),
+        {"name": "old.tif", "bytes": 5, "mtime": "2026-11-11T10:00:00Z", "magic": "tiff", "sha256": "cd",
+         "decode": "ok"},
+    ]
+    out = tmp_path / "inv.jsonl"
+    out.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    s = ri.summarize(ri.read_inventory(str(out)))
+    assert s["files"] == 8 and s["first_build"] == ["old.tif"]
+    assert s["by_decode"]["ok"]["files"] == 4 and s["by_decode"]["sparse"]["files"] == 1
+    assert s["by_decode"]["failed"]["files"] == 2 and s["by_magic"]["unread"]["files"] == 1
+    assert s["ok"] == {"verified": 3, "no_checksum": 1, "partly": 0}
+    assert [r["name"] for r in s["checksum_only"]] == ["refused.tif"]
+    assert s["blocks"]["checked"] == 4 * 5 + 3 and s["blocks"]["checksum"] == 2
+    assert s["open_messages"] == {"GeoTIFF tags apparently corrupt, they are being ignored.": 2}
+    assert s["variety"]["software"] == {"x": 6, "y": 1}
+    assert s["variety"]["datetime (month)"] == {"2026-11": 6, "2026-12": 1}
+    assert [r["name"] for r in s["unverified_zero_share"]] == ["lzw.tif"]
+    assert [r["name"] for r in s["unread"]] == ["locked.tif"]
+    assert ri.main(["summary", str(out)]) == 0
+    text = capsys.readouterr().out
+    text.encode("ascii")
+    assert "lines of the first build" in text and "old.tif" in text
+    assert "ok files: 3 verified (checked == total), 1 with no checksum, 0 partly checked" in text
+    assert "GDAL passed, the check refused (checksum above 0, failed 0): 1" in text
+    assert "  refused.tif: checksum 1 of 4 blocks" in text
+    assert "2 files: GeoTIFF tags apparently corrupt" in text
+    assert "lzw.tif: zero_share 0.010000, min 0.0" in text and "locked.tif: read: PermissionError" in text
+    assert "checked 23, checksum 2" in text
+
+
+# ------------------------------------------------------------------------------- the block's own check (F1)
+
+def _noisy(seed, h=512, w=512):
+    rng = np.random.default_rng(seed)
+    return (np.cumsum(rng.normal(0, 1, (h, w)), axis=1) + 500).astype("float32")
+
+
+def _write_kind(path, kind, predictor, values):
+    h, w = values.shape
+    profile = dict(driver="GTiff", width=w, height=h, count=1, dtype="float32", crs="EPSG:25830",
+                   transform=from_origin(400000, 4500000, 0.5, 0.5), nodata=-32767.0, tiled=True,
+                   blockxsize=B, blockysize=B, compress="deflate", predictor=predictor)
+    if kind == "bigtiff":
+        profile["BIGTIFF"] = "YES"
+    target = path if kind != "cog" else path + ".src.tif"
+    with rasterio.open(target, "w", **profile) as ds:
+        ds.write(values, 1)
+    if kind == "cog":
+        rasterio.shutil.copy(target, path, driver="COG", compress="DEFLATE", predictor=predictor, blocksize=B)
+        os.remove(target)
+    return path
+
+
+def _tiles(path):
+    with rasterio.open(path) as ds:
+        bh, bw = ds.block_shapes[0]
+        cols, rows = -(-ds.width // bw), -(-ds.height // bh)
+        return [(int(ds.get_tag_item(f"BLOCK_OFFSET_{c}_{r}", "TIFF", bidx=1)),
+                 int(ds.get_tag_item(f"BLOCK_SIZE_{c}_{r}", "TIFF", bidx=1))) for r in range(rows) for c in range(cols)]
+
+
+@pytest.mark.parametrize("kind", ["gtiff", "bigtiff", "cog"])
+@pytest.mark.parametrize("predictor", [1, 2, 3])
+def test_a_zeroed_stretch_inside_a_deflate_tile_is_refused(tmp_path, kind, predictor):
+    import random
+    import shutil
+    folder = tmp_path / "in"
+    folder.mkdir()
+    values = _noisy(predictor)
+    good = _write_kind(str(folder / "good.tif"), kind, predictor, values)
+    tiles = _tiles(good)
+    original = open(good, "rb").read()
+    rng = random.Random(f"{kind}-{predictor}")
+    for i in range(5):
+        while True:
+            offset, size = rng.choice(tiles)
+            n = rng.choice([16, 64, 512])
+            if size < n + 8:
+                continue
+            at = rng.randrange(offset + 2, offset + size - n - 4)
+            if any(original[at:at + n]):
+                break
+        bad = str(folder / f"bad{i}.tif")
+        shutil.copy(good, bad)
+        _patch(bad, at, bytes(n))
+    out = tmp_path / "inv.jsonl"
+    _scan(folder, out)
+    rows = ri.read_inventory(str(out))
+    control = rows["good.tif"]
+    assert control["decode"] == "ok" and control["blocks"]["checksum"] == 0
+    assert control["blocks"]["checked"] == control["blocks"]["total"] == len(tiles)
+    for i in range(5):
+        row = rows[f"bad{i}.tif"]
+        assert row["decode"] == "failed" and row["blocks"]["checksum"] >= 1, row
+        assert row["blocks"]["checked"] == len(tiles)
+        if row["blocks"]["failed"] == 0:
+            assert ": checksum: " in row["error"]
+
+
+def test_a_stretch_across_two_tiles_is_refused_in_both(tmp_path):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    p = _write_kind(str(folder / "two.tif"), "gtiff", 1, _noisy(7))
+    tiles = sorted(_tiles(p))
+    (o1, s1), (o2, _s2) = next((a, b) for a, b in zip(tiles, tiles[1:]) if a[0] + a[1] == b[0])
+    _patch(p, o2 - 20, bytes(40))
+    row = ri.read_inventory(str(_scan_to(tmp_path, folder)))["two.tif"]
+    assert row["decode"] == "failed" and row["blocks"]["checksum"] == 2
+
+
+def _scan_to(tmp_path, folder, **kw):
+    out = tmp_path / "inv.jsonl"
+    _scan(folder, out, **kw)
+    return out
+
+
+def test_a_striped_deflate_file_is_checked(tmp_path):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    noisy = _noisy(9, H, W)
+    _tif(str(folder / "good.tif"), values=noisy, compress="deflate")
+    bad = _tif(str(folder / "bad.tif"), values=noisy, compress="deflate")
+    offset, size = _block(bad, 0, 40)
+    _patch(bad, offset + size // 2, bytes(16))
+    rows = ri.read_inventory(str(_scan_to(tmp_path, folder)))
+    g, b = rows["good.tif"], rows["bad.tif"]
+    assert g["header"]["tiled"] is False and H % g["header"]["block"][1] != 0     # a last strip of fewer rows
+    assert g["decode"] == "ok" and g["blocks"]["checked"] == g["blocks"]["total"] and g["blocks"]["checksum"] == 0
+    assert b["decode"] == "failed" and b["blocks"]["checksum"] >= 1
+
+
+@pytest.mark.parametrize("compress", ["lzw", None])
+def test_no_checksum_for_lzw_and_uncompressed(tmp_path, compress):
+    kw = {"compress": compress} if compress else {}
+    row = _one(tmp_path, "plain.tif", lambda p: _tif(p, tiled=True, blockxsize=B, blockysize=B, **kw))
+    assert row["decode"] == "ok" and row["blocks"]["checked"] == 0 and row["blocks"]["checksum"] == 0
+    assert row["blocks"]["total"] == 6
+
+
+def test_a_stretch_in_a_file_decoded_from_disk_is_refused(tmp_path):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    p = _write_kind(str(folder / "d.tif"), "gtiff", 1, _noisy(5))
+    offset, size = _tiles(p)[2]
+    _patch(p, offset + size // 2, bytes(64))
+    item = ri.list_files(str(folder))[0]
+    row = ri.inspect_file(item, in_memory=False)
+    assert row["decode"] == "failed" and row["blocks"]["checksum"] == 1 and row["blocks"]["checked"] == 4
+
+
+def test_the_check_on_a_wrong_length(tmp_path):
+    import zlib
+    assert ri._check_block(zlib.compress(bytes(100)), (100,)) is None
+    assert ri._check_block(zlib.compress(bytes(100)), (64, 80)) == "inflates to 100 bytes, expected 64 or 80"
+    assert ri._check_block(b"\x78\x9c" + bytes(30), (100,)) is not None
+
+
+# ------------------------------------------------------------------------------------ header and open time
+
+def test_datetime_and_software_are_read(tmp_path):
+    def make(p):
+        with rasterio.open(p, "w", driver="GTiff", width=10, height=10, count=1, dtype="float32",
+                           crs="EPSG:25830", transform=from_origin(0, 10, 1, 1)) as ds:
+            ds.update_tags(TIFFTAG_SOFTWARE="made by a test", TIFFTAG_DATETIME="2026:11:11 10:00:00")
+            ds.write(np.ones((10, 10), "float32"), 1)
+    row = _one(tmp_path, "tags.tif", make)
+    assert row["header"]["software"] == "made by a test" and row["header"]["datetime"] == "2026:11:11 10:00:00"
+
+
+@pytest.mark.filterwarnings("ignore::rasterio.errors.NotGeoreferencedWarning")
+def test_messages_at_open_are_kept_and_the_decode_goes_on(tmp_path):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    good = _tiled(str(folder / "good.tif"))
+    first = min(o for o, _ in _tiles(good))
+    original = open(good, "rb").read()
+    for at in range(16, first, 32):
+        b = bytearray(original)
+        b[at:at + 32] = bytes(32)
+        (folder / f"h{at:04d}.tif").write_bytes(bytes(b))
+    rows = ri.read_inventory(str(_scan_to(tmp_path, folder, threads=4)))
+    assert rows["good.tif"]["open_messages"] == []
+    spoke = [r for r in rows.values() if r["header"] is not None and r["open_messages"]]
+    assert spoke, "GDAL said nothing at open for any zeroed header stretch"
+    for r in spoke:
+        assert r["blocks"] is not None and len(r["open_messages"]) <= ri.OPEN_MESSAGES
+        assert len(set(r["open_messages"])) == len(r["open_messages"])
+        assert not any("vsimem" in m or "\n" in m for m in r["open_messages"])
+    # header damage GDAL tolerates without a word: only the header's fields show it
+    silent = [r for r in rows.values() if r["header"] is not None and not r["open_messages"]
+              and r["header"]["crs"] != "EPSG:25830"]
+    assert silent
+
+
+# ------------------------------------------------------------------------------------------------ --out (F2)
+
+@pytest.mark.skipif(os.name != "nt", reason="the \\\\?\\ spelling is Windows'")
+def test_out_spelled_with_the_long_path_prefix_is_refused(tmp_path):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    _tiled(str(folder / "good.tif"))
+    long_out = "\\\\?\\" + str(folder / "inv.jsonl")
+    long_folder = "\\\\?\\" + str(folder)
+    with pytest.raises(ValueError, match="inside the scanned folder"):
+        ri.scan(str(folder), long_out, log=lambda t: None)
+    with pytest.raises(ValueError, match="inside the scanned folder"):
+        ri.scan(long_folder, str(folder / "sub-none" / ".." / "inv.jsonl"), log=lambda t: None)
+    with pytest.raises(ValueError, match="inside the scanned folder"):
+        ri.scan(str(folder), str(folder).upper() + "\\INV.JSONL", log=lambda t: None)
+    assert sorted(os.listdir(folder)) == ["good.tif"]
+
+
+def test_a_hard_linked_out_is_refused(tmp_path):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    notes = folder / "notes.txt"
+    notes.write_text("keep me")
+    out = tmp_path / "inv.jsonl"
+    try:
+        os.link(notes, out)
+    except (OSError, NotImplementedError, AttributeError):
+        pytest.skip("no hard links here")
+    with pytest.raises(ValueError, match="more than one link"):
+        _scan(folder, out)
+    assert notes.read_text() == "keep me"
+
+
+# ------------------------------------------------------------------------------------------ resume (F4-F6)
+
+def test_a_full_scan_after_no_decode_decodes(tmp_path):
+    folder = _folder_of(tmp_path, 2)
+    (folder / "z.tif").write_bytes(bytes(5000))
+    out = tmp_path / "inv.jsonl"
+    _scan(folder, out, decode=False)
+    assert all(r["decode"] == "skipped" for r in _lines(out))
+    seen = []
+    _scan(folder, out, decode=False, on_line=lambda r: seen.append(r["name"]))
+    assert seen == []
+    _scan(folder, out, on_line=lambda r: seen.append(r["name"]))
+    assert sorted(seen) == ["f0.tif", "f1.tif"]      # z.tif: no header, not read again
+    held = ri.read_inventory(str(out))
+    assert held["f0.tif"]["decode"] == "ok" and held["z.tif"]["decode"] == "skipped"
+
+
+def test_a_line_of_the_first_build_is_read_again(tmp_path):
+    folder = _folder_of(tmp_path, 1)
+    out = tmp_path / "inv.jsonl"
+    _scan(folder, out)
+    row = _lines(out)[0]
+    del row["v"]
+    out.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    seen = []
+    _scan(folder, out, on_line=lambda r: seen.append(r["name"]))
+    assert seen == ["f0.tif"]
+
+
+def test_out_of_memory_in_a_decode_is_skipped_and_read_again(tmp_path, monkeypatch):
+    folder = _folder_of(tmp_path, 1)
+    original = rasterio.io.DatasetReader.read
+    calls = []
+
+    def read(self, *args, **kwargs):
+        calls.append(1)
+        if len(calls) == 3:
+            raise MemoryError("no room")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(rasterio.io.DatasetReader, "read", read)
+    out = tmp_path / "inv.jsonl"
+    _scan(folder, out)
+    row = _lines(out)[0]
+    assert row["decode"] == "skipped" and row["header"] is not None and row["sha256"]
+    assert "read again" in row["error"] and row["blocks"] is None
+    _scan(folder, out)
+    assert ri.read_inventory(str(out))["f0.tif"]["decode"] == "ok"
+
+
+def test_a_file_gone_before_its_read_is_unread_and_the_scan_goes_on(tmp_path, monkeypatch):
+    folder = _folder_of(tmp_path, 3)
+    original = ri.list_files
+
+    def listing(*args, **kwargs):
+        files = original(*args, **kwargs)
+        os.remove(folder / "f1.tif")
+        return files
+
+    monkeypatch.setattr(ri, "list_files", listing)
+    out = tmp_path / "inv.jsonl"
+    _scan(folder, out)
+    rows = ri.read_inventory(str(out))
+    assert rows["f1.tif"]["magic"] == "unread" and rows["f1.tif"]["sha256"] is None
+    assert rows["f1.tif"]["decode"] == "skipped" and "FileNotFoundError" in rows["f1.tif"]["error"]
+    assert rows["f0.tif"]["decode"] == rows["f2.tif"]["decode"] == "ok"
