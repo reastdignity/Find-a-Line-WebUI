@@ -74,6 +74,7 @@ def edge_offline() -> List[str]:
         f.write(json.dumps({"netlog": os.path.basename(path), "test": os.environ.get("PYTEST_CURRENT_TEST")}) + "\n")
     return [NO_OUTSIDE_HOSTS, f"--log-net-log={path}"]
 
+
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 # Names the tests make up and answer with their own route (walks.test in test_ui_walks, bare.test in test_view_gate2,
 # example.invalid in test_web and test_view_parity_pages): reserved, never resolved anywhere (RFC 2606, RFC 6761)
@@ -122,7 +123,7 @@ def cut(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc.rsplit('@', 1)[-1]}{path}"
 
 
-# --- the test running, set by conftest's hooks --------------------------------------------------------------------
+# --- the test running, set by the plugin's hooks --------------------------------------------------------------------
 
 def begin(nodeid: str, outside_ok: bool = False) -> None:
     global _current, _outside_ok
