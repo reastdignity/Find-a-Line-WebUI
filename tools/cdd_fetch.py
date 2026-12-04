@@ -1470,8 +1470,8 @@ def _fetch_loop(job, args, http, log, run):
             log(item["id"], ": failed (%s), attempt %d" % (error, attempts[item["id"]]), error=True)
             run.save()
             if failed_in_row >= MAX_FAILED_IN_ROW:
-                log("%d failed files in a row: stopping (the server may be down; run again later)" % failed_in_row,
-                    error=True)
+                log("%d failed files in a row: stopping (their reasons are above; when they are the server's, it "
+                    "may be down: run again later)" % failed_in_row, error=True)
                 code = EXIT_FAILURES
                 break
             if attempts[item["id"]] <= args.retries and bodies.get(item["id"], 0) < BODY_TRIES:
@@ -2361,7 +2361,10 @@ class SpainJob(Job):
             self.log(item["id"], ": the server gave the same damaged bytes again (damaged as served: %s); not kept, "
                      "not asked again until the manifest names another version" % why, error=True)
             return
-        _move(self.area, path + ".part", path)
+        try:
+            _move(self.area, path + ".part", path)
+        except OSError as error:  # the rename itself (a file held open): this file's failure, not the run's end
+            raise self.trouble(item["id"], error) from None
         run.record_done(item, size, sha, retried)
 
 
@@ -2511,6 +2514,7 @@ def spain_adopt(args, scrub, log):
             return EXIT_ERROR
         counts, reasons, matched, others, unverified, copies = {}, {}, set(), 0, [], {}
         pending, unsafe = {}, []  # pending: {id: its first damaged row}, written after every copy was looked at
+        waiting = set()  # ids with a copy only a flag takes (sparse, open messages): no damaged row bars that run
         for name, line in sorted(inventory.items()):
             base = name.rsplit("/", 1)[-1]
             stem = _SPAIN_FILE.fullmatch(base)
@@ -2549,6 +2553,8 @@ def spain_adopt(args, scrub, log):
                     "was_sha256": sha if _sha_ok(sha) else None, "size": line.get("bytes"),
                     "version": spain_version(entries[item_id]), "etag": None, "last_modified": None,
                     "fetched": line.get("mtime"), "check": "damaged: %s" % problem[1], "adopted": False}
+            if problem is not None and problem[0] in ("sparse", "open messages"):
+                waiting.add(item_id)
             if why is None:
                 src = os.path.join(source, *name.split("/"))
                 rel = "%s/%s/%s.tif" % (n["collection"], n["folder"], item_id)
@@ -2600,8 +2606,8 @@ def spain_adopt(args, scrub, log):
             ledger[item_id] = held[item_id] = row
         marked = 0
         for item_id, row in sorted(pending.items()):
-            if item_id in held:  # another copy of the id was taken: no damaged row
-                continue
+            if item_id in held or item_id in waiting:  # another copy of the id was taken, or waits for a flag: no
+                continue                               # damaged row (it would bar the copy from a later run)
             marked += 1
             if args.link:  # the fetch then knows the bytes it must not accept again; no file moved or linked
                 _append_jsonl(os.path.join(area, "done.jsonl"), row)

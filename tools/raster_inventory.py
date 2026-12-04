@@ -29,8 +29,8 @@ appends one line per file to --out, flushed as the file ends (version 2 of the l
   script, and for the time of scan() when it is called from Python (then restored, as the rasterio logger is).
   --out is refused before any file is read when its parent folder is the scanned folder or any folder below it,
   compared by identity (os.path.samefile: volume and file index, on the path as given and as resolved, so a \\\\?\\
-  spelling, an 8.3 name, a junction or another case are one test), and when an existing --out has more than one
-  link (a hard link may point into the folder). Nothing is written but --out.
+  spelling, an 8.3 name, a junction or another case are one test), when --out is a symbolic link, and when an
+  existing --out has more than one link (either may point into the folder). Nothing is written but --out.
 - One read of the bytes: a file whose bytes and DECODE_RESERVE fit in --max-memory-gb is read once; its sha256 is
   taken from those bytes, the decode works on them (rasterio.MemoryFile, which uses the bytes without a copy) and so
   does the block check. A larger file is hashed in chunks of CHUNK bytes and then decoded from disk (each block's
@@ -186,7 +186,9 @@ def _ancestors(path: str) -> Iterable[str]:
 
 
 def out_refusal(out_path: str, folder: str) -> Optional[str]:
-    """Why --out may not be written (inside the scanned folder by identity, or a hard link), or None."""
+    """Why --out may not be written (inside the scanned folder by identity, a link, or a hard link), or None."""
+    if os.path.islink(out_path):  # appending would follow it, wherever it leads
+        return "--out is a symbolic link: refused (it may point into the folder)"
     parent = os.path.dirname(os.path.abspath(out_path))
     for start in (parent, os.path.realpath(parent)):
         for candidate in _ancestors(start):
@@ -340,6 +342,15 @@ _SIGNALLED = re.compile(r"^GDAL signalled an error: err_no=\d+, msg='(.*)'$", re
 _CPLE = re.compile(r"^CPLE_\w+ in (.*)$", re.S)
 
 
+def _renamed(text: str, names: Sequence[str], name: str) -> str:
+    """`text` with each of the dataset's own names (longest first) replaced by the file's, in one pass (the file's
+    name may end with one of them)."""
+    names = [n for n in names if n]
+    if not names:
+        return text
+    return re.sub("|".join(re.escape(n) for n in names), lambda m: name, text)
+
+
 def _open_messages(caught: Sequence[str], names: Sequence[str], name: str) -> List[str]:
     """GDAL's messages at open, one line each, the dataset's name replaced by the file's, distinct, at most
     OPEN_MESSAGES."""
@@ -350,9 +361,7 @@ def _open_messages(caught: Sequence[str], names: Sequence[str], name: str) -> Li
             m = pattern.match(text)
             if m:
                 text = m.group(1)
-        for own in names:
-            if own:
-                text = text.replace(own, name)
+        text = _renamed(text, names, name)
         if text and text not in out:
             out.append(text)
         if len(out) == OPEN_MESSAGES:
@@ -617,7 +626,8 @@ def _inspect(item: dict, line: dict, data: Optional[bytes], decode: bool, stop: 
         except Exception as exc:
             line["open_messages"] = _open_messages(caught, dataset.names(), item["name"])
             line["header"] = None
-            line["error"] = "header: " + _error_text(exc)
+            # the in-memory dataset's name says nothing: the file's instead
+            line["error"] = "header: " + _renamed(_error_text(exc), dataset.names(), item["name"])
             return
         finally:
             _ERRORS.stop()

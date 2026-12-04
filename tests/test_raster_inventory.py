@@ -834,3 +834,36 @@ def test_a_file_gone_before_its_read_is_unread_and_the_scan_goes_on(tmp_path, mo
     assert rows["f1.tif"]["magic"] == "unread" and rows["f1.tif"]["sha256"] is None
     assert rows["f1.tif"]["decode"] == "skipped" and "FileNotFoundError" in rows["f1.tif"]["error"]
     assert rows["f0.tif"]["decode"] == rows["f2.tif"]["decode"] == "ok"
+
+
+def test_a_symbolic_link_at_out_is_refused(tmp_path):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    notes = folder / "notes.txt"
+    notes.write_text("keep me")
+    out = tmp_path / "inv.jsonl"
+    try:
+        os.symlink(notes, out)
+    except (OSError, NotImplementedError, AttributeError):
+        pytest.skip("no symbolic links here")
+    with pytest.raises(ValueError, match="symbolic link"):
+        _scan(folder, out)
+    assert notes.read_text() == "keep me"
+
+
+def test_a_header_error_names_the_file_not_the_dataset_in_memory(tmp_path):
+    folder = tmp_path / "in"
+    (folder / "sub").mkdir(parents=True)
+    (folder / "sub" / "bad.tif").write_bytes(b"II*\x00\x08\x00\x00\x00" + b"\xff" * 400)  # a TIFF's magic, no header
+    out = tmp_path / "inv.jsonl"
+    _scan(folder, out)
+    row = _lines(out)[0]
+    assert row["magic"] == "tiff" and row["header"] is None and row["error"].startswith("header: ")
+    assert "vsimem" not in row["error"] and "sub/sub/" not in row["error"]
+
+
+def test_the_datasets_names_are_replaced_in_one_pass():
+    names = ("C:\\data\\sub\\a.tif", "/vsimem/0f/0f.tif", "0f.tif", "a.tif")
+    assert ri._renamed("'/vsimem/0f/0f.tif' not recognized", names, "sub/a.tif") == "'sub/a.tif' not recognized"
+    assert ri._renamed("a.tif: bad tag; 0f.tif: bad tag", names, "sub/a.tif") == "sub/a.tif: bad tag; sub/a.tif: bad tag"
+    assert ri._renamed("nothing of it", (), "sub/a.tif") == "nothing of it"

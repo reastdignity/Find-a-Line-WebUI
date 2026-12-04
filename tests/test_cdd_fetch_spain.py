@@ -1368,3 +1368,44 @@ def test_status_shows_the_area_without_a_request(spain, tmp_path, capsys):
     assert len(spain.log) == asked and "spain (" in printed
     assert re.search(r"mdt50-h30\s+1 of\s+3 files held", printed)
     assert "lists kept: 1, the newest taken 2026-11-20T10:00:00Z" in printed and "held: 1 files" in printed
+
+
+def test_a_failed_copy_does_not_bar_a_sparse_copy_of_the_id(spain, tmp_path):
+    """An id with a failed copy and a sparse one: no damaged row, so a later --take-sparse run still takes it."""
+    out, source = tmp_path / "out", tmp_path / "src"
+    add(spain, H30[:1])
+    for sub, body in (("a", tiff(3000, "zeroed " + H30[0])), ("b", spain.files[H30[0]])):
+        (source / sub).mkdir(parents=True)
+        (source / sub / H30[0]).write_bytes(body)
+    assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    inventory = write_inventory(tmp_path / "inv.jsonl", [
+        inventory_line("a/" + H30[0], source / "a" / H30[0], failed=1),
+        inventory_line("b/" + H30[0], source / "b" / H30[0], sparse=1)])
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    adopt = ("spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists, "--link")
+    assert run(out, *adopt) == 0
+    assert not os.path.exists(area(out) / "done.jsonl")
+    assert run(out, *adopt, "--take-sparse") == 0
+    row = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert row["adopted"] is True and row["blocks_sparse"] == 1
+    assert os.path.samefile(area(out) / row["path"], source / "b" / H30[0])
+
+
+def test_a_rename_that_fails_in_a_fetch_is_that_files_error(spain, tmp_path, monkeypatch, capsys):
+    out = fetched_area(spain, tmp_path)
+    real = cf._move
+
+    def held_open(area_, source, target):
+        if os.path.basename(target) == H30[0]:
+            raise PermissionError(13, "The process cannot access the file because it is being used")
+        return real(area_, source, target)
+    monkeypatch.setattr(cf, "_move", held_open)
+    capsys.readouterr()
+    assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") != 0
+    assert H30[0][:-4] + ": PermissionError" in capsys.readouterr().err
+    ledger = cf.spain_ledger(str(area(out)))
+    assert H30[0][:-4] not in ledger and len(ledger) == len(H30) - 1  # the run went on to the other files
+    assert [r["id"] for r in rows(area(out) / "failed.jsonl")] == [H30[0][:-4]]
+    monkeypatch.setattr(cf, "_move", real)
+    assert run(out, "spain-fetch", "--pause", "0") == 0  # the .part removed, the file fetched again
+    assert len(cf.spain_ledger(str(area(out)))) == len(H30)
