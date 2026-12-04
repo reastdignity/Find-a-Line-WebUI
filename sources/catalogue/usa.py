@@ -21,7 +21,8 @@ USGS_IFSAR_CREDIT = Credit("3DEP Alaska IfSAR 5 m DTM (USGS)", USGS_ATTRIBUTION,
 USGS_13_CREDIT = Credit("3DEP 1/3 arc-second DEM (USGS)", USGS_ATTRIBUTION, *USGS_TERMS)
 USGS_OPR_CREDIT = Credit("USGS 3DEP source DEMs (OPR)", USGS_ATTRIBUTION, *USGS_TERMS)
 # USGS 3DEP (the USA): blocks read from the files on S3 by HTTP range requests; the 1 m
-# DEM per project (newest first), Alaska's IfSAR DTM, and the 1/3″ DEM for the gaps
+# DEM per project (newest first), the lidar surveys' own DEMs (OPR) in its holes, Alaska's IfSAR DTM, and the 1/3″
+# DEM for the gaps
 USGS_3DEP = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation"
 USGS_1M = Usgs1mBlocks("3DEP 1 m DEM (terrain)", "Digital Elevation Model (DEM) 1 meter", "dem1m",
                        "usa/3dep-1m", native_res=1.0, block_m=1000, bytes_per_tile=2e6)
@@ -107,7 +108,8 @@ SOURCES: List[Source] = [
         # ontario after canada: a border gap of a US grid gets NRCan's mosaic first, as before ontario (the same
         # lidar there); ontario fills only what canada left
         neighbours=("canada", "british_columbia", "mexico", "ontario"),
-        # No 1 m DEM within 2 km (western Oregon's coast, tribal lands): named as the 1/3″ DEM it would be filled from
+        # Neither the 1 m DEM nor OPR within 2 km (asked in that order: Stack.has_data_near): named as the 1/3″ DEM it
+        # would be filled from
         instead_without_data="usgs10m",
         listing=ReadmeRow("USA with Hawaii, Puerto Rico, US Virgin Islands",
                         "USGS 3DEP 1 m DEM (lidar), newest project first; in its holes the lidar surveys' own DEMs "
