@@ -126,9 +126,10 @@ list, what changed; then it fetches only that.
   counted by its reason (not in a list, a name the rule cannot read, not wanted (no zone), held already, recorded,
   file missing, damaged in the ledger, zeros, not a TIFF, not decoded, failed, sparse, open messages, missing under
   --from, changed since the inventory, another file at its path in the area). With --link a wanted file refused as
-  failed, sparse, zeros or open messages gets a damaged row (`"adopted": false`, was_sha256 its bytes; no file moved,
-  no link made): the fetch then knows the bytes it must not accept again, and adopt never takes it later (a later
-  --take-sparse neither). The area and --from must not lie one inside the other (by identity: \\\\?\\ spellings, 8.3
+  failed or zeros gets a damaged row (`"adopted": false`, was_sha256 its bytes; no file moved, no link made): the
+  fetch then knows the bytes it must not accept again, and adopt never takes it later. A file refused as sparse or
+  for its open messages gets no row, only its count: a later run with --take-sparse or --take-messages takes it,
+  and without that spain-fetch asks for it and spain-check judges what the server gave. The area and --from must not lie one inside the other (by identity: \\\\?\\ spellings, 8.3
   names, case, junctions); on two volumes, or a link refused, is one error; never a copy; nothing is written under
   --from. Without --link it only reports. A second run does nothing; a run after a kill between a link and its row
   writes the row (the link is the same file as the source). The lists are named by their number, never by their path.
@@ -2478,8 +2479,8 @@ def spain_adopt(args, scrub, log):
                 problem = _inventory_problem(line, args.take_sparse, args.take_messages)
                 if problem is not None:
                     why = problem[0]
-            if why is not None and problem is not None and problem[0] in ("failed", "sparse", "zeros",
-                                                                          "open messages"):
+            if why is not None and problem is not None and problem[0] in ("failed", "zeros"):  # sparse, messages:
+                # no row, only counted: a later --take-sparse/--take-messages takes them, else the fetch asks for them
                 rel = "%s/%s/%s.tif" % (n["collection"], n["folder"], item_id)
                 if args.link:  # the fetch then knows the bytes it must not accept again; no file moved or linked
                     row = {"id": item_id, "collection": n["collection"], "path": rel, "sha256": None,
@@ -2546,8 +2547,8 @@ def spain_adopt(args, scrub, log):
             log("not taken, %s: %d%s" % (why, len(names), " (" + ", ".join(names[:20]) + (", ..." if len(names) > 20
                                                                                        else "") + ")"))
         if marked:
-            log("%s damaged in the ledger (failed, sparse, zeros or open messages: the fetch will not accept those "
-                "bytes again): %d" % ("marked" if args.link else "would mark", marked))
+            log("%s damaged in the ledger (failed or zeros: the fetch will not accept those bytes again): %d" % (
+                "marked" if args.link else "would mark", marked))
         if others:
             log("inventory lines of other files (no .tif): %d" % others)
         for collection, found in sorted(missing.items()):

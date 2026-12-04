@@ -168,7 +168,8 @@ version 2 (`_inventory` refuses one holding a line without `"v": 2`; an "unread"
 `_inventory_problem` gives a refusal's reason). `spain-adopt` hard-links an earlier fetch's files decoded "ok" with
 no open_messages (`--take-sparse`, `--take-messages` widen it) into the area, never a copy, `list_fit` in its rows,
 "no checksum: not verified" counted apart, every refusal counted by reason, and with `--link` a damaged row
-(`was_sha256`, `adopted: false`) for a failed, sparse, zeros or open-messages file; the area and `--from` never one
+(`was_sha256`, `adopted: false`) for a failed or zeros file (a sparse or open-messages one only counted: no row, so
+a later flag takes it or the fetch asks for it); the area and `--from` never one
 inside the other by identity. `spain-diff` (a report: new, changed by id or size with `fits_new`, superseded, gone,
 damaged, served, missing, same, `held_misfit`, case clashes of the lists and the ledger; diff.json) and `spain-plan`
 (manifest.jsonl, held files no longer listed kept as `gone`, refused beyond `--allow-gone` and always on a case

@@ -457,8 +457,8 @@ def test_adopt_reports_then_links_without_a_byte_copied(spain, tmp_path, capsys)
     for reason, name in reasons:
         assert re.search(r"not taken, %s: \d+ \([^)]*%s" % (re.escape(reason), re.escape(names[name])), said.out), name
     assert "not taken, failed: 3 " in said.out
-    assert "would mark damaged in the ledger (failed, sparse, zeros or open messages: the fetch will not accept " \
-           "those bytes again): 6" in said.out
+    assert "would mark damaged in the ledger (failed or zeros: the fetch will not accept those bytes again): 4" in \
+        said.out
     assert "listed, no inventory line: mdt50-h30 2 (%s, MDT50CM-ETRS89-H30-0458-3-3-COB3-V1)" % \
         names["unreadline"][:-4] in said.out  # an "unread" line is no line
     assert "inventory lines of other files (no .tif): 1" in said.out and CODE not in said.out + said.err
@@ -472,7 +472,7 @@ def test_adopt_reports_then_links_without_a_byte_copied(spain, tmp_path, capsys)
                "--link") == 0
     done = {r["id"]: r for r in rows(area(out) / "done.jsonl")}
     good = names["good"][:-4]
-    marked = {names[k][:-4] for k in ("damaged", "failed", "checksum", "sparse", "messages", "zeros")}
+    marked = {names[k][:-4] for k in ("damaged", "failed", "checksum", "zeros")}  # sparse, messages: no row
     assert set(done) == {good, names["good2"][:-4], names["unverified"][:-4]} | marked
     row = done[good]
     link = area(out) / "mdt50-h30" / "045" / names["good"]
@@ -498,11 +498,15 @@ def test_adopt_reports_then_links_without_a_byte_copied(spain, tmp_path, capsys)
                "--link") == 0
     assert (area(out) / "done.jsonl").read_bytes() == ledger  # a second run does nothing
     assert "not taken, held already: 3" in capsys.readouterr().out
-    # a damaged row stands: a sparse file once marked is not taken by a later --take-sparse
+    # sparse and open-messages files were only counted: a later run with the flag takes them
     assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
-               "--link", "--take-sparse") == 0
-    assert (area(out) / "done.jsonl").read_bytes() == ledger
-    assert "not taken, damaged in the ledger: 6" in capsys.readouterr().out
+               "--link", "--take-sparse", "--take-messages") == 0
+    said = capsys.readouterr().out
+    assert "not taken, damaged in the ledger: 4" in said and "taken 2 files: mdt50-h30 2" in said
+    done = cf.spain_ledger(str(area(out)))
+    for key in ("sparse", "messages"):
+        assert done[names[key][:-4]]["adopted"] is True and done[names[key][:-4]]["sha256"]
+        assert os.path.samefile(area(out) / done[names[key][:-4]]["path"], source / names[key])
     assert stamps(source) == before and spain.log == []
 
 
@@ -515,6 +519,31 @@ def test_adopt_takes_sparse_files_and_messages_only_when_asked(spain, tmp_path):
     assert done[names["messages"][:-4]]["sha256"] and done[names["messages"][:-4]]["adopted"] is True
     assert done[names["zeros"][:-4]]["sha256"] is None  # zeros and failed files: never
     assert os.path.samefile(area(out) / done[names["sparse"][:-4]]["path"], source / names["sparse"])
+
+
+def test_a_sparse_file_not_adopted_is_fetched_and_judged_as_served(spain, tmp_path):
+    """Sparse bytes refused by adopt leave no row: the fetch asks for them, and the same sparse bytes from CNIG end
+    "decoded" after spain-check, never "damaged as served"."""
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    add(spain, H30[:1])
+    (source / H30[0]).write_bytes(spain.files[H30[0]])
+    assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(H30[0], source / H30[0], sparse=1)])
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    assert not os.path.exists(area(out) / "done.jsonl")  # only counted
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    assert len(spain.log) == 1
+    path = area(out) / "mdt50-h30" / "045" / H30[0]
+    assert path.read_bytes() == (source / H30[0]).read_bytes()  # the same sparse bytes, kept
+    row = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert row["check"] == "fetched" and row["sha256"] == hashlib.sha256(spain.files[H30[0]]).hexdigest()
+    check = write_inventory(tmp_path / "area.jsonl", [inventory_line("mdt50-h30/045/" + H30[0], path, sparse=1)])
+    assert run(out, "spain-check", "--inventory", str(check)) == 0
+    row = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert row["check"] == "decoded" and row["sha256"] and row["blocks_sparse"] == 1 and path.exists()
 
 
 def test_adopt_after_a_kill_between_the_link_and_its_row_writes_the_row(spain, tmp_path):
