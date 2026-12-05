@@ -13,15 +13,15 @@ This module's fixture `rename_site` and its helpers serve the other tests of the
 import json
 import os
 import re
-import socket
 import sys
-import threading
 import time
 from contextlib import contextmanager
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+from held_port import HeldPort  # noqa: E402
 
 pytest.importorskip("httpx2")
 
@@ -60,64 +60,44 @@ def kit_icon(name: str) -> str:
     return re.search(r'd="([^"]+)"', markup).group(1)
 
 
-def serve(app, port: int):
-    """The app on a thread (uvicorn) until the generator is closed."""
-    import uvicorn
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 30
-        while not server.started:
-            assert time.monotonic() < deadline, "the server did not start"
-            time.sleep(0.05)
-        yield
-    finally:
-        server.should_exit = True
-        thread.join(10)
-
-
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
 @pytest.fixture
 def rename_site(tmp_path, view_clip, account_settings):
     """The public app over a data folder with two runs of A (RUN_A, a demo run shared by a link; RUN_B), both the
     view's clip run under names of their own; yields (the site's address, the data folder). `/test-sign-in/<who>`
-    signs a browser in as one of test_public's PEOPLE."""
+    signs a browser in as one of test_public's PEOPLE. The app on a thread (uvicorn), its port held from its pick
+    to the server's stop (tools/held_port.py)."""
     import accounts as ac
     import web
     from fastapi.responses import RedirectResponse
     from jobs import Jobs
     from settings import PublicSettings
-    port = free_port()
-    site = f"http://localhost:{port}"
-    data = tmp_path / "data"
-    data.mkdir()
-    copy_clip(view_clip, data, RUN_A, NAME_A)
-    copy_clip(view_clip, data, RUN_B, NAME_B)
-    jobs = Jobs(str(data))
-    cookies = {}
-    for who in ("a", "b", "admin"):
-        user_id, cookie, _ = session_of(data, account_settings, who)
-        cookies[who] = cookie
-        if who == "a":
-            jobs.add_run(RUN_A, user_id, 1)
-            jobs.add_run(RUN_B, user_id, 1)
-    jobs.set_share(RUN_A, ac.digest(SHARE_TOKEN))
-    jobs.set_visibility(RUN_A, "demo")
-    settings = PublicSettings(public_url=site, trusted_proxy="127.0.0.1", contact="admin@example.org")
-    app = web.create_app(str(data), public=settings, accounts=account_settings)
+    with HeldPort() as held:
+        port = held.port
+        site = f"http://localhost:{port}"
+        data = tmp_path / "data"
+        data.mkdir()
+        copy_clip(view_clip, data, RUN_A, NAME_A)
+        copy_clip(view_clip, data, RUN_B, NAME_B)
+        jobs = Jobs(str(data))
+        cookies = {}
+        for who in ("a", "b", "admin"):
+            user_id, cookie, _ = session_of(data, account_settings, who)
+            cookies[who] = cookie
+            if who == "a":
+                jobs.add_run(RUN_A, user_id, 1)
+                jobs.add_run(RUN_B, user_id, 1)
+        jobs.set_share(RUN_A, ac.digest(SHARE_TOKEN))
+        jobs.set_visibility(RUN_A, "demo")
+        settings = PublicSettings(public_url=site, trusted_proxy="127.0.0.1", contact="admin@example.org")
+        app = web.create_app(str(data), public=settings, accounts=account_settings)
 
-    @app.get("/test-sign-in/{who}")
-    def sign_in(who: str):  # the session's cookie as the sign-in sets it (a browser takes no __Host- cookie from a script)
-        response = RedirectResponse("/", 302)
-        response.set_cookie(ac.SESSION_COOKIE, cookies[who], secure=True, httponly=True, path="/", samesite="lax")
-        return response
-    yield from ((site, data) for _ in serve(app, port))
+        @app.get("/test-sign-in/{who}")
+        def sign_in(who: str):  # the session's cookie as the sign-in sets it (no __Host- cookie from a script)
+            response = RedirectResponse("/", 302)
+            response.set_cookie(ac.SESSION_COOKIE, cookies[who], secure=True, httponly=True, path="/", samesite="lax")
+            return response
+        with held.serve(app):
+            yield site, data
 
 
 class Browser:

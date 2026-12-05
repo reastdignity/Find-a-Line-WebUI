@@ -23,6 +23,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 
+from held_port import HeldPort  # noqa: E402
 import lan_app  # noqa: E402
 from test_web import EDGE  # noqa: E402  (Edge's install path, as the other browser tests)
 import web  # noqa: E402
@@ -317,29 +318,18 @@ def test_the_build(built):
 
 @contextlib.contextmanager
 def _served(data, build):
-    """The tool's app with its worker over HTTPS on a free port of 127.0.0.1 (uvicorn in a thread, as `serve` runs it);
-    yields its address. The certificate in the data folder (pytest's temporary one), as `serve` keeps it."""
-    import uvicorn
-
+    """The tool's app with its worker over HTTPS on a free port of 127.0.0.1 (uvicorn in a thread, as `serve` runs it;
+    the port held from its pick to the server's stop: tools/held_port.py); yields its address. The certificate in the
+    data folder (pytest's temporary one), as `serve` keeps it."""
     import device_page
-    port = _free_port()
-    folder = os.path.join(str(data), lan_app.CERT_DIR)
-    os.makedirs(folder)
-    cert_file, key_file = device_page.certificate(folder, [])
-    app, _ = lan_app.make_app(str(data), port, [], build)
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
-                                           ssl_certfile=cert_file, ssl_keyfile=key_file))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 60
-    while not server.started:
-        assert thread.is_alive() and time.monotonic() < deadline, "the server did not start"
-        time.sleep(0.05)
-    try:
-        yield f"https://127.0.0.1:{port}"
-    finally:
-        server.should_exit = True
-        thread.join(timeout=30)
+    with HeldPort() as held:
+        port = held.port
+        folder = os.path.join(str(data), lan_app.CERT_DIR)
+        os.makedirs(folder)
+        cert_file, key_file = device_page.certificate(folder, [])
+        app, _ = lan_app.make_app(str(data), port, [], build)
+        with held.serve(app, wait=60, join=30, ssl_certfile=cert_file, ssl_keyfile=key_file):
+            yield f"https://127.0.0.1:{port}"
 
 
 def _running(processes) -> list:

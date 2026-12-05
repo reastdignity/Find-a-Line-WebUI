@@ -14,6 +14,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(REPO, "tests", "data")
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "tools"))
+from held_port import HeldPort  # noqa: E402  (a test server's port, held from its pick to the server's stop)
 import start_view  # noqa: E402  (the pin of the place map's first view)
 import today_page  # noqa: E402  (the pin of today's page)
 import messages  # noqa: E402
@@ -1882,26 +1883,21 @@ EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 
 @contextlib.contextmanager
 def _server(data_dir, start_scheduler: bool = False):
-    """The app on a real server (uvicorn in a thread) over the data folder; yields its port."""
-    import socket
-    import threading
+    """The app on a real server (uvicorn in a thread) over the data folder; yields its port. The port is held from
+    its pick to the server's stop, and a server that does not start fails with its reason (tools/held_port.py)."""
+    with HeldPort() as held:
+        port = held.port
+        app = web.create_app(str(data_dir), token=TOKEN, port=port, start_scheduler=start_scheduler)
+        with held.serve(app):
+            yield port
 
-    import uvicorn
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(web.create_app(str(data_dir), token=TOKEN, port=port,
-                                                          start_scheduler=start_scheduler),
-                                           host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    try:
-        while not server.started:
-            time.sleep(0.1)
+
+@pytest.fixture
+def held():
+    """A port held for the whole test (tools/held_port.py): `held.port` is known before the app is made,
+    `held.start(app)` serves the app there, and the port is given back at the test's end in every path."""
+    with HeldPort() as port:
         yield port
-    finally:
-        server.should_exit = True
-        thread.join(10)
 
 
 def test_event_stream(tmp_path, monkeypatch):

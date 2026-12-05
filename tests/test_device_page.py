@@ -6,10 +6,7 @@ the certificate's SANs."""
 import ipaddress
 import json
 import os
-import socket
 import sys
-import threading
-import time
 
 import pytest
 
@@ -17,6 +14,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import device_page  # noqa: E402
+from test_web import held  # noqa: E402,F401  (a test server's port held for the test: fixture)
 
 TIF = os.path.join(REPO, "tests", "data", "zabi_kon_nmt.tif")
 OFFLINE = {"HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": ""}
@@ -46,15 +44,8 @@ def test_certificate_names_the_addresses(tmp_path):
     assert all(not ipaddress.ip_address(a).is_loopback for a in device_page.lan_addresses())
 
 
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-def test_record_and_serve(clip_data, tmp_path, monkeypatch):
+def test_record_and_serve(clip_data, tmp_path, monkeypatch, held):
     import requests
-    import uvicorn
     from fastapi.testclient import TestClient
 
     import web
@@ -82,13 +73,8 @@ def test_record_and_serve(clip_data, tmp_path, monkeypatch):
     assert app_patch.status_code == 200
 
     cert_file, key_file = device_page.certificate(str(tmp_path), [])
-    port = _free_port()
-    server = uvicorn.Server(uvicorn.Config(device_page.make_app(clip_data), host="127.0.0.1", port=port,
-                                           log_level="warning", ssl_certfile=cert_file, ssl_keyfile=key_file))
-    threading.Thread(target=server.run, daemon=True).start()
-    deadline = time.monotonic() + 30
-    while not server.started and time.monotonic() < deadline:
-        time.sleep(0.05)
+    port = held.port
+    held.start(device_page.make_app(clip_data), ssl_certfile=cert_file, ssl_keyfile=key_file)
     site = f"https://127.0.0.1:{port}"
     session = requests.Session()
     session.verify = cert_file
@@ -139,7 +125,7 @@ def test_record_and_serve(clip_data, tmp_path, monkeypatch):
         assert posted.status_code in (404, 405)
         assert posted.headers["x-content-type-options"] == "nosniff"
     finally:
-        server.should_exit = True
+        held.close()
 
 
 def test_composed_estimate_classifies_the_jpegs():
