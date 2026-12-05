@@ -74,7 +74,7 @@ def test_record_and_serve(clip_data, tmp_path, monkeypatch, held):
 
     cert_file, key_file = device_page.certificate(str(tmp_path), [])
     port = held.port
-    held.start(device_page.make_app(clip_data), ssl_certfile=cert_file, ssl_keyfile=key_file)
+    server = held.start(device_page.make_app(clip_data), ssl_certfile=cert_file, ssl_keyfile=key_file)
     site = f"https://127.0.0.1:{port}"
     session = requests.Session()
     session.verify = cert_file
@@ -125,7 +125,9 @@ def test_record_and_serve(clip_data, tmp_path, monkeypatch, held):
         assert posted.status_code in (404, 405)
         assert posted.headers["x-content-type-options"] == "nosniff"
     finally:
-        held.close()
+        # Asked to end only: the `held` fixture's close joins it after the test, once the session's TLS connection is
+        # gone with the test's objects (joined here, the shutdown waited ~10 s for that connection)
+        server.should_exit = True
 
 
 def test_composed_estimate_classifies_the_jpegs():

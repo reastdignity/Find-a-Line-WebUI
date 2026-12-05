@@ -128,9 +128,9 @@ def test_a_server_that_does_not_start_fails_at_the_deadline():
 
 
 def test_a_second_close_does_not_wait_again():
-    """close() twice (a test's own stop, then its fixture's, as tests/test_device_page.py does) while the server is
-    still shutting down: the first waits its join, the second returns without waiting its own; the thread ends when
-    the shutdown does, the socket is closed."""
+    """close() twice (a test's own stop, then its fixture's) while the server is still shutting down: the first waits
+    its join, the second returns without waiting its own; the thread ends when the shutdown does, the socket is
+    closed."""
     release = threading.Event()
 
     async def slow_stop():
