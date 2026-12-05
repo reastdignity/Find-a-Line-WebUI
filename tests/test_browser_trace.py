@@ -1,7 +1,8 @@
 """tests/browser_trace.py: the tracing switch (FINDALINE_TEST_TRACE). Off it changes nothing; on, a failed test keeps
 a readable trace of each context that was open during it, under its basetemp's `traces/`, whoever closed the
-context; a passed test keeps none; while a key the app puts into its pages is in the environment it stays off and
-says so, naming the variable, never its value; a tracing call that fails never changes a test's outcome.
+context; a passed test keeps none; while a key the app puts into its pages (or a 3D ring URL with a query) is in the
+environment it stays off and says so, naming the variable, never its value; a tracing call that fails never changes a
+test's outcome.
 
 The switch's reading, the keys and the files' names are tested here; the hooks in nested pytest runs with the plugin
 (`-p browser_hosts`, the pattern of tests/test_browser_hosts.py: the child's environment without the xdist worker's
@@ -32,6 +33,10 @@ EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 
 
 STAND_IN_KEY = "stand-in-value-not-a-key-5e1d"  # made up: stands for a key in the environment, never a real one
+# A ring URL whose query holds that made-up key (as a ring server's key would be), and one without a query
+RING_WITH_KEY = "https://tiles.example.invalid/{z}/{x}/{y}.webp?key=" + STAND_IN_KEY
+RING_PLAIN = "https://tiles.example.invalid/{z}/{x}/{y}.webp"
+HELD = (*browser_trace.KEYS, browser_trace.RING_URL)  # the variables that may keep the switch off
 
 
 def test_the_switch_reads_the_variable():
@@ -48,16 +53,24 @@ def test_the_keys_are_those_the_app_puts_into_its_pages():
     runs.js's FINDALINE_APP), so a new page key keeps the switch off too."""
     import settings
     assert set(browser_trace.KEYS) == {name.upper() for name in settings.WebKeys.model_fields}
+    # RING_URL is the variable of settings.ViewSettings.ring_url
+    assert "ring_url" in settings.ViewSettings.model_fields
+    assert browser_trace.RING_URL == settings.ViewSettings.model_config["env_prefix"] + "RING_URL"
+    assert settings.ViewSettings(ring_url=RING_WITH_KEY).ring_url == RING_WITH_KEY  # a query passes its validator
 
 
 def test_a_key_is_looked_for_as_settings_reads_it(monkeypatch):
     """A key counts when set with a value: its name in any case (pydantic-settings reads it so, on Linux too), a value
-    of only spaces none (settings._read_key)."""
-    for name in [n for n in os.environ if n.upper() in browser_trace.KEYS]:
+    of only spaces none (settings._read_key). The ring's URL counts when it holds a query string, not without one."""
+    for name in [n for n in os.environ if n.upper() in HELD]:
         monkeypatch.delenv(name)
     assert browser_trace.key_set() is None
     monkeypatch.setenv("ESRI_API_KEY", "  ")
     assert browser_trace.key_set() is None
+    monkeypatch.setenv("FINDALINE_3D_RING_URL", RING_PLAIN)
+    assert browser_trace.key_set() is None
+    monkeypatch.setenv("findaline_3d_ring_url", RING_WITH_KEY)
+    assert browser_trace.key_set() == "FINDALINE_3D_RING_URL"
     monkeypatch.setenv("esri_api_key", STAND_IN_KEY)
     assert browser_trace.key_set() == "ESRI_API_KEY"
 
@@ -327,7 +340,7 @@ def _nested(tmp_path, files: dict, workers: str, traced: bool, extra_env=None):
         (tmp_path / name).write_text(text, encoding="utf-8")
     env = {k: v for k, v in os.environ.items()
            if k not in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_ADDOPTS",
-                        "FINDALINE_TEST_HOSTS_LOG", browser_trace.VARIABLE) and k.upper() not in browser_trace.KEYS}
+                        "FINDALINE_TEST_HOSTS_LOG", browser_trace.VARIABLE) and k.upper() not in HELD}
     env["PYTHONPATH"] = os.pathsep.join([str(TESTS), str(tmp_path)])
     if traced:
         env[browser_trace.VARIABLE] = "1"
@@ -455,19 +468,22 @@ def test_off_nothing_is_traced(tmp_path):
     assert "browser_trace" not in result.stderr + "".join(_captured(tmp_path / "junit.xml").values())
 
 
-@pytest.mark.parametrize("workers", ["0", "2"])
-def test_a_key_in_the_environment_keeps_it_off(tmp_path, workers):
-    """The switch on while a page key is in the environment (a made-up value): nothing is traced (no stand-in's
-    tracing is called, no `traces/` folder), the outcomes are those of the switch off, and one line on stderr says
-    why, naming the variable, never its value: once a run, also under xdist (not again in each worker)."""
+@pytest.mark.parametrize("workers, variable, value, said", [
+    ("0", "ESRI_API_KEY", STAND_IN_KEY, "ESRI_API_KEY is set"),
+    ("2", "ESRI_API_KEY", STAND_IN_KEY, "ESRI_API_KEY is set"),
+    ("0", "FINDALINE_3D_RING_URL", RING_WITH_KEY, "FINDALINE_3D_RING_URL is set with a query, which may hold a key")])
+def test_a_key_in_the_environment_keeps_it_off(tmp_path, workers, variable, value, said):
+    """The switch on while a page key, or a ring URL with a query, is in the environment (made-up values): nothing is
+    traced (no stand-in's tracing is called, no `traces/` folder), the outcomes are those of the switch off, and one
+    line on stderr says why, naming the variable, never its value: once a run, also under xdist (not again in each
+    worker)."""
     log = tmp_path / "calls.jsonl"
-    result, kinds, inner = _nested(tmp_path, OFFLINE_FILES, workers, True,
-                                   {"TRACE_LOG": str(log), "ESRI_API_KEY": STAND_IN_KEY})
+    result, kinds, inner = _nested(tmp_path, OFFLINE_FILES, workers, True, {"TRACE_LOG": str(log), variable: value})
     assert kinds == OFFLINE_KINDS, result.stdout + result.stderr
     assert not _logged(log) and not any(inner.rglob("traces")), _log(log)
     printed = [line for line in result.stderr.splitlines() if "browser_trace" in line]
-    assert len(printed) == 1 and printed[0].startswith("browser_trace: FINDALINE_TEST_TRACE is on, but ESRI_API_KEY "
-                                                       "is set: nothing is traced"), result.stderr
+    assert len(printed) == 1 and printed[0].startswith(
+        f"browser_trace: FINDALINE_TEST_TRACE is on, but {said}: nothing is traced"), result.stderr
     everything = result.stdout + result.stderr + (tmp_path / "junit.xml").read_text(encoding="utf-8")
     assert STAND_IN_KEY not in everything
 

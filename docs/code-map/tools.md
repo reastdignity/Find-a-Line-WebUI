@@ -1074,8 +1074,9 @@ carry `edge_offline()`), and a test whose page asks a host off the allowed list 
 guard: a `request` listener on every context, `flush()`, `begin`/`end` in `pytest_runtest_protocol`).
 `browser_trace`, called from its wrappers and hooks: `FINDALINE_TEST_TRACE=1` traces every context the plugin
 reaches, and a failed test keeps `<basetemp>/traces/<node id>-<n>.zip` (`playwright show-trace`), a passed one
-nothing; kept off while a page key (`KEYS`: `settings.WebKeys`) is set; BrowserContext.close, Browser.close and
-Page.close wrapped only when on; its docstring: the closing cases, the costs, what is not covered;
+nothing; kept off while a page key (`KEYS`: `settings.WebKeys`) is set or the 3D ring's URL holds a query
+(`RING_URL`); BrowserContext.close, Browser.close and Page.close wrapped only when on; its docstring: the closing
+cases, the costs, what is not covered;
 `tests/test_browser_hosts.py`, `tests/test_browser_trace.py`
 
 ## `tools/clean_temp.py`

@@ -15,7 +15,9 @@ Playwright call with its error, a DOM snapshot before and after it, screenshots,
   in any case, a value of only spaces counting as none, as settings reads it) the switch stays off and one line on
   stderr names the variable, never its value: keys never go into a run's files (CLAUDE.md). tools/flaky_repeat.py
   removes ESRI_API_KEY; a plain pytest needs it removed. A test that sets a made-up key for itself does so after the
-  switch was read: that value is no real key and may stay in its trace.
+  switch was read: that value is no real key and may stay in its trace. The switch also stays off, with the same
+  line, while FINDALINE_3D_RING_URL (RING_URL) holds a query string (a `?`): the 3D page and every ring tile's URL
+  carry that template, and a ring server may take a key there; the default URL and one without a query change nothing.
 - **On** (any other value; "1" is the one to use): every context made through Playwright's public API in the thread
   that runs the tests is traced, the contexts tests/browser_hosts.py reaches (Browser.new_context, Browser.new_page,
   BrowserType.launch_persistent_context: its wrappers call made()). Tracing starts as the context is made, with
@@ -92,6 +94,9 @@ OFF = ("", "0", "off", "false", "no")  # the variable's values (stripped, in low
 # The keys the app puts into its pages: the variables of settings.WebKeys (not imported: a nested run's path may hold
 # only tests/), kept in step by tests/test_browser_trace.py
 KEYS = ("ESRI_API_KEY",)
+# The 3D view's ring tile URL (settings.ViewSettings.ring_url): the page and every ring tile's request carry it, and a
+# query string in it may hold a key
+RING_URL = "FINDALINE_3D_RING_URL"
 FOLDER = "traces"
 NAME_LIMIT = 60  # characters of a file's name before "-<n>.zip": the basetemp is kept short on purpose
 UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -124,11 +129,14 @@ def wanted(value: Optional[str]) -> bool:
 
 
 def key_set() -> Optional[str]:
-    """The first of KEYS set in the environment, as settings reads it: the name in any case (pydantic-settings on
-    Linux too), a value of only spaces none. None when none is."""
+    """The variable of the environment that may put a key into the pages, its name read as settings reads it (in any
+    case, pydantic-settings on Linux too): the first of KEYS set (a value of only spaces none), else RING_URL when it
+    holds a query string (a `?`). None when none does."""
     for key in KEYS:
         if any(name.upper() == key and value.strip() for name, value in os.environ.items()):
             return key
+    if any(name.upper() == RING_URL and "?" in value for name, value in os.environ.items()):
+        return RING_URL
     return None
 
 
@@ -149,9 +157,10 @@ def traced() -> List[object]:
 
 
 def configure(config) -> bool:
-    """Reads the switch (once per process: browser_hosts' pytest_configure). On while a key of KEYS is set, it stays
-    off and says so on stderr once a run (not again in each pytest-xdist worker), naming the variable, never its
-    value. When it is on and Playwright is installed, wraps the three closes. Returns whether tracing is on."""
+    """Reads the switch (once per process: browser_hosts' pytest_configure). On while a variable may put a key into
+    the pages (key_set()), it stays off and says so on stderr once a run (not again in each pytest-xdist worker),
+    naming the variable, never its value. When it is on and Playwright is installed, wraps the three closes. Returns
+    whether tracing is on."""
     global _on, _config, _thread
     _on = wanted(os.environ.get(VARIABLE))
     if not _on:
@@ -160,8 +169,9 @@ def configure(config) -> bool:
     if key is not None:
         _on = False
         if not hasattr(config, "workerinput"):
-            print(f"browser_trace: {VARIABLE} is on, but {key} is set: nothing is traced (a trace keeps the pages' DOM "
-                  f"and URLs, and the app puts the key into both); unset {key} for a traced run", file=sys.stderr)
+            what = f"{key} is set" + (" with a query, which may hold a key" if key == RING_URL else "")
+            print(f"browser_trace: {VARIABLE} is on, but {what}: nothing is traced (a trace keeps the pages' DOM and "
+                  f"URLs, and the app puts it into both); unset {key} for a traced run", file=sys.stderr)
         return False
     _config, _thread = config, threading.get_ident()
     if importlib.util.find_spec("playwright") is not None:
