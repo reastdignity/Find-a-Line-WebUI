@@ -21,7 +21,8 @@ A bound socket is not listening until the server starts: a connection meanwhile 
 about 2 s first). `bound_socket(host)` alone serves a tool that runs uvicorn in its main thread
 (tools/lan_app.py `serve --port 0`). A server in a child process binds port 0 itself and prints the number
 (`findaline.py web --port 0`): `ChildLines` reads its lines and fails as soon as the child ends without the awaited
-one, with its exit code and its last lines, not at the deadline. Tests import this module from tools/, as they import
+one, with its exit code and its last lines, not at the deadline; it remembers the child's descendants while the child
+runs, so its stop ends them also after the child's own end. Tests import this module from tools/, as they import
 today_page and start_view; held_port.py imports nothing from tests/ (tests/test_held_port.py)."""
 
 import contextlib
@@ -154,19 +155,45 @@ class ChildLines:
     shows a failed start's traceback), read to the end in a thread of their own (a full pipe would stop the child).
     `line(i)` and `wait_for(pattern)` wait for a line and fail with RuntimeError as soon as the child has ended without
     it (its exit code and its last lines) or at the deadline (the child still running). `lines` holds every line read
-    so far, without its line break. `stop()` ends the child and its descendants, skipping a process already gone."""
+    so far, without its line break. `stop()` ends the child and its descendants, skipping a process already gone.
+
+    The descendants are remembered while the child runs (at each line read, before the line is seen; at each poll of
+    a wait; at the stop), as psutil.Process objects, which know their start time: a child that has ended (an app that
+    died after starting its worker) leaves its descendants to the stop all the same. Only a descendant the child
+    started after the last look and before its own end is not found."""
 
     def __init__(self, process):
+        import psutil
         self.process, self.lines = process, []
         self._changed = threading.Condition()
+        self._watching, self._seen = threading.Lock(), set()  # the descendants seen while the child ran
+        self._root = None
+        if process.poll() is None:  # running, so its number is still its own (a Windows handle, an unreaped zombie)
+            with contextlib.suppress(psutil.NoSuchProcess):
+                self._root = psutil.Process(process.pid)
         self._reader = threading.Thread(target=self._read, daemon=True, name=f"lines-{process.pid}")
         self._reader.start()
 
     def _read(self):
         for text in self.process.stdout:
+            self._watch()  # before the line is seen: a waiter that has the line has its descendants too
             with self._changed:
                 self.lines.append(text.rstrip("\r\n"))
                 self._changed.notify_all()
+
+    def _watch(self):
+        """The child's descendants added to those seen, while the child runs: its psutil.Process, made at the start,
+        compares the start time (`is_running`), so a number another process got after the child's end is not
+        looked at."""
+        import psutil
+        if self._root is None:
+            return
+        with self._watching:
+            try:
+                if self._root.is_running():
+                    self._seen.update(self._root.children(recursive=True))
+            except (psutil.NoSuchProcess, psutil.AccessDenied):  # ended meanwhile
+                pass
 
     def line(self, index: int = 0, wait: float = LINE_WAIT) -> str:
         """The child's line number `index` (0: its first), once printed."""
@@ -196,6 +223,7 @@ class ChildLines:
             if value is not None:
                 return value
             if waiting:
+                self._watch()
                 if tick is not None:
                     tick()
                 continue
@@ -215,17 +243,18 @@ class ChildLines:
 
     def stop(self, wait: float = 30.0) -> list:
         """The child's descendants and the child killed, the child awaited at most `wait` s, the reader let reach the
-        end (at most 5 s) and the pipe closed once it has; the descendants found (psutil.Process objects, which know their start time). The
-        descendants are found from the child while it runs: once it has ended, its number may be another process's,
-        so none is looked up then."""
+        end (at most 5 s) and the pipe closed once it has; the descendants killed (psutil.Process objects). They are
+        those seen while the child ran (`_watch`, once more here) that still run: each asked through its own object,
+        whose `is_running()` compares the start time, so a number given to another process meanwhile is never
+        killed."""
         import psutil
-        children = []
-        if self.process.poll() is None:
-            with contextlib.suppress(psutil.NoSuchProcess):  # ended meanwhile
-                children = psutil.Process(self.process.pid).children(recursive=True)
-            for child in children:
-                with contextlib.suppress(psutil.NoSuchProcess):
-                    child.kill()
+        self._watch()
+        with self._watching:
+            seen = list(self._seen)
+        children = [p for p in seen if p.is_running()]
+        for child in children:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                child.kill()
         self.process.kill()  # Popen's own: nothing when it has ended already
         self.process.wait(wait)
         self.join(5)

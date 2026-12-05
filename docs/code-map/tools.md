@@ -401,8 +401,8 @@ on that very socket in a thread (`Server.run(sockets=[sock])`), wait at most 30 
 uvicorn's lines; `bound_socket(host)` alone for a tool that runs uvicorn in its main thread (`lan_app.py serve --port
 0`). `ChildLines(process)` reads a child process's lines to the end and waits for one (`line(i)`, `wait_for(pattern)`),
 failing as soon as the child ends without it, with its exit code and last lines; `stop()` ends the child and its
-descendants, a process already gone skipped (the `--port 0` child-process tests, `tests/regression.py`'s
-check_browser). Used by `tests/test_web.py`'s `_server` and `held` fixture and every other in-process test server,
+descendants, those it remembered while the child ran too (a child that ended first leaves them running), a process
+already gone skipped (the `--port 0` child-process tests, `tests/regression.py`'s check_browser). Used by `tests/test_web.py`'s `_server` and `held` fixture and every other in-process test server,
 `ui_shots.py`, `view_numbers.py` and `perf_run_load.py`. `tests/test_held_port.py` tests it and holds the source check:
 no file of tests/ or tools/ picks a port and gives it up (a socket's `getsockname()`, a server's `server_address` or
 `server_port`; what it does not cover is in `port_picks`' docstring), none binds a number it did not bind as port 0

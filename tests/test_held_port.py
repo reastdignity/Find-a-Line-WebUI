@@ -101,8 +101,8 @@ def test_a_hold_cannot_take_the_port(reuse):
 def test_a_server_that_ends_fails_at_once_with_its_reason():
     """An app whose start fails ends uvicorn's thread (its SystemExit(3), uvicorn's own exit, not raised again): the
     start fails at once, long before the deadline, naming the thread's end and uvicorn's lines of it; the socket is
-    closed (uvicorn leaves a given socket open when the start fails), no thread left, nothing of this process
-    listening on the port."""
+    closed (uvicorn leaves a given socket open when the start fails), no thread left. (No listening check here: the
+    server never listened, and the system lists no socket that is bound but not listening, closed or not.)"""
     async def broken():
         raise RuntimeError("the database is gone")
     held = HeldPort()
@@ -114,7 +114,7 @@ def test_a_server_that_ends_fails_at_once_with_its_reason():
     assert text.startswith(f"the server on port {held.port} ended before it started: its thread ended with "
                            "SystemExit(3)"), text
     assert "uvicorn: RuntimeError('the database is gone')" in text and "Application startup failed" in text, text
-    assert held.sock.fileno() == -1 and not held.thread.is_alive() and _listening(held.port) == []
+    assert held.sock.fileno() == -1 and not held.thread.is_alive()
 
 
 def test_a_server_that_does_not_start_fails_at_the_deadline():
@@ -141,7 +141,7 @@ def test_a_server_thread_that_fails_is_named_and_raised(tmp_path, monkeypatch):
     """A server whose thread fails with an error of its own, not uvicorn's exit (a certificate file that is not there:
     uvicorn's config load raises in the thread before any listener): the start fails at once, naming that error; the
     thread raises it again (threading.excepthook gets it, as pytest's report of a thread's error does); the socket is
-    closed and nothing of this process listens on the port."""
+    closed, no thread left."""
     raised = []
     monkeypatch.setattr(threading, "excepthook", lambda args: raised.append(args.exc_value))
     missing = str(tmp_path / "no-certificate.pem")
@@ -154,7 +154,7 @@ def test_a_server_thread_that_fails_is_named_and_raised(tmp_path, monkeypatch):
     assert text.startswith(f"the server on port {held.port} ended before it started: its thread ended with "
                            "FileNotFoundError("), text
     assert [type(e) for e in raised] == [FileNotFoundError], raised
-    assert held.sock.fileno() == -1 and not held.thread.is_alive() and _listening(held.port) == []
+    assert held.sock.fileno() == -1 and not held.thread.is_alive()
 
 
 def _child(code: str):
@@ -196,6 +196,30 @@ def test_a_child_line_is_found_and_the_child_stopped():
     finally:
         lines.stop()
     assert child.poll() is not None
+
+
+def test_the_descendants_of_a_child_that_ended_are_stopped():
+    """ChildLines remembers a child's descendants while it runs: a child that starts a grandchild and ends (an app that
+    died after starting its worker) leaves it running, and stop() ends it all the same, through the process object
+    seen while the child ran; nothing it returns is left. The grandchild has its own pipes (not the child's output):
+    it is up when the child names it."""
+    import psutil
+    code = ("import subprocess, sys; "
+            "g = subprocess.Popen([sys.executable, '-c', 'print(1, flush=True); import time; time.sleep(120)'], "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL); "
+            "g.stdout.readline(); print('grandchild', g.pid, flush=True); sys.stdin.read()")
+    child = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+    lines = held_port.ChildLines(child)
+    try:
+        grandchild = int(lines.wait_for(r"^grandchild (\d+)$", wait=60).group(1))
+        child.stdin.close()  # the child ends; its grandchild sleeps on
+        assert child.wait(timeout=30) == 0
+        stopped = lines.stop()
+        assert grandchild in [p.pid for p in stopped], stopped
+        assert psutil.wait_procs(stopped, timeout=30)[1] == []
+    finally:
+        lines.stop()  # again: nothing still running is left, also when an assertion above failed
 
 
 def test_a_second_close_does_not_wait_again():
@@ -341,24 +365,31 @@ def _reads(nodes, holder: str) -> list:
 
 
 def _target_names(target) -> set:
-    """The plain names an assignment's target binds (`port`, `host, port`); none for an attribute or an item."""
+    """The names an assignment's target binds or fills (`port`, `host, port`, an item's container: `ports` of
+    `ports[kind]`, `ports[a][b]`); none for an attribute (`self.port`) or an attribute's item (`self.ports[kind]`)."""
     if isinstance(target, ast.Name):
         return {target.id}
     if isinstance(target, (ast.Tuple, ast.List)):
         return set().union(*(_target_names(t) for t in target.elts))
     if isinstance(target, ast.Starred):
         return _target_names(target.value)
+    if isinstance(target, ast.Subscript):
+        base = target.value
+        while isinstance(base, ast.Subscript):
+            base = base.value
+        return {base.id} if isinstance(base, ast.Name) else set()
     return set()
 
 
 def port_picks(sources) -> list:
     """(file, line) of every port picked and given up: a number read from what binds port 0 (`_holders`: a socket's
     `getsockname()`, a server's `server_address` or `server_port`) and returned from inside the `with` that closes
-    it, or assigned to a name (by `=` or an annotated assignment) that is loaded after that `with` ends or after the
-    holder's `close()` or `server_close()`, a load inside a lambda or a function defined in the scope included: the
-    number then lives on while the system may give it to another process. Not covered: a number kept in an attribute
-    (`self.port`) and read in another method, a number read (not only used) inside a lambda or nested function, a
-    pick made by a helper of another module. A nested function's own variable of the picked name counts as a use."""
+    it, or assigned to a name (by `=`, an annotated assignment or `:=`) or an item of one (`ports[kind] = ...`) that
+    is loaded after that `with` ends or after the holder's `close()` or `server_close()`, a load inside a lambda or a
+    function defined in the scope included: the number then lives on while the system may give it to another
+    process. Not covered: a number kept in an attribute or an attribute's item (`self.port`, `self.ports[kind]`),
+    wherever it is read, a number read (not only used) inside a lambda or nested function, a pick made by a
+    helper of another module. A nested function's own variable of the picked name counts as a use."""
     found = []
     for name, tree in sources:
         for scope, nodes in _scopes(tree):
@@ -371,7 +402,7 @@ def port_picks(sources) -> list:
                     around = [w for w in withs if w.lineno <= read.lineno <= w.end_lineno]
                     names = set()
                     for a in nodes:
-                        if isinstance(a, (ast.Assign, ast.AnnAssign)) and a.value is not None \
+                        if isinstance(a, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and a.value is not None \
                                 and read in ast.walk(a.value):
                             for target in (a.targets if isinstance(a, ast.Assign) else [a.target]):
                                 names |= _target_names(target)
@@ -474,6 +505,18 @@ SAMPLES = {
     "test_used_in_a_nested_def.py": (_sample(
         "import socket", "def test_nested():", "    with socket.socket() as s:", "        s.bind(('127.0.0.1', 0))",
         "        port = s.getsockname()[1]", "    def run():", "        serve(port)", "    run()"), {"picks"}),
+    "test_item_used_after_the_with.py": (_sample(
+        "import socket", "def test_children(kinds):", "    ports = {}", "    for kind in kinds:",
+        "        with socket.socket() as s:", "            s.bind(('127.0.0.1', 0))",
+        "            ports[kind] = s.getsockname()[1]", "    start_children(ports)"), {"picks"}),
+    "test_walrus_pick.py": (_sample(
+        "import socket", "def test_child():", "    with socket.socket() as s:", "        s.bind(('127.0.0.1', 0))",
+        "        print('port', (port := s.getsockname()[1]))", "    start_child(port)"), {"picks"}),
+    "test_items_while_held.py": (_sample(
+        "import socket", "def test_children(kinds):", "    socks, ports = [], {}", "    for kind in kinds:",
+        "        s = socket.socket()", "        s.bind(('127.0.0.1', 0))", "        socks.append(s)",
+        "        ports[kind] = s.getsockname()[1]", "    probe_all(ports)", "    for s in socks:", "        s.close()"),
+        set()),
     "test_lambda_inside_the_with.py": (_sample(
         "import socket, threading", "def test_thread():", "    with socket.socket() as s:",
         "        s.bind(('127.0.0.1', 0))", "        port = s.getsockname()[1]",
@@ -496,9 +539,10 @@ SAMPLES = {
 def test_the_source_check_on_samples(sample):
     """The checks flag the old patterns and only them: a port picked and given up (returned from its `with`, used
     after it, after a close() or server_close(), through socket.create_server, a server's server_address or
-    server_port, an annotated name, a lambda or nested function after the `with`), a bind of a remembered number; not
-    the held port, a held closed port, a number read and used while its socket or server is open (a lambda inside the
-    `with` too), a server object binding port 0, a port that is only passed on."""
+    server_port, an annotated name, a `:=`, an item of a dict, a lambda or nested function after the `with`), a bind
+    of a remembered number; not the held port, a held closed port, a number read and used while its socket or server
+    is open (a lambda inside the `with`, items while their sockets are kept, too), a server object binding port 0, a
+    port that is only passed on."""
     text, flagged_by = SAMPLES[sample]
     sources = _parsed([(sample, text)])
     says = {"picks": bool(port_picks(sources)), "binds": bool(number_binds(sources))}
