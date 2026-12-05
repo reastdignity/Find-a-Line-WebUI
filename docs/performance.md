@@ -4984,4 +4984,37 @@ image's), in every setting. The Docker machine's counters over all 18 runs: huge
 
 ### Two searches at once
 
-Measured by the planner before the merge: numbers follow.
+The steep square and the coast started together in one container of 7 CPUs and two compute slots' memory
+(11.26 GB), each search with 7 threads and a slot's budget, the image of main 07af31ad, the Docker machine at
+"madvise" as above (2026-12-05, exclusive commands of the test lock). Seven pairs: three first (the orders without,
+with; with, without; without, with), then four more starting with the line, because the first three alone showed
+step 1 and the estimate's pass slower with the line in both searches (in two of its three runs, side by side in
+time). Medians of all seven runs a side, the range in brackets; a difference counts when it is larger than the range
+of the runs without the line.
+
+| Stage (s) | Steep square: without | With the line | Coast: without | With the line |
+|---|---:|---:|---:|---:|
+| the search | 194.73 (194.15 to 197.26) | 194.11 (190.51 to 195.22) | 99.03 (96.40 to 100.33) | 97.39 (94.41 to 104.80) |
+| step 1 | 10.98 (10.27 to 11.60) | 11.46 (10.46 to 12.95) | 26.45 (25.54 to 28.57) | 26.97 (24.30 to 31.34) |
+| step 2 | 28.19 (27.43 to 28.92) | 26.31 (25.64 to 28.14) | 47.09 (46.07 to 50.08) | 45.32 (43.79 to 46.53) |
+| step 3 | 147.72 (146.56 to 149.26) | 147.18 (146.33 to 148.60) | 19.00 (18.76 to 20.02) | 19.93 (18.66 to 22.41) |
+| step 4 | 5.96 (5.84 to 6.96) | 5.95 (5.78 to 6.51) | 4.41 (3.94 to 6.03) | 4.81 (4.19 to 5.73) |
+| the estimate's pass (its own call, inside the steps) | 23.76 (22.92 to 24.64) | 24.20 (23.57 to 26.70) | 9.08 (8.39 to 9.97) | 10.41 (8.78 to 12.40) |
+| prominence and drop (inside step 2) | 9.47 (9.04 to 9.99) | 8.71 (8.60 to 9.05) | 4.70 (4.58 to 5.01) | 4.31 (4.13 to 4.69) |
+| the search's CPU seconds | 588.2 | 584.1 | 137.5 | 135.4 |
+
+- **The whole search does not change**: the steep square −0.6 s, the coast −1.6 s, both inside the range of the
+  runs without the line. One search alone gains more (above): beside another search the line's gain is smaller.
+- **No stage is slower by more than that range**, with all seven pairs. Three medians lie above without counting
+  as a change, and are named: step 1 (+0.5 s in both searches), the coast's step 3 (+0.9 s), and the estimate's
+  pass, where the coast's 9.08 → 10.41 s is the clearest: five of its seven runs with the line lie above every run
+  without it. The extra seconds sit in the calls that read a tile's grids from the work folder
+  (`_estimate_tiles/_tile_data`); the computing calls are equal or lower with the line (step 2 −1.9 and −1.8 s,
+  prominence and drop −8 % in both), and so are the CPU seconds. Why reading waits longer beside the line is not
+  shown by these runs.
+- **Memory and the kernel's counters** (read in the last four pairs): `memory.failcnt` 0 in all eight runs; the
+  container's major faults 8 580 without and 9 745 with the line by medians (the runs without: 6 510 to 11 924);
+  its page faults 12.0 million without, 7.1 million with; on the Docker machine no direct reclaim, no allocation
+  stall, no compaction stall and no huge-page fallback in any run. Each search's own peak (`ru_maxrss`, medians of
+  seven): the coast 5 184 and 5 182 MB, the steep square 3 916 and 3 934 MB (+0.5 %).
+- Results equal in all 28 searches (799 408 lines, 64bd6a05…; 150 986 lines, d117b1ad…).
