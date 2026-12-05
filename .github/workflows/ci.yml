@@ -1,11 +1,14 @@
-# Offline tests on Linux and Windows, and audits of the locked dependencies.
-# macOS is left out until it is needed (docs/roadmap.md, "Deferred"). The docker job builds and smoke-tests the image;
-# the monitoring job runs the monitoring project (deploy/monitoring).
+# PROBE, not for merge (branch ring-stall-probe, local/ring-stall-2026-12-05): only the ring's Edge launches, in 20
+# copies, to measure where a stalled launch spends its time (tests/edge_timeline.py prints a block per launch) and
+# whether one of three variants changes it: base x 8 (the test as on ring-stall), frames x 4 (the browser's frames
+# counted beside the polls), window x 4 (Edge's window 600 x 400), hold x 4 (a poll holds one request in place of the
+# tight fetch loop); FINDALINE_RING_PROBE in tests/test_view3d_ring.py. Each job keeps the raw timelines
+# (FINDALINE_EDGE_TIMELINE, gzip JSON) as an artifact for 14 days. The other jobs and parts of main's ci.yml are
+# left out on this branch.
 name: CI
 
 on:
   push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -16,69 +19,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Windows in three parts on three runners (2 cores, 4 threads each). Its 3D view page tests (tests/test_view3d*.py,
-  # headless Edge drawing WebGL in software) run one at a time: on 2026-11-14 they took 40 min serially and over 64 min
-  # on 4 workers, the ring's three of them about 32 min of the 40 (one past 900 s), all else 4-105 s each; the rest of
-  # the suite on 4 workers about 25 min. Linux runs the whole suite on 4 workers (it has no Edge: those tests skip).
-  # The ring's part does not decide the run's result (continue-on-error; the user's choice of 2026-12-02): on some
-  # hosted runners Edge's software WebGL stalls (docs/known-bugs.md), which no change of the code causes. Its job
-  # stays red in the run's list when it fails: read it there. Its limit of 85 min holds three Edge runs at their
-  # ceiling of 1 500 s (75 min) and the steps before them, so pytest ends by itself and prints its failures and
-  # durations (at 60 min a stalled job was stopped before or just after them). The limit must hold them:
-  # continue-on-error covers a failed job, not one stopped at its limit (tried 2026-12-02 with this job alone: its
-  # Tests step failing gave a green run, CI 46892669793; the job stopped at a limit of 1 min a cancelled run,
-  # CI 46892370953). Its pytest runs with -rA, so a passed Edge launch prints its timeline too (tests/edge_timeline.py:
-  # where a launch's seconds go, compared with the stalled ones')
+  # 85 min: three Edge runs at their ceiling of 1 500 s (75 min) and the steps before them, as main's ring part
   tests:
-    name: ${{ matrix.part }} (${{ matrix.os }})
-    continue-on-error: ${{ matrix.part == 'view3d ring' }}
+    name: ring ${{ matrix.variant }} ${{ matrix.copy }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            part: tests
-            pytest: -n 4 --dist loadfile
-            timeout: 45
-          # 60: the part took 37 to 44 minutes, and a run at 97 % with nothing failed was cut at 45 (CI
-          # 47056837372, 2026-12-03)
-          - os: windows-latest
-            part: tests
-            pytest: -n 4 --dist loadfile --ignore-glob=tests/test_view3d*.py
-            timeout: 60
-          - os: windows-latest
-            part: view3d
-            pytest: -n 0 -o python_files=test_view3d*.py --ignore=tests/test_view3d_ring.py
-            edge_seconds: 300
-            timeout: 30
-          - os: windows-latest
-            part: view3d ring
-            pytest: -n 0 -rA tests/test_view3d_ring.py
-            edge_seconds: 1500
-            timeout: 85
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.timeout }}
+          - {variant: base, copy: 1}
+          - {variant: base, copy: 2}
+          - {variant: base, copy: 3}
+          - {variant: base, copy: 4}
+          - {variant: base, copy: 5}
+          - {variant: base, copy: 6}
+          - {variant: base, copy: 7}
+          - {variant: base, copy: 8}
+          - {variant: frames, copy: 1}
+          - {variant: frames, copy: 2}
+          - {variant: frames, copy: 3}
+          - {variant: frames, copy: 4}
+          - {variant: window, copy: 1}
+          - {variant: window, copy: 2}
+          - {variant: window, copy: 3}
+          - {variant: window, copy: 4}
+          - {variant: hold, copy: 1}
+          - {variant: hold, copy: 2}
+          - {variant: hold, copy: 3}
+          - {variant: hold, copy: 4}
+    runs-on: windows-latest
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      # The public limits refuse searches with less than 20 GB free (settings.PUBLIC's free_disk_gb_min), and
-      # tests/test_public.py submits them into tmp_path on this disk: on the image ubuntu24/20261101 they failed
-      # with disk_full. The runner's SDKs this repository never uses are removed first (a plain step: no
-      # third-party action running with sudo); with too little left the job stops here, saying why
-      - name: Free disk space
-        if: runner.os == 'Linux'
-        run: |
-          df -h /
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/swift
-          df -h /
-          free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-          if [ "$free" -lt 21 ]; then
-            echo "::error::only ${free} GB free on /: tests/test_public.py needs 20 GB (settings.PUBLIC)"
-            exit 1
-          fi
-
-      # Actions are pinned to the commit of a release (a tag can be moved); the comment names it
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e  # v10.3.2
         with:
           python-version: "3.15"
@@ -86,52 +58,20 @@ jobs:
       - name: Python dependencies
         run: uv sync --frozen --group tui
 
-      # rclone for tests/test_mirror_publish.py (skipped without it): the publish tool needs 1.76 or newer
-      # (mirror_publish.MIN_VERSION). The release's zip from rclone's own downloads, checked against the
-      # sha256 of its SHA256SUMS (https://downloads.rclone.org/v1.76.0/SHA256SUMS, read 2026-11-16), found by
-      # the tool through FINDALINE_RCLONE. Not in the 3D parts, which run no such test. No RCLONE_* name in the
-      # step's environment: rclone reads every one as a flag of its own (RCLONE_VERSION stopped it)
-      - name: rclone
-        if: matrix.part == 'tests'
-        shell: bash
-        env:
-          RELEASE: "1.76.0"
-          SHA256_LINUX: b00f00b3266c3764413afe599d3ec316f6f43b3e0ea8a0bc1d186d2133e46df7
-          SHA256_WINDOWS: 8b4fd2737ade4e70c057ef4a49deb7cffe94b0fb9d7587c189d149823f21a1dc
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then arch=windows-amd64 sum=$SHA256_WINDOWS exe=rclone.exe
-          else arch=linux-amd64 sum=$SHA256_LINUX exe=rclone; fi
-          name="rclone-v$RELEASE-$arch"
-          cd "$RUNNER_TEMP"
-          curl -sSfLO "https://downloads.rclone.org/v$RELEASE/$name.zip"
-          echo "$sum  $name.zip" | sha256sum -c -
-          uv run --frozen --no-sync --project "$GITHUB_WORKSPACE" python -m zipfile -e "$name.zip" .
-          chmod +x "$name/$exe"
-          "./$name/$exe" version | sed -n 1p   # sed reads it all: no broken pipe under pipefail
-          echo "FINDALINE_RCLONE=$RUNNER_TEMP/$name/$exe" >> "$GITHUB_ENV"
-
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: viewer/package-lock.json
 
-      # test_viewer.py needs node_modules (esbuild) and checks that viewer/dist is built from viewer/src
       - name: Viewer dependencies and type check
         working-directory: viewer
         run: |
           npm ci
           npm run check
 
-      # What the runner is, in the 3D parts: the ring's Edge tests take 75-170 s on some hosted runners and over
-      # 1 500 s on others of the same image, with the search before them no slower (docs/known-bugs.md, the runs of
-      # 2026-11-23). The CPU, the memory, Edge's version, and what Edge draws WebGL with and how fast
-      # (.github/webgl-report.html, Edge with the tests' flags but their virtual time; twice: the first start is the
-      # cold one). It only prints, and the step's failure never fails the job. Its time counts against the job's
-      # limit, so it is bounded: an Edge that has not ended after 15 s is stopped with its processes (about 40 s at
-      # most for the step, a few seconds on a runner where Edge answers)
+      # As main's ci.yml: the CPU, the memory, Edge's version and what Edge draws WebGL with (only prints)
       - name: Runner and Edge
-        if: startsWith(matrix.part, 'view3d')
         continue-on-error: true
         timeout-minutes: 2
         shell: pwsh
@@ -159,22 +99,6 @@ jobs:
           }
           exit 0
 
-      # The free space of every disk, before and after the tests parts (after: also when they failed). The hosted
-      # Windows runner ran out of disk twice on 2026-12-03 (CI 47034800441 and 47090216466, "No space left on
-      # device" near the suite's end), and what a runner has free was never read: these lines say it. What the
-      # suite's temporary folder takes: docs/known-bugs.md ("A full pytest's temporary folder")
-      - name: Disk space before the tests
-        if: matrix.part == 'tests'
-        shell: bash
-        run: df -h
-
-      # Headless Edge tests run where Edge is installed (windows-latest) and are skipped elsewhere; the slowest
-      # tests are listed at the end (where the job's time goes). The tests parts run the files in 4 processes
-      # (pytest-xdist, a file whole on one worker: the hosted runners have 4 threads), each with 2 threads of numba,
-      # OpenMP, BLAS and GDAL (one process took about 45 min on Windows on 2026-11-13, 4 x 3 locally about 11 min).
-      # FINDALINE_EDGE_SECONDS: the real-time ceiling of one 3D page test's Edge run (tests/test_view3d.py), so a run
-      # that never ends costs minutes, not the job: view3d 300 (its slowest took 105 s), the ring 1500 (476 and 517 s,
-      # the third past 900 s)
       - name: Tests
         env:
           NUMBA_NUM_THREADS: "2"
@@ -182,255 +106,16 @@ jobs:
           OPENBLAS_NUM_THREADS: "2"
           MKL_NUM_THREADS: "2"
           GDAL_NUM_THREADS: "2"
-          FINDALINE_EDGE_SECONDS: ${{ matrix.edge_seconds || '900' }}
-        run: uv run --frozen pytest -q --durations=25 ${{ matrix.pytest }}
+          FINDALINE_EDGE_SECONDS: "1500"
+          FINDALINE_RING_PROBE: ${{ matrix.variant }}
+          FINDALINE_EDGE_TIMELINE: ${{ runner.temp }}/edge-timeline
+        run: uv run --frozen pytest -q --durations=25 -n 0 -rA tests/test_view3d_ring.py
 
-      - name: Disk space after the tests
-        if: always() && matrix.part == 'tests'
-        shell: bash
-        run: df -h
-
-  audit:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e  # v10.3.2
+      - name: Keep the raw timelines
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          python-version: "3.15"
-
-      # The locked runtime dependencies with hashes: pip-audit checks exactly these pins, without pip resolving anything
-      - name: pip-audit
-        run: |
-          uv export --frozen --no-dev --no-emit-project --format requirements.txt -o requirements-audit.txt
-          uv tool run pip-audit@2.10.1 --strict --disable-pip --require-hashes --progress-spinner off -r requirements-audit.txt
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
-        with:
-          node-version: 24
-
-      # Only what goes into the bundle (the dev tools never reach users)
-      - name: npm audit
-        working-directory: viewer
-        run: npm audit --omit=dev
-
-  # The image of the public site: build it, run a search and the two services in it as compose
-  # runs them (read-only root, no capabilities), and check the compose files with example settings
-  docker:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Example settings and secrets
-        run: |
-          cp findaline.env.example findaline.env
-          # web --public starts only with a sign-in provider; the ids (and secrets below) are dummies
-          printf 'FINDALINE_GITHUB_CLIENT_ID=ci-dummy\nFINDALINE_GOOGLE_CLIENT_ID=ci-dummy\n' >> findaline.env
-          # a test stack never asks the project's data server (its default address is the real one); on the
-          # VPS the setting stays absent
-          printf 'FINDALINE_MIRROR_URL=off\n' >> findaline.env
-          printf 'WORKER_CPUS=2\nWORKER_MEMORY=4g\n' > .env
-          for name in findaline_session_secret findaline_github_client_secret findaline_google_client_secret \
-              findaline_microsoft_client_secret; do
-            python3 -c "import secrets; print(secrets.token_urlsafe(48))" > "secrets/$name"
-          done
-          # the keys of data services empty: no NASADEM, no Denmark (falls back to europe)
-          for name in opentopography_api_key datafordeler_api_key lantmateriet_user lantmateriet_password nls_api_key; do
-            : > "secrets/$name"
-          done
-          # the web service's key of the satellite map empty: no Esri layer
-          : > secrets/esri_api_key
-
-      - name: Compose files
-        run: docker compose config --quiet
-
-      - name: Build the image
-        run: docker compose build
-
-      - name: Command line in the image
-        run: docker compose run --rm --no-deps worker --help
-
-      # The copy of the list of the USA's 1 m files USGS's index does not list, shipped with the code
-      # (sources/catalogue/usa_unlisted_1m.json): in the image, and read by the 1 m layer where no list is cached
-      - name: The shipped list of the USA's unlisted 1 m files
-        run: |
-          docker compose run --rm --no-deps --entrypoint python worker -c \
-            'from sources.layers import tnmbucket as tb; n = len(tb.list_items("/data/cache")); print(n, "files:", tb.list_status("/data/cache")); assert n > 1000, n'
-
-      # The Żabi Koń clip offline: the run must land in /data, numba's cache in the service's /tmp
-      - name: A search in the image
-        run: |
-          docker compose run --rm --no-deps --volume "$PWD/tests/data:/clip:ro" worker \
-            --elevation-file /clip/zabi_kon_nmt.tif --surface-file /clip/zabi_kon_nmpt.tif \
-            --northing 254608 --easting 553966 --radius 290 --water off --fill-gaps off --no-plot --yes
-
-      # --wait: until the web service's healthcheck passes
-      - name: Services
-        run: |
-          docker compose up --detach --wait --wait-timeout 120
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: findaline.example.org' http://127.0.0.1:8765/)" = 200
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/)" = 400  # any other host
-          # The app's metrics (metrics.py) on their own published loopback port, with a live worker;
-          # never on the site's port, which nginx proxies (the app has no such route)
-          for _ in $(seq 30); do
-            curl -sf http://127.0.0.1:8766/metrics > metrics.txt && grep -qE '^findaline_workers_alive 1\.0$' metrics.txt && break
-            sleep 1
-          done
-          grep -E '^findaline_build_info\{version="[^"]+"\} 1\.0$' metrics.txt
-          grep -E '^findaline_workers_alive 1\.0$' metrics.txt
-          grep -E '^findaline_users\{status="pending"\} ' metrics.txt
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: findaline.example.org' http://127.0.0.1:8765/metrics)" = 404
-          # numba's threads follow WORKER_CPUS, not the cores the container sees
-          test "$(docker compose exec -T worker python -c 'import numba; print(numba.config.NUMBA_NUM_THREADS)')" = 2
-          # the test stack's worker never asks the project's data server
-          test "$(docker compose exec -T worker printenv FINDALINE_MIRROR_URL)" = off
-          docker compose stop worker
-          docker compose ps --all
-          test "$(docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps --all --quiet worker)")" = 0
-
-      # nginx on the host reaches the web service through its published loopback port; the app
-      # trusts X-Forwarded-For from the gateway of the network `web` only (FINDALINE_TRUSTED_PROXY),
-      # so such a connection must arrive from it
-      - name: Source of the published port's connections
-        run: |
-          docker run --detach --name probe --network findaline_web -p 127.0.0.1:8767:8767 \
-            --entrypoint python findaline:local -u -m http.server 8767
-          for _ in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:8767/ && break; sleep 1; done
-          docker logs probe 2>&1 | tail -1
-          docker logs probe 2>&1 | grep -q '^172\.30\.0\.1 '
-          docker rm -f probe
-
-      # deploy/nginx and deploy/fail2ban on Ubuntu's packages, in front of the web service
-      - name: nginx and fail2ban
-        run: |
-          docker run --rm --network findaline_web -v "$PWD:/src:ro" \
-            ubuntu:26.04@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c \
-            bash /src/tests/nginx_check.sh
-
-      - name: Logs
-        if: always()
-        run: docker compose logs --no-color
-
-      - name: Clean up
-        if: always()
-        run: |
-          docker compose down --volumes
-          docker rm -f probe || true
-
-  # The monitoring project (deploy/monitoring, docs/monitoring.md) on the runner as the host: its
-  # compose file, then the four services with dummy secrets, Grafana's plugin and Telegraf on the
-  # host as deploy/vps.sh installs them (the pinned package, its sandbox), and stand-ins of what the
-  # host's side writes (the nginx metrics and error logs, the facts files); the runner's systemd
-  # answers over D-Bus. Checks that VictoriaMetrics holds Telegraf's samples, that a line of nginx's
-  # error log reaches VictoriaLogs with its address masked, and that Grafana has its provisioning.
-  monitoring:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      COMPOSE: docker compose -f deploy/monitoring/compose.yaml
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e  # v10.3.2
-        with:
-          python-version: "3.15"
-
-      # Also part of the tests job (PyYAML is in the dev group); here before the stack starts
-      - name: Offline checks of the provisioning
-        run: uv run --frozen pytest -q tests/test_monitoring.py
-
-      - name: Settings, secrets and the host's files
-        run: |
-          cp findaline.env.example findaline.env
-          python3 -c "import secrets; print(secrets.token_urlsafe(24))" > secrets/grafana_admin_password
-          echo "https://ntfy.invalid/ci" > secrets/ntfy_url   # nothing is sent
-          chmod 0644 secrets/grafana_admin_password secrets/ntfy_url   # Grafana runs as uid 472
-          printf 'DOCKER_GID=%s\n' "$(getent group docker | cut -d: -f3)" > deploy/monitoring/.env
-          sudo install -d -m 0755 /var/log/nginx /var/lib/findaline-monitoring
-          sudo install -m 0640 -o root -g adm /dev/null /var/log/nginx/findaline.metrics.log
-          sudo install -m 0640 -o root -g adm /dev/null /var/log/nginx/findaline.error.log
-          now=$(date +%s)
-          echo "{\"time\": $now, \"fail2ban\": {\"findaline\": {\"banned\": 0, \"banned_total\": 3, \"failed\": 1, \"failed_total\": 9}, \"sshd\": {\"banned\": 2, \"banned_total\": 40, \"failed\": 5, \"failed_total\": 300}}, \"updates_pending\": 2, \"updates_security\": 0}" \
-            | sudo tee /var/lib/findaline-monitoring/facts.json
-          echo "{\"time\": $now, \"ok\": 40, \"failed\": 0}" | sudo tee /var/lib/findaline-monitoring/check.json
-          echo "{\"time\": $now, \"success\": 1, \"last_success\": $now, \"seconds\": 60, \"added_bytes\": 1000, \"repo_bytes\": 100000, \"snapshots\": 3}" \
-            | sudo tee /var/lib/findaline-monitoring/backup.json
-          echo "{\"time\": $now, \"logins\": 7}" | sudo tee /var/lib/findaline-monitoring/ssh.json
-
-      # Downloaded and checked against the sha256 of deploy/vps.sh, as on the server
-      - name: Grafana's plugin
-        run: sudo bash -c '. deploy/vps.sh; grafana_plugins'
-
-      - name: Compose file
-        run: $COMPOSE config --quiet
-
-      - name: Services
-        run: |
-          $COMPOSE pull --quiet
-          $COMPOSE up --detach --wait --wait-timeout 240
-          $COMPOSE ps
-
-      # Downloaded and checked against the sha256 of deploy/vps.sh, our configuration and the
-      # sandbox's drop-in, started as on the server
-      - name: Telegraf on the host
-        run: |
-          sudo bash -c '. deploy/vps.sh; telegraf_install'
-          systemctl is-active telegraf
-          systemd-analyze security --no-pager telegraf | tail -n 1
-
-      # Requests in the metrics log format of deploy/nginx (one JSON object per line); the inputs of
-      # 5 minutes (the facts files, systemd's units) report at the next 5-minute mark, the cpu input
-      # from its second gather (a difference of two): the loop waits for every name it checks after
-      - name: Samples
-        run: |
-          query() { curl -sf http://127.0.0.1:8428/api/v1/query --data-urlencode "query=$1" | grep -q '"value"'; }
-          names="cpu_usage_idle docker_container_mem_usage_percent nginx_requests_request_time_count
-                 findaline_facts_time findaline_backup_time systemd_units_active_code"
-          all() { for name in $names; do query "$name" || return 1; done; }
-          for _ in $(seq 70); do
-            for status in 200 200 304 404 429 500; do
-              echo "{\"time\":$(date +%s.%3N),\"group\":\"api\",\"method\":\"GET\",\"status\":$status,\"request_time\":0.042,\"upstream_time\":\"0.040\",\"bytes\":512,\"limit\":\"\"}" \
-                | sudo tee -a /var/log/nginx/findaline.metrics.log > /dev/null
-            done
-            all && break
-            sleep 5
-          done
-          for name in $names; do
-            query "$name" || { echo "no samples of $name"; exit 1; }
-          done
-
-      # A line of nginx's error log with a client address: in VictoriaLogs (Telegraf flushes every
-      # 30 s), masked (its JSON writes < as \u003c); then the same line through Grafana in the live test
-      - name: Logs
-        run: |
-          echo "$(date '+%Y/%m/%d %H:%M:%S') [error] 812#812: *1 ci-log-line upstream timed out, client: 203.0.113.7, server: findaline.example.org" \
-            | sudo tee -a /var/log/nginx/findaline.error.log > /dev/null
-          for _ in $(seq 24); do
-            out=$(curl -sf http://127.0.0.1:9428/select/logsql/query --data-urlencode 'query="ci-log-line"') || true
-            [ -n "$out" ] && break
-            sleep 5
-          done
-          echo "$out"
-          echo "$out" | grep -qF 'client: \u003caddress>' && ! echo "$out" | grep -q 203.0.113.7
-
-      # Grafana's API with the admin's password: health, the data sources and the plugin, the
-      # dashboards, every rule, the contact points, every query of the rules and panels, the line
-      - name: Grafana
-        env:
-          FINDALINE_GRAFANA_URL: http://127.0.0.1:3000
-          FINDALINE_LOG_LINE: ci-log-line
-        run: |
-          export FINDALINE_GRAFANA_PASSWORD="$(cat secrets/grafana_admin_password)"
-          uv run --frozen pytest -q tests/test_monitoring.py -k live
-
-      - name: The stack's logs
-        if: always()
-        run: |
-          $COMPOSE logs --no-color
-          sudo journalctl --no-pager -u telegraf
-
-      - name: Clean up
-        if: always()
-        run: $COMPOSE down --volumes
+          name: timeline-${{ matrix.variant }}-${{ matrix.copy }}
+          path: ${{ runner.temp }}/edge-timeline
+          if-no-files-found: ignore
+          retention-days: 14
