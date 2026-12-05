@@ -1413,6 +1413,104 @@ def test_a_rename_that_fails_in_a_fetch_is_that_files_error(spain, tmp_path, mon
     assert len(cf.spain_ledger(str(area(out)))) == len(H30)
 
 
+def test_a_rename_that_fails_once_is_fetched_by_a_later_attempt_of_the_run(spain, tmp_path, monkeypatch):
+    out = fetched_area(spain, tmp_path)
+    real, failures = cf._move, []
+
+    def held_once(area_, source, target):
+        if os.path.basename(target) == H30[0] and not failures:
+            failures.append(target)
+            raise PermissionError(13, "The process cannot access the file because it is being used")
+        return real(area_, source, target)
+    monkeypatch.setattr(cf, "_move", held_once)
+    assert run(out, "spain-fetch", "--pause", "0", "--retries", "1") == 0  # fetched by the retry: no error left
+    assert failures and len(cf.spain_ledger(str(area(out)))) == len(H30)
+    assert (area(out) / cf.spain_ledger(str(area(out)))[H30[0][:-4]]["path"]).read_bytes() == spain.files[H30[0]]
+
+
+def test_a_part_that_cannot_be_removed_on_a_retry_is_that_files_error(spain, tmp_path, monkeypatch, capsys):
+    out = fetched_area(spain, tmp_path)
+    real_move, real_remove = cf._move, os.remove
+
+    def held_open(area_, source, target):
+        if os.path.basename(target) == H30[0]:
+            raise PermissionError(13, "The process cannot access the file because it is being used")
+        return real_move(area_, source, target)
+
+    def remove(path, *args, **kwargs):
+        if str(path).endswith(H30[0] + ".part"):
+            raise PermissionError(13, "The process cannot access the file because it is being used")
+        return real_remove(path, *args, **kwargs)
+    monkeypatch.setattr(cf, "_move", held_open)
+    monkeypatch.setattr(cf.os, "remove", remove)
+    capsys.readouterr()
+    assert run(out, "spain-fetch", "--pause", "0", "--retries", "1") == cf.EXIT_ERROR
+    err = capsys.readouterr().err
+    assert "stopped: error" not in err and err.count(H30[0][:-4] + ": PermissionError") >= 2
+    ledger = cf.spain_ledger(str(area(out)))
+    assert H30[0][:-4] not in ledger and len(ledger) == len(H30) - 1  # the run went on to the other files
+    assert json.load(open(area(out) / "status.json", encoding="utf-8"))["state"].startswith("finished")
+
+
+def test_adopt_orders_the_lists_by_when_they_were_answered(spain, tmp_path, capsys):
+    """The lists given newest first are taken oldest first: a re-issued file keeps the old list's version, one whose
+    size text caught up takes the new one, one fitting neither (its two lists differ) the oldest's, one fitting both
+    lists under two CNIG ids the newest's (counted apart). Several lists must be kept lists."""
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    names = H30 + ["MDT50CM-ETRS89-H30-0459-1-2-COB3-V1.tif"]
+    reissued, caught_up, misfit, new_id = names
+    add(spain, names)
+    for name in names:
+        (source / name).write_bytes(spain.files[name])
+    fit = {name: "%.2f" % (len(spain.files[name]) / 2 ** 20) for name in names}
+    ids = {name: 500 + i for i, name in enumerate(names)}
+    old = listing(spain, names, ids=ids, sizes={caught_up: "7.00", misfit: "9.00"})
+    new = listing(spain, names, ids=dict(ids, **{new_id: 600}), sizes={reissued: "5.00", misfit: "9.50"})
+    assert keep(tmp_path, out, old, "2026-11-05T10:00:00Z", name="old.txt") == 0
+    assert keep(tmp_path, out, new, "2026-12-04T20:00:00Z", name="new.txt") == 0
+    first, second = [r["file"] for r in rows(area(out) / "lists.jsonl")]
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(n, source / n) for n in names])
+    adopt = ("spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list")
+    unkept = tmp_path / "copy.list"
+    unkept.write_bytes((area(out) / "lists" / second).read_bytes())
+    capsys.readouterr()
+    assert run(out, *adopt, str(unkept), first, "--link") == cf.EXIT_ERROR
+    assert "--list 1: not a list kept in the area" in capsys.readouterr().err
+    assert not os.path.exists(area(out) / "done.jsonl")
+    assert run(out, *adopt, second, first, "--link") == 0
+    printed = capsys.readouterr().out
+    assert "the lists, oldest first: --list 2, --list 1" in printed
+    assert "fits the newest list 2, fits an older list 1, fits no list 1" in printed
+    assert "lists that give different CNIG ids: 1" in printed and new_id in printed
+    ledger = cf.spain_ledger(str(area(out)))
+    assert ledger[reissued[:-4]]["version"] == "%d:%s" % (ids[reissued], fit[reissued])
+    assert ledger[caught_up[:-4]]["version"] == "%d:%s" % (ids[caught_up], fit[caught_up])
+    assert ledger[misfit[:-4]]["version"] == "%d:9.00" % ids[misfit]  # the oldest list's, not the newest's 9.50
+    assert ledger[new_id[:-4]]["version"] == "600:%s" % fit[new_id]  # the newest fitting list's id
+
+
+def test_adopt_writes_the_damaged_row_when_the_sparse_copy_is_gone(spain, tmp_path):
+    """A sparse copy that is no longer under --from cannot be taken by --take-sparse: it no longer keeps the failed
+    copy's damaged row from being written."""
+    out, source = tmp_path / "out", tmp_path / "src"
+    add(spain, H30[:1])
+    for sub, body in (("a", tiff(3000, "zeroed " + H30[0])), ("b", spain.files[H30[0]])):
+        (source / sub).mkdir(parents=True)
+        (source / sub / H30[0]).write_bytes(body)
+    assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    inventory = write_inventory(tmp_path / "inv.jsonl", [
+        inventory_line("a/" + H30[0], source / "a" / H30[0], failed=1),
+        inventory_line("b/" + H30[0], source / "b" / H30[0], sparse=1)])
+    os.remove(source / "b" / H30[0])
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    row = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    assert row["adopted"] is False and row["sha256"] is None and row["check"].startswith("damaged: ")
+    assert row["was_sha256"] == hashlib.sha256((source / "a" / H30[0]).read_bytes()).hexdigest()
+
+
 def test_adopt_records_a_file_under_the_newest_list_its_bytes_fit(spain, tmp_path, capsys):
     """Two lists, oldest first: a file whose size text changed after it was fetched keeps the old list's version and
     is fetched again; one whose new size text caught up with its bytes takes the new version and is not; one fitting

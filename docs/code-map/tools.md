@@ -174,11 +174,14 @@ no open_messages (`--take-sparse`, `--take-messages` widen it) into the area, ne
 (`was_sha256`, `adopted: false`) for a failed or zeros file (a sparse or open-messages one only counted: no row, so
 a later flag takes it or the fetch asks for it), every copy of an id looked at before a damaged row is written, the
 link target always guarded; the area and `--from` never one
-inside the other by identity. Its lists come oldest first; `_adopted_entry` records a file under the newest list
-whose size text its bytes fit, else the oldest (so a size text changed since the fetch shows as "changed"). `spain-diff` (a report: new, changed by id or size with `fits_new`, superseded, gone,
+inside the other by identity. Several lists must be kept lists and are ordered by their `taken` in lists.jsonl, not by
+the command line; `_adopted_entry` records a file under the newest list whose size text its bytes fit, else the oldest
+(so a size text changed since the fetch shows as "changed"); the files fitting lists of different CNIG ids are counted
+apart; `_gone_from` (missing or changed under `--from`) also decides whether a sparse copy still bars a damaged row. `spain-diff` (a report: new, changed by id or size with `fits_new`, superseded, gone,
 damaged, served, missing, same, `held_misfit`, case clashes of the lists and the ledger; diff.json) and `spain-plan`
 (manifest.jsonl, held files no longer listed kept as `gone`, refused beyond `--allow-gone` and always on a case
-clash); `spain-fetch` (`SpainJob`, `SpainRun`: plain GETs of CNIG's file server only, http allowed there,
+clash); `spain-fetch` (`SpainJob`, `SpainRun`: plain GETs of CNIG's file server only, http allowed there, a rename that
+fails that file's error (`trouble`, cleared when a later attempt fetches it; the `.part` it left removed first),
 Content-Length and TIFF magic checked, ETag and Last-Modified into done.jsonl; a file at the path moved to `old/`
 first, under its row's version only when its sha256 is the row's, else `.unrecorded`; `SpainJob.place`: bytes equal
 to the last damaged row's `was_sha256` (non-null only for "failed" and "zeros" bytes) are not kept and give a
@@ -188,7 +191,8 @@ damaged from an inventory of the area (a sha256 not the row's, the line still cu
 `.unrecorded`, `was_sha256` null; a damaged file moved to `old/` before its row, so tools/mirror_tiles.py's
 `Fetched("spain", collection=...)` counts it missing; a move that fails is that file's error, exit 1).
 `Http(headers=, hosts=, redirects=)`, `download(meta=, need_length=)` and the `Job` hooks (`new_run`, `queue`,
-`place`) serve Spain without changing Portugal's or Wallonia's paths. Secrets are masked in every output (`Scrub`);
+`place`) serve Spain without changing Portugal's or Wallonia's paths. How a round runs on real data:
+docs/mirror-hosting/updates.md. Secrets are masked in every output (`Scrub`);
 `tests/test_cdd_fetch.py` runs it against a fake CDD, `tests/test_cdd_fetch_spain.py` against a fake CNIG.
 
 ## `tools/raster_inventory.py`

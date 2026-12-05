@@ -860,6 +860,7 @@ def test_a_header_error_names_the_file_not_the_dataset_in_memory(tmp_path):
     row = _lines(out)[0]
     assert row["magic"] == "tiff" and row["header"] is None and row["error"].startswith("header: ")
     assert "vsimem" not in row["error"] and "sub/sub/" not in row["error"]
+    assert row["error"].startswith("header: sub/bad.tif: ")  # GDAL names the bytes in memory by a made-up name
 
 
 def test_the_datasets_names_are_replaced_in_one_pass():
