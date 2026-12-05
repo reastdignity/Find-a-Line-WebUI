@@ -19,10 +19,14 @@ by uvicorn's shutdown, `close` and the end of a `with HeldPort()` block, also wh
 
 A bound socket is not listening until the server starts: a connection meanwhile is refused (Windows retries for
 about 2 s first). `bound_socket(host)` alone serves a tool that runs uvicorn in its main thread
-(tools/lan_app.py `serve --port 0`). Tests import this module from tools/, as they import today_page and start_view;
-no tool imports from tests/ (tests/test_held_port.py)."""
+(tools/lan_app.py `serve --port 0`). A server in a child process binds port 0 itself and prints the number
+(`findaline.py web --port 0`): `ChildLines` reads its lines and fails as soon as the child ends without the awaited
+one, with its exit code and its last lines, not at the deadline. Tests import this module from tools/, as they import
+today_page and start_view; held_port.py imports nothing from tests/ (tests/test_held_port.py)."""
 
+import contextlib
 import logging
+import re
 import socket
 import threading
 import time
@@ -30,6 +34,8 @@ from contextlib import contextmanager
 
 WAIT = 30.0  # s: the start's deadline, unless the caller gives its own (most servers of the tests had 30 s before)
 JOIN = 10.0  # s: how long stop waits for the server's thread (the tests' join of before)
+LINE_WAIT = 120.0  # s: a child's line awaited (the tests' wait for the app's first line before)
+LAST_LINES = 20  # a failure names this many of the child's last lines
 
 
 def bound_socket(host: str = "127.0.0.1") -> socket.socket:
@@ -141,3 +147,88 @@ class HeldPort:
             yield server
         finally:
             self.close(join)
+
+
+class ChildLines:
+    """The lines a child process prints (a `subprocess.Popen` with `stdout=PIPE` in text mode; stderr merged into it
+    shows a failed start's traceback), read to the end in a thread of their own (a full pipe would stop the child).
+    `line(i)` and `wait_for(pattern)` wait for a line and fail with RuntimeError as soon as the child has ended without
+    it (its exit code and its last lines) or at the deadline (the child still running). `lines` holds every line read
+    so far, without its line break. `stop()` ends the child and its descendants, skipping a process already gone."""
+
+    def __init__(self, process):
+        self.process, self.lines = process, []
+        self._changed = threading.Condition()
+        self._reader = threading.Thread(target=self._read, daemon=True, name=f"lines-{process.pid}")
+        self._reader.start()
+
+    def _read(self):
+        for text in self.process.stdout:
+            with self._changed:
+                self.lines.append(text.rstrip("\r\n"))
+                self._changed.notify_all()
+
+    def line(self, index: int = 0, wait: float = LINE_WAIT) -> str:
+        """The child's line number `index` (0: its first), once printed."""
+        return self._await(lambda: self.lines[index] if len(self.lines) > index else None,
+                           "its first line" if index == 0 else f"its line {index + 1}", wait)
+
+    def wait_for(self, pattern: str, wait: float = LINE_WAIT, tick=None):
+        """The `re.search` match of the first line read so far that matches `pattern` (a regular expression: "Ctrl+C"
+        is `r"Ctrl\\+C"`), once printed; `tick()` (when given) called about every 0.1 s meanwhile."""
+        def found():
+            return next((m for m in (re.search(pattern, text) for text in self.lines) if m), None)
+        return self._await(found, f"a line matching {pattern!r}", wait, tick)
+
+    def join(self, timeout: float = 10.0):
+        """Waits at most `timeout` s for the reader to reach the end of the child's output."""
+        self._reader.join(timeout)
+
+    def _await(self, found, what: str, wait: float, tick=None):
+        deadline = time.monotonic() + wait
+        while True:
+            with self._changed:
+                value = found()
+                code = self.process.poll() if value is None else None
+                waiting = value is None and code is None and time.monotonic() < deadline
+                if waiting:
+                    self._changed.wait(0.1)
+            if value is not None:
+                return value
+            if waiting:
+                if tick is not None:
+                    tick()
+                continue
+            if code is None:
+                raise RuntimeError(f"{what} not printed within {wait:g} s, the process still running; {self._last()}")
+            self.join(5)  # the lines it printed just before its end
+            with self._changed:
+                value = found()
+            if value is not None:
+                return value
+            raise RuntimeError(f"the process ended with exit code {code} before {what}; {self._last()}")
+
+    def _last(self) -> str:
+        with self._changed:
+            last = self.lines[-LAST_LINES:]
+        return f"its last lines: {last!r}" if last else "it printed nothing"
+
+    def stop(self, wait: float = 30.0) -> list:
+        """The child's descendants and the child killed, the child awaited at most `wait` s, the reader let reach the
+        end (at most 5 s) and the pipe closed once it has; the descendants found (psutil.Process objects, which know their start time). The
+        descendants are found from the child while it runs: once it has ended, its number may be another process's,
+        so none is looked up then."""
+        import psutil
+        children = []
+        if self.process.poll() is None:
+            with contextlib.suppress(psutil.NoSuchProcess):  # ended meanwhile
+                children = psutil.Process(self.process.pid).children(recursive=True)
+            for child in children:
+                with contextlib.suppress(psutil.NoSuchProcess):
+                    child.kill()
+        self.process.kill()  # Popen's own: nothing when it has ended already
+        self.process.wait(wait)
+        self.join(5)
+        if not self._reader.is_alive():  # a reader still blocked in the pipe would block its close too
+            self.process.stdout.close()
+        return children

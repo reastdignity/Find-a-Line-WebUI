@@ -1903,23 +1903,22 @@ def held():
 def test_web_on_a_free_port(tmp_path):
     """`findaline.py web --port 0`: the app binds a free port itself, makes its local origins with that port and
     names it in its first line once bound; the page answers there, and a change from that origin with the page's
-    token is accepted (an origin of another port is not). Stopped with its process tree."""
-    import queue
+    token is accepted (an origin of another port is not). An app that ends before its line fails the test at once, with
+    its exit code and output (held_port.ChildLines). Stopped with its process tree."""
     import re
     import subprocess
-    import threading
 
-    import psutil
     import requests
+
+    from held_port import ChildLines
     process = subprocess.Popen(
         [sys.executable, "findaline.py", "web", "--port", "0", "--no-browser", "--no-worker", "--data-dir",
          str(tmp_path)], cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
-    lines = queue.Queue()
-    threading.Thread(target=lambda: [lines.put(text) for text in process.stdout], daemon=True).start()
+    lines = ChildLines(process)
     session = requests.Session()
     session.trust_env = False  # no proxy for this computer's own port
     try:
-        line = lines.get(timeout=120)  # the app's first line, after the bind
+        line = lines.line(0, wait=120)  # the app's first line, after the bind
         named = re.fullmatch(r"Find-a-Line is running at http://127\.0\.0\.1:(\d+)/ \(close this window or press "
                              r"Ctrl\+C to stop it\)", line.strip())
         assert named and int(named.group(1)) != 0, line
@@ -1930,7 +1929,8 @@ def test_web_on_a_free_port(tmp_path):
                 home = session.get(site + "/", timeout=5)
                 break
             except requests.ConnectionError:
-                assert process.poll() is None and time.monotonic() < deadline, "the app did not answer"
+                assert process.poll() is None and time.monotonic() < deadline, \
+                    f"the app did not answer (exit code {process.poll()}): {lines.lines[-20:]}"
                 time.sleep(0.2)
         assert home.status_code == 200
         token = re.search(r'<meta name="findaline-token" content="([^"]+)">', home.text).group(1)
@@ -1942,14 +1942,7 @@ def test_web_on_a_free_port(tmp_path):
                                headers={**change, "origin": "http://127.0.0.1:9"})
         assert foreign.status_code == 403 and foreign.json() == {"detail": "foreign or missing Origin"}
     finally:
-        children = psutil.Process(process.pid).children(recursive=True)
-        for p in [psutil.Process(process.pid), *children]:
-            try:
-                p.kill()
-            except psutil.NoSuchProcess:
-                pass
-        process.wait(30)
-        process.stdout.close()
+        lines.stop()
 
 
 def test_web_on_a_given_port_as_before(tmp_path, monkeypatch, capsys):

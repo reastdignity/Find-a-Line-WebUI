@@ -1,11 +1,13 @@
-"""tools/held_port.py, the servers' port held from its pick to the server's stop (the port race of 2026-12-05), and
-the source check that keeps the race out: no file of tests/ or tools/ picks a port by binding port 0 and closing the
-socket while the number lives on (`port_picks`), and no file of tests/ binds a number it did not get from its own bind
-of port 0 (`number_binds`), but the commented exceptions of NUMBER_BINDS_KEPT. Offline, no browser."""
+"""tools/held_port.py, the servers' port held from its pick to the server's stop (the port race of 2026-12-05), its
+reader of a child process's lines (ChildLines), and the source check that keeps the race out: no file of tests/ or
+tools/ picks a port by binding port 0 and giving the socket or server up while the number lives on (`port_picks`),
+and none binds a number it did not get from its own bind of port 0 (`number_binds`), but the commented exceptions of
+NUMBER_BINDS_KEPT. Offline, no browser."""
 
 import ast
 import asyncio
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -57,20 +59,26 @@ def _servers() -> list:
     return [t for t in threading.enumerate() if t.name.startswith("uvicorn-")]
 
 
+def _listening(port: int) -> list:
+    """This process's TCP sockets listening on `port` (asked of the system: a probe connecting to the number could
+    reach another process that bound it after it was given back)."""
+    import psutil
+    return [c for c in psutil.Process().net_connections(kind="tcp")
+            if c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == port]
+
+
 def test_the_port_is_known_before_the_app_and_served():
-    """The number comes before the app (which is made with it) and is the one the server answers on; at the end the
-    thread has ended, the socket is closed and nothing listens on the port."""
-    before = _servers()
+    """The number comes before the app (which is made with it) and is the one the server answers on; at the end its
+    thread has ended, the socket is closed and nothing of this process listens on the port. Only this server's own
+    thread is looked at: another test's server ending meanwhile changes nothing here."""
     with HeldPort() as held:
         assert held.port > 0 and held.host == "127.0.0.1"
         with held.serve(_app(held.port)) as server:
             assert server.started and _get(held.port) == str(held.port)
             thread = held.thread
-            assert thread.is_alive()
-    assert not thread.is_alive() and held.sock.fileno() == -1 and _servers() == before
-    with socket.socket() as probe:
-        probe.settimeout(10)
-        assert probe.connect_ex(("127.0.0.1", held.port)) != 0
+            assert thread.is_alive() and thread in _servers() and _listening(held.port)
+    assert not thread.is_alive() and thread not in _servers() and held.sock.fileno() == -1
+    assert _listening(held.port) == []
 
 
 @pytest.mark.parametrize("reuse", [False, True], ids=["plain", "SO_REUSEADDR"])
@@ -127,6 +135,67 @@ def test_a_server_that_does_not_start_fails_at_the_deadline():
     assert not held.thread.is_alive()
 
 
+def test_a_server_thread_that_fails_is_named_and_raised(tmp_path, monkeypatch):
+    """A server whose thread fails with an error of its own, not uvicorn's exit (a certificate file that is not there:
+    uvicorn's config load raises in the thread before any listener): the start fails at once, naming that error; the
+    thread raises it again (threading.excepthook gets it, as pytest's report of a thread's error does); the socket is
+    closed and nothing of this process listens on the port."""
+    raised = []
+    monkeypatch.setattr(threading, "excepthook", lambda args: raised.append(args.exc_value))
+    missing = str(tmp_path / "no-certificate.pem")
+    held = HeldPort()
+    started = time.monotonic()
+    with pytest.raises(RuntimeError) as failed:
+        held.start(_app(held.port), wait=60, ssl_certfile=missing, ssl_keyfile=missing)
+    assert time.monotonic() - started < 30
+    text = str(failed.value)
+    assert text.startswith(f"the server on port {held.port} ended before it started: its thread ended with "
+                           "FileNotFoundError("), text
+    assert [type(e) for e in raised] == [FileNotFoundError], raised
+    assert held.sock.fileno() == -1 and not held.thread.is_alive() and _listening(held.port) == []
+
+
+def _child(code: str):
+    return subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            encoding="utf-8")
+
+
+def test_a_child_that_ends_before_its_line_fails_at_once():
+    """ChildLines (the child-process tests' reader): a child that prints and ends before the awaited line fails the
+    wait at once, long before its deadline, with its exit code and what it printed; a child already gone is stopped
+    without an error and has no descendants."""
+    child = _child("print('starting', flush=True); import sys; sys.exit(4)")
+    lines = held_port.ChildLines(child)
+    for wait in (lambda: lines.wait_for(r"running at http://127\.0\.0\.1:(\d+)/", wait=60),
+                 lambda: lines.line(1, wait=60)):
+        started = time.monotonic()
+        with pytest.raises(RuntimeError) as failed:
+            wait()
+        assert time.monotonic() - started < 30
+        assert "the process ended with exit code 4 before " in str(failed.value), failed.value
+        assert "its last lines: ['starting']" in str(failed.value), failed.value
+    assert lines.line(0) == "starting"
+    assert lines.stop() == [] and child.returncode == 4
+
+
+def test_a_child_line_is_found_and_the_child_stopped():
+    """ChildLines: the awaited line of a child that keeps running is found (the line after it read on), the wait for a
+    line it never prints fails at its deadline naming a running child, and stop ends it."""
+    child = _child("import time; print('noise', flush=True); print('is running at http://127.0.0.1:5123/', "
+                   "flush=True); print('after', flush=True); time.sleep(60)")
+    lines = held_port.ChildLines(child)
+    try:
+        assert lines.wait_for(r"is running at http://127\.0\.0\.1:(\d+)/", wait=60).group(1) == "5123"
+        assert lines.line(2, wait=60) == "after"
+        with pytest.raises(RuntimeError) as failed:
+            lines.wait_for("never printed", wait=0.5)
+        assert str(failed.value).startswith("a line matching 'never printed' not printed within 0.5 s, the process "
+                                            "still running"), failed.value
+    finally:
+        lines.stop()
+    assert child.poll() is not None
+
+
 def test_a_second_close_does_not_wait_again():
     """close() twice (a test's own stop, then its fixture's) while the server is still shutting down: the first waits
     its join, the second returns without waiting its own; the thread ends when the shutdown does, the socket is
@@ -172,14 +241,20 @@ def test_bound_socket_is_bound_and_not_listening():
 
 # ---- the source check -------------------------------------------------------------------------------------------
 
-# Binds of a number not got from the test's own bind of port 0, kept on purpose: (file, function) -> why
+# Binds of a number not got from the code's own bind of port 0, kept on purpose: (file, function) -> why
 NUMBER_BINDS_KEPT = {
-    ("test_window_groups.py", "test_a_later_server_on_the_same_port_serves_its_own_file"):
+    ("tests/test_window_groups.py", "test_a_later_server_on_the_same_port_serves_its_own_file"):
         "the second server must get the first one's port (GDAL's ranges kept under the address); its docstring "
         "accepts the moment between the two binds",
-    ("test_held_port.py", "test_a_hold_cannot_take_the_port"): "the race's hold itself, refused by the held port",
-    ("http_server.py", "__init__"): "HttpServer's own bind of the port its caller gives (0 by default); the callers "
-                                    "are checked",
+    ("tests/test_held_port.py", "test_a_hold_cannot_take_the_port"): "the race's hold itself, refused by the held port",
+    ("tests/http_server.py", "__init__"): "HttpServer's own bind of the port its caller gives (0 by default); the "
+                                          "callers are checked",
+    ("tools/held_port.py", "start"): "uvicorn's Config is given the held number for its messages only: uvicorn serves "
+                                     "the held socket (`sockets=`) and binds nothing",
+    ("tools/lan_app.py", "serve"): "the port the user gives (`--port`, default 8443); with `--port 0` the number of "
+                                   "the socket it holds, which uvicorn serves (`sockets=`)",
+    ("tools/device_page.py", "serve"): "the port the user gives the phone's page (`--port`, default 8443), a number "
+                                       "they know; a tool run by hand",
 }
 
 
@@ -226,30 +301,85 @@ def _method(node, name: str) -> str:
     return ""
 
 
+def _callee(call) -> str:
+    """The name a call calls (`bind`, `create_server`, `TCPServer`), "" for anything else."""
+    return getattr(call.func, "attr", getattr(call.func, "id", ""))
+
+
+def _zero_pair(node) -> bool:
+    """An address `(host, 0)`: the literal 0 as its port."""
+    return isinstance(node, ast.Tuple) and len(node.elts) >= 2 and _is_zero(node.elts[1])
+
+
+def _zero_server(node) -> bool:
+    """A server made on `(host, 0)`: a call whose name ends in server/Server (socket.create_server,
+    socketserver.TCPServer, http.server.HTTPServer, ...) with that address first."""
+    return (isinstance(node, ast.Call) and _callee(node).lower().endswith("server") and bool(node.args)
+            and _zero_pair(node.args[0]))
+
+
+def _holders(nodes) -> set:
+    """What binds port 0 in a scope, as written (`s`, `self.sock`): a socket's `.bind((host, 0))`, and a server made on
+    `(host, 0)` assigned to a name or attribute or taken `as` one by a `with`."""
+    held = {_method(n, "bind") for n in nodes if _method(n, "bind") and n.args and _zero_pair(n.args[0])}
+    for n in nodes:
+        if isinstance(n, ast.Assign) and _zero_server(n.value):
+            held.update(_ref(t) for t in n.targets)
+        elif isinstance(n, (ast.With, ast.AsyncWith)):
+            held.update(_ref(i.optional_vars) for i in n.items
+                        if i.optional_vars is not None and _zero_server(i.context_expr))
+    return held - {""}
+
+
+def _reads(nodes, holder: str) -> list:
+    """The reads of a holder's number: `<holder>.getsockname()`, `<holder>.server_address`, `<holder>.server_port`."""
+    return [n for n in nodes if _method(n, "getsockname") == holder
+            or (isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load)
+                and n.attr in ("server_address", "server_port") and _ref(n.value) == holder)]
+
+
+def _target_names(target) -> set:
+    """The plain names an assignment's target binds (`port`, `host, port`); none for an attribute or an item."""
+    if isinstance(target, ast.Name):
+        return {target.id}
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return set().union(*(_target_names(t) for t in target.elts))
+    if isinstance(target, ast.Starred):
+        return _target_names(target.value)
+    return set()
+
+
 def port_picks(sources) -> list:
-    """(file, line) of every port picked and given up: a socket bound on port 0 whose number (its getsockname()) is
-    returned from inside the `with` that closes the socket, or read into a name that is used after that `with` ends
-    or after the socket's close(): the number then lives on while the system may give it to another process."""
+    """(file, line) of every port picked and given up: a number read from what binds port 0 (`_holders`: a socket's
+    `getsockname()`, a server's `server_address` or `server_port`) and returned from inside the `with` that closes
+    it, or assigned to a name (by `=` or an annotated assignment) that is loaded after that `with` ends or after the
+    holder's `close()` or `server_close()`, a load inside a lambda or a function defined in the scope included: the
+    number then lives on while the system may give it to another process. Not covered: a number kept in an attribute
+    (`self.port`) and read in another method, a number read (not only used) inside a lambda or nested function, a
+    pick made by a helper of another module. A nested function's own variable of the picked name counts as a use."""
     found = []
     for name, tree in sources:
         for scope, nodes in _scopes(tree):
-            zero = {_method(n, "bind") for n in nodes if _method(n, "bind") and n.args
-                    and isinstance(n.args[0], ast.Tuple) and len(n.args[0].elts) >= 2 and _is_zero(n.args[0].elts[1])}
-            for sock in zero:
+            inner = list(ast.walk(scope))  # the scope with its nested functions and lambdas: a closure's use counts
+            for holder in _holders(nodes):
                 withs = [w for w in nodes if isinstance(w, (ast.With, ast.AsyncWith))
-                         and any(_ref(i.optional_vars) == sock for i in w.items if i.optional_vars is not None)]
-                closes = sorted(n.lineno for n in nodes if _method(n, "close") == sock)
-                for read in (n for n in nodes if _method(n, "getsockname") == sock):
+                         and any(_ref(i.optional_vars) == holder for i in w.items if i.optional_vars is not None)]
+                closes = sorted(n.lineno for n in nodes if holder in (_method(n, "close"), _method(n, "server_close")))
+                for read in _reads(nodes, holder):
                     around = [w for w in withs if w.lineno <= read.lineno <= w.end_lineno]
-                    names = {t.id for a in nodes if isinstance(a, ast.Assign) and read in ast.walk(a.value)
-                             for target in a.targets for t in ast.walk(target) if isinstance(t, ast.Name)}
+                    names = set()
+                    for a in nodes:
+                        if isinstance(a, (ast.Assign, ast.AnnAssign)) and a.value is not None \
+                                and read in ast.walk(a.value):
+                            for target in (a.targets if isinstance(a, ast.Assign) else [a.target]):
+                                names |= _target_names(target)
                     ends = [w.end_lineno for w in around] + [line for line in closes if line > read.lineno][:1]
                     returned = any(isinstance(r, ast.Return) and r.value is not None
                                    and any(w.lineno <= r.lineno <= w.end_lineno for w in around)
                                    and any(x is read or (isinstance(x, ast.Name) and x.id in names)
                                            for x in ast.walk(r.value)) for r in nodes)
                     used_after = any(isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load) and x.id in names
-                                     and any(x.lineno > end for end in ends) for x in nodes)
+                                     and any(x.lineno > end for end in ends) for x in inner)
                     if returned or used_after:
                         found.append((name, read.lineno))
     return found
@@ -261,7 +391,7 @@ def _bound_ports(call) -> list:
     `HttpServer(port)` (tests/http_server.py), `uvicorn.Config(..., port=)`, `uvicorn.run(..., port=)`,
     `metrics.serve(port, ...)`; [] for any other call."""
     func, args = call.func, call.args
-    callee = getattr(func, "attr", getattr(func, "id", ""))
+    callee = _callee(call)
     owner = getattr(func.value, "id", "") if isinstance(func, ast.Attribute) else ""
     keyword = [k.value for k in call.keywords if k.arg == "port"]
     pair = bool(args) and isinstance(args[0], ast.Tuple) and len(args[0].elts) == 2
@@ -318,7 +448,34 @@ SAMPLES = {
         "import http.server", "from http_server import HttpServer", "def test_servers():",
         "    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)", "    port = server.server_port",
         "    other = HttpServer(port=0)", "    third = HttpServer()", "    metrics.serve(0, '127.0.0.1', data)",
-        "    server.server_close()", "    get(f'http://127.0.0.1:{port}/')"), set()),
+        "    get(f'http://127.0.0.1:{port}/')", "    server.server_close()"), set()),
+    "test_server_object_closed_then_used.py": (_sample(
+        "import http.server", "def test_after():", "    server = http.server.HTTPServer(('127.0.0.1', 0), Handler)",
+        "    port = server.server_port", "    server.server_close()", "    start_child(port)"), {"picks"}),
+    "test_create_server_picked.py": (_sample(
+        "import socket, subprocess, sys", "def test_child():",
+        "    with socket.create_server(('127.0.0.1', 0)) as s:", "        port = s.getsockname()[1]",
+        "    subprocess.Popen([sys.executable, 'findaline.py', 'web', '--port', str(port)])"), {"picks"}),
+    "test_create_server_held.py": (_sample(
+        "import socket", "def test_while_open():", "    with socket.create_server(('127.0.0.1', 0)) as s:",
+        "        port = s.getsockname()[1]", "        serve_on(s)", "        get(f'http://127.0.0.1:{port}/')"), set()),
+    "test_tcpserver_address.py": (_sample(
+        "import socketserver", "def test_child():", "    with socketserver.TCPServer(('127.0.0.1', 0), None) as s:",
+        "        host, port = s.server_address", "    start_child(port)"), {"picks"}),
+    "test_annotated_pick.py": (_sample(
+        "import socket", "def free_port() -> int:", "    with socket.socket() as s:", "        s.bind(('127.0.0.1', 0))",
+        "        port: int = s.getsockname()[1]", "    return port"), {"picks"}),
+    "test_used_in_a_lambda.py": (_sample(
+        "import socket, threading", "def test_thread():", "    with socket.socket() as s:",
+        "        s.bind(('127.0.0.1', 0))", "        port = s.getsockname()[1]",
+        "    threading.Thread(target=lambda: serve(port)).start()"), {"picks"}),
+    "test_used_in_a_nested_def.py": (_sample(
+        "import socket", "def test_nested():", "    with socket.socket() as s:", "        s.bind(('127.0.0.1', 0))",
+        "        port = s.getsockname()[1]", "    def run():", "        serve(port)", "    run()"), {"picks"}),
+    "test_lambda_inside_the_with.py": (_sample(
+        "import socket, threading", "def test_thread():", "    with socket.socket() as s:",
+        "        s.bind(('127.0.0.1', 0))", "        port = s.getsockname()[1]",
+        "        threading.Thread(target=lambda: probe(port)).start()"), set()),
     "test_rebinds_a_number.py": (_sample(
         "from http_server import HttpServer", "def test_again():", "    port = 0", "    for _ in range(2):",
         "        server = HttpServer(port)", "        port = server.httpd.server_address[1]", "        server.close()"),
@@ -336,8 +493,10 @@ SAMPLES = {
 @pytest.mark.parametrize("sample", sorted(SAMPLES))
 def test_the_source_check_on_samples(sample):
     """The checks flag the old patterns and only them: a port picked and given up (returned from its `with`, used
-    after it, after a close()), a bind of a remembered number; not the held port, a held closed port, a number read
-    while its socket is open, a server object binding port 0, a port that is only passed on."""
+    after it, after a close() or server_close(), through socket.create_server, a server's server_address or
+    server_port, an annotated name, a lambda or nested function after the `with`), a bind of a remembered number; not
+    the held port, a held closed port, a number read and used while its socket or server is open (a lambda inside the
+    `with` too), a server object binding port 0, a port that is only passed on."""
     text, flagged_by = SAMPLES[sample]
     sources = _parsed([(sample, text)])
     says = {"picks": bool(port_picks(sources)), "binds": bool(number_binds(sources))}
@@ -346,10 +505,10 @@ def test_the_source_check_on_samples(sample):
 
 def test_no_port_is_picked_and_given_up():
     """No file of tests/ or tools/ picks a port and closes its socket while the number lives on (tools/held_port.py
-    keeps it), and no file of tests/ binds a number but NUMBER_BINDS_KEPT's: each named by file and line."""
+    keeps it), and none binds a number but NUMBER_BINDS_KEPT's: each named by file and line."""
     tests, tools = _read(TESTS), _read(TOOLS)
     assert port_picks(tests + tools) == []
-    kept = {(f"tests/{file}", function) for file, function in NUMBER_BINDS_KEPT}
-    binds = number_binds(tests)
+    kept = set(NUMBER_BINDS_KEPT)
+    binds = number_binds(tests + tools)
     assert [(file, line) for file, line, function in binds if (file, function) not in kept] == []
     assert {(file, function) for file, _, function in binds} == kept  # an exception no longer needed goes

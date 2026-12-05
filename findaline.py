@@ -248,7 +248,8 @@ def view_main(argv: List[str]) -> int:
     parser.add_argument("run", metavar="RUN", nargs="?", default="",
                         help="a run folder, or the id of a run in the data folder (default: the newest run)")
     parser.add_argument("--port", type=int, default=web.PORT,
-                        help=f"the app's port (default {web.PORT}; 0: an app started here on a free port, printed)")
+                        help=f"the app's port (default {web.PORT}; 0: no app asked, one started here on a free port "
+                             f"it names in its first line)")
     parser.add_argument("--data-dir", help="the data folder (default: FINDALINE_DATA, else the folder of the script)")
     parser.add_argument("--no-browser", action="store_true", help="print the address, do not open the browser")
     args = parser.parse_args(argv)

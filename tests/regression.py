@@ -375,34 +375,32 @@ def check_browser(run_dir: str, work: str, found: dict) -> list:
         page = f.read().replace("</body>", '<script src="zz_check.js"></script></body>')
     with open(os.path.join(folder, "zz_check.html"), "w", encoding="utf-8") as f:
         f.write(page)
-    import queue
     import socket
-    import threading
+    sys.path.insert(0, os.path.join(REPO, "tools"))
+    import held_port
+
+    def not_started() -> list:  # the exit code, never the app's output (the problem goes into reports)
+        code = app.poll()
+        return ["the app did not start for the browser check ("
+                + ("still not answering after 120 s" if code is None else f"it ended with exit code {code}") + ")"]
     app = subprocess.Popen([sys.executable, "findaline.py", "web", "--no-browser", "--no-worker", "--port", "0",
                             "--data-dir", os.path.dirname(run_dir)], cwd=REPO, stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
-    lines = queue.Queue()  # the app's output, read to its end (a full pipe would stop the app)
-    threading.Thread(target=lambda: [lines.put(line) for line in app.stdout], daemon=True).start()
+    output = held_port.ChildLines(app)  # the app's output, read to its end (a full pipe would stop the app)
     try:
         deadline = time.time() + 120
-        port = None
-        while port is None:  # the app's line naming the port it bound
-            try:
-                named = re.search(r"is running at http://127\.0\.0\.1:(\d+)/", lines.get(timeout=0.2))
-                port = int(named.group(1)) if named else None
-            except queue.Empty:
-                pass
-            if port is None and (time.time() > deadline or app.poll() is not None):
-                return ["the app did not start for the browser check"]
+        try:  # the app's line naming the port it bound; an app that ends first is noticed at once
+            port = int(output.wait_for(r"is running at http://127\.0\.0\.1:(\d+)/", wait=120).group(1))
+        except RuntimeError:
+            return not_started()
         while True:  # until the app answers (it starts in a few seconds)
             with socket.socket() as s:
                 if s.connect_ex(("127.0.0.1", port)) == 0:
                     break
             if time.time() > deadline or app.poll() is not None:
-                return ["the app did not start for the browser check"]
+                return not_started()
             time.sleep(0.2)
         # today's page pinned (tools/today_page.py): its count of spots is the export's grouping
-        sys.path.insert(0, os.path.join(REPO, "tools"))
         import today_page
         url = today_page.today(f"http://127.0.0.1:{port}/runs/{os.path.basename(folder)}/zz_check.html")
         result = subprocess.run([shutil.which(browser) or browser, "--headless", "--disable-gpu",
@@ -410,8 +408,7 @@ def check_browser(run_dir: str, work: str, found: dict) -> list:
                                  "--virtual-time-budget=20000", "--dump-dom", url],
                                 capture_output=True, text=True, encoding="utf-8", timeout=300)
     finally:
-        app.kill()
-        app.wait(30)
+        output.stop()
     match = re.search(r'id="result">(\d+) spots', result.stdout)
     if not match:
         return ["the map did not show its spots in the browser"]

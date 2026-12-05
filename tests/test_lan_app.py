@@ -10,10 +10,8 @@ import contextlib
 import hashlib
 import json
 import os
-import socket
 import subprocess
 import sys
-import threading
 import time
 
 import pytest
@@ -371,18 +369,23 @@ def _ended_within(processes, seconds: float) -> list:
 class _Tree:
     """A process a test started and every descendant of it seen while it ran (psutil.Process objects, which know their
     start time: a pid used again by another process is never stopped). watch() while the root runs: once it has ended,
-    its orphaned children can no longer be found from it."""
+    its orphaned children can no longer be found from it. A root that has ended before it is looked up is no root (its
+    number may already be another process's)."""
 
     def __init__(self, pid: int):
         import psutil
-        self.root = psutil.Process(pid)
+        try:
+            self.root = psutil.Process(pid)
+        except psutil.NoSuchProcess:
+            self.root = None
         self.seen = set()
 
     def watch(self) -> list:
         """The descendants of the root now, added to those seen; all seen."""
         import psutil
         try:
-            self.seen.update(self.root.children(recursive=True))
+            if self.root is not None:
+                self.seen.update(self.root.children(recursive=True))
         except psutil.NoSuchProcess:
             pass
         return list(self.seen)
@@ -391,7 +394,7 @@ class _Tree:
         """Every process of the tree killed, the children first (then none is orphaned by the root's end), those that have
         ended already skipped; waits for them to end."""
         import psutil
-        processes = [*self.watch(), self.root]
+        processes = [*self.watch(), *([] if self.root is None else [self.root])]
         for p in processes:
             with contextlib.suppress(psutil.NoSuchProcess):
                 p.kill()
@@ -520,16 +523,20 @@ def test_smoke_over_https(tmp_path, built, view_clip):
 def test_serve_starts_and_stops(tmp_path, view_clip):
     """`serve` itself, as the user starts it (its own process; 127.0.0.1 and `--port 0`: a free port it binds and
     names in its addresses): it builds the page, serves Home over HTTPS with its certificate in the data folder, and
-    Ctrl+Break (Windows; SIGINT elsewhere) stops it cleanly: "Stopped.", exit 0, the port free, the certificate's
-    folder gone, none of its processes left. Should it fail midway, its whole process tree is stopped (_Tree), not the
-    tool's process alone (the numba warm-up would go on compiling in the data folder)."""
+    Ctrl+Break (Windows; SIGINT elsewhere) stops it cleanly: "Stopped.", exit 0, none of its processes listening on the
+    port any more (asked of the system: the number, given back, may already be another process's), the certificate's
+    folder gone, none of its processes left. A tool that ends before it says it serves fails the test at once, with
+    its exit code and output (held_port.ChildLines). Should it fail midway, its whole process tree is stopped (_Tree),
+    not the tool's process alone (the numba warm-up would go on compiling in the data folder)."""
     import re
     import signal
     import warnings
 
+    import psutil
     import requests
     import urllib3
 
+    from held_port import ChildLines
     from test_shell_c import BIG, copy_clip
     data = tmp_path / "data"
     copy_clip(view_clip, data, BIG, "Clip")
@@ -540,17 +547,13 @@ def test_serve_starts_and_stops(tmp_path, view_clip):
                                str(data), "--port", "0", "--host", "127.0.0.1"], cwd=REPO, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                               errors="replace", creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0)
-    printed = []
-    reader = threading.Thread(target=lambda: printed.extend(line.rstrip() for line in server.stdout), daemon=True)
-    reader.start()
+    output = ChildLines(server)
+    printed = output.lines  # every line read so far
     tree = None
+    ours = {server.pid}
     try:
         tree = _Tree(server.pid)  # its processes, stopped in `finally` also when the test fails midway
-        deadline = time.monotonic() + 300
-        while not any("Ctrl+C stops" in line for line in printed):
-            assert server.poll() is None and time.monotonic() < deadline, printed
-            tree.watch()
-            time.sleep(0.1)
+        output.wait_for(r"Ctrl\+C stops", wait=300, tick=tree.watch)  # a pattern: the plus escaped
         named = [int(m.group(1)) for line in printed for m in [re.search(r"https://localhost:(\d+)/", line)] if m]
         assert len(named) == 1 and named[0] != 0, printed  # the port it bound, in the address it names
         port = named[0]
@@ -561,9 +564,10 @@ def test_serve_starts_and_stops(tmp_path, view_clip):
             home = requests.get(f"https://127.0.0.1:{port}/", verify=False, timeout=60)
         assert home.status_code == 200 and '<script src="/app/app.js"></script>' in home.text
         children = tree.watch()
+        ours.update(p.pid for p in children)
         server.send_signal(signal.CTRL_BREAK_EVENT if windows else signal.SIGINT)
         assert server.wait(timeout=60) == 0
-        reader.join(timeout=10)
+        output.join(timeout=10)
         left = _ended_within(children, 30)  # ended by the stop itself, before any cleanup below
         assert left == [], _names(left)
     finally:
@@ -574,8 +578,9 @@ def test_serve_starts_and_stops(tmp_path, view_clip):
             server.wait(timeout=30)
     assert "Stopped." in printed, printed
     assert not (data / lan_app.CERT_DIR).exists()
-    with socket.socket() as s:
-        assert s.connect_ex(("127.0.0.1", port)) != 0
+    listening = [c for c in psutil.net_connections(kind="tcp")
+                 if c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == port]
+    assert not [c for c in listening if c.pid in ours], listening  # the port free of the tool's processes
 
 
 from test_shell_c_view_map import view_clip  # noqa: E402,F401  (the result view's clip run, module fixture)

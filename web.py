@@ -3017,7 +3017,8 @@ def main(argv: List[str], open_path: str = "/") -> int:
     import argparse
     parser = argparse.ArgumentParser(prog="findaline.py web", description="Find-a-Line in the browser.")
     parser.add_argument("--port", type=int, default=PORT,
-                        help=f"port (default {PORT}; 0: a free port, bound first and named in the first line)")
+                        help=f"port (default {PORT}; 0: a free port the app binds itself and names in its first "
+                             f"line; --metrics-port 0 still means no metrics)")
     parser.add_argument("--host", default="127.0.0.1",
                         help="address to listen on (default 127.0.0.1); other than a loopback address only "
                              "with --public")
