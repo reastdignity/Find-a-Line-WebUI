@@ -4,6 +4,7 @@ with this Python in place of Edge (its stdout returned; at a 2 s ceiling Timeout
 the child ended and its own child left alone), the raw JSON only with FINDALINE_EDGE_TIMELINE."""
 
 import asyncio
+import gzip
 import json
 import os
 import subprocess
@@ -132,7 +133,7 @@ def test_summary_of_a_healthy_launch():
     assert "open at Edge's end (45.0): 0" in text
     assert all(len(line) <= 120 for line in lines) and text.isascii()
     phase = next(line for line in lines if line.startswith("loaded -> result"))
-    assert phase.split()[3:] == ["10.0", "9", "1.11", "2.2"], phase  # 10 s, 9 polls (p counts those before), 20 requests
+    assert phase.split()[3:] == ["10.0", "10", "1.00", "2.0"], phase  # 10 s, 10 polls, 20 requests
     assert sum(1 for line in lines if line[:4].strip().isdigit()) == 1  # one minute
 
 
@@ -209,7 +210,101 @@ def test_raw_records_only_with_the_variable(tmp_path, monkeypatch):
     et.run_edge([sys.executable, "-c", "print(1)"], 60, et.Recorder(), "full/edges")
     et.run_edge([sys.executable, "-c", "print(1)"], 60, et.Recorder(), "full/edges")
     files = sorted(p.name for p in folder.iterdir())
-    assert files == ["full_edges-1.json", "full_edges-2.json"]
-    raw = json.loads((folder / files[0]).read_text("utf-8"))
+    assert files == ["full_edges-1.json.gz", "full_edges-2.json.gz"]
+    with gzip.open(folder / files[0], "rt", encoding="utf-8") as f:
+        raw = json.load(f)
     assert raw["label"] == "full/edges" and {"start", "popen", "ended", "return"} <= set(raw["stamps"])
     assert raw["samples"] and raw["requests"] == []
+
+
+def _phases(text):
+    """The phase table's rows: name -> (seconds, polls done, requests/poll as printed)."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("phase "))
+    rows = {}
+    for line in lines[start + 1:]:
+        if line.startswith("open at"):
+            break
+        name, rest = line[:34].strip(), line[34:].split()
+        rows[name] = (float(rest[0]), int(rest[1]), rest[3])
+    return rows
+
+
+def test_summary_phases_in_time_order_never_negative():
+    """A ring tile that ends after "loaded" (a held or late tile, as in a stalled launch): the phases follow the
+    stamps' times, named by their two ends, none negative."""
+    reqs = [_get(1.0, "/api/patch", end=1.0), _get(3.0, "/runs/view3dtest/ring/12/1/1.png", end=47.0),
+            _poll(5, "aaa", 1, 0), _poll(10, "aaa", 2, 1, r="loaded"), _poll(20, "aaa", 3, 2, r="loaded")]
+    stamps = {"start": T0, "popen": T0 + 0.1, "ended": T0 + 60, "return": T0 + 60.1}
+    rows = _phases(et.summary("x", reqs, stamps))
+    assert list(rows) == ["start -> patch answered", "patch answered -> first ring tile", "first ring tile -> loaded",
+                          "loaded -> last ring tile", "last ring tile -> Edge's end"], rows
+    assert all(seconds >= 0 and done >= 0 for seconds, done, _ in rows.values()), rows
+    assert rows["loaded -> last ring tile"][0] == pytest.approx(40.0)
+
+
+def test_summary_counts_requests_and_polls_by_one_rule():
+    """The poll request on a phase's boundary (the one that saw "loaded") belongs to the phase it starts, with the
+    completed poll it first reports; so no phase has polls done without poll requests."""
+    reqs = [_poll(1, "aaa", 1, 0), _poll(2, "aaa", 2, 1), _poll(3, "aaa", 3, 2, r="loaded")]
+    stamps = {"start": T0, "popen": T0 + 0.1, "ended": T0 + 4, "return": T0 + 4}
+    rows = _phases(et.summary("x", reqs, stamps))
+    # [0, 3): requests at 1 and 2, the first completed poll reported at 2; [3, end): the request at 3 reports the 2nd
+    assert rows["start -> loaded"] == (3.0, 1, "2.0") and rows["loaded -> Edge's end"] == (1.0, 1, "1.0"), rows
+    minute = next(line for line in et.summary("x", reqs, stamps).splitlines() if line.startswith("  0 "))
+    assert minute.split()[1:3] == ["3", "2"]  # three requests, two completed polls in the one minute
+
+
+def test_sampler_reads_a_childs_cpu(tmp_path, monkeypatch):
+    """The CPU seconds of a launched process that burns about 1.5 s are read (the read 1 s after the start)."""
+    monkeypatch.setenv("FINDALINE_EDGE_TIMELINE", str(tmp_path))
+    burn = "import time\nend = time.process_time() + 1.5\nwhile time.process_time() < end: pass\ntime.sleep(1.5)\n"
+    et.run_edge([sys.executable, "-c", burn], 60, et.Recorder(), "burn")
+    with gzip.open(tmp_path / "burn-1.json.gz", "rt", encoding="utf-8") as f:
+        raw = json.load(f)
+    assert et.cpu_by_kind(raw["samples"])["browser"] > 0.3, raw["samples"]
+    assert raw["cpu"]["kinds"]["browser"] > 0.3 and len(raw["samples"]) >= 2
+
+
+def test_kind_of_under_and_cpu_by_kind():
+    assert et.kind_of(["msedge.exe", "--no-first-run"]) == "browser"
+    assert et.kind_of(["msedge.exe", "--type=gpu-process"]) == "gpu-process"
+    assert et.kind_of(["msedge.exe", "--type=renderer", "--lang=en"]) == "renderer"
+    network = ["msedge.exe", "--type=utility", "--utility-sub-type=network.mojom.NetworkService"]
+    assert et.kind_of(network) == "network" and et.kind_of(network, utility_split=False) == "utility"
+    assert et.kind_of(["msedge.exe", "--type=utility", "--utility-sub-type=storage.mojom.StorageService"]) == "utility"
+    assert et.kind_of(["msedge.exe", "--type=crashpad-handler"]) == "other"
+    base = os.path.join(os.path.abspath(os.sep), "fal", "ring-w")
+    assert et._under(os.path.join(base, "t0", "edge"), base) and et._under(base, base)
+    assert not et._under(base + "-other", base) and not et._under(os.path.dirname(base), base)
+    samples = [{"pids": {"1-1.0": ["renderer", 1.0], "2-1.0": ["gpu-process", 2.0]}},
+               {"pids": {"1-1.0": ["renderer", 3.0], "3-1.0": ["renderer", 0.5]}}]  # 2 ended: its last value counts
+    assert et.cpu_by_kind(samples) == {"renderer": 3.5, "gpu-process": 2.0}
+
+
+class _FakeProcess:
+    def __init__(self, name, cmdline):
+        self.info = {"name": name}
+        self._cmdline = cmdline
+
+    def cmdline(self):
+        if self._cmdline is None:
+            raise psutil.AccessDenied(1)
+        return self._cmdline
+
+
+def test_edge_census_counts_only(monkeypatch, tmp_path):
+    ours = str(tmp_path / "t0" / "edge")
+    fakes = [_FakeProcess("msedge.exe", ["msedge.exe", f"--user-data-dir={ours}", "--no-first-run"]),
+             _FakeProcess("msedge.exe", ["msedge.exe", "--type=renderer", f"--user-data-dir={ours}"]),
+             _FakeProcess("msedge.exe", ["msedge.exe", "--type=utility", "--utility-sub-type=network.mojom.X",
+                                         r"--user-data-dir=C:\Users\someone\Edge"]),
+             _FakeProcess("MSEDGE.EXE", None),  # another user's: unreadable
+             _FakeProcess("python.exe", ["python.exe", f"--user-data-dir={ours}"])]
+    monkeypatch.setattr(et.psutil, "process_iter", lambda attrs=None: iter(fakes))
+    found = et.edge_census(tmp_path)
+    assert found == {"kinds": {"browser": 1, "renderer": 1, "utility": 1, "unreadable": 1}, "total": 4,
+                     "under_basetemp": 2}
+    assert et.edge_census(None)["under_basetemp"] is None
+    text = json.dumps(found)
+    assert "someone" not in text and str(tmp_path) not in text and "--" not in text  # counts only

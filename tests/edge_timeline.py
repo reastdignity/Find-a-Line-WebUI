@@ -19,8 +19,8 @@ What it records:
 
 What it never does: change anything of a launch (the command line, the ceiling, the way Edge is stopped, the page's
 requests); end a process it did not start; print or store a process's command line or path (the user's own browser
-runs on the same PC); write a file unless FINDALINE_EDGE_TIMELINE names a folder (then one JSON file per launch with
-the raw records). A fault of the timeline itself is printed and swallowed, never raised in place of the launch's own
+runs on the same PC); write a file unless FINDALINE_EDGE_TIMELINE names a folder (then one gzip-compressed JSON file
+per launch with the raw records, `<label>-<n>.json.gz`). A fault of the timeline itself is printed and swallowed, never raised in place of the launch's own
 result.
 
 What it prints, at the end of every launch, also when the ceiling raised: one block (`summary`) between the lines
@@ -30,6 +30,7 @@ still open at the kill (or Edge's end) and the slow ones, the CPU seconds by kin
 
 import bisect
 import collections
+import gzip
 import json
 import math
 import os
@@ -45,7 +46,8 @@ import psutil
 
 RING_PATH = "/runs/view3dtest/ring/"
 IMG_PATH = "/runs/view3dtest/img/"
-SAMPLE_SECONDS = 10.0
+SAMPLE_SECONDS = 10.0  # a stored sample
+READ_SECONDS = 5.0  # a read of Edge's processes (and one 1 s after the start)
 SLOW_SECONDS = 10.0
 LISTED = 20
 STATE_KEYS = "pfrtdv"
@@ -147,11 +149,14 @@ def edge_census(basetemp=None) -> dict:
 
 
 class _Sampler(threading.Thread):
-    """Every SAMPLE_SECONDS (the first at once) the CPU seconds of the launched process and its descendants (kept
-    by pid and start time, so those left after the root ended are still read) and of this process; in between they
-    are found and read every second, and the last value seen per process counts. Touches no Popen
-    object: psutil by pid only. Notes when the root process ended (Windows: a wait on its handle, which reaps
-    nothing; elsewhere a poll every half second, never waitpid, which would take Popen's exit status)."""
+    """The CPU seconds of the launched process and its descendants (kept by pid and start time, so those left after
+    the root ended are still read, and a reused pid never is) and of this process. Found and read at once, 1 s after
+    the start (so a short launch still shows the children) and then every READ_SECONDS; every SAMPLE_SECONDS a read
+    is also stored as a sample, and one more when the launch ends. The last value seen per process counts. A read
+    walks the process table (about 20 ms with 550 processes) in pytest's process, which serves the page: hence 5 s,
+    not every second. Touches no Popen object: psutil by pid only. Notes when the root process ended (Windows: a
+    wait on its handle, which reaps nothing; elsewhere a poll every half second, never waitpid, which would take
+    Popen's exit status)."""
 
     def __init__(self, pid: int):
         super().__init__(daemon=True, name="edge-timeline")
@@ -176,8 +181,8 @@ class _Sampler(threading.Thread):
                              "pids": {f"{k[0]}-{k[1]:.3f}": [e[1], round(e[2], 3)] for k, e in self.known.items()}})
 
     def _read(self, root):
-        """New descendants found (while the root lives) and every known process's CPU seconds read; run every
-        second, so a process that starts or ends between two samples is counted with a value at most a second old."""
+        """New descendants found (while the root lives) and every known process's CPU seconds read (a process that
+        ends between two reads keeps the value of the read before)."""
         found = []
         if root is not None and self.root_ended is None:
             try:
@@ -208,10 +213,9 @@ class _Sampler(threading.Thread):
                 alive += 1
         self.left = alive
 
-    def _wait(self, root, seconds):
-        deadline = time.monotonic() + seconds
+    def _wait(self, root, deadline):
+        """Until the monotonic `deadline` or the stop, noting the root's end on the way."""
         while not self.stopping.is_set():
-            self._read(root)
             left = deadline - time.monotonic()
             if left <= 0:
                 return
@@ -239,11 +243,20 @@ class _Sampler(threading.Thread):
                 root = psutil.Process(self.pid)
             except _PS_ERRORS:
                 root = None
+            start = time.monotonic()
+            self._sample(root)
+            n = 0
             while True:
-                self._sample(root)
+                at = 1.0 if n == 0 else READ_SECONDS * n  # 1, 5, 10, 15, ... s after the start
+                self._wait(root, start + at)
                 if self.stopping.is_set():
-                    return
-                self._wait(root, SAMPLE_SECONDS)
+                    break
+                if n and at % SAMPLE_SECONDS == 0:
+                    self._sample(root)
+                else:
+                    self._read(root)
+                n += 1
+            self._sample(root)  # the launch ended: the last values
         except Exception as e:  # the timeline only watches: a fault here never reaches the launch
             print(f"EDGE-TIMELINE sampler failed: {type(e).__name__}: {e}", file=sys.stderr)
 
@@ -275,12 +288,12 @@ def _write_raw(label: str, raw: dict):
     n = _runs[safe]
     while True:
         n += 1
-        path = os.path.join(folder, f"{safe}-{n}.json")
+        path = os.path.join(folder, f"{safe}-{n}.json.gz")
         if not os.path.exists(path):
             break
     _runs[safe] = n
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(raw, f)
+    with gzip.open(path, "wt", encoding="utf-8") as f:  # about 38 MB of JSON at a 1 500 s ceiling before
+        json.dump(raw, f, separators=(",", ":"))
     return path
 
 
@@ -342,8 +355,12 @@ def run_edge(command, seconds, recorder: Optional[Recorder] = None, label: str =
                    "samples": len(samples), "left": sampler.left if sampler is not None else None}
             cpus = (psutil.cpu_count(), psutil.cpu_count(logical=False))
             print(summary(label, requests, stamps, cpu, census, cpus), flush=True)
+            t0 = stamps["start"]
+            compact = [[round(r.start - t0, 4), None if r.end is None else round(r.end - t0, 4), r.path, r.query,
+                        r.status] for r in requests]
             _write_raw(label, {"label": label, "stamps": stamps, "census": census, "cpu": cpu, "cpus": cpus,
-                               "samples": samples, "requests": [list(r) for r in requests]})
+                               "samples": samples, "requests": compact,
+                               "requests_fields": "start end (s from the launch's start) path query status"})
         except Exception as e:  # the timeline only watches: never in place of the launch's own result
             print(f"EDGE-TIMELINE failed: {type(e).__name__}: {e}", flush=True)
 
@@ -360,7 +377,12 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
             census: Optional[dict] = None, cpus=(None, None)) -> str:
     """The timeline's text block: a pure function of the request records, the stamps (monotonic seconds: `start`
     before Popen, `popen`, `kill`, `ended`, `return`, `root_ended`), the CPU seconds (`kinds`, `pytest`, `samples`,
-    `left`), the msedge.exe census before the launch and (logical, physical) CPUs."""
+    `left`), the msedge.exe census before the launch and (logical, physical) CPUs.
+
+    One rule for the minutes and the phases: a request belongs to the span (minute or phase, from its start included
+    to its end excluded; the last span to the end of the records) in which it started; a completed poll belongs to the
+    span in which the poll request that first reported it (its `p`) started. The phases run between the stamps that
+    exist, ordered by their time, each named by its two ends, so none is negative."""
     t0 = stamps["start"]
     rel = lambda t: None if t is None else t - t0  # noqa: E731
     finish = rel(stamps.get("return")) or 0.0
@@ -392,7 +414,15 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
         best[pid] = max(best.get(pid, 0), p)
         times.append(t)
         totals.append(sum(best.values()))
-    done_at = lambda t: totals[bisect.bisect_right(times, t) - 1] if t is not None and bisect.bisect_right(times, t) else 0  # noqa: E731,E501
+
+    def done_before(t):
+        """Polls completed as reported by the poll requests started before t."""
+        i = bisect.bisect_left(times, t)
+        return totals[i - 1] if i else 0
+
+    def counted(lo, hi):
+        """(poll requests, polls completed) of the span [lo, hi), by the docstring's rule."""
+        return sum(1 for x in polls if lo <= x[0] < hi), done_before(hi) - done_before(lo)
 
     def first(pred):
         return next((r for r in reqs if pred(r)), None)
@@ -438,12 +468,12 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
         gaps[m] = max(gaps[m], b - a)
     lines.append("min  polls  done  gap s  f       r         t     v virtual ms  other requests")
     for m in range(minutes):
-        lo, hi = m * 60.0, (m + 1) * 60.0
+        lo, hi = m * 60.0, ((m + 1) * 60.0 if m < minutes - 1 else math.inf)
         inside = [x for x in polls if lo <= x[0] < hi]
         last = {k: next((x[3][k] for x in reversed(inside) if x[3][k]), "") for k in STATE_KEYS}  # any script's
         others = sum(1 for r in reqs if r.query is None and lo <= rel(r.start) < hi)
-        done = done_at(hi - 1e-9) - done_at(lo - 1e-9)
-        lines.append(f"{m:>3} {len(inside):>6} {done:>5} {gaps[m]:>6.1f}  {last.get('f') or '-':<7} "
+        asked, done = counted(lo, hi)
+        lines.append(f"{m:>3} {asked:>6} {done:>5} {gaps[m]:>6.1f}  {last.get('f') or '-':<7} "
                      f"{last.get('r') or '-':<9} {last.get('t') or '-':<5} {last.get('v') or '-':>12}  {others}")
 
     # 4. the phases
@@ -452,11 +482,10 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
                 ("last ring tile", rel(max(r.end for r in ring if r.end is not None))
                  if any(r.end is not None for r in ring) else None),
                 ("loaded", loaded), ("result", result), ("Edge's end", ended if ended is not None else finish)]
-    present = [(n, t) for n, t in marks_at if t is not None]
+    present = sorted(((n, t) for n, t in marks_at if t is not None), key=lambda m: m[1])  # stable: ties keep order
     lines.append("phase                              seconds  polls done  s/poll  requests/poll")
-    for (na, ta), (nb, tb) in zip(present, present[1:]):
-        done = done_at(tb) - done_at(ta)
-        asked = sum(1 for x in polls if ta <= x[0] < tb)
+    for i, ((na, ta), (nb, tb)) in enumerate(zip(present, present[1:])):
+        asked, done = counted(ta, tb if i < len(present) - 2 else math.inf)
         lines.append(f"{(na + ' -> ' + nb)[:34]:<34} {tb - ta:>7.1f} {done:>11} "
                      f"{(f'{(tb - ta) / done:.2f}' if done else '-'):>7} {(f'{asked / done:.1f}' if done else '-'):>14}")
 

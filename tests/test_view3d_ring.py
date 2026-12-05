@@ -354,6 +354,11 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
         seen = result["look"]
         assert seen["found"] and seen["imagery"] == "edges" and seen["edges"] == "on", seen
         assert seen["after"] == seen["before"], seen  # no overlay: no imagery asked for after the switch
+    # The timeline's inputs (after the ring's own checks, so their failure shows first): a poll carried the page's
+    # state (UNTIL_JS) and the ring script marked its result
+    queries = [r.query for r in recorder.requests() if r.query]
+    assert any("poll=" in q and "r=loaded" in q.split("&") for q in queries), queries[-5:]
+    assert any(q.startswith("mark=result") for q in queries), queries[-5:]
     shot = os.environ.get("FINDALINE_RING_SHOT")  # a look by hand: the folder for a screenshot of each level
     if shot:  # shaded (no orthophoto), as Mapterhorn's tiles would look without imagery
         (folder / "shaded.html").write_text(html.replace('<script src="ortho.js"></script>', ""), encoding="utf-8")
