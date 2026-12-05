@@ -5082,8 +5082,16 @@ workqueue they stay (532 → 536).
 thread, and `_pairs` takes 5.7 to 6.5 s longer beside it (39.1 → 44.9 and 45.7 s). Under workqueue `_pairs` takes
 1.2 s longer and the whole search is 6.3 s shorter in the medians of three pairs (128.5 → 122.3 s, −4.9 %; step 3
 89.9 → 84.1 s, the stage "anchor pairs" 67.4 → 61.3 s; the spread of the three runs without the thread 0.5 s, and
-the second run with it, 126.5 s, has its excess outside step 3). The cause of the default layer's `_pairs` seconds
-is not measured. The search's thread spent 0.35 to 0.41 s of a search in the queue's `put`.
+the second run with it, 126.5 s, has its excess outside step 3). The search's thread spent 0.35 to 0.41 s of a
+search in the queue's `put`.
+
+The cause of the default layer's `_pairs` seconds is not measured; a hint, two pairs on 2026-12-05 (02:17 to 02:26,
+in the order schedule, both, both, schedule, no other command beside them): with `OMP_WAIT_POLICY=PASSIVE`, where
+the default layer's threads sleep after a parallel region instead of spinning, the thread gives the default layer
+what it gives workqueue (128.3 and 127.7 s without it, 121.6 and 121.8 s with it; `_pairs` 40.4 → 41.5 s). The
+schedule alone takes there 534 and 537 CPU seconds in place of 650, for 128.3 and 127.7 s against the 126.8 and
+127.3 s of three hours earlier with the spinning threads. A search sets no wait policy (the country layer's workers
+set PASSIVE: Round 5 above); this build changes neither.
 
 The workqueue rows' whole search is three runs each: the first in the series above, the two others on 2026-12-05,
 01:12 to 01:21, in the order both, schedule, schedule, both, with no other command beside them; their other columns
