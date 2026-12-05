@@ -1432,11 +1432,104 @@ def test_the_schedule_gives_every_index_once(model, monkeypatch):
     assert written > 1000  # pairs written through the writing pass
 
 
+def test_a_slow_lane_leaves_the_grains_to_the_others():
+    """What "dealt as they are taken" means, shown on the kernels' own lines (the lanes of a prange asking
+    linesearch._fetch_add for the next grain) in a small kernel that notes which lane took which index. Lane 0
+    is slow without a clock: after every grain of its own it waits until the counter says the last grain is
+    taken. It owns one grain at most, whatever the machine does meanwhile, and the other lanes own the rest; a
+    schedule that gives every lane its share before the work starts (numba's own, a plain prange over the
+    indices) would leave lane 0 a share of them all. With one thread there is no other lane to take them:
+    nothing to show."""
+    import numba
+
+    import linesearch as ls
+    fetch_add = ls._fetch_add
+    most = numba.config.NUMBA_NUM_THREADS
+    if most < 2:
+        pytest.skip("one thread: no second lane")
+
+    @numba.njit(parallel=True)
+    def owners(n, grain, lanes, claimed, patience):
+        owner = np.full(n, -1, dtype=np.int64)
+        for lane in numba.prange(lanes):
+            left = patience  # asks of the counter the slow lane may wait in all: never for ever
+            while True:
+                first = fetch_add(claimed, grain)
+                if first >= n:
+                    break
+                for i in range(first, min(n, first + grain)):
+                    owner[i] = lane
+                if lane == 0:
+                    while left > 0 and fetch_add(claimed, 0) < n:  # the counter read in one atomic step
+                        left -= 1
+        return owner
+
+    try:
+        for lanes in sorted({2, min(3, most), min(7, most)}):
+            numba.set_num_threads(lanes)
+            for n, grain in ((64_000, 16), (64_001, 128), (200_000, 512)):
+                owner = owners(n, grain, lanes, np.zeros(1, dtype=np.int64), 2_000_000_000)
+                assert (owner >= 0).all() and (owner < lanes).all(), (lanes, n, grain)
+                assert np.count_nonzero(owner == 0) <= grain, (lanes, n, grain, np.count_nonzero(owner == 0))
+    finally:
+        numba.set_num_threads(most)
+
+
+def test_the_parallel_kernels_deal_from_the_counter():
+    """The three parallel kernels of the pair search are written as the kernel of the test above: their only
+    prange is over the lanes (the last argument, `threads`, capped at the indices), each lane asks
+    linesearch._fetch_add for a grain until none is left and walks the grain it got, and every call in
+    linesearch gives linesearch._lanes() as the lanes. Read from the source: no result shows who took an index
+    (test_the_schedule_gives_every_index_once passes with a plain prange too), so the schedule itself is
+    pinned here."""
+    import ast
+    import inspect
+
+    import numba
+
+    import linesearch as ls
+    tree = ast.parse(inspect.getsource(ls))
+    kernels = {"_free_rings": ("n", "RING_GRAIN"), "_pairs": ("todo.size", "PAIR_GRAIN"),
+               "_evaluate": ("found.shape[0]", "EVAL_GRAIN")}
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    for name, (size, grain) in kernels.items():
+        function = functions[name]
+        assert [ast.unparse(d) for d in function.decorator_list] == ["njit(parallel=True, cache=True)"], name
+        assert function.args.args[-1].arg == "threads", name
+        nodes = list(ast.walk(function))
+        text = [ast.unparse(statement) for statement in nodes if isinstance(statement, ast.stmt)]
+        assert f"lanes = max(1, min(threads, {size}))" in text, name
+        assert "claimed = np.zeros(1, dtype=np.int64)" in text, name
+        # `threads` gives the lanes and nothing else; the counter is handed to _fetch_add and never read
+        assert sum(isinstance(node, ast.Name) and node.id == "threads" for node in nodes) == 1, name
+        assert sum(isinstance(node, ast.Name) and node.id == "claimed" for node in nodes) == 2, name
+        loops = [node for node in nodes if isinstance(node, ast.For) and "prange" in ast.unparse(node.iter)]
+        assert sum(isinstance(node, ast.Name) and node.id == "prange" for node in nodes) == 1 == len(loops), name
+        lane, = loops
+        assert ast.unparse(lane.iter) == "prange(lanes)" and len(lane.body) == 1, name
+        turn, = lane.body
+        assert isinstance(turn, ast.While) and ast.unparse(turn.test) == "True" and len(turn.body) == 3, name
+        ask, none_left, walk = turn.body
+        assert ast.unparse(ask) == f"first = _fetch_add(claimed, {grain})", name
+        assert ast.unparse(none_left) == f"if first >= {size}:\n    break", name
+        assert isinstance(walk, ast.For) and ast.unparse(walk.iter) == f"range(first, min({size}, first + {grain}))", name
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func) == name]
+        assert calls and all(ast.unparse(call.args[-1]) == "_lanes()" and not call.keywords for call in calls), name
+    most = numba.config.NUMBA_NUM_THREADS
+    try:
+        for threads in sorted({1, min(2, most), most}):
+            numba.set_num_threads(threads)
+            assert ls._lanes() == threads
+    finally:
+        numba.set_num_threads(most)
+
+
 def test_the_schedule_tests_at_seven_threads_on_any_machine():
-    """The two tests above take their thread counts from numba's pool (NUMBA_NUM_THREADS, by default the
+    """The schedule's tests above take their thread counts from numba's pool (NUMBA_NUM_THREADS, by default the
     machine's cores): on fewer than 7 cores, and under the test lock's share of the threads, they stop below
-    7. Here both run again in a process of its own whose pool has 7 threads, on any machine (numba starts
-    more threads than cores when it is told to); with a pool of 7 or more they have done it themselves."""
+    7 (the slow lane's test is skipped with a pool of one). Here they run again in a process of its own whose
+    pool has 7 threads, on any machine (numba starts more threads than cores when it is told to); with a pool
+    of 7 or more they have done it themselves."""
     import subprocess
 
     import numba
@@ -1446,11 +1539,12 @@ def test_the_schedule_tests_at_seven_threads_on_any_machine():
     code = ("import sys, numba, pytest; assert numba.config.NUMBA_NUM_THREADS == 7; "
             "sys.exit(pytest.main(['-q', '-n', '0', '-p', 'no:cacheprovider', "
             "'tests/test_units.py::test_fetch_add_hands_out_every_value_once', "
-            "'tests/test_units.py::test_the_schedule_gives_every_index_once']))")
+            "'tests/test_units.py::test_the_schedule_gives_every_index_once', "
+            "'tests/test_units.py::test_a_slow_lane_leaves_the_grains_to_the_others']))")
     env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST_")}
     result = subprocess.run([sys.executable, "-c", code], cwd=repo, capture_output=True, text=True, encoding="utf-8",
                             errors="replace", timeout=1200, env={**env, "NUMBA_NUM_THREADS": "7"})
-    assert result.returncode == 0 and "3 passed" in result.stdout, result.stdout[-3000:] + result.stderr[-2000:]
+    assert result.returncode == 0 and "4 passed" in result.stdout, result.stdout[-3000:] + result.stderr[-2000:]
 
 
 def test_cell_sectors_hold_every_pixel():
