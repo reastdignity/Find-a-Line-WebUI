@@ -1,10 +1,10 @@
-# PROBE, not for merge (branch ring-stall-probe, local/ring-stall-2026-12-05): only the ring's Edge launches, in 20
-# copies, to measure where a stalled launch spends its time (tests/edge_timeline.py prints a block per launch) and
-# whether one of three variants changes it: base x 8 (the test as on ring-stall), frames x 4 (the browser's frames
-# counted beside the polls), window x 4 (Edge's window 600 x 400), hold x 4 (a poll holds one request in place of the
-# tight fetch loop); FINDALINE_RING_PROBE in tests/test_view3d_ring.py. Each job keeps the raw timelines
-# (FINDALINE_EDGE_TIMELINE, gzip JSON) as an artifact for 14 days. The other jobs and parts of main's ci.yml are
-# left out on this branch.
+# PROBE, not for merge (branch ring-stall-probe, local/ring-stall-2026-12-05), round 2: only the ring's Edge
+# launches, in 20 copies of three variants side by side (FINDALINE_RING_PROBE in tests/test_view3d_ring.py): base x 6
+# (the test as on ring-stall), one x 6 (both copies of the page's poll loop share one chain of requests), real x 8 (the
+# page driven in real time through Playwright, no virtual time, no --dump-dom). Every job has the same environment
+# (the groups tui and ui); the real variant launches the runner's own Edge (channel msedge, no playwright install).
+# Each launch prints its timeline (tests/edge_timeline.py); each job keeps the raw timelines (FINDALINE_EDGE_TIMELINE,
+# gzip JSON) as an artifact for 14 days. The other jobs and parts of main's ci.yml are left out on this branch.
 name: CI
 
 on:
@@ -32,20 +32,20 @@ jobs:
           - {variant: base, copy: 4}
           - {variant: base, copy: 5}
           - {variant: base, copy: 6}
-          - {variant: base, copy: 7}
-          - {variant: base, copy: 8}
-          - {variant: frames, copy: 1}
-          - {variant: frames, copy: 2}
-          - {variant: frames, copy: 3}
-          - {variant: frames, copy: 4}
-          - {variant: window, copy: 1}
-          - {variant: window, copy: 2}
-          - {variant: window, copy: 3}
-          - {variant: window, copy: 4}
-          - {variant: hold, copy: 1}
-          - {variant: hold, copy: 2}
-          - {variant: hold, copy: 3}
-          - {variant: hold, copy: 4}
+          - {variant: one, copy: 1}
+          - {variant: one, copy: 2}
+          - {variant: one, copy: 3}
+          - {variant: one, copy: 4}
+          - {variant: one, copy: 5}
+          - {variant: one, copy: 6}
+          - {variant: real, copy: 1}
+          - {variant: real, copy: 2}
+          - {variant: real, copy: 3}
+          - {variant: real, copy: 4}
+          - {variant: real, copy: 5}
+          - {variant: real, copy: 6}
+          - {variant: real, copy: 7}
+          - {variant: real, copy: 8}
     runs-on: windows-latest
     timeout-minutes: 85
     steps:
@@ -56,7 +56,7 @@ jobs:
           python-version: "3.15"
 
       - name: Python dependencies
-        run: uv sync --frozen --group tui
+        run: uv sync --frozen --group tui --group ui
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
@@ -98,6 +98,13 @@ jobs:
             }
           }
           exit 0
+
+      # Playwright's version, the runner's Edge launched headless through it and closed (only prints): a launch of the
+      # variant real that cannot start at all shows here, not as a stall
+      - name: Playwright and Edge
+        continue-on-error: true
+        timeout-minutes: 3
+        run: uv run --frozen python .github/playwright-edge-check.py
 
       - name: Tests
         env:
