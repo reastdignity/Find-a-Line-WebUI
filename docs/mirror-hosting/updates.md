@@ -51,7 +51,8 @@ next. Cutting them into mirror datasets is a later stage with its own plan: noth
 | The held files whose bytes fit no list's size text (9 321 when asked; below) | "keep them, if possible veriffy againts other sources" |
 | (2026-12-05) A file fitting the size texts of two lists that give different CNIG ids | "Decide when a case appears" |
 | (2026-12-05) Sheets keyed by their zone (a zone-moved V1 counts as gone) | "In the cut stage's plan (Recommended)" |
-| (2026-12-05) Files CNIG replaces with no list change, no HEAD sent | "run small test with head": one test from a script (below); the tool still sends no HEAD; the decision is open |
+| (2026-12-05) Files CNIG replaces with no list change, no HEAD sent | "run small test with head": one test from a script (below); the tool still sends no HEAD |
+| (2026-12-05) With the HEAD test's numbers | "GET 6 files, compare (Recommended)", then "Check 20 more, then keep (Recommended)": all identical (below), so the held copies are kept and nothing is fetched again; the cut reads their old CRS codes as the current ones |
 | (2026-12-05) The fetch's stop on five failures from the download's zero-start files | "Change tool now, restart if it stops (Recommended)"; narrowed to a zero start of an id already known to start so |
 
 ## The fetch area
@@ -99,6 +100,17 @@ text: a file issued again under its name is a newer version until it is fetched.
   and 13 Nov 2026); MDT50cm V1 files that fit their text 11 of 20 (7 by 6 bytes less, 4 by +21 % to +57 %, all in
   zone 29). A size compare is a lower bound of the files replaced, and it cannot tell new heights from a new
   encoding.
+- **What a replacement changes** (six of those files fetched on the user's word and compared with the held copies,
+  2026-12-05: three MDS50cm and one MDT50cm with large size changes, two of the 6-byte ones): the heights are
+  equal on every cell of all six (same grid, same nodata cells). The encoding changed: the CRS tag (EPSG:3041 and
+  3042, the axis-swapped "N-E" codes of UTM 29 and 30, a WKT of the same, EPSG:32628 for a Canary sheet, now
+  EPSG:25829, 25830 and 4083), the predictor dropped, an uncompressed striped file now a tiled DEFLATE file with
+  overviews; the 6-byte ones only the CRS code. One Canary file's origin moved by 0.09 mm. Twenty more, on the
+  user's word (twelve MDS50cm in zones 28, 30 and 31, two zone-29 MDT50cm, six of the 6-byte ones): the heights equal
+  wherever both files decode, all twenty, but two of the served files do not decode in part (3 072 and 4 096 rows)
+  where the held copies decode whole. So 0 of 26 replaced files with other heights (under about 11 % could differ,
+  95 %, by the rule of three), and a replacement can be worse than the copy it replaces. Hence the user's decision
+  below: the held copies are kept.
 - **9 368 held zone-30 MDT50cm files fit no list's size text** (kept, the user's decision): they share one encoding
   (EPSG:25830, no predictor, one block of CNIG ids) with the 1 888 files whose size texts CNIG corrected; a sample
   of 20 agrees with the MDT02 at a median of 0.13 m (fitting files 0.18 m). My reading: CNIG re-encodes and corrects
@@ -115,9 +127,10 @@ text: a file issued again under its name is a newer version until it is fetched.
 
 - A file CNIG replaces under its name with the same CNIG id and the same size text: no HEAD is sent (the user's
   decision), so only a fetch of it shows (its ETag and Last-Modified are kept from the first fetch on). It happens,
-  and often (the HEAD test above: most held MDS50cm files), so a held file may be an older edition than CNIG
-  serves, and a file "damaged as served" may be repaired with no new list. How rounds deal with it is the user's
-  open decision.
+  and often (the HEAD test above: most held MDS50cm files), so a held file may be an older encoding than CNIG
+  serves, and a file "damaged as served" may be repaired with no new list. The 26 replacements compared changed
+  only the encoding, so rounds keep the held files (the user's decision); a re-processing that changes heights
+  under an unchanged list would go unseen until a file is fetched again.
 - A file issued again under a new CNIG id whose size text still fits the held bytes (within 0.005 MiB): recorded
   under the newest list for now, so not fetched again; spain-adopt counts such files apart. Which list such a file
   belongs to is the user's open decision. In the lists of 2026-11 and 2026-12 no held file's CNIG id changed: every
@@ -131,7 +144,9 @@ text: a file issued again under its name is a newer version until it is fetched.
   zone-31 sheets whose V2 is in zone 30) counts as gone, not superseded: spain-plan needs `--allow-gone` for them,
   and their V1 rows stay in the old zone's manifest, marked gone.
 - Zones: five CRSs (UTM 27 to 31, the Canaries in 27 and 28); within `mdt50-h28` V1 is tagged EPSG:3040 with
-  nodata -32767, V2 EPSG:4083 with -9999, and some V2 sheets reach 10 m beyond their V1.
+  nodata -32767, V2 EPSG:4083 with -9999, and some V2 sheets reach 10 m beyond their V1. The held copies carry
+  older CRS tags than CNIG now serves for the same grid and heights (EPSG:3040-3043 "N-E", EPSG:32628, a WKT): the
+  cut reads them as EPSG:258xx or 4083, never with swapped axes.
 - V2's walls: whether the band of face points above changes the search's results (both versions of the La Palma
   sheet through `--elevation-file`), and if it does, whether the cut or the search deals with it; which version a
   sheet is cut from (V1 is no longer listed, but held for most sheets) is open.
