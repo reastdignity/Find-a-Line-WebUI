@@ -24,6 +24,7 @@ import findaline  # noqa: E402
 import old_runs  # noqa: E402
 import web  # noqa: E402
 from test_web import _playwright, _server  # noqa: E402
+from test_gdal_connect import refusing_port  # noqa: E402,F401  (a port that refuses, held for the test: fixture)
 
 DEADLINE = 120  # s: the started app answering (an event awaited, never a fixed pause)
 
@@ -102,13 +103,13 @@ def test_view_never_starts_a_second_app(clip, app, tmp_path, monkeypatch):
     assert opened == []
 
 
-def test_view_starts_the_app_when_none_answers(clip, monkeypatch):
+def test_view_starts_the_app_when_none_answers(clip, monkeypatch, refusing_port):
     """Nothing on the port: view runs the app as findaline.py web does, on that port and data folder, with the
     browser sent to the run's result."""
     data, run_id = clip
     started = []
     monkeypatch.setattr(web, "main", lambda argv, open_path="/": started.append((argv, open_path)) or 0)
-    port = _free_port()
+    port = refusing_port
     assert findaline.view_main([run_id, "--port", str(port), "--data-dir", str(data)]) == 0
     assert findaline.view_main([run_id, "--port", str(port), "--data-dir", str(data), "--no-browser"]) == 0
     path = f"/#run={urllib.parse.quote(run_id)}"
