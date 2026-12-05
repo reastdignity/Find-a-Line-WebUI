@@ -4898,8 +4898,9 @@ The user's choice of 2026-12-05: the worker's environment in compose.yaml holds
 for transparent huge pages (`madvise`) for the memory it hands out itself, where the host's
 `/sys/kernel/mm/transparent_hugepage/enabled` is "madvise" (Ubuntu's default). Only there: glibc 2.41 reads that
 setting itself and asks only under "madvise" (`do_set_hugetlb` in its `malloc/malloc.c`); with "always" the kernel
-gives huge pages to every block anyway and the line changes nothing, with "never" there are none. Not search code: the results do not change, and the line holds for every process of the worker's container
-(a phase's process is started by `multiprocessing`'s "spawn" and inherits the worker's environment).
+gives huge pages to every large enough block anyway and the line changes nothing, with "never" there are none. Not
+search code: the results do not change, and the line holds for every process of the worker's container (a phase's
+process is started by `multiprocessing`'s "spawn" and inherits the worker's environment).
 
 Which memory gets huge pages under "madvise" (read in the image: Debian 13, glibc 2.41, Python 3.15.2, NumPy 2.5.4,
 numba 0.68.0; measured with one 256 MB block of each kind, MB in huge pages and the page faults to fill it):
@@ -4912,17 +4913,18 @@ numba 0.68.0; measured with one 256 MB block of each kind, MB in huge pages and 
 | a plain anonymous `mmap` that asks for nothing | no | 0 MB | 0 MB |
 | a memory map of a `.npy` file (the work folder's grids) | cannot: file-backed | 0 MB | 0 MB |
 
-So the line changes what numba's kernels allocate for themselves and glibc's other large blocks; NumPy's large
-arrays already have their pages. A NumPy array of 3 MB made in Python gets none with or without the line (measured:
-0 MB both ways).
+So the line changes what numba's kernels allocate for themselves, glibc's other large blocks and its heap (which
+then grows in huge-page steps: a 3 MB array made in a kernel came from a heap with 30 MB in huge pages, against 0
+without the line); NumPy's large arrays already have their pages. A NumPy array of 3 MB made in Python gets none
+with or without the line (measured: 0 MB both ways).
 
 ### How it was measured
 
-This section holds the development PC's measurements only. The two reference cases of the task (the steep 50 km² square in 4 tiles, the coast of
-Gozo in 6 tiles), each run as the public worker's compute phase (the public limits, a compute slot's budget of
-5.63 GB, 7 threads, a warm-up first, no compilation in any run) in the repository's image (main 07af31ad) in a
-Linux container shaped as the worker. The Docker machine (cgroup v1) had its `enabled` set to
-"madvise" for the runs, as Ubuntu's default (its own value is "always"; `defrag` "madvise", unchanged), and back
+This section holds the development PC's measurements only. The two reference cases of the task (the steep 50 km²
+square in 4 tiles, the coast of Gozo in 6 tiles), each run as the public worker's compute phase (the public limits,
+a compute slot's budget of 5.63 GB, 7 threads, a warm-up first, no compilation in any run) in the repository's
+image (main 07af31ad) in a Linux container shaped as the worker. The Docker machine (cgroup v1) had its `enabled`
+set to "madvise" for the runs, as Ubuntu's default (its own value is "always"; `defrag` "madvise", unchanged), and back
 afterwards. One exclusive command of the test lock (2026-12-05, 54 min, alone in the lock): three rounds, the
 settings' order rotated in each, three runs per setting and case; medians, the range in brackets. The measure: the
 median with the line under the median without it, and every run with it under every run without it for the
@@ -4988,9 +4990,9 @@ The steep square and the coast started together in one container of 7 CPUs and t
 (11.26 GB), each search with 7 threads and a slot's budget, the image of main 07af31ad, the Docker machine at
 "madvise" as above (2026-12-05, exclusive commands of the test lock). Seven pairs: three first (the orders without,
 with; with, without; without, with), then four more starting with the line, because the first three alone showed
-step 1 and the estimate's pass slower with the line in both searches (in two of its three runs, side by side in
-time). Medians of all seven runs a side, the range in brackets; a difference counts when it is larger than the range
-of the runs without the line.
+step 1 and the estimate's pass slower with the line in both searches, and the coast's steps 3 and 4 too (in two of
+the line's three runs, side by side in time). Medians of all seven runs a side, the range in brackets; a difference
+counts when it is larger than the range of the runs without the line.
 
 | Stage (s) | Steep square: without | With the line | Coast: without | With the line |
 |---|---:|---:|---:|---:|
@@ -5004,14 +5006,16 @@ of the runs without the line.
 | the search's CPU seconds | 588.2 | 584.1 | 137.5 | 135.4 |
 
 - **The whole search does not change**: the steep square −0.6 s, the coast −1.6 s, both inside the range of the
-  runs without the line. One search alone gains more (above): beside another search the line's gain is smaller.
-- **No stage is slower by more than that range**, with all seven pairs. Three medians lie above without counting
-  as a change, and are named: step 1 (+0.5 s in both searches), the coast's step 3 (+0.9 s), and the estimate's
-  pass, where the coast's 9.08 → 10.41 s is the clearest: five of its seven runs with the line lie above every run
-  without it. The extra seconds sit in the calls that read a tile's grids from the work folder
-  (`_estimate_tiles/_tile_data`); the computing calls are equal or lower with the line (step 2 −1.9 and −1.8 s,
-  prominence and drop −8 % in both), and so are the CPU seconds. Why reading waits longer beside the line is not
-  shown by these runs.
+  runs without the line. One search alone gains (above); beside another search no gain is shown.
+- **No stage is slower by more than that range**, with all seven pairs. Six medians in four stages lie above
+  without counting as a change, and are named: step 1 (+0.5 s in both searches), the coast's step 3 (+0.9 s) and
+  step 4 (+0.4 s), and the estimate's pass (the steep square +0.4 s; the coast's 9.08 → 10.41 s is the clearest:
+  five of its seven runs with the line lie above every run without it). On the coast about 1.1 s of that sits in
+  the call that copies a tile's window of the area's grids into the work folder (`_estimate_tiles/_tile_data`: it
+  reads the grids through memory maps, copies each strip into a new array and writes the tile's files; medians 3.4
+  and 4.5 s, two runs with the line under every run without it); the steep square's +0.4 s is not in that call.
+  Whether the reading, the copying or the writing waits is not shown by these runs. The computing calls are equal
+  or lower with the line (step 2 −1.9 and −1.8 s, prominence and drop −8 % in both), and so are the CPU seconds.
 - **Memory and the kernel's counters** (read in the last four pairs): `memory.failcnt` 0 in all eight runs; the
   container's major faults 8 580 without and 9 745 with the line by medians (the runs without: 6 510 to 11 924);
   its page faults 12.0 million without, 7.1 million with; on the Docker machine no direct reclaim, no allocation

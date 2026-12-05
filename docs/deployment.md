@@ -112,17 +112,18 @@ daily, section 15).
   against the room (docs/monitoring.md).
   The worker's environment in compose.yaml holds `GLIBC_TUNABLES: glibc.malloc.hugetlb=1`: glibc
   then asks the kernel for transparent huge pages for the memory it hands out itself (numba's
-  kernels' own arrays, other large `malloc` blocks), which makes a search a little quicker with the
-  same results (docs/performance.md, "Huge pages for the worker's own memory"). It has an effect
-  only where the host's setting is "madvise" (Ubuntu's default): with "always" the kernel gives
-  huge pages anyway and the line changes nothing, with "never" there are none. Read the setting with `cat /sys/kernel/mm/transparent_hugepage/enabled` (the value in brackets is the one
+  kernels' own arrays; glibc's heap and its large blocks), which makes a search a little quicker
+  with the same results (docs/performance.md, "Huge pages for the worker's own memory"). It has an
+  effect only where the host's setting is "madvise" (Ubuntu's default): with "always" the kernel
+  gives huge pages anyway and the line changes nothing, with "never" there are none. Read the
+  setting with `cat /sys/kernel/mm/transparent_hugepage/enabled` (the value in brackets is the one
   in force). After a deploy, watch `grep -E 'thp_fault_fallback|compact_stall' /proc/vmstat` while
   searches run: counters that grow fast mean the kernel has to make room for huge pages (it compacts
   memory or falls back to small pages), which can cost seconds instead of winning them. To take the
   line out, remove it from compose.yaml in a commit of the repository, together with the test that
-  pins it (`tests/test_deploy.py::test_compose_huge_pages`), and run `sudo deploy/vps.sh update` (it starts the worker again with its new environment; an edit of the
-  server's checkout alone would stop the update's `git merge --ff-only` once compose.yaml changes
-  upstream).
+  pins it (`tests/test_deploy.py::test_compose_huge_pages`), and run `sudo deploy/vps.sh update`
+  (it starts the worker again with its new environment; an edit of the server's checkout alone
+  would stop the update's `git merge --ff-only` once compose.yaml changes upstream).
 - **Disk.** The data volume holds the cache of elevation data, orthophotos and OpenStreetMap
   extracts and the saved runs; it grows with every new area searched. The site accepts no new
   searches below 20 GB free (`FINDALINE_LIMIT_FREE_DISK_GB_MIN`), but the cache has no automatic
