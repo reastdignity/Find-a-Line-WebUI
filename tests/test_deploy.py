@@ -160,6 +160,15 @@ def test_compose_volumes():
         assert service["memswap_limit"] == service["mem_limit"]
 
 
+def test_compose_huge_pages():
+    """The worker's glibc asks for transparent huge pages for its own memory (docs/performance.md,
+    "Huge pages for the worker's own memory"; docs/deployment.md, "Cores and memory"); the web
+    service, which computes nothing, keeps glibc's default."""
+    services = _services()
+    assert services["worker"]["environment"]["GLIBC_TUNABLES"] == "glibc.malloc.hugetlb=1"
+    assert "GLIBC_TUNABLES" not in services["web"]["environment"]
+
+
 def test_compose_ports():
     """Only the web service publishes ports, on the host's loopback: the site's (nginx on the host
     proxies to it, deploy/nginx/findaline-http.conf) and its metrics' (Telegraf on the host reads

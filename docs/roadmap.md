@@ -603,6 +603,9 @@ computing, so only while its own user has another one downloading or computing, 
 slots return with it. Its first values (1.0 GB, 125 bytes a pixel) are
 asked again once the storage question (direct I/O) is settled ("Set them after direct I/O").
 **Specified, not built** (2026-12-03): [search-limits/spec.md](search-limits/spec.md), six builds in a fixed order.
+**In beside the builds** (the user, 2026-12-05): the worker's `GLIBC_TUNABLES: glibc.malloc.hugetlb=1` in
+compose.yaml, transparent huge pages for the memory glibc hands out (docs/performance.md, "Huge pages for the
+worker's own memory").
 **Kept for later, the user's choices of 2026-12-03** (the specification's sections 8 and 9 have the reasons): a
 search handing back the memory of the files it has written as it goes ("Keep for later": looked at only after
 the build that removes step 1's own files is measured on the server); `box_mpx_max` and the budget's two values

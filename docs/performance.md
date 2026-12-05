@@ -4890,3 +4890,96 @@ area each. None of the three cases makes one, nor would a wide box of 1 217 Mpx 
 itself (`_mark_rows` and the union into `joined.npy`), of `filled<n>.npy` `_terrain_sources` at the end of the gap
 filling; no tile reads either. Removing them would be a small change (effort low: two removals, both readers already
 done) for about 126 MB per such grid on the coast's 126 Mpx [estimate, not measured]; left for the user to decide.
+
+## Huge pages for the worker's own memory (2026-12-05, the search limits task)
+
+The user's choice of 2026-12-05: the worker's environment in compose.yaml holds
+`GLIBC_TUNABLES: glibc.malloc.hugetlb=1` (docs/deployment.md, "Cores and memory"). With it glibc asks the kernel
+for transparent huge pages (`madvise`) for the memory it hands out itself, wherever the host's
+`/sys/kernel/mm/transparent_hugepage/enabled` is "madvise" (Ubuntu's default) or "always"; with "never" it does
+nothing. Not search code: the results do not change, and the line holds for every process of the worker's container
+(a phase's process is started by `multiprocessing`'s "spawn" and inherits the worker's environment).
+
+Which memory gets huge pages under "madvise" (read in the image: Debian 13, glibc 2.41, Python 3.15.2, NumPy 2.5.4,
+numba 0.68.0; measured with one 256 MB block of each kind, MB in huge pages and the page faults to fill it):
+
+| Kind of memory | Asks today? | Without the line | With it |
+|---|---|---|---|
+| a NumPy array made in Python (`np.empty`, `np.zeros`, a copy) | yes: NumPy's own switch (`NUMPY_MADVISE_HUGEPAGE`, unset means on), large blocks only | 254 MB, 640 faults | 254 MB, 640 faults |
+| an array made inside a numba kernel | no: numba's runtime takes plain `malloc` and has no setting for it | 0 MB, 65 537 faults | 254 MB, 640 faults |
+| other `malloc` memory (a small NumPy array, a `bytearray`) | no | 0 MB, 65 537 faults | 254 MB, 640 faults |
+| a plain anonymous `mmap` that asks for nothing | no | 0 MB | 0 MB |
+| a memory map of a `.npy` file (the work folder's grids) | cannot: file-backed | 0 MB | 0 MB |
+
+So the line changes what numba's kernels allocate for themselves and glibc's other memory; NumPy's large arrays
+already have their pages.
+
+### How it was measured
+
+The development PC only. The two reference cases of the task (the steep 50 km² square in 4 tiles, the coast of
+Gozo in 6 tiles), each run as the public worker's compute phase (the public limits, a compute slot's budget of
+5.63 GB, 7 threads, a warm-up first, no compilation in any run) in the repository's image (main 07af31ad) in a
+Linux container shaped as the worker. The Docker machine (WSL2, kernel 5.15, cgroup v1) had its `enabled` set to
+"madvise" for the runs, as Ubuntu's default (its own value is "always"; `defrag` "madvise", unchanged), and back
+afterwards. One exclusive command of the test lock (2026-12-05, 54 min, alone in the lock): three rounds, the
+settings' order rotated in each, three runs per setting and case; medians, the range in brackets. The measure: the
+median with the line under the median without it, and every run with it under every run without it for the
+stage named as the gain.
+
+| Stage (s) | Steep square: without | With the line | Coast: without | With the line |
+|---|---:|---:|---:|---:|
+| the search | 161.23 (160.68 to 162.80) | 159.17 (158.91 to 159.67) | 88.75 (86.83 to 90.50) | 83.00 (82.68 to 83.94) |
+| step 1 | 7.68 (7.04 to 7.72) | 7.34 (6.99 to 8.09) | 22.78 (22.16 to 25.79) | 20.91 (20.59 to 21.69) |
+| the estimate's pass | 18.04 (17.36 to 18.16) | 18.05 (17.90 to 18.08) | 7.66 (7.06 to 8.32) | 7.29 (6.91 to 7.94) |
+| the access mark | 13.53 (13.16 to 13.56) | 13.37 (12.87 to 13.44) | 39.68 (38.77 to 40.06) | 36.38 (36.04 to 38.16) |
+| tile loop: prominence and drop | 8.71 (8.57 to 8.75) | 7.75 (7.64 to 7.78) | 4.31 (4.04 to 4.36) | 3.86 (3.83 to 4.50) |
+| tile loop: free directions | 11.75 (11.57 to 12.49) | 11.74 (11.51 to 11.85) | 1.86 | 1.85 |
+| tile loop: anchor pairs | 91.27 (90.95 to 91.45) | 90.47 (89.95 to 91.07) | 6.41 | 6.43 |
+| tile loop: the rest | 3.21 | 3.22 | 0.83 | 0.84 |
+| saving | 1.64 | 1.63 | 0.33 | 0.32 |
+
+The steep square 161.2 → 159.2 s (−2.1 s, −1.3 %), about half of it the tile loop's prominence and drop (every run
+with the line at least 0.79 s under every run without it). The coast 88.8 → 83.0 s (−5.8 s, −6.5 %; every run with
+the line at least 2.9 s under every run without it); by medians the access mark (39.7 → 36.4 s) and step 1
+(22.8 → 20.9 s), but that split is not steady: the access mark's difference shows in two rounds of three only, and
+step 1's extra seconds without the line sit in a different stage in each run. The steep square's 2 s are 1.3 % with
+a spread of 1.3 % between its unchanged runs: the groups do not overlap, but three runs each is all there is.
+
+| Memory (MB, this PC's container) | Steep square: without | With the line | Coast: without | With the line |
+|---|---:|---:|---:|---:|
+| anonymous memory, peak | 3 091 (3 083 to 3 126) | 3 113 (3 098 to 3 121) | 4 063 (3 856 to 4 082) | 4 052 (3 971 to 4 052) |
+| of it in huge pages, peak | 1 596 | 2 692 | 3 320 | 3 634 |
+| page faults of the largest prominence call | 564 623 | 10 294 | 184 753 | 8 691 |
+| page faults of the access mark's largest call | 681 737 | 60 154 | 2 289 264 | 266 680 |
+
+The anonymous memory stays within 1 % in both cases. Results equal: all nine runs of the steep square 799 408
+lines and the same CSV export (sha256 64bd6a05…), all nine of the coast 150 986 lines (d117b1ad…, the Linux
+image's), in every setting. The Docker machine's counters over all 18 runs: huge-page fallbacks
+(`thp_fault_fallback`) 0, compaction stalls (`compact_stall`) 0.
+
+### Compared and not taken
+
+- **The host's "always"** (`enabled` set for the whole host, a step of `deploy/vps.sh` with a file in
+  `/etc/tmpfiles.d/` to keep it over a reboot): measured in the same command, the steep square 160.00 s
+  (159.58 to 160.05; its runs overlap the line's) and the coast 86.04 s (85.21 to 88.39; its runs overlap those
+  without the line: the coast's access mark stays at 39.95 s, why is not shown). It wins less on the coast, holds for
+  every process of the host (memory touched sparsely then grows in 2 MB steps) and is lost at a reboot without the
+  file. Not taken.
+- **A request of our own in the code** (the kernels' large arrays made with NumPy outside them and passed in, or a
+  `madvise` call on them): not measured; effort medium to high (the kernels' signatures, every large allocation
+  inside a kernel, results pinned by the regression set), at best the prominence stage's part of the line's gain.
+  Not taken.
+
+### Not measured
+
+- The size of the gain on the public server: the direction is expected to hold (the same image), the size is not
+  known; a rented virtual machine's cost of a page fault or a missed address translation is its own.
+- Its behaviour when the host has little free memory beside a search: with `defrag` at "madvise" a block that asks
+  may make the kernel compact memory before it answers (the kernel's documented rule, not observed here), which can
+  cost seconds instead of winning them; docs/deployment.md, "Cores and memory", names the counters to watch.
+- Other cases: a search near its memory budget, a country layer's count, a download, the line together with the
+  host's "always".
+
+### Two searches at once
+
+Measured by the planner before the merge: numbers follow.
