@@ -1,0 +1,115 @@
+# Following a provider that keeps publishing: Spain's 2 m and 0.5 m models
+
+2026-12-05. Spain is served at 5 m (`sources/catalogue/spain.py`, IGN's WCS). CNIG's download centre has the
+finer models, as files only: the 2 m terrain and surface models (MDT02, MDS02, second coverage, 2015-2021, frozen)
+and the 0.5 m ones (MDT50cm, MDS50cm, third coverage, 2022-2025), whose terrain model CNIG re-issues region by
+region through 2027. The user downloaded all four, asked for "plan and architecture to implement updating mirror
+with newer files", and for "a trial run of it by obtaining fresh java files for whole dataset" (2026-12-04).
+[watch.md](watch.md) notices a provider's change; this page is how the files are followed from one CNIG list to the
+next. Cutting them into mirror datasets is a later stage with its own plan: nothing here is cut or published yet.
+
+## The provider
+
+- **V1 and V2** (CNIG's MDT news of 2026-11-16, IDEE's blog on the third coverage, read 2026-12-04): V1 is
+  provisional, from an automatic point classification (NPC01); V2 is "definitivo", from NPC02 and NPC03 with review
+  and editing. V2 of the 0.5 m terrain was published on 2026-11-16 for five regions (Illes Balears, Comunitat
+  Valenciana, Aragón, Región de Murcia, Islas Canarias; Aragón had no V1); the rest follow "progresivamente entre
+  2026 y 2027". No V2 of the surface model was announced.
+- **What the lists show** (the four lists of 2026-12-04 against those of 2026-11-05): V2 replaces V1 at the centre.
+  6 696 V1 files are no longer listed, only 42 sheets list both, zone 31 is V2 only, and the Canaries' V2 is
+  spelled `MDT50CM-REGCAN-H27-...` and `-H28-...` (V1: `REGCAN95`, zone 28 only; 38 western sheets moved to zone 27).
+  The 2 m models and MDS50cm were unchanged (the same CNIG ids and size texts).
+- **What V2 changes** (2026-12-05, the Canaries' sheets held in both versions, offline): of 328, 310 share V1's
+  grid and 18 reach 10 m further north. Over the 310, read at 4 m, the per-sheet median of V2 minus V1 is 0.008 m
+  and the per-sheet 95th percentile of the difference 0.11 m (the largest 6.6 m). The sheet with the most cliffs (on
+  La Palma, half of its 1 m pixels at 45° or more), at full resolution: under 45° the versions agree within a few
+  centimetres; on 60° and more V2 lies 0.56 m higher at the median and differs by over 2 m on 19 % of the pixels.
+  The count of 1 m pixels at 45° or more hardly changes (V2 has 1 % more), but about 8 % of them change in each
+  direction. At a wall of about 150 m, V1 has a clean step where V2 has a band about 10 m wide whose neighbouring
+  0.5 m pixels lie anywhere between the wall's top and its foot: V2 keeps points of the face as ground (my reading),
+  which a search would take for anchors and obstacles. One sheet chosen for its cliffs, not a rate for Spain.
+- **The route.** The centre's page gives, after its human check, a JNLP basket (getting one is the user's manual
+  step; one basket per product: a session holds at most 40 000 files for a registered user). The JNLP holds a
+  download id; one GET of `generarFichero.do?codLicencia=<id>` (https) answers lines `URL|size in MiB|CNIG id`; each
+  file is a plain GET from `ftpcdd.cnig.es`. The id is the user's (a registered account): it never reaches a file
+  name, a row, a log or the repository, nor does anything of CNIG's Java client (`.claude/rules/bulk-fetch.md`).
+- **The licence**: CC BY 4.0 (CNIG's licence text); a derived copy credits "Obra derivada de <product> <years>
+  CC-BY 4.0 scne.es", the same words in its metadata. The products' ids on scne.es carry no V1 or V2.
+
+## The user's decisions (2026-12-04)
+
+| Question | Answer |
+| --- | --- |
+| The fetch tool | "F1: extend tools/cdd_fetch.py (Recommended)" |
+| The User-Agent sent to CNIG | "Java's, as the original client" |
+| HEAD requests to `ftpcdd.cnig.es` | "No HEADs at all": only the list's GET and the files' GETs, as the original client |
+| A mail to CNIG | "No mail" |
+| The products | "All four; sizes after sample cut (Recommended)" |
+| 0.5 m stored as it is or averaged | "Native 0.5 m" |
+| How a round of newer files reaches the mirror | "M1: new edition (Recommended)": a changed zone is cut again under a new folder name (U24) |
+| The held files whose bytes fit no list's size text (9 321 when asked; below) | "keep them, if possible veriffy againts other sources" |
+
+## The fetch area
+
+`<inputs>/spain/`, beside the data, never in the repository; the format `tools/mirror_tiles.py` reads
+(`Fetched`), set out in `tools/cdd_fetch.py`'s docstring: `lists/` (every list answer as it came, named by the time
+it was taken: the provider's history), `manifest.jsonl` (the files wanted now), `done.jsonl` (the files held,
+appended; the last row of an id holds), `<collection>/<folder>/<id>.tif`, and `old/` (a held file moved aside
+before a newer version or a damaged row: never overwritten or deleted by the tool). A collection is one product in
+one UTM zone (`mdt50-h30`, ...): one CRS per mirror dataset. A file's version is CNIG's id and the list's size
+text: a file issued again under its name is a newer version until it is fetched.
+
+## A round, step by step
+
+| Step | Command | What it does | On real data |
+| --- | --- | --- | --- |
+| 1 | `tools/raster_inventory.py scan <download> --out <file>` | every file of a download: size, magic, sha256, header, every block decoded and each DEFLATE block's checksum checked; never writes under the folder | 2026-12-04: 51 684 files |
+| 2 | `cdd_fetch.py spain-lists --jnlp <file> ...` (`--import` for a list kept before) | one GET per JNLP; the answers kept in `lists/` | 2026-12-04: 4 requests |
+| 3 | `cdd_fetch.py spain-adopt --from <download> --inventory <file> --list <kept list> ...`, then again with `--link` | takes the user's good files by hard links (same volume, nothing copied or moved); the lists oldest first by when each was answered; a file is recorded under the newest list whose size text its bytes fit, else the oldest; damage beyond doubt gets a damaged row, so the fetch never accepts those bytes again | 2026-12-04: 49 460 taken, 2 190 damaged rows |
+| 4 | `cdd_fetch.py spain-diff` | reports new, changed, superseded, gone, damaged and same per collection, and the bytes to fetch; changes nothing | 2026-12-04: 1.56 TiB to fetch, 698 gone |
+| 5 | `cdd_fetch.py spain-plan [--allow-gone N]` | writes the manifest; refuses to drop held files no longer listed unless their count is given | 2026-12-04: 57 950 rows |
+| 6 | `cdd_fetch.py spain-fetch` | one file at a time with a pause, `.part` then rename; Content-Length and the TIFF magic checked, ETag, Last-Modified and sha256 recorded; resumes after a stop | running since 2026-12-04, about 2 MB/s, about 10 days |
+| 7 | step 1 on the fetched files, then `cdd_fetch.py spain-check --inventory <file>` | marks each fetched file decoded or damaged; a damaged one is moved to `old/` and asked once more per version ("damaged as served" when the same bytes come again) | not yet (an early check of the first 532 files: below) |
+| 8 | `spain-diff` again, then `spain-fetch` again | "same" for every file, a fetch with nothing to do: the trial's pass | not yet |
+| 9 | the cut as a new edition (M1), `mirror_publish.py verify`, publish, the catalogue | | a later stage |
+
+## What the trial found
+
+- **The user's download**: 792 files start with zeros, 1 398 fail to decode, 9 are sparse, 1 has an unreadable
+  header; 47 119 were verified block by block; 2 365 are uncompressed (no checksum to verify: decoded, not verified).
+- **CNIG repairs files and says so only in the list**: 2 018 files' size texts changed since 2026-11-05 while the
+  held bytes fit the old text, 1 406 of them damaged on disk (re-issued; the fetch takes them again), and 1 889 size
+  texts changed to fit the bytes held (kept). Hence spain-adopt's rule of the newest fitting list.
+- **9 368 held zone-30 MDT50cm files fit no list's size text** (kept, the user's decision): they share one encoding
+  (EPSG:25830, no predictor, one block of CNIG ids) with the 1 888 files whose size texts CNIG corrected; a sample
+  of 20 agrees with the MDT02 at a median of 0.13 m (fitting files 0.18 m). My reading: CNIG re-encodes and corrects
+  the size texts in batches, so these texts are stale. In a median of 1.7 % of their pixels the terrain lies over
+  the same sheet's MDS50cm by more than 0.5 m (fitting files 0 %).
+- **CNIG serves damaged files** (2026-12-05, the first 532 fetched): 70 of the Canaries' 524 V2 files fail to decode
+  (13 %), each sha256 equal to the one taken of the stream as it came. The four looked at each hold one run of zeros,
+  exactly 4, 8, 24 and 36 MiB long, starting at a 4 KiB boundary; four of the user's damaged files of a month
+  earlier, fetched by another program, look the same. My reading: the holes are in the files on CNIG's server, not
+  in the transfer. The 8 files damaged in the user's download and fetched again were whole.
+
+## What it cannot see
+
+- A file CNIG replaces under its name with the same CNIG id and the same size text: no HEAD is sent (the user's
+  decision), so only a fetch of it would show (its ETag and Last-Modified are kept from the first fetch on).
+- A file issued again under a new CNIG id whose size text still fits the held bytes (within 0.005 MiB): recorded
+  under the newest list, so not fetched again; spain-adopt counts such files apart. In the lists of 2026-11 and
+  2026-12 no held file's CNIG id changed: every change was a size text.
+- Damage the inventory cannot see: an uncompressed file decodes whatever its values (2 365 of the download).
+
+## Left for the cut stage
+
+- `tools/mirror_tiles.py` does not know manifest rows marked gone: a withdrawn V1 would be cut beside its V2.
+- A sheet is keyed by its zone, so a V1 whose V2 is listed in another zone (38 Canary sheets from zone 28 to 27, 279
+  zone-31 sheets whose V2 is in zone 30) counts as gone, not superseded: spain-plan needs `--allow-gone` for them,
+  and their V1 rows stay in the old zone's manifest, marked gone.
+- Zones: five CRSs (UTM 27 to 31, the Canaries in 27 and 28); within `mdt50-h28` V1 is tagged EPSG:3040 with
+  nodata -32767, V2 EPSG:4083 with -9999, and some V2 sheets reach 10 m beyond their V1.
+- V2's walls: the band of face points above reaches the line search unless the cut or the search deals with it;
+  which version a sheet is cut from (V1 is no longer listed, but held for most sheets) is open.
+- The 2 m models onto the 0.5 m chain (0.5 m where it exists, then 2 m, then today's 5 m, then `europe`), their
+  resampling (docs/resampling.md), the sizes for the new disk from a sample cut, and the unverified files with
+  suspect values (one MDS50cm file with -2.6e38, MDS02 zone-31 coastal files near -400 m).

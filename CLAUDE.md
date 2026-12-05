@@ -65,6 +65,7 @@ Read the section you need, not the whole file (several are over 200 KB).
 | Country layer | `country.py`, `countcube.py`, `countkernels.py`, `relief.py` | country-layer | country.md |
 | Docker, the VPS, CI | `Dockerfile`, `compose.yaml`, `deploy/`, `.github/workflows/ci.yml` | deploy | deploy.md |
 | The data server: its stack, publishing, the client | `deploy/mirror/`, `tools/mirror_publish.py`, `sources/readers/tilebases.py` | deploy, mirror | deploy.md, tools.md, sources.md |
+| Bulk fetches for the mirror, a download's inventory | `tools/cdd_fetch.py`, `tools/raster_inventory.py` | bulk-fetch | tools.md |
 | Tools run by hand | `tools/` (each tool's docstring says what it does) | the rule of its area | tools.md |
 
 ## Rules of an area
