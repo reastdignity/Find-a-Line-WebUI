@@ -5030,3 +5030,141 @@ counts when it is larger than the range of the runs without the line.
   stall, no compaction stall and no huge-page fallback in any run. Each search's own peak (`ru_maxrss`, medians of
   seven): the coast 5 184 and 5 182 MB, the steep square 3 916 and 3 934 MB (+0.5 %).
 - Results equal in all 28 searches (799 408 lines, 64bd6a05…; 150 986 lines, d117b1ad…).
+
+## The pair search's own schedule and the reducer's thread (2026-12-04 and 12-05, the search limits task)
+
+The third build of docs/search-limits/spec.md (section 5.3, C5; the user's choice "Own schedule"). Two changes of
+step 3, both without a change of any result:
+- **The schedule.** The pair search's three parallel kernels (`linesearch._free_rings`, `_pairs`, `_evaluate`) no
+  longer leave the split of their indices to numba's `prange`, which cuts them into one equal piece per thread before
+  the work starts. Each kernel runs as many lanes as numba has threads (`_lanes`, read in Python and handed in as
+  the kernel's last argument), and a lane takes the next grain of indices from one counter (`_fetch_add`; grains of
+  `RING_GRAIN` 512 anchors, `PAIR_GRAIN` 16 anchors and `EVAL_GRAIN` 128 lines) until none is left: a lane whose
+  anchors are cheap goes on with the anchors of a lane whose anchors are dear.
+- **The reducer's thread.** With the square rule and no sink of a caller, the reducer and each part's end values
+  work on a thread of their own (`samelines.Behind`, a queue of 2 parts) while the search's thread starts the next
+  part's kernels. Nothing behind the queue starts a numba kernel.
+
+### How it was measured
+
+The development PC and its containers only. The reference cases of the task (a steep 50 km² square in 4 tiles,
+799 408 lines kept of 32.7 million found; the coast of Gozo in 6 tiles, 150 986 lines; a 1 km circle, 1 889 lines)
+and a 1.5 km circle with lines of 100 to 2000 m (885 851 lines kept of 62.6 million found; the same circle at 2 km
+and at 1.75 km is refused on the base, at the estimate and by the early check at 1 585 696 lines), each run as
+the public worker's compute phase (the public limits, a compute slot's budget of 5.63 GB, `grid_mpx_max` 64, 7
+threads on 7 CPUs, the network blocked), on the base commit 07af31ad, on the schedule alone (4fd1f911) and on the
+build (the search's code of e0145a65), one after the other. The image is the repository's Dockerfile built from
+each commit, run on 7 CPUs with 5.63 GB, numba's workqueue layer, its numba cache filled with the three cases
+before the first run that is read.
+
+Everything ran on the test lock's heavy lane, beside other agents' commands: **every second of this section is
+indicative.** The exclusive lane has not measured this build.
+
+### Step by step: the steep square
+
+The calmest series (2026-12-04, 23:27 to 23:50; default layer: base, schedule, both, both, schedule, base):
+
+| Step | Layer | Whole search | Step 3 | The stage "anchor pairs" | `_pairs`, all calls | `_evaluate`, all calls | `_free_rings` of the tile loop | The reducer's calls |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| the base | default | 145.8, 145.3 s | 107.8, 107.8 s | 84.8, 84.7 s | 54.2, 54.4 s | 14.7, 14.6 s | 9.31, 9.32 s | 7.46, 7.37 s |
+| 1: the schedule | default | 126.8, 127.3 s | 89.3, 89.5 s | 66.9, 66.9 s | 39.1, 39.1 s | 12.2, 12.2 s | 9.01, 9.02 s | 7.42, 7.45 s |
+| 2: and the reducer's thread | default | 126.8, 127.6 s | 89.2, 89.6 s | 66.7, 67.1 s | 44.9, 45.7 s | 12.2, 12.3 s | 9.03, 9.06 s | 7.42, 7.53 s, on their thread |
+| the base | workqueue | 145.6 s | 108.1 s | 85.1 s | 54.8 s | 14.9 s | 9.33 s | 7.33 s |
+| 1: the schedule | workqueue | 128.1, 128.7, 128.5 s | 89.9 s | 67.2 s | 39.5 s | 12.5 s | 9.25 s | 7.38 s |
+| 2: and the reducer's thread | workqueue | 121.2, 126.5, 122.3 s | 83.7 s | 61.3 s | 40.7 s | 12.5 s | 9.04 s | 8.89 s, on their thread |
+
+The schedule takes 18.5 s off the whole search on the default layer (−13 %) and 17.1 s under workqueue (−12 %, the
+median of its three runs), all of it in step 3: `_pairs` 54 → 39 s,
+`_evaluate` 14.6 → 12.2 s. Its CPU seconds on the default layer fall from 778 to 650 (step 3: 724 → 596); under
+workqueue they stay (532 → 536).
+
+**The reducer's thread gives nothing on the default layer in this series:** the reducer's 7.4 s leave the search's
+thread, and `_pairs` takes 5.7 to 6.5 s longer beside it (39.1 → 44.9 and 45.7 s). Under workqueue `_pairs` takes
+1.2 s longer and the whole search is 6.3 s shorter in the medians of three pairs (128.5 → 122.3 s, −4.9 %; step 3
+89.9 → 84.1 s, the stage "anchor pairs" 67.4 → 61.3 s; the spread of the three runs without the thread 0.5 s, and
+the second run with it, 126.5 s, has its excess outside step 3). The cause of the default layer's `_pairs` seconds
+is not measured. The search's thread spent 0.35 to 0.41 s of a search in the queue's `put`.
+
+The workqueue rows' whole search is three runs each: the first in the series above, the two others on 2026-12-05,
+01:12 to 01:21, in the order both, schedule, schedule, both, with no other command beside them; their other columns
+are the first run's. On its thread the reducer's median call takes 0.0040 → 0.0044 s and its largest 0.485 → 0.526 s;
+the median call of `_pairs` beside it 0.0222 → 0.0225 s and its largest 0.049 → 0.054 s, each above the spread of
+the three runs.
+
+### Three pairs per case
+
+2026-12-04, 21:17 to 22:10, in the order base, build; build, base; base, build. Other commands ran beside nearly
+every run, so the spread is that of all three unchanged runs, whatever ran beside them.
+
+| Case | Stage | Without (s) | With (s) | Median without | Median with | Spread of the unchanged | By the measure |
+|---|---|---|---|---:|---:|---:|---|
+| the circle | whole search | 12.23, 10.81, 10.84 | 10.46, 10.65, 10.54 | 10.84 | 10.54 | 1.42 | pass |
+| the circle | step 3 | 2.68, 2.62, 2.62 | 2.30, 2.52, 2.38 | 2.62 | 2.38 | 0.06 | pass |
+| the coast | whole search | 102.97, 101.62, 100.80 | 110.92, 99.68, 102.97 | 101.62 | 102.97 | 2.17 | no change |
+| the coast | step 2 | 49.72, 49.79, 49.10 | 61.25, 50.18, 51.38 | 49.72 | 51.38 | 0.70 | above the spread (below) |
+| the coast | step 3 | 14.78, 14.27, 14.08 | 11.96, 12.21, 11.73 | 14.27 | 11.96 | 0.69 | pass |
+| the steep square | whole search | 174.94, 169.41, 178.59 | 149.04, 147.26, 154.63 | 174.94 | 149.04 | 9.18 | pass |
+| the steep square | step 3 | 127.50, 121.02, 127.73 | 99.12, 98.94, 105.16 | 127.50 | 99.12 | 6.71 | pass |
+| the steep square, workqueue | whole search | 175.05, 172.96, 169.49 | 141.56, 139.03, 142.17 | 172.96 | 141.56 | 5.56 | pass |
+| the steep square, workqueue | step 3 | 125.75, 124.59, 120.48 | 92.80, 91.31, 92.26 | 124.59 | 92.26 | 5.27 | pass |
+
+The stages the build touches, the medians without → with (the spread of the unchanged):
+
+| Case | Free directions (step 2 and the estimate) | Anchor pairs | The estimate's pass | `_free_rings`, median call | `_pairs`, median call | `_evaluate`, median call |
+|---|---:|---:|---:|---:|---:|---:|
+| the circle | 0.775 → 0.621 s (0.018) | 0.375 → 0.303 s (0.035) | none: one grid | 0.136 → 0.108 s | 0.0041 → 0.0033 s | 0.0017 → 0.0016 s |
+| the coast | 4.01 → 3.06 s (0.10) | 6.78 → 5.50 s (0.12) | 8.30 → 7.70 s (1.42) | 0.103 → 0.077 s | 0.0112 → 0.0099 s | 0.0128 → 0.0108 s |
+| the steep square | 22.45 → 20.35 s (0.30) | 99.64 → 73.65 s (6.29) | 18.99 → 17.75 s (0.48) | 0.163 → 0.150 s | 0.0351 → 0.0272 s | 0.0095 → 0.0074 s |
+| the steep square, workqueue | 22.58 → 20.43 s (2.24) | 96.65 → 66.35 s (5.08) | 19.53 → 17.98 s (1.21) | 0.167 → 0.151 s | 0.0341 → 0.0246 s | 0.0100 → 0.0075 s |
+
+The 1.5 km circle with lines up to 2000 m, one pair (22:02 to 22:10): 259.6 → 206.4 s, its step 3 244.6 → 192.6 s
+(`_pairs` 73.0 → 58.3 s, `_evaluate` 135.1 → 124.1 s, the reducer's calls 22.5 → 19.4 s).
+
+Medians with the build above those without it by more than the spread, all of them:
+- The coast's step 2, +1.66 s. It sits in the access mark (`access._answers`: 35.35, 35.33, 35.12 s without, 45.86,
+  35.62, 36.69 s with), a module the build does not change; in the image the coast's step 2 went the other way
+  (47.7 → 44.8 s), and the steep square's step 2 in the calm series is 20.2 to 20.7 s on all three codes.
+- The coast's step 5, 0.542 → 0.561 s (spread 0.012), and the largest single call of its `_pairs`, 0.083 → 0.115 s
+  (the median call above).
+- The steep square's sag table, 1.29 → 1.32 s (spread 0.02), under workqueue 1.29 → 1.42 s (0.05), and under
+  workqueue the time outside the steps, 0.59 → 0.70 s (0.03). In the calm series they are 1.23 to 1.27 s and 0.33 to
+  0.35 s on all three codes.
+- The reducer's own calls under workqueue, 8.05 → 8.29 s summed (spread 0.19): on their thread they take longer than
+  on the search's (the calm series: 7.33 and 7.38 → 8.89 s; the image at 7 threads: 6.75 → 7.83 s). Not explained.
+
+The peak working set is equal within 2 MB in every pair (the steep square 3 209 MB, the coast 4 485 MB, the circle
+504 MB, the 1.5 km circle 1 298 MB). `search.LINE_BYTES` was not measured again.
+
+### The image: 7, 4 and 2 threads
+
+One pair each (2026-12-04, 22:20 to 22:48), the steep square, without → with:
+
+| Threads | Whole search | Step 3 | `_free_rings`, all calls | `_pairs`, all calls | `_evaluate`, all calls | The reducer's calls |
+|---:|---:|---:|---:|---:|---:|---:|
+| 7 | 177.8 → 149.5 s (−15.9 %) | 136.3 → 106.8 s | 26.3 → 21.3 s | 69.5 → 54.8 s | 21.2 → 15.7 s | 6.75 → 7.83 s |
+| 4 | 218.0 → 189.5 s (−13.1 %) | 170.0 → 145.9 s | 36.9 → 34.4 s | 88.3 → 75.6 s | 25.0 → 22.9 s | 6.76 → 7.27 s |
+| 2 | 317.1 → 307.3 s (−3.1 %) | 272.0 → 261.8 s | 64.6 → 62.9 s | 144.3 → 142.1 s | 43.6 → 43.5 s | 6.84 → 7.27 s |
+
+The coast at 7 threads: 91.3 → 85.9 s (step 3 15.0 → 12.5 s); the circle 7.4 → 7.0 s, 7.7 → 7.6 s and 9.5 → 9.2 s
+at 7, 4 and 2. Two searches at once in one container of 7 CPUs, each with 7 threads, one pass: the steep square
+202.3 → 159.7 s beside the coast 108.2 → 97.0 s.
+
+### Equal results
+
+- Windows, the base against the build: the CSV export's sha256 and every column of `lines.arrow` and
+  `profiles.arrow`, on the steep square, the coast and the circle at 7, 4 and 2 threads on the default layer and at
+  7 under workqueue (12 runs), and on the 1.5 km circle at 7. The schedule alone (4fd1f911), the steep square on
+  both layers: the same.
+- The steep square with a line limit of 700 000, refused by the early check at 718 863 lines: the same reason,
+  message and funnel on the base and the build, on both layers.
+- The image, the base against the build: the same, every column of both files, on the steep square and the circle
+  at 7, 4 and 2 threads and on the coast at 7; each search of the two at once equals its single run. Against
+  Windows the steep square and the circle have the same CSV export and `profiles.arrow`; the coast's export in the
+  image is not the Windows pin on the base either (the section above).
+- `tools/perf_line_funnel.py analyse` on the captured calls of R9, R5 and R16 (`--sample-every 20`): no
+  difference from the frozen references.
+- Regression R13, R1, R2, R3, R5, R14, R16, R65 and R83 on the real cache: 9 ok.
+- The truth check (docs/truth-check.md, section 4), a pass of its 1 024 clusters from the cache before and after,
+  the network blocked: the same status, lines and anchors in every cluster, and every array of the lines and
+  anchors captured (412 with lines, 607 without, 5 failed for a service key not set in both; 2 402 421 lines,
+  10 313 471 anchors).
