@@ -26,8 +26,9 @@ next. Cutting them into mirror datasets is a later stage with its own plan: noth
   centimetres; on 60° and more V2 lies 0.56 m higher at the median and differs by over 2 m on 19 % of the pixels.
   The count of 1 m pixels at 45° or more hardly changes (V2 has 1 % more), but about 8 % of them change in each
   direction. At a wall of about 150 m, V1 has a clean step where V2 has a band about 10 m wide whose neighbouring
-  0.5 m pixels lie anywhere between the wall's top and its foot: V2 keeps points of the face as ground (my reading),
-  which a search would take for anchors and obstacles. One sheet chosen for its cliffs, not a rate for Spain.
+  0.5 m pixels lie anywhere between the wall's top and its foot: V2 keeps points of the face as ground (my reading).
+  A search would likely take the band for anchors and obstacles: a prediction, not measured (the cut stage runs
+  both versions through `--elevation-file`). One sheet chosen for its cliffs, not a rate for Spain.
 - **The route.** The centre's page gives, after its human check, a JNLP basket (getting one is the user's manual
   step; one basket per product: a session holds at most 40 000 files for a registered user). The JNLP holds a
   download id; one GET of `generarFichero.do?codLicencia=<id>` (https) answers lines `URL|size in MiB|CNIG id`; each
@@ -68,8 +69,8 @@ text: a file issued again under its name is a newer version until it is fetched.
 | 3 | `cdd_fetch.py spain-adopt --from <download> --inventory <file> --list <kept list> ...`, then again with `--link` | takes the user's good files by hard links (same volume, nothing copied or moved); the lists oldest first by when each was answered; a file is recorded under the newest list whose size text its bytes fit, else the oldest; damage beyond doubt gets a damaged row, so the fetch never accepts those bytes again | 2026-12-04: 49 460 taken, 2 190 damaged rows |
 | 4 | `cdd_fetch.py spain-diff` | reports new, changed, superseded, gone, damaged and same per collection, and the bytes to fetch; changes nothing | 2026-12-04: 1.56 TiB to fetch, 698 gone |
 | 5 | `cdd_fetch.py spain-plan [--allow-gone N]` | writes the manifest; refuses to drop held files no longer listed unless their count is given | 2026-12-04: 57 950 rows |
-| 6 | `cdd_fetch.py spain-fetch` | one file at a time with a pause, `.part` then rename; Content-Length and the TIFF magic checked, ETag, Last-Modified and sha256 recorded; resumes after a stop | running since 2026-12-04, about 2 MB/s, about 10 days |
-| 7 | step 1 on the fetched files, then `cdd_fetch.py spain-check --inventory <file>` | marks each fetched file decoded or damaged; a damaged one is moved to `old/` and asked once more per version ("damaged as served" when the same bytes come again) | not yet (an early check of the first 532 files: below) |
+| 6 | `cdd_fetch.py spain-fetch` | one file at a time with a pause, `.part` then rename; Content-Length and the TIFF magic checked, ETag, Last-Modified and sha256 recorded; resumes after a stop; a file served without the TIFF magic fails, and five failed files in a row stop the run (exit 4) | running since 2026-12-04, about 2 MB/s, about 10 days if it does not stop |
+| 7 | step 1 on the fetched files, then `cdd_fetch.py spain-check --inventory <file>` | marks each fetched file decoded or damaged; a damaged one is moved to `old/` and asked once more per version ("damaged as served" when the same bytes come again); CNIG may repair such a file with no new list (below): `spain-fetch --retry-served` asks again | not yet (an early check of the first 532 files: below) |
 | 8 | `spain-diff` again, then `spain-fetch` again | "same" for every file, a fetch with nothing to do: the trial's pass | not yet |
 | 9 | the cut as a new edition (M1), `mirror_publish.py verify`, publish, the catalogue | | a later stage |
 
@@ -77,9 +78,15 @@ text: a file issued again under its name is a newer version until it is fetched.
 
 - **The user's download**: 792 files start with zeros, 1 398 fail to decode, 9 are sparse, 1 has an unreadable
   header; 47 119 were verified block by block; 2 365 are uncompressed (no checksum to verify: decoded, not verified).
-- **CNIG repairs files and says so only in the list**: 2 018 files' size texts changed since 2026-11-05 while the
-  held bytes fit the old text, 1 406 of them damaged on disk (re-issued; the fetch takes them again), and 1 889 size
-  texts changed to fit the bytes held (kept). Hence spain-adopt's rule of the newest fitting list.
+- **CNIG replaces files under their name, and the list follows late or not at all.** Between the lists of
+  2026-11-05 and 2026-12-04, 2 018 size texts changed while the held bytes fit the old text (1 406 of those files
+  damaged on disk: re-issued, the fetch takes them again), and 1 889 changed to fit the bytes held (the user had
+  the newer file before the list gave its size). Hence spain-adopt's rule of the newest fitting list. The list does
+  not always follow: the 8 MDS50CM files fetched again so far (5 that fail to decode in the user's copy, 3 with no
+  block of full resolution written) came at sizes the list does not give (the 5 from 17 to 86 % larger;
+  Last-Modified 12 and 13 Nov 2026), while each user's copy fits the size text and both lists give the same CNIG id
+  and size text. One of those copies was written 13 days after the served file's Last-Modified, so that header
+  does not tell when a file reached the server.
 - **9 368 held zone-30 MDT50cm files fit no list's size text** (kept, the user's decision): they share one encoding
   (EPSG:25830, no predictor, one block of CNIG ids) with the 1 888 files whose size texts CNIG corrected; a sample
   of 20 agrees with the MDT02 at a median of 0.13 m (fitting files 0.18 m). My reading: CNIG re-encodes and corrects
@@ -89,15 +96,19 @@ text: a file issued again under its name is a newer version until it is fetched.
   (13 %), each sha256 equal to the one taken of the stream as it came. The four looked at each hold one run of zeros,
   exactly 4, 8, 24 and 36 MiB long, starting at a 4 KiB boundary; four of the user's damaged files of a month
   earlier, fetched by another program, look the same. My reading: the holes are in the files on CNIG's server, not
-  in the transfer. The 8 files damaged in the user's download and fetched again were whole.
+  in the transfer. The 5 damaged ones fetched again so far came whole, as files of another size (above): CNIG
+  repaired them without a word in the list.
 
 ## What it cannot see
 
 - A file CNIG replaces under its name with the same CNIG id and the same size text: no HEAD is sent (the user's
-  decision), so only a fetch of it would show (its ETag and Last-Modified are kept from the first fetch on).
+  decision), so only a fetch of it shows (its ETag and Last-Modified are kept from the first fetch on). It happens
+  (the 8 MDS50CM files above), so a held file may be an older edition than CNIG serves, and a file "damaged as
+  served" may be repaired with no new list.
 - A file issued again under a new CNIG id whose size text still fits the held bytes (within 0.005 MiB): recorded
-  under the newest list, so not fetched again; spain-adopt counts such files apart. In the lists of 2026-11 and
-  2026-12 no held file's CNIG id changed: every change was a size text.
+  under the newest list for now, so not fetched again; spain-adopt counts such files apart. Which list such a file
+  belongs to is the user's open decision. In the lists of 2026-11 and 2026-12 no held file's CNIG id changed: every
+  change was a size text.
 - Damage the inventory cannot see: an uncompressed file decodes whatever its values (2 365 of the download).
 
 ## Left for the cut stage
@@ -108,8 +119,9 @@ text: a file issued again under its name is a newer version until it is fetched.
   and their V1 rows stay in the old zone's manifest, marked gone.
 - Zones: five CRSs (UTM 27 to 31, the Canaries in 27 and 28); within `mdt50-h28` V1 is tagged EPSG:3040 with
   nodata -32767, V2 EPSG:4083 with -9999, and some V2 sheets reach 10 m beyond their V1.
-- V2's walls: the band of face points above reaches the line search unless the cut or the search deals with it;
-  which version a sheet is cut from (V1 is no longer listed, but held for most sheets) is open.
+- V2's walls: whether the band of face points above changes the search's results (both versions of the La Palma
+  sheet through `--elevation-file`), and if it does, whether the cut or the search deals with it; which version a
+  sheet is cut from (V1 is no longer listed, but held for most sheets) is open.
 - The 2 m models onto the 0.5 m chain (0.5 m where it exists, then 2 m, then today's 5 m, then `europe`), their
   resampling (docs/resampling.md), the sizes for the new disk from a sample cut, and the unverified files with
   suspect values (one MDS50cm file with -2.6e38, MDS02 zone-31 coastal files near -400 m).
