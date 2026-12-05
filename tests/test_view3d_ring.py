@@ -24,7 +24,7 @@ from test_view3d import EDGE_SECONDS, READY_SCRIPT, VIRTUAL_BUDGET, _page, _with
 from test_viewer import pytestmark, run_ts  # noqa: E402,F401 (the skip without Node)
 from test_web import EDGE, _lines_of, _server, _violations  # noqa: E402
 from browser_hosts import edge_offline  # noqa: E402
-from edge_timeline import Recorder, run_edge  # noqa: E402
+from edge_timeline import Recorder, run_edge, run_real  # noqa: E402
 
 # Grid metres of EPSG:2180 around Ĺ»abi KoĹ„ and the patch's origin height
 CX, CY, H0 = 553966.0, 254608.0, 1400.0
@@ -289,8 +289,16 @@ RING_SCRIPT = _with_until("""
 # - hold: while a poll waits for its frame, both copies of UNTIL_JS hold one request (`hold?poll=...`, answered by
 #   edge_timeline.Recorder after the client went away or 30 s) in place of the tight loop of stubs.js fetches; the
 #   frame's callback aborts it, and one that returned before the frame is asked again.
+# - one (round 2): both copies of UNTIL_JS share one chain of requests (window.falOneLoop): a poll that waits for its
+#   frame joins a page-wide list, a request starts only when none is on its way, and every answer wakes every poll
+#   on the list (each finishes if its frame came, or joins again). Round 1 saw the one loop left after the ring
+#   script ended fast at once in most slow launches: two loops side by side may be what slows the frames. Each
+#   request also carries the page's completed polls of both scripts (&g=, window.falPollsDone), since a script's own
+#   `p` reaches the server only on the requests it started itself.
+# - real (round 2): the page in Edge through Playwright in real time (edge_timeline.run_real): no virtual time, no
+#   --dump-dom, the page's scripts as they are.
 PROBE = os.environ.get("FINDALINE_RING_PROBE") or "base"
-assert PROBE in ("base", "frames", "window", "hold"), f"FINDALINE_RING_PROBE={PROBE!r}"
+assert PROBE in ("base", "frames", "window", "hold", "one", "real"), f"FINDALINE_RING_PROBE={PROBE!r}"
 FRAMES_TICK = "window.falFrameTick = window.requestAnimationFrame.bind(window);  // PROBE frames\n"
 FRAMES_JS = """  // PROBE frames: the browser's own frames, every tenth reported with the page's state
   let frameCount = 0;
@@ -315,10 +323,24 @@ HELD_LOOP = """    let framed = false, ended = false, held = null;
       fetch("hold?poll=" + pollId + "-" + (++n) + untilState(), {signal: held.signal}).then(next, next);
     };
 """
+# The line of TIGHT_LOOP that defines `load`, and its replacement in the variant one. A woken poll's `next` is called
+# through `wake`, which adds what it completed (untilDone of this copy, 0 or 1) to the page-wide count: `next` itself
+# stays as it is, and the count is up to date when the next request of the chain starts.
+LOAD_LINE = TIGHT_LOOP.splitlines(keepends=True)[-1]
+ONE_LOAD = """    const load = () => {  // PROBE one: the poll joins the page's one chain; every answer wakes all who wait
+      const s = window.falOneLoop || (window.falOneLoop = {waiting: [], busy: false});
+      window.falPollsDone = window.falPollsDone || 0;
+      s.waiting.push(() => { const was = untilDone; next(); window.falPollsDone += untilDone - was; });
+      if (s.busy) return;
+      s.busy = true;
+      const turn = () => { s.busy = false; const all = s.waiting; s.waiting = []; all.forEach((wake) => wake()); };
+      fetch("stubs.js?poll=" + pollId + "-" + (++n) + untilState() + "&g=" + window.falPollsDone).then(turn, turn);
+    };
+"""
 
 
 def _probe_scripts(folder):
-    """The page's scripts as the variant wants them (nothing changes for base and window)."""
+    """The page's scripts as the variant wants them (nothing changes for base, window and real)."""
     if PROBE == "frames":
         (folder / "ortho.js").write_text(FRAMES_TICK + ORTHO_STUB, encoding="utf-8")
         ring = (folder / "ring.js").read_text("utf-8")
@@ -330,6 +352,11 @@ def _probe_scripts(folder):
             text = (folder / name).read_text("utf-8")
             assert text.count(TIGHT_LOOP) == 1, name
             (folder / name).write_text(text.replace(TIGHT_LOOP, HELD_LOOP), encoding="utf-8")
+    if PROBE == "one":
+        for name in ("test.js", "ring.js"):
+            text = (folder / name).read_text("utf-8")
+            assert text.count(LOAD_LINE) == 1, name
+            (folder / name).write_text(text.replace(LOAD_LINE, ONE_LOAD), encoding="utf-8")
 
 
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
@@ -372,11 +399,16 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
         with _server(data, start_scheduler=True, wrap=recorder.wrap) as port:
             steps["server up"] = time.monotonic()
             try:
-                dom = run_edge(
-                    [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-                     *edge_offline(), f"--window-size={window}", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
-                     f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-                    EDGE_SECONDS, recorder, label, basetemp=tmp_path.parent, probe=PROBE)
+                if PROBE == "real":  # Playwright is imported there only: the other variants run without the ui group
+                    dom = run_real(f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}",
+                                   EDGE_SECONDS, recorder, label, basetemp=tmp_path.parent, probe=PROBE,
+                                   window=tuple(int(v) for v in window.split(",")))
+                else:
+                    dom = run_edge(
+                        [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
+                         *edge_offline(), f"--window-size={window}", f"--virtual-time-budget={VIRTUAL_BUDGET}",
+                         "--dump-dom", f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
+                        EDGE_SECONDS, recorder, label, basetemp=tmp_path.parent, probe=PROBE)
             finally:
                 steps["launch returned"] = time.monotonic()
     finally:

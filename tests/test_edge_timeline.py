@@ -356,3 +356,40 @@ def test_probe_frames_and_name_in_the_summary():
     rows = [line.split() for line in lines if line[:4].strip().isdigit()]
     assert rows[0][1] == "3" and rows[0][-2] == "10" and rows[1][-2] == "40"  # the hold request is a poll request
     assert "polls B: 1 requests" in text and "requests: 5, stubs.js 3, polls 3" in text
+
+
+def test_probe_one_counts_polls_from_g():
+    """PROBE one: both scripts share one chain, so a script's p reaches the server only on the requests it started;
+    the page-wide g (the polls of both scripts completed when the request started) counts the polls done."""
+    def poll(t, pid, n, p, g):
+        return et.Request(T0 + t, T0 + t + 0.01, "/runs/view3dtest/stubs.js",
+                          f"poll={pid}-{n}&p={p}&f=&r={'loaded' if t >= 70 else ''}&t=&d=&v=0&g={g}", 200)
+    # A asks most requests; B's polls are woken by A's answers and reported only through g
+    reqs = [poll(1, "aaa", 1, 0, 0), poll(2, "bbb", 1, 0, 0), poll(10, "aaa", 2, 1, 3), poll(50, "aaa", 3, 2, 8),
+            poll(70, "aaa", 4, 3, 12), poll(80, "bbb", 2, 7, 20)]
+    stamps = {"start": T0, "popen": T0 + 0.1, "ended": T0 + 90, "return": T0 + 90}
+    text = et.summary("full-None", reqs, stamps, probe="one")
+    assert "polls: counted from g (one chain)" in text
+    assert "polls A: 4 requests, 3 completed" in text and "polls B: 2 requests, 7 completed" in text
+    minutes = [line.split() for line in text.splitlines() if line[:4].strip().isdigit()]
+    assert [row[2] for row in minutes] == ["8", "12"]  # minute 0: g 8 less 0; minute 1: g 20 less 8
+    rows = _phases(text)
+    assert rows["start -> loaded"][1] == 8 and rows["loaded -> Edge's end"][1] == 12, rows
+    plain = et.summary("x", [r._replace(query=r.query.rsplit("&g=", 1)[0]) for r in reqs], stamps)
+    assert "counted from g" not in plain  # without g: per script the largest p, summed (3 + 7)
+    assert [line.split()[2] for line in plain.splitlines() if line[:4].strip().isdigit()] == ["2", "8"]
+
+
+def test_probe_real_lines_in_the_summary():
+    """PROBE real: the selectors' stamps on a line of their own, the cpu line's note, the launch's own lines before
+    the end; none of them without their values."""
+    stamps = {"start": T0, "popen": T0 + 1, "ring": T0 + 20, "result": T0 + 24.5, "ended": T0 + 25, "return": T0 + 25}
+    cpu = {"kinds": {}, "pytest": 1.0, "samples": 0, "left": None, "note": "no CPU sampler (0 new, not one)"}
+    text = et.summary("full-None", [], stamps, cpu, probe="real", notes=["renderer: SwiftShader", "left after close: 0"])
+    lines = text.splitlines()
+    assert lines[0] == "EDGE-TIMELINE full-None 25.0 s probe=real"
+    assert "stamps: #ring seen 20.0, #result seen 24.5" in lines
+    assert lines[-3:] == ["renderer: SwiftShader", "left after close: 0", "EDGE-TIMELINE end"]
+    assert any(line.startswith("cpu: 0 samples") and line.endswith("; no CPU sampler (0 new, not one)") for line in lines)
+    plain = et.summary("full-None", [], {"start": T0, "return": T0 + 1})
+    assert "seen" not in plain and "renderer" not in plain and "sampler" not in plain

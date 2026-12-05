@@ -16,6 +16,8 @@ What it records:
   `msedge.exe` processes alive before the launch (counts by kind, and how many under pytest's basetemp: left by an
   earlier launch), and every 10 s the CPU seconds of the launched process and its descendants by kind (`--type=`)
   and of pytest's own process (the server runs in it), read with psutil.
+- **`run_real`** (PROBE, branch ring-stall-probe, round 2): the same page in headless Edge through Playwright in real
+  time, with the same block and stamps of its own (see its docstring).
 
 What it never does: change anything of a launch (the command line, the ceiling, the way Edge is stopped, the page's
 requests); end a process it did not start; print or store a process's command line or path (the user's own browser
@@ -32,6 +34,7 @@ import asyncio
 import bisect
 import collections
 import gzip
+import html
 import json
 import math
 import os
@@ -40,7 +43,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Dict, List, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional, Sequence
 from urllib.parse import parse_qs
 
 import psutil
@@ -376,27 +379,151 @@ def run_edge(command, seconds, recorder: Optional[Recorder] = None, label: str =
         return stdout
     finally:
         stamps["return"] = time.monotonic()
+        _report(label, recorder, stamps, sampler, pytest_cpu, census, probe)
+
+
+def _report(label, recorder, stamps, sampler, pytest_cpu, census, probe, cpu_note=None, notes=()):
+    """The end of a launch for run_edge and run_real: the sampler stopped, the block printed, the raw file written;
+    a fault here is printed and swallowed."""
+    try:
+        if sampler is not None:
+            sampler.stop()
+        samples = sampler.samples if sampler is not None else []
+        if sampler is not None and sampler.root_ended is not None:
+            stamps["root_ended"] = sampler.root_ended
+        requests = recorder.requests() if recorder is not None else []
+        t = psutil.Process().cpu_times()
+        cpu = {"kinds": cpu_by_kind(samples),
+               "pytest": (t.user + t.system - pytest_cpu) if pytest_cpu is not None else None,
+               "samples": len(samples), "left": sampler.left if sampler is not None else None}
+        if cpu_note:
+            cpu["note"] = cpu_note
+        cpus = (psutil.cpu_count(), psutil.cpu_count(logical=False))
+        print(summary(label, requests, stamps, cpu, census, cpus, probe, notes), flush=True)
+        t0 = stamps["start"]
+        compact = [[round(r.start - t0, 4), None if r.end is None else round(r.end - t0, 4), r.path, r.query,
+                    r.status] for r in requests]
+        raw = {"label": label, "probe": probe, "stamps": stamps, "census": census, "cpu": cpu, "cpus": cpus,
+               "samples": samples, "requests": compact,
+               "requests_fields": "start end (s from the launch's start) path query status"}
+        if notes:
+            raw["notes"] = list(notes)
+        _write_raw(label, raw)
+    except Exception as e:  # the timeline only watches: never in place of the launch's own result
+        print(f"EDGE-TIMELINE failed: {type(e).__name__}: {e}", flush=True)
+
+
+# PROBE real: what WebGL draws with, from a canvas made for the question (None when it cannot be read)
+RENDERER_JS = """() => {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl");
+    const info = gl && gl.getExtension("WEBGL_debug_renderer_info");
+    return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : null;
+  } catch (e) { return null; }
+}"""
+BROWSER_NAMES = ("msedge.exe", "msedge")
+
+
+def _edges_below() -> Dict[tuple, psutil.Process]:
+    """The msedge processes among this process's descendants: (pid, create time) -> process."""
+    out = {}
+    for process in psutil.Process().children(recursive=True):
         try:
-            if sampler is not None:
-                sampler.stop()
-            samples = sampler.samples if sampler is not None else []
-            if sampler is not None and sampler.root_ended is not None:
-                stamps["root_ended"] = sampler.root_ended
-            requests = recorder.requests() if recorder is not None else []
+            if process.name().lower() in BROWSER_NAMES:
+                out[(process.pid, process.create_time())] = process
+        except _PS_ERRORS:
+            pass
+    return out
+
+
+def run_real(url, seconds, recorder: Optional[Recorder] = None, label: str = "", basetemp=None,
+             probe: Optional[str] = None, window=(1200, 800)) -> str:
+    """PROBE real: the page in headless Edge through Playwright, in real time (no virtual time budget, no dump of
+    the DOM by Edge): the page's HTML once #ring and then #result are attached, as run_edge returns Edge's stdout.
+    At the ceiling (`seconds` from the start, for the page's load and both selectors) the browser is closed and
+    subprocess.TimeoutExpired raised, as from run_edge. The timeline is printed in every case, with the stamps `ring`
+    and `result` (each selector found), the renderer WebGL reports and the msedge processes still among this
+    process's descendants after the close. No outside host: the launch and its page go through the wrappers that
+    tests/browser_hosts.py installs (registered by tests/conftest.py)."""
+    stamps: Dict[str, Optional[float]] = {"census": time.monotonic(), "start": time.monotonic()}
+    sampler = None
+    census = None
+    pytest_cpu = None
+    before: Dict[tuple, psutil.Process] = {}
+    cpu_note = None
+    renderer = "-"
+    left = None
+    try:
+        try:
+            census = edge_census(basetemp)
+            before = _edges_below()
             t = psutil.Process().cpu_times()
-            cpu = {"kinds": cpu_by_kind(samples),
-                   "pytest": (t.user + t.system - pytest_cpu) if pytest_cpu is not None else None,
-                   "samples": len(samples), "left": sampler.left if sampler is not None else None}
-            cpus = (psutil.cpu_count(), psutil.cpu_count(logical=False))
-            print(summary(label, requests, stamps, cpu, census, cpus, probe), flush=True)
-            t0 = stamps["start"]
-            compact = [[round(r.start - t0, 4), None if r.end is None else round(r.end - t0, 4), r.path, r.query,
-                        r.status] for r in requests]
-            _write_raw(label, {"label": label, "probe": probe, "stamps": stamps, "census": census, "cpu": cpu, "cpus": cpus,
-                               "samples": samples, "requests": compact,
-                               "requests_fields": "start end (s from the launch's start) path query status"})
-        except Exception as e:  # the timeline only watches: never in place of the launch's own result
-            print(f"EDGE-TIMELINE failed: {type(e).__name__}: {e}", flush=True)
+            pytest_cpu = t.user + t.system
+        except Exception as e:
+            print(f"EDGE-TIMELINE census failed: {type(e).__name__}: {e}", file=sys.stderr)
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
+        stamps["start"] = time.monotonic()  # before Playwright starts, after the census
+        remaining = lambda: max(1.0, seconds - (time.monotonic() - stamps["start"])) * 1000  # noqa: E731 (ms; 0 = none)
+        timed_out = False
+        dom = ""
+        with sync_playwright() as p:
+            browser = None
+            try:
+                browser = p.chromium.launch(channel="msedge", headless=True, args=["--disable-gpu"])
+                stamps["popen"] = time.monotonic()
+                roots = []
+                for key, process in _edges_below().items():
+                    try:
+                        if key not in before and kind_of(process.cmdline()) == "browser":
+                            roots.append(process)
+                    except _PS_ERRORS:
+                        pass
+                if len(roots) == 1:
+                    try:
+                        sampler = _Sampler(roots[0].pid)
+                        sampler.start()
+                    except Exception as e:
+                        sampler = None
+                        cpu_note = f"no CPU sampler (not started: {type(e).__name__})"
+                else:
+                    cpu_note = (f"no CPU sampler ({len(roots)} new browser processes of msedge among this "
+                                "process's descendants, not one)")
+                page = browser.new_page(viewport={"width": window[0], "height": window[1]})
+                try:
+                    page.goto(url, wait_until="domcontentloaded", timeout=remaining())
+                    for name in ("ring", "result"):
+                        page.wait_for_selector("#" + name, state="attached", timeout=remaining())
+                        stamps[name] = time.monotonic()
+                except PlaywrightTimeout:
+                    stamps["kill"] = time.monotonic()
+                    timed_out = True
+                if not timed_out:
+                    dom = page.content()
+                    try:
+                        found = page.evaluate(RENDERER_JS)
+                        if found:
+                            renderer = found.encode("ascii", "replace").decode("ascii")[:100]
+                    except Exception:
+                        pass
+                    if '<pre id="csp">' not in dom:  # CSP_STUB writes it after 30 s of page time: real seconds here
+                        listed = page.evaluate("() => JSON.stringify(window.CSP_VIOLATIONS || null)")
+                        if listed is not None and listed != "null":
+                            dom += '<pre id="csp">' + html.escape(listed, quote=False) + "</pre>"
+            finally:
+                if browser is not None:
+                    browser.close()
+                stamps["ended"] = time.monotonic()
+                try:
+                    left = len(_edges_below())  # Playwright's driver still runs: its orphans would be left out after
+                except Exception:
+                    left = None
+        if timed_out:
+            raise subprocess.TimeoutExpired(["playwright", "channel msedge, real time", label or url], seconds)
+        return dom
+    finally:
+        stamps["return"] = time.monotonic()
+        notes = [f"renderer: {renderer}", f"left after close: {'-' if left is None else left}"]
+        _report(label, recorder, stamps, sampler, pytest_cpu, census, probe, cpu_note, notes)
 
 
 def _fmt(x: Optional[float]) -> str:
@@ -408,10 +535,12 @@ def _label(i: int) -> str:
 
 
 def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[float]], cpu: Optional[dict] = None,
-            census: Optional[dict] = None, cpus=(None, None), probe: Optional[str] = None) -> str:
+            census: Optional[dict] = None, cpus=(None, None), probe: Optional[str] = None,
+            notes: Sequence[str] = ()) -> str:
     """The timeline's text block: a pure function of the request records, the stamps (monotonic seconds: `start`
-    before Popen, `popen`, `kill`, `ended`, `return`, `root_ended`), the CPU seconds (`kinds`, `pytest`, `samples`,
-    `left`), the msedge.exe census before the launch and (logical, physical) CPUs.
+    before Popen, `popen`, `kill`, `ended`, `return`, `root_ended`; run_real's `ring` and `result`, its selectors
+    found), the CPU seconds (`kinds`, `pytest`, `samples`, `left`; `note`, why there are none), the msedge.exe census
+    before the launch, (logical, physical) CPUs and lines of the launch's own (`notes`, before the end line).
 
     One rule for the minutes and the phases: a request belongs to the span (minute or phase, from its start included
     to its end excluded; the last span to the end of the records) in which it started; a completed poll belongs to the
@@ -427,7 +556,8 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
     # The polls and marks (stubs.js with poll= or mark=; the page's plain load of stubs.js is neither)
     # (PROBE: a `hold` request is a poll request too; a `frame=` report of the frames variant is counted apart and
     # left out of the gaps between stubs.js requests, so the gaps compare with the other variants')
-    polls, marks, stubs, frames = [], [], [], []
+    # (PROBE one: a poll request may carry g, the page's completed polls of every script; see below)
+    polls, marks, stubs, frames, chain = [], [], [], [], []
     for r in reqs:
         if r.query is None:
             continue
@@ -442,18 +572,25 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
             state = {k: q.get(k, [""])[0] for k in STATE_KEYS}
             p = int(state["p"]) if state["p"].isdigit() else 0
             polls.append((rel(r.start), pid, p, state))
+            g = q.get("g", [""])[0]
+            chain.append(int(g) if g.isdigit() else None)
         elif "mark" in q:
             marks.append((rel(r.start), q["mark"][0]))
     names: Dict[str, str] = {}
     for _, pid, _, _ in polls:
         names.setdefault(pid, _label(len(names)))
-    # polls completed by a time: per script the largest p seen, summed
+    # polls completed by a time: per script the largest p seen, summed; when any poll request carries g (PROBE one:
+    # both scripts share one chain of requests, and a script's p reaches the server only on the requests it started),
+    # the largest g seen so far
+    from_g = any(g is not None for g in chain)
     best: Dict[str, int] = {}
     times, totals = [], []
-    for t, pid, p, _ in polls:
+    largest = 0
+    for (t, pid, p, _), g in zip(polls, chain):
         best[pid] = max(best.get(pid, 0), p)
+        largest = max(largest, g or 0)
         times.append(t)
-        totals.append(sum(best.values()))
+        totals.append(largest if from_g else sum(best.values()))
 
     def done_before(t):
         """Polls completed as reported by the poll requests started before t."""
@@ -486,6 +623,9 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
                  f"answered {_fmt(rel(patch.end) if patch else None)}, loaded {_fmt(loaded)}, result {_fmt(result)}")
     lines.append(f"stamps: kill {_fmt(rel(stamps.get('kill')))}, Edge's process ended {_fmt(rel(stamps.get('root_ended')))}, "
                  f"Edge's end (pipes closed) {_fmt(ended)}, return {_fmt(finish)}")
+    found = [f"#{name} seen {_fmt(rel(stamps[name]))}" for name in ("ring", "result") if stamps.get(name) is not None]
+    if found:  # PROBE real: the selectors Playwright found (a line of its own: the two above are near 120 characters)
+        lines.append("stamps: " + ", ".join(found))
     for name, group in (("ring tiles", ring), ("imagery", img)):
         a, b, n, bad = span(group)
         lines.append(f"{name}: first {a} last end {b}, {n} requests, {bad} not 200")
@@ -498,6 +638,8 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
                      + " ".join(f"{k}={s[k] or '-'}" for k in STATE_KEYS))
     if not names:
         lines.append("polls: none")
+    if from_g:
+        lines.append("polls: counted from g (one chain)")
     if frames:
         lines.append(f"frames: {len(frames)} reports, largest frame {max(c for _, c in frames)}, "
                      f"last at {frames[-1][0]:.1f}")
@@ -557,7 +699,8 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
     for kind, seconds in kinds:
         lines.append(f"  {kind:<14} {_fmt(seconds):>8}  {share(seconds)}")
     lines.append(f"cpu: {cpu.get('samples', 0)} samples, {cpu.get('left') if cpu.get('left') is not None else '-'} of "
-                 f"Edge's processes alive at return; {logical or '-'} logical CPUs, {physical or '-'} physical")
+                 f"Edge's processes alive at return; {logical or '-'} logical CPUs, {physical or '-'} physical"
+                 + (f"; {cpu['note']}" if cpu.get("note") else ""))
     took = f" (read in {-rel(stamps['census']):.1f} s)" if stamps.get("census") is not None else ""
     if census is not None:
         lines.append(f"msedge.exe before{took}: "
@@ -566,5 +709,6 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
     else:
         lines.append(f"msedge.exe before{took}: -")
     lines.append(f"requests: {len(reqs)}, stubs.js {len(stubs)}, polls {len(polls)}")
+    lines.extend(notes)  # PROBE real: the renderer and what was left after the close
     lines.append("EDGE-TIMELINE end")
     return "\n".join(lines)
