@@ -5082,8 +5082,9 @@ workqueue they stay (532 → 536).
 thread, and `_pairs` takes 5.7 to 6.5 s longer beside it (39.1 → 44.9 and 45.7 s). Under workqueue `_pairs` takes
 1.2 s longer and the whole search is 6.3 s shorter in the medians of three pairs (128.5 → 122.3 s, −4.9 %; step 3
 89.9 → 84.1 s, the stage "anchor pairs" 67.4 → 61.3 s; the spread of the three runs without the thread 0.5 s, and
-the second run with it, 126.5 s, has its excess outside step 3). The search's thread spent 0.35 to 0.41 s of a
-search in the queue's `put`.
+the second run with it, 126.5 s, has its excess outside step 3). The search's thread spent 0.35 to 0.42 s of a
+search in the queue's `put` in the series of this section (0.15 to 0.50 s in the three pairs below), all but 0.03 s
+of it in one wait of its 1 374 parts.
 
 The cause of the default layer's `_pairs` seconds is not measured; a hint, two pairs on 2026-12-05 (02:17 to 02:26,
 in the order schedule, both, both, schedule, no other command beside them): with `OMP_WAIT_POLICY=PASSIVE`, where
@@ -5092,6 +5093,15 @@ what it gives workqueue (128.3 and 127.7 s without it, 121.6 and 121.8 s with it
 schedule alone takes there 534 and 537 CPU seconds in place of 650, for 128.3 and 127.7 s against the 126.8 and
 127.3 s of three hours earlier with the spinning threads. A search sets no wait policy (the country layer's workers
 set PASSIVE: Round 5 above); this build changes neither.
+
+Medians with the thread above those without it by more than the spread of the runs without, in the three series of
+the thread alone, all of them (two runs a side on the default layer, three under workqueue; none is explained):
+- With the passive wait: step 4, 4.34 → 4.40 s (+0.06 s; spread 0.002), step 5, 1.92 → 1.97 s (+0.05 s; spread
+  0.016), the stage "anchor prominence and drop", 6.30 → 6.32 s (+0.02 s; spread 0.012), and the sag table, 1.244 →
+  1.249 s (spread 0.001).
+- The calm series on the default layer: the stage "anchor prominence and drop", 6.34 → 6.40 s (+0.06 s; spread
+  0.009).
+- Under workqueue: no step and no stage; the calls named below.
 
 The workqueue rows' whole search is three runs each: the first in the series above, the two others on 2026-12-05,
 01:12 to 01:21, in the order both, schedule, schedule, both, with no other command beside them; their other columns
@@ -5106,7 +5116,7 @@ every run, so the spread is that of all three unchanged runs, whatever ran besid
 
 | Case | Stage | Without (s) | With (s) | Median without | Median with | Spread of the unchanged | By the measure |
 |---|---|---|---|---:|---:|---:|---|
-| the circle | whole search | 12.23, 10.81, 10.84 | 10.46, 10.65, 10.54 | 10.84 | 10.54 | 1.42 | pass |
+| the circle | whole search | 12.23, 10.81, 10.84 | 10.46, 10.65, 10.54 | 10.84 | 10.54 | 1.42 | no change |
 | the circle | step 3 | 2.68, 2.62, 2.62 | 2.30, 2.52, 2.38 | 2.62 | 2.38 | 0.06 | pass |
 | the coast | whole search | 102.97, 101.62, 100.80 | 110.92, 99.68, 102.97 | 101.62 | 102.97 | 2.17 | no change |
 | the coast | step 2 | 49.72, 49.79, 49.10 | 61.25, 50.18, 51.38 | 49.72 | 51.38 | 0.70 | above the spread (below) |
@@ -5143,6 +5153,21 @@ Medians with the build above those without it by more than the spread, all of th
 The peak working set is equal within 2 MB in every pair (the steep square 3 209 MB, the coast 4 485 MB, the circle
 504 MB, the 1.5 km circle 1 298 MB). `search.LINE_BYTES` was not measured again.
 
+### What the queue can hold
+
+`search.memory_needed` does not count it, and it was not measured by itself. A part is the valid lines of one
+evaluation: at most `SINK_PART` (1 048 576) lines of 144 B (`a1`, `a2` and the 14 `LINE_VALUES`), 152 to 176 B with
+an end zone or A-frames (the zone margins: 8 B a zone, as many again with a surface model). Called directly, the
+reducer has one part at a time. Behind the queue up to `Behind.DEPTH` + 2 = 4 exist: one in the reducer's hands,
+`DEPTH` = 2 in the queue and one in the search's hands (being built, or waiting for a free place). That is three
+more than before, at most 3 × 1 048 576 × 176 B = 0.55 GB.
+
+The records hold the parts of a search, so its mean part, and the seconds its thread waited for a free place: the
+steep square 1 374 parts of 23 824 lines on average (the wait above: the queue was full once), the coast 97 of
+37 558 and the circle 3 of 10 107 (no wait: 0.002 s and less in all their `put`s), the 1.5 km circle 105 of 596 355,
+about 0.1 GB each (no wait: 0.001 s). They do not hold the largest part of a search, nor how many parts existed at
+once. The peak working set of every pair above is equal within 2 MB, the 1.5 km circle's too.
+
 ### The image: 7, 4 and 2 threads
 
 One pair each (2026-12-04, 22:20 to 22:48), the steep square, without → with:
@@ -5174,5 +5199,5 @@ at 7, 4 and 2. Two searches at once in one container of 7 CPUs, each with 7 thre
 - Regression R13, R1, R2, R3, R5, R14, R16, R65 and R83 on the real cache: 9 ok.
 - The truth check (docs/truth-check.md, section 4), a pass of its 1 024 clusters from the cache before and after,
   the network blocked: the same status, lines and anchors in every cluster, and every array of the lines and
-  anchors captured (412 with lines, 607 without, 5 failed for a service key not set in both; 2 402 421 lines,
+  anchors captured (412 with lines, 607 without, 5 failed with the error `no_source` in both; 2 402 421 lines,
   10 313 471 anchors).
