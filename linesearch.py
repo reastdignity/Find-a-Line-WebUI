@@ -43,8 +43,9 @@ from numba.extending import intrinsic
 import helpers as sh
 import runs as rn
 from progress import progress
+from samelines import Behind
 
-SECTORS = 64   # direction sectors per anchor
+SECTORS = 64  # direction sectors per anchor
 HALF = SECTORS // 2  # the opposite sector is s + HALF
 RINGS = 64     # rings of pixels around an anchor checked per sector
 EPS = 1e-6     # metres; borderline pairs are passed on to evaluate_line
@@ -53,8 +54,10 @@ RING_CHUNK = 1 << 16  # anchors per call of _free_rings (only the rows of the op
 # The three parallel kernels deal their indices as they are taken: one lane per thread, each taking the next
 # grain of indices from a counter all lanes share (_fetch_add) until none is left, because an anchor's work
 # differs much from its neighbours' and numba's own schedule gives every thread one run of neighbours (the
-# kernel then waits for its heaviest thread). The grains were measured as a set (docs/performance.md): the
-# anchors of _free_rings, the anchors of _pairs, the pairs of _evaluate
+# kernel then waits for its heaviest thread). The grains were chosen as a set on a prototype of the schedule,
+# before this code (that measurement is not in the repository; docs/performance.md names the grains and
+# measures the kernels with them, never with other grains): the anchors of _free_rings, the anchors of
+# _pairs, the pairs of _evaluate
 RING_GRAIN, PAIR_GRAIN, EVAL_GRAIN = 512, 16, 128
 # _line_ok tests the middle of lines of more than LINE_ORDER_SPLIT and at most LINE_ORDER_MAX steps
 # in bit-reversal order (longer ones lose more to the jumps along the line than they gain)
@@ -1348,12 +1351,16 @@ def _sink_lines(sink: Callable[[sh.LineTable], None], args: tuple, tail: tuple, 
     zone cap and zones.
 
     A sink that raises stops the search, the funnel's counts added to stats first: as they stand, with
-    the part it was given; for a sink that works behind the search (samelines.Behind: it refuses a part
-    after later ones were handed in, and says which in `failed`, the parts numbered from 1) as they stood
-    at that part, kept for the last SINK_COUNTS parts. A sink with `close` is closed after the last part
-    (Behind: its last parts are waited for, and a refusal among them is raised there). A part handed in is
-    the sink's: it is not touched here again."""
+    the part it was given; for a sink that works behind the search (a samelines.Behind and no other
+    object, whatever it has: it refuses a part after later ones were handed in, and says which in
+    `failed`, the parts numbered from 1) as they stood at that part, kept for the last SINK_COUNTS parts.
+    A Behind is closed after the last part (its last parts are waited for, and a refusal among them is
+    raised there). When this thread fails with another error while a Behind works, the Behind is stopped
+    and a refusal of a part handed in before is raised in its place, with that part's counts and the
+    other error as its cause: what the sink called directly would have answered (never in place of a
+    KeyboardInterrupt or a SystemExit). A part handed in is the sink's: it is not touched here again."""
     rule = rule or {}
+    behind = sink if isinstance(sink, Behind) else None
     pending, held, candidates, checked, found, valid = [], 0, 0, 0, 0, 0
     at, known, values, pending_at = 0, None, anchor_values, 0
     given, handed = 0, deque(maxlen=SINK_COUNTS)  # (the part's number, the counts with it), the last parts
@@ -1361,7 +1368,7 @@ def _sink_lines(sink: Callable[[sh.LineTable], None], args: tuple, tail: tuple, 
     def stopped():
         """The counts of a search its sink stopped, added to stats: those of the part the sink refused."""
         counts = (candidates, checked, found, valid, limits.left_out if limits is not None else 0)
-        failed = getattr(sink, "failed", None)
+        failed = behind.failed if behind is not None else None
         for number, *then in handed:
             if number == failed:
                 counts = then
@@ -1390,43 +1397,53 @@ def _sink_lines(sink: Callable[[sh.LineTable], None], args: tuple, tail: tuple, 
                 resume()
             return known
     progress.compute.start("anchor pairs", len(todo_all), unit="anchor")
-    for at in range(0, len(todo_all), SINK_CHUNK):
-        todo = todo_all[at:at + SINK_CHUNK]
-        counts, out = pair_chunk(args, todo, tail, per_anchor=SINK_PAIR_BUFFER, max_bytes=SINK_PAIR_BUFFER_BYTES)
-        found += len(out)
-        candidates += int(counts[:, 0].sum())
-        checked += int(counts[:, 1].sum())
-        if len(out):
-            if not pending:
-                pending_at = at  # the first anchors of the pending pairs: todo_all[pending_at] on
-            pending.append(out)
-            held += len(out)
-        del out
-        if pending and (held >= EVAL_PART or at + SINK_CHUNK >= len(todo_all)):
-            for part in evaluation_parts(pending, SINK_PART):
-                table = evaluate_lines(part, anchors, elevation, res, surface, sag_table, nmpt_mode, high_above,
-                                       limits, down, values, **rule)
-                del part
-                valid += len(table)
-                given += 1
-                handed.append((given, candidates, checked, found, valid,
-                               limits.left_out if limits is not None else 0))
-                try:
-                    sink(table)
-                except Exception:  # the sink stopped the search (the square rule's check)
-                    stopped()
-                    raise
-                del table
-            pending, held = [], 0
-        progress.compute.update(len(todo), pairs=f"{checked:,}", lines=found, valid=valid)
-    if lazy is not None:
-        lazy.after = lazy.floor = None
-    if getattr(sink, "close", None) is not None:
-        try:
-            sink.close()
-        except Exception:  # it refused one of the last parts: the bar stays open, as after a stop in the loop
-            stopped()
-            raise
+    try:
+        for at in range(0, len(todo_all), SINK_CHUNK):
+            todo = todo_all[at:at + SINK_CHUNK]
+            counts, out = pair_chunk(args, todo, tail, per_anchor=SINK_PAIR_BUFFER, max_bytes=SINK_PAIR_BUFFER_BYTES)
+            found += len(out)
+            candidates += int(counts[:, 0].sum())
+            checked += int(counts[:, 1].sum())
+            if len(out):
+                if not pending:
+                    pending_at = at  # the first anchors of the pending pairs: todo_all[pending_at] on
+                pending.append(out)
+                held += len(out)
+            del out
+            if pending and (held >= EVAL_PART or at + SINK_CHUNK >= len(todo_all)):
+                for part in evaluation_parts(pending, SINK_PART):
+                    table = evaluate_lines(part, anchors, elevation, res, surface, sag_table, nmpt_mode, high_above,
+                                           limits, down, values, **rule)
+                    del part
+                    valid += len(table)
+                    given += 1
+                    handed.append((given, candidates, checked, found, valid,
+                                   limits.left_out if limits is not None else 0))
+                    try:
+                        sink(table)
+                    except Exception:  # the sink stopped the search (the square rule's check)
+                        stopped()
+                        raise
+                    del table
+                pending, held = [], 0
+            progress.compute.update(len(todo), pairs=f"{checked:,}", lines=found, valid=valid)
+        if lazy is not None:
+            lazy.after = lazy.floor = None
+        if behind is not None:
+            try:
+                behind.close()
+            except Exception:  # it refused one of the last parts: the bar stays open, as after a stop in the loop
+                stopped()
+                raise
+    except Exception as other:
+        # Another error of this thread's than the sink's own, while the sink works behind it: stop() waits for
+        # the parts handed in, and a refusal among them comes first, as it would have with the sink called directly
+        if behind is not None and other is not behind.error:
+            behind.stop()
+            if behind.error is not None:
+                stopped()
+                raise behind.error from other
+        raise
     progress.compute.finish(f"{valid} valid")
     _summary(start_time, candidates, checked, limits, valid)
     _add_stats(stats, useful, len(todo_all), candidates, checked, found, valid, limits)

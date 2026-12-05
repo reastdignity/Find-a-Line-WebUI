@@ -1373,6 +1373,151 @@ def test_a_failing_sink_surfaces_and_leaves_no_thread(tmp_path, tiny_parts, behi
         assert 0 < funnel["valid"] <= whole["valid"] and (funnel["valid"] < whole["valid"]) == (where == "reducer")
 
 
+def _a_failure_after_a_refusal(tmp_path, monkeypatch, behinds, error: BaseException, after: int, first: str):
+    """Sets up a search of the clip's circle whose reducer refuses a part (a line limit of 40) and whose own
+    thread then raises `error` while it builds the part `after` parts later, before it could hear of the
+    refusal. first "the refusal": the reducer has refused when the search's thread fails (it waits for the flag
+    in linesearch.evaluate_lines, where nothing looks at the queue); "the failure": the reducer holds the part
+    until the search's thread has failed, and refuses it while Behind.stop() waits. Returns the answer of the
+    same search with the reducer called directly (its funnel, its error, the number of the refused part), the
+    threads that reduced a part since, and the limits and values of the search to run."""
+    import linesearch
+    import search
+    from settings import Limits
+    monkeypatch.setattr(search, "REFUSE_FACTOR", float("inf"))  # the search's own check decides, not the estimate
+    limits, values = Limits(lines_max=40), {"same_line_square": 5}
+    reduced, hold, failing = [], [], threading.Event()
+    real_reduce, real_evaluate = samelines.BestPerSquarePair.__call__, linesearch.evaluate_lines
+
+    def reduce(self, part):
+        reduced.append(threading.current_thread().name)
+        if hold and len(reduced) == refused_at:
+            assert hold[0]()
+        return real_reduce(self, part)
+
+    monkeypatch.setattr(samelines.BestPerSquarePair, "__call__", reduce)
+    with monkeypatch.context() as patch:
+        patch.setattr(samelines, "Behind", _Direct)
+        direct, direct_error = _stopped(tmp_path, "direct", limits, **values)
+    refused_at = len(reduced)
+    assert isinstance(direct_error, search.SearchError) and direct_error.code == "too_many_lines_early"
+    assert refused_at > 1 and behinds == []
+    del reduced[:]
+
+    def evaluate(*args, **kwargs):
+        if behinds and behinds[-1].given == refused_at + after - 1:  # the part `after` the refused one is built
+            if first == "the refusal":
+                assert behinds[-1].refused.wait(WAIT)
+            failing.set()
+            raise error
+        return real_evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(linesearch, "evaluate_lines", evaluate)
+    hold.append((lambda: _until(lambda: behinds[-1].given >= refused_at + after - 1)) if first == "the refusal"
+                else (lambda: failing.wait(WAIT)))
+    return direct, direct_error, refused_at, reduced, limits, values
+
+
+@pytest.mark.parametrize("first", ["the refusal", "the failure"])
+@pytest.mark.parametrize("after", [1, 2])
+def test_a_refusal_behind_the_queue_outlives_a_later_failure(tmp_path, tiny_parts, guarded_kernels, behinds,
+                                                             monkeypatch, after, first):
+    """A refusal the reducer raised behind the queue is not replaced by another error of the search's thread in
+    the parts after it. The reducer refuses a part; the search's thread fails while it builds the next part, or
+    the one after, before it hears of the refusal (and, the other way round, before the reducer has reached the
+    part). The search ends with the refusal, as it would with the reducer called directly: the same error, the
+    funnel of the refused part, the other error kept as its cause, and no thread left."""
+    import search
+    broken = _Broken("the search's own")
+    direct, direct_error, refused_at, reduced, limits, values = _a_failure_after_a_refusal(
+        tmp_path, monkeypatch, behinds, broken, after, first)
+    funnel, error = _stopped(tmp_path, "behind", limits, **values)
+    behind, = behinds
+    assert isinstance(error, search.SearchError) and error is behind.error, repr(error)
+    assert error.__cause__ is broken
+    assert behind.failed == refused_at == len(reduced) and set(reduced) == {samelines.Behind.THREAD}
+    # the search's thread never heard of the refusal at the queue: it was as far as its own failure
+    assert behind.given == refused_at + after - 1 and behind.heard is None
+    assert not _reducer_threads() and behind.thread is None and guarded_kernels["breaches"] == []
+    assert funnel == direct
+    assert (error.code, error.params, str(error)) == (direct_error.code, direct_error.params, str(direct_error))
+
+
+@pytest.mark.parametrize("kind", [KeyboardInterrupt, SystemExit])
+def test_an_interrupt_is_never_replaced_by_a_refusal(tmp_path, tiny_parts, behinds, monkeypatch, kind):
+    """A KeyboardInterrupt or a SystemExit of the search's thread ends the search as itself, also when the
+    reducer has refused a part behind the queue just before; the thread is ended all the same."""
+    import search
+    interrupt = kind("the search's own")
+    _, _, refused_at, reduced, limits, values = _a_failure_after_a_refusal(
+        tmp_path, monkeypatch, behinds, interrupt, 1, "the refusal")
+    plan = _plan_of(tmp_path, "interrupted", limits, **values)
+    with pytest.raises(kind) as raised:
+        search.search_lines(plan)
+    assert raised.value is interrupt and raised.value.__cause__ is None
+    behind, = behinds
+    assert isinstance(behind.error, search.SearchError) and behind.failed == refused_at == len(reduced)
+    assert not _reducer_threads() and behind.thread is None and behind.heard is None
+    del raised, plan
+    gc.collect()
+
+
+class _Closable:
+    """A caller's sink that happens to have what samelines.Behind has, a close() and a `failed` (as
+    countcube.TileCounter has a close()): the rows of its parts, how often it was closed; with `bad` it fails
+    at that part."""
+    failed = 1
+
+    def __init__(self, bad=None):
+        self.rows, self.closed, self.bad = [], 0, bad
+
+    def __call__(self, part):
+        self.rows.append(len(part))
+        if len(self.rows) == self.bad:
+            raise _Broken("the sink's own")
+
+    def close(self):
+        self.closed += 1
+
+
+def test_a_sink_of_a_caller_is_never_closed(tmp_path, tiny_parts, behinds):
+    """find_valid_lines closes a samelines.Behind and reads its `failed`, and no other sink's, whatever the
+    object has: a caller's sink with a close() of its own is not closed after the last part, and when it fails
+    at its third part the funnel is that part's (the counts as they stand, as for a plain function), not the
+    one its `failed` names."""
+    import search
+
+    def run(name: str, sink):
+        plan = _plan_of(tmp_path, name)
+        data = search.prepare_data(plan)
+        found = search._anchors(plan, data, quiet=True, deferred=True)
+        error = None
+        try:
+            search._pair_search(plan, data, found, None, None, sink=sink)
+        except _Broken as e:
+            error = e
+        del data, found
+        gc.collect()
+        return dict(plan.funnel), error
+
+    whole = _Closable()
+    funnel, error = run("whole", whole)
+    assert error is None and whole.closed == 0 and len(whole.rows) > 5 and sum(whole.rows) == funnel["valid"]
+    failing, seen = _Closable(bad=3), []
+
+    def plain(part):
+        seen.append(len(part))
+        if len(seen) == 3:
+            raise _Broken("the sink's own")
+
+    stopped, error = run("stopped", failing)
+    as_plain, plain_error = run("plain", plain)
+    assert isinstance(error, _Broken) and isinstance(plain_error, _Broken) and failing.closed == 0
+    assert failing.rows == seen == whole.rows[:3] and stopped == as_plain
+    assert stopped["valid"] == sum(seen) > seen[0]  # the third part's counts, not the first's
+    assert behinds == [] and not _reducer_threads()
+
+
 def test_the_count_mode_has_no_reducer_thread(tmp_path, small_parts, guarded_kernels, behinds):
     """The count mode (search.count_tile, the country layer) never puts its sink behind the queue, also when
     the plan has the square rule set: its sink starts a parallel kernel (linesearch.covered_pixels) and its

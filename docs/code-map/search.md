@@ -337,9 +337,11 @@ useful anchor not known yet from the rows of the pending pairs' first anchors le
 `SINK_PAIR_BUFFER` (8192) pairs per anchor within `SINK_PAIR_BUFFER_BYTES` (more than any anchor of Slovakia's
 heaviest tiles finds, so they need no writing pass; the search path keeps `PAIR_BUFFER`), the pairs evaluated once
 `EVAL_PART` are pending, parts of at most `SINK_PART` handed to the sink, nothing joined, sorted or kept (returns
-None; not with `check`); a handed part is the sink's; a sink with `close` is closed after the last part; when the
-sink stops the search, at once or some parts later (`samelines.Behind`), the funnel gets the counts as they stood
-at the part the sink refused (its `failed`; those of the last `SINK_COUNTS` parts are kept); `covered_pixels` (int64: the pixels of `covered_metres` set in a mask)
+None; not with `check`); a handed part is the sink's; a `samelines.Behind`, and no other sink, is closed after the
+last part; when the sink stops the search, at once or some parts later (`samelines.Behind`), the funnel gets the
+counts as they stood at the part the sink refused (its `failed`; those of the last `SINK_COUNTS` parts are kept);
+when the search's thread fails with another error while a `Behind` works, a refusal of a part handed in before is
+raised in its place, with that part's counts and the other error as its cause; `covered_pixels` (int64: the pixels of `covered_metres` set in a mask)
 
 ## `samelines.py`
 
