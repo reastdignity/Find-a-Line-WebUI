@@ -8,17 +8,16 @@ clip run. Playwright's Edge over the public app on a thread (uvicorn), offline. 
 (.claude/rules/browser-tests.md)."""
 
 import os
-import socket
 import sys
-import threading
-import time
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 
 pytest.importorskip("httpx2")
 
+from held_port import HeldPort  # noqa: E402
 from test_public import RUN_A, account_settings, session_of  # noqa: E402,F401
 from test_shell_c import copy_clip  # noqa: E402
 from test_shell_c_view_map import DESKTOP, WAIT, view_clip  # noqa: E402,F401
@@ -35,50 +34,38 @@ ACTIONS = "() => [...document.querySelectorAll('.c-result-top .r-actions button'
 def public_site(tmp_path, view_clip, account_settings):
     """The public app over a data folder with the view's clip run as A's run, shared by a link and a demo run; yields
     (the site's address, {person: session cookie})."""
-    import uvicorn
-
     import accounts as ac
     import web
     from jobs import Jobs
     from settings import PublicSettings
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    site = f"http://localhost:{port}"
-    data = tmp_path / "data"
-    data.mkdir()
-    copy_clip(view_clip, data, RUN_A, "A's run")
-    jobs = Jobs(str(data))
-    cookies = {}
-    for who in ("a", "b"):
-        user_id, cookie, _ = session_of(data, account_settings, who)
-        cookies[who] = cookie
-        if who == "a":
-            jobs.add_run(RUN_A, user_id, 1)
-    jobs.set_share(RUN_A, ac.digest(SHARE_TOKEN))
-    jobs.set_visibility(RUN_A, "demo")
-    settings = PublicSettings(public_url=site, trusted_proxy="127.0.0.1", contact="admin@example.org")
-    app = web.create_app(str(data), public=settings, accounts=account_settings)
+    with HeldPort() as held:
+        port = held.port
+        site = f"http://localhost:{port}"
+        data = tmp_path / "data"
+        data.mkdir()
+        copy_clip(view_clip, data, RUN_A, "A's run")
+        jobs = Jobs(str(data))
+        cookies = {}
+        for who in ("a", "b"):
+            user_id, cookie, _ = session_of(data, account_settings, who)
+            cookies[who] = cookie
+            if who == "a":
+                jobs.add_run(RUN_A, user_id, 1)
+        jobs.set_share(RUN_A, ac.digest(SHARE_TOKEN))
+        jobs.set_visibility(RUN_A, "demo")
+        settings = PublicSettings(public_url=site, trusted_proxy="127.0.0.1", contact="admin@example.org")
+        app = web.create_app(str(data), public=settings, accounts=account_settings)
 
-    from fastapi.responses import RedirectResponse
+        from fastapi.responses import RedirectResponse
 
-    @app.get("/test-sign-in/{who}")
-    def sign_in(who: str):  # the session's cookie as the sign-in sets it (a browser takes no __Host- cookie from a script)
-        response = RedirectResponse("/", 302)
-        response.set_cookie(ac.SESSION_COOKIE, cookies[who], secure=True, httponly=True, path="/", samesite="lax")
-        return response
-    server =uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 30
-        while not server.started:
-            assert time.monotonic() < deadline, "the server did not start"
-            time.sleep(0.05)
-        yield site, cookies
-    finally:
-        server.should_exit = True
-        thread.join(10)
+        # the session's cookie as the sign-in sets it (a browser takes no __Host- cookie from a script)
+        @app.get("/test-sign-in/{who}")
+        def sign_in(who: str):
+            response = RedirectResponse("/", 302)
+            response.set_cookie(ac.SESSION_COOKIE, cookies[who], secure=True, httponly=True, path="/", samesite="lax")
+            return response
+        with held.serve(app):
+            yield site, cookies
 
 
 def _actions(browser, site: str, path: str, who: str | None = None) -> list:

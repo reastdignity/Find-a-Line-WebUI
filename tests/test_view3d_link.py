@@ -504,14 +504,10 @@ def link_site(clip_data, tmp_path, monkeypatch):
     """The public app (uvicorn in a thread) with a worker of its quick lane over a copy of the clip's data folder, the
     clip's run owned by user "a"; yields (site, run id, the owner's headers for the API, the Jobs)."""
     import shutil
-    import socket
-    import threading
-    import time
-
-    import uvicorn
 
     import accounts as ac
     import web
+    from held_port import HeldPort  # on the path through test_web
     from jobs import Jobs, Scheduler
     from settings import AccountSettings, PublicSettings
     from test_patch import _offline_env
@@ -525,31 +521,22 @@ def link_site(clip_data, tmp_path, monkeypatch):
     shutil.copytree(source, data)
     from test_reach import with_surface  # the run with the clip's surface model: the trees' tool
     (data / "runs" / meta["id"] / "run.json").write_text(json.dumps(with_surface(meta, "mark")), encoding="utf-8")
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    site = f"http://localhost:{port}"
-    jobs = Jobs(str(data))
-    user_id, cookie, csrf = session_of(data, account_settings, "a")
-    jobs.add_run(meta["id"], user_id, 1)
-    scheduler = Scheduler(jobs, public=True)
-    scheduler.start()
-    app = web.create_app(str(data), public=PublicSettings(public_url=site, trusted_proxy="127.0.0.1",
-                                                          contact="admin@example.org"), accounts=account_settings)
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 30
-        while not server.started:
-            assert time.monotonic() < deadline, "the server did not start"
-            time.sleep(0.05)
-        owner = {"cookie": f"{ac.SESSION_COOKIE}={cookie}", "x-findaline-token": csrf, "origin": site}
-        yield site, meta["id"], owner, jobs
-    finally:
-        server.should_exit = True
-        scheduler.stop()
-        thread.join(10)
+    with HeldPort() as held:
+        port = held.port
+        site = f"http://localhost:{port}"
+        jobs = Jobs(str(data))
+        user_id, cookie, csrf = session_of(data, account_settings, "a")
+        jobs.add_run(meta["id"], user_id, 1)
+        scheduler = Scheduler(jobs, public=True)
+        scheduler.start()
+        app = web.create_app(str(data), public=PublicSettings(public_url=site, trusted_proxy="127.0.0.1",
+                                                              contact="admin@example.org"), accounts=account_settings)
+        try:
+            with held.serve(app):
+                owner = {"cookie": f"{ac.SESSION_COOKIE}={cookie}", "x-findaline-token": csrf, "origin": site}
+                yield site, meta["id"], owner, jobs
+        finally:
+            scheduler.stop()
 
 
 @edge

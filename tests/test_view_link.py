@@ -12,8 +12,6 @@ with a deadline (one exception: test_shell_c_view_map._tap). Run from PowerShell
 import math
 import os
 import sys
-import threading
-import time
 import urllib.parse
 
 import pytest
@@ -452,39 +450,25 @@ TOKEN = "AbCdEf0123456789-viewlink_token-xyzXY01"  # a share link's token (token
 @pytest.fixture
 def share_site(tmp_path, view_clip, account_settings):
     """The public site with the view's clip run shared (/s/<TOKEN>/); yields the share page's address."""
-    import uvicorn
-
     import accounts as ac
     import web
+    from held_port import HeldPort  # on the path through test_public
     from jobs import Jobs
     from settings import PublicSettings
     from test_public import copy_run, session_of
-    import socket
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    site_url = f"http://localhost:{port}"
-    data = tmp_path / "data"
-    data.mkdir()
-    jobs = Jobs(str(data))
-    user_id, _, _ = session_of(data, account_settings, "a")
-    copy_run(view_clip, data, BIG, "Shared clip")  # the share route serves the viewer from viewer/dist
-    jobs.add_run(BIG, user_id, 1)
-    jobs.set_share(BIG, ac.digest(TOKEN))
-    settings = PublicSettings(public_url=site_url, trusted_proxy="127.0.0.1", contact="admin@example.org")
-    app = web.create_app(str(data), public=settings, accounts=account_settings)
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 30
-        while not server.started:
-            assert time.monotonic() < deadline, "the server did not start"
-            time.sleep(0.05)
-        yield f"{site_url}/s/{TOKEN}/map.html"
-    finally:
-        server.should_exit = True
-        thread.join(10)
+    with HeldPort() as held:
+        site_url = f"http://localhost:{held.port}"
+        data = tmp_path / "data"
+        data.mkdir()
+        jobs = Jobs(str(data))
+        user_id, _, _ = session_of(data, account_settings, "a")
+        copy_run(view_clip, data, BIG, "Shared clip")  # the share route serves the viewer from viewer/dist
+        jobs.add_run(BIG, user_id, 1)
+        jobs.set_share(BIG, ac.digest(TOKEN))
+        settings = PublicSettings(public_url=site_url, trusted_proxy="127.0.0.1", contact="admin@example.org")
+        app = web.create_app(str(data), public=settings, accounts=account_settings)
+        with held.serve(app):
+            yield f"{site_url}/s/{TOKEN}/map.html"
 
 
 @BROWSER

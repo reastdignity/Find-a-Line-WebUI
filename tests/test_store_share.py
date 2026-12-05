@@ -9,8 +9,6 @@ import json
 import os
 import re
 import sys
-import threading
-import time
 
 import pytest
 
@@ -26,6 +24,7 @@ from test_shell_c import (BIG, C_STUBS, HELPERS, OLD, RUN_DATA, SMALL, SMALL_LIN
                           drop_store, small_copy, stub_page)
 from test_public import ACCOUNTS, RUN_A, RUN_B, account_settings, clip_run, copy_run, session_of  # noqa: E402,F401
 from test_web import EDGE, _result_of, _server, _violations  # noqa: E402
+from test_web import held  # noqa: E402,F401  (a test server's port held for the test: fixture)
 from browser_hosts import edge_offline  # noqa: E402
 
 TOKEN = "AbCdEf0123456789-share_token-xyzXYZ0123"  # a share link's token (token_urlsafe's alphabet)
@@ -247,16 +246,12 @@ waitFor(() => (model() && document.querySelector(".r-rows .r-row") && document.q
 
 
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
-def test_share_links_read_the_store_in_edge(tmp_path, clip_run, account_settings, monkeypatch):
+def test_share_links_read_the_store_in_edge(tmp_path, clip_run, account_settings, monkeypatch, held):
     """The public site: a share link's map of a run with a store reads lines.arrow and profiles.arrow, never data.js,
     and of a run without a store says its data could not be loaded after the two 404s (store wave 4's item 5: no
     data.js); the only list asked for is /s/runs.js, which lists no
     runs (FINDALINE_RUNS undefined), and nothing of another run or of /runs/ is asked for: the visitor learns no other
     run's name, id or size; no CSP violation."""
-    import socket
-
-    import uvicorn
-
     import accounts as ac
     import web
     from jobs import Jobs
@@ -264,9 +259,7 @@ def test_share_links_read_the_store_in_edge(tmp_path, clip_run, account_settings
     from test_web import CSP_STUB
     sys.path.insert(0, os.path.join(REPO, "tools"))
     import today_page
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = held.port
     site = f"http://localhost:{port}"
     stubs = tmp_path / "stubs"
     stubs.mkdir()
@@ -291,14 +284,8 @@ def test_share_links_read_the_store_in_edge(tmp_path, clip_run, account_settings
     app = web.create_app(str(data), public=settings, accounts=account_settings)
     from starlette.staticfiles import StaticFiles
     app.mount("/test", StaticFiles(directory=str(stubs)))
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
+    held.start(app)
     try:
-        deadline = time.monotonic() + 30
-        while not server.started:
-            assert time.monotonic() < deadline, "the server did not start"
-            time.sleep(0.05)
         found = {}
         jobs.set_visibility(RUN_A, "demo")  # also a demo run: a visitor not signed in opens /runs/<id>/map.html
         pages = [(run_id, f"/s/{token}/map.html") for run_id, token in tokens.items()]
@@ -311,8 +298,7 @@ def test_share_links_read_the_store_in_edge(tmp_path, clip_run, account_settings
             found[key] = _result_of(dom)
             assert _violations(dom) == [], key
     finally:
-        server.should_exit = True
-        thread.join(10)
+        held.close()
     store, old = found[RUN_A], found[RUN_B]
     for got in (store, old):
         assert "timeout" not in got, got

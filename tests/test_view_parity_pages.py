@@ -11,10 +11,7 @@ deadline. Run from PowerShell (.claude/rules/browser-tests.md)."""
 import json
 import os
 import re
-import socket
 import sys
-import threading
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -24,9 +21,11 @@ import pytest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "tools"))
 
 pytest.importorskip("httpx2")  # test_public's fake providers
 
+from held_port import HeldPort  # noqa: E402
 from test_public import RUN_A, RUN_B, account_settings, session_of  # noqa: E402,F401
 from test_shell_c import BIG, copy_clip, stub_page  # noqa: E402
 from test_shell_c_download import (BUSY, DOWNLOAD, ERROR, FAILED, FAILURES, IDLE_ROWS, INTRO_SEEN,  # noqa: E402
@@ -1218,7 +1217,6 @@ def public(tmp_path, view_clip, account_settings):
     """The public site (uvicorn on a thread) over a data folder with A's run (the view's clip run: shared by a link and
     a demo run) and A's second run without a store (shared too), people A and B signed in by /test-sign-in/<who>;
     yields the site's address, the folder, the settings and the people's ids."""
-    import uvicorn
     from fastapi.responses import RedirectResponse
 
     import accounts as ac
@@ -1226,43 +1224,32 @@ def public(tmp_path, view_clip, account_settings):
     import web
     from jobs import Jobs
     from settings import PublicSettings
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    site = f"http://localhost:{port}"
-    data = tmp_path / "data"
-    data.mkdir()
-    copy_clip(view_clip, data, RUN_A, "A's run")
-    copy_clip(view_clip, data, RUN_B, "B's run")
-    old_runs.drop_store(data / "runs" / RUN_B)
-    jobs = Jobs(str(data))
-    cookies, ids = {}, {}
-    for who in ("a", "b"):
-        ids[who], cookies[who], _ = session_of(data, account_settings, who)
-    for run_id, token in ((RUN_A, SHARE_A), (RUN_B, SHARE_B)):
-        jobs.add_run(run_id, ids["a"], 1)
-        jobs.set_share(run_id, ac.digest(token))
-    jobs.set_visibility(RUN_A, "demo")
-    settings = PublicSettings(public_url=site, trusted_proxy="127.0.0.1", contact="admin@example.org")
-    app = web.create_app(str(data), public=settings, accounts=account_settings)
+    with HeldPort() as held:
+        site = f"http://localhost:{held.port}"
+        data = tmp_path / "data"
+        data.mkdir()
+        copy_clip(view_clip, data, RUN_A, "A's run")
+        copy_clip(view_clip, data, RUN_B, "B's run")
+        old_runs.drop_store(data / "runs" / RUN_B)
+        jobs = Jobs(str(data))
+        cookies, ids = {}, {}
+        for who in ("a", "b"):
+            ids[who], cookies[who], _ = session_of(data, account_settings, who)
+        for run_id, token in ((RUN_A, SHARE_A), (RUN_B, SHARE_B)):
+            jobs.add_run(run_id, ids["a"], 1)
+            jobs.set_share(run_id, ac.digest(token))
+        jobs.set_visibility(RUN_A, "demo")
+        settings = PublicSettings(public_url=site, trusted_proxy="127.0.0.1", contact="admin@example.org")
+        app = web.create_app(str(data), public=settings, accounts=account_settings)
 
-    @app.get("/test-sign-in/{who}")
-    def sign_in(who: str):  # the session's cookie as the sign-in sets it (a browser takes no __Host- cookie from a script)
-        response = RedirectResponse("/", 302)
-        response.set_cookie(ac.SESSION_COOKIE, cookies[who], secure=True, httponly=True, path="/", samesite="lax")
-        return response
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 30
-        while not server.started:
-            assert time.monotonic() < deadline, "the server did not start"
-            time.sleep(0.05)
-        yield {"site": site, "data": data, "accounts": account_settings, "ids": ids}
-    finally:
-        server.should_exit = True
-        thread.join(10)
+        # the session's cookie as the sign-in sets it (a browser takes no __Host- cookie from a script)
+        @app.get("/test-sign-in/{who}")
+        def sign_in(who: str):
+            response = RedirectResponse("/", 302)
+            response.set_cookie(ac.SESSION_COOKIE, cookies[who], secure=True, httponly=True, path="/", samesite="lax")
+            return response
+        with held.serve(app):
+            yield {"site": site, "data": data, "accounts": account_settings, "ids": ids}
 
 
 def _status(url: str) -> int:
