@@ -141,11 +141,12 @@ def test_summary_of_a_launch_stopped_at_the_ceiling():
             _poll(3, "aaa", 1, 0, f="1", r="loading"), _poll(4, "aaa", 2, 1, f="2", r="loading"),
             _get(5, "/runs/view3dtest/ring/12/1/1.png", end=None), _get(6, "/api/slow", end=30.0)]
     reqs[3] = reqs[3]._replace(end=None)
+    reqs.append(_get(125.5, "/late", end=None))  # asked between the kill and the process's end: not open at the kill
     stamps = {"start": T0, "popen": T0 + 0.1, "kill": T0 + 125, "ended": T0 + 126, "return": T0 + 126.5}
     text = et.summary("phone-None", reqs, stamps, {"kinds": {}, "pytest": None, "samples": 0, "left": 3}, None,
                       (8, 4))
     assert "result -" in text and "loaded -" in text and "kill 125.0" in text
-    assert "open at the kill (125.0): 2" in text
+    assert "open at the kill (125.0): 2" in text and "open /late" not in text
     assert "  open /runs/view3dtest/stubs.js for 121.0 s" in text and "  open /runs/view3dtest/ring/12/1/1.png for 120.0 s" in text
     assert "over 10 s: 1" in text and "  slow /api/slow 30.0 s" in text
     assert "cpu: 0 samples, 3 of Edge's processes alive at return" in text and "msedge.exe before: -" in text

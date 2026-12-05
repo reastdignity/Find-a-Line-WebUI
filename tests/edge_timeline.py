@@ -148,8 +148,8 @@ def edge_census(basetemp=None) -> dict:
 
 class _Sampler(threading.Thread):
     """Every SAMPLE_SECONDS (the first at once) the CPU seconds of the launched process and its descendants (kept
-    by pid and start time, so those left after the root ended are still read) and of this process; in between the
-    known processes are read again every second, and the last value seen per process counts. Touches no Popen
+    by pid and start time, so those left after the root ended are still read) and of this process; in between they
+    are found and read every second, and the last value seen per process counts. Touches no Popen
     object: psutil by pid only. Notes when the root process ended (Windows: a wait on its handle, which reaps
     nothing; elsewhere a poll every half second, never waitpid, which would take Popen's exit status)."""
 
@@ -171,6 +171,13 @@ class _Sampler(threading.Thread):
             return None
 
     def _sample(self, root):
+        self._read(root)
+        self.samples.append({"t": time.monotonic(), "pytest": self._cpu(self.me),
+                             "pids": {str(k[0]): [e[1], round(e[2], 3)] for k, e in self.known.items()}})
+
+    def _read(self, root):
+        """New descendants found (while the root lives) and every known process's CPU seconds read; run every
+        second, so a process that starts or ends between two samples is counted with a value at most a second old."""
         found = []
         if root is not None and self.root_ended is None:
             try:
@@ -191,21 +198,11 @@ class _Sampler(threading.Thread):
                 entry[2] = cpu
                 alive += 1
         self.left = alive
-        self.samples.append({"t": time.monotonic(), "pytest": self._cpu(self.me),
-                             "pids": {str(k[0]): [e[1], round(e[2], 3)] for k, e in self.known.items()}})
-
-    def _refresh(self):
-        """The known processes' CPU seconds read again (no search for new ones): a process that ends between two
-        samples keeps a value at most a second old, not ten."""
-        for entry in self.known.values():
-            cpu = self._cpu(entry[0])
-            if cpu is not None:
-                entry[2] = cpu
 
     def _wait(self, root, seconds):
         deadline = time.monotonic() + seconds
         while not self.stopping.is_set():
-            self._refresh()
+            self._read(root)
             left = deadline - time.monotonic()
             if left <= 0:
                 return
@@ -455,7 +452,7 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
                      f"{(f'{(tb - ta) / done:.2f}' if done else '-'):>7} {(f'{asked / done:.1f}' if done else '-'):>14}")
 
     # 5. open and slow requests
-    still = [r for r in reqs if r.end is None or rel(r.end) > cut]
+    still = [r for r in reqs if rel(r.start) <= cut and (r.end is None or rel(r.end) > cut)]
     moment = "the kill" if stamps.get("kill") is not None else "Edge's end"
     lines.append(f"open at {moment} ({_fmt(cut)}): {len(still)}")
     for r in still[:LISTED]:
