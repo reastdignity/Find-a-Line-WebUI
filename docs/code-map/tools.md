@@ -391,6 +391,19 @@ derives from it), `tools/ui_shots.py`'s `pass_context` (so `ui_metrics.py` too),
 runs at every load of a document, so a reload opens at Żabi Koń again while a hash change keeps a moved view.
 `tests/test_start_view.py` checks that the page reads its JSON as Żabi Koń at zoom 13; its own page tests open unpinned.
 
+## `tools/held_port.py`
+
+A server's port held from its pick to the server's stop, for the servers the tests and the tools start in their own
+process (the port race of 2026-12-05: a port picked by binding port 0 and closing the socket was taken by another
+worker's server before uvicorn bound it). `HeldPort()` binds 127.0.0.1 port 0 and keeps the socket (exclusive on
+Windows), so `port` is known before the app is made; `serve(app, **config)` (a context) or `start`/`close` run uvicorn
+on that very socket in a thread (`Server.run(sockets=[sock])`), wait at most 30 s and fail with the thread's end and
+uvicorn's lines; `bound_socket(host)` alone for a tool that runs uvicorn in its main thread (`lan_app.py serve --port
+0`). Used by `tests/test_web.py`'s `_server` and `held` fixture and every other in-process test server, `ui_shots.py`,
+`view_numbers.py` and `perf_run_load.py`. `tests/test_held_port.py` tests it and holds the source check: no file of
+tests/ or tools/ picks a port and gives it up, no file of tests/ binds a number it did not bind as port 0 itself but
+the commented exceptions of `NUMBER_BINDS_KEPT` (`test_window_groups.py`'s second server on the first one's port).
+
 ## `tools/android_lists.py`
 
 Run by hand: the new search's lookup lists ("Go to a place", "Named OSM area", "Limit to") with Android's real
