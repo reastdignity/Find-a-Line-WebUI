@@ -1881,8 +1881,9 @@ def test_sag_requests_keep_their_fall_zone(tmp_path):
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 
 @contextlib.contextmanager
-def _server(data_dir, start_scheduler: bool = False):
-    """The app on a real server (uvicorn in a thread) over the data folder; yields its port."""
+def _server(data_dir, start_scheduler: bool = False, wrap=None):
+    """The app on a real server (uvicorn in a thread) over the data folder; yields its port. `wrap`: a function
+    that wraps the ASGI app handed to uvicorn (tests/edge_timeline.py's Recorder.wrap)."""
     import socket
     import threading
 
@@ -1890,8 +1891,8 @@ def _server(data_dir, start_scheduler: bool = False):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(web.create_app(str(data_dir), token=TOKEN, port=port,
-                                                          start_scheduler=start_scheduler),
+    app = web.create_app(str(data_dir), token=TOKEN, port=port, start_scheduler=start_scheduler)
+    server = uvicorn.Server(uvicorn.Config(wrap(app) if wrap else app,
                                            host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

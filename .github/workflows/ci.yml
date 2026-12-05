@@ -27,7 +27,8 @@ jobs:
   # durations (at 60 min a stalled job was stopped before or just after them). The limit must hold them:
   # continue-on-error covers a failed job, not one stopped at its limit (tried 2026-12-02 with this job alone: its
   # Tests step failing gave a green run, CI 46892669793; the job stopped at a limit of 1 min a cancelled run,
-  # CI 46892370953)
+  # CI 46892370953). Its pytest runs with -rA, so a passed Edge launch prints its timeline too (tests/edge_timeline.py:
+  # where a launch's seconds go, compared with the stalled ones')
   tests:
     name: ${{ matrix.part }} (${{ matrix.os }})
     continue-on-error: ${{ matrix.part == 'view3d ring' }}
@@ -52,7 +53,7 @@ jobs:
             timeout: 30
           - os: windows-latest
             part: view3d ring
-            pytest: -n 0 tests/test_view3d_ring.py
+            pytest: -n 0 -rA tests/test_view3d_ring.py
             edge_seconds: 1500
             timeout: 85
     runs-on: ${{ matrix.os }}

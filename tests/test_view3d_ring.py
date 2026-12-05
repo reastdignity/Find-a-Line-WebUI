@@ -3,7 +3,8 @@ viewer/src/view3d/ring.ts, ringmath.ts): in Node the frame from the tiles' Earth
 scene's, the cut-out, the overlays per imagery, the tiles per open; in headless Edge the page of test_view3d with
 the meta findaline-3d-ring set to a same-origin template of Terrarium tiles made here from the Ĺ»abi KoĹ„ clip
 (never Mapterhorn's), the ring drawn, its bytes within the budget, its heights against the patch's at the edge,
-no violation of the Content-Security-Policy. The Edge test runs from PowerShell (headless Edge prints nothing
+no violation of the Content-Security-Policy; each Edge launch prints its timeline (tests/edge_timeline.py), also
+when it ran into the ceiling. The Edge test runs from PowerShell (headless Edge prints nothing
 from Git Bash)."""
 
 import json
@@ -12,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 import numpy as np
 import pytest
@@ -22,6 +24,7 @@ from test_view3d import EDGE_SECONDS, READY_SCRIPT, VIRTUAL_BUDGET, _page, _with
 from test_viewer import pytestmark, run_ts  # noqa: E402,F401 (the skip without Node)
 from test_web import EDGE, _lines_of, _server, _violations  # noqa: E402
 from browser_hosts import edge_offline  # noqa: E402
+from edge_timeline import Recorder, run_edge  # noqa: E402
 
 # Grid metres of EPSG:2180 around Ĺ»abi KoĹ„ and the patch's origin height
 CX, CY, H0 = 553966.0, 254608.0, 1400.0
@@ -245,6 +248,9 @@ RING_SCRIPT = _with_until("""
     out.id = "ring";
     out.textContent = JSON.stringify(what);
     document.body.appendChild(out);
+    // The one request the timeline adds (tests/edge_timeline.py): when the result was written, on the server's clock,
+    // which tells a page that finished and an Edge that never ended from the other stalls
+    fetch("stubs.js?mark=result&v=" + Math.round(performance.now())).catch(() => {});
   };
   // The ring's tiles are asked for from animation frames (3d-tiles-renderer's queue): behind plain timers no tile
   // was asked for in most runs. The polls over the browser's frames of test_view3d.UNTIL_JS (their small file is
@@ -280,6 +286,7 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     """The ring drawn within its budget; once with the "Edges" look chosen after it loaded (docs/3d-view-contract.md,
     "Wave E": its tiles on the terrain's layer, on paper, without an overlay: no more imagery requested)."""
     from pyproj import Transformer
+    steps = {"start": time.monotonic()}  # the test's own steps around the launch, printed after its timeline
     data, meta = clip_data
     for key, value in _offline_env().items():
         monkeypatch.setenv(key, value)
@@ -291,6 +298,7 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     zoom, radius = {"full": (12, 6000), "phone": (10, 3000)}[level]
     made = _terrarium_tiles(folder / "ring", lon, lat, radius + 7000, zoom)
     _imagery_tiles(folder / "img", lon, lat, radius + 2000, range(10, 16))
+    steps["tiles made"] = time.monotonic()
     (folder / "ortho.js").write_text(ORTHO_STUB, encoding="utf-8")
     (folder / "ring.js").write_text(RING_SCRIPT, encoding="utf-8")
     (folder / "edges.js").write_text("window.FINDALINE_RING_EDGES = true;" if look == "edges" else "", encoding="utf-8")
@@ -304,12 +312,23 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
                         '<script src="test.js"></script><script src="edges.js"></script><script src="ring.js"></script>')
     assert template in html and "ring.js" in html
     (folder / "index.html").write_text(html, encoding="utf-8")
-    with _server(data, start_scheduler=True) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+    label = f"{level}-{look}"
+    recorder = Recorder()
+    try:
+        with _server(data, start_scheduler=True, wrap=recorder.wrap) as port:
+            steps["server up"] = time.monotonic()
+            try:
+                dom = run_edge(
+                    [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
+                     *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
+                     f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
+                    EDGE_SECONDS, recorder, label, basetemp=tmp_path.parent)
+            finally:
+                steps["launch returned"] = time.monotonic()
+    finally:
+        steps["server down"] = time.monotonic()
+        print(f"EDGE-TIMELINE-STEPS {label}: " + ", ".join(f"{k} {v - steps['start']:.1f}" for k, v in steps.items()
+                                                           if k != "start") + " s from the test's start", flush=True)
     found = re.search(r'<pre id="ring">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&").replace("&lt;", "<")

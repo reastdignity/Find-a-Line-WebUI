@@ -35,15 +35,25 @@ from browser_hosts import edge_offline  # noqa: E402
 # `onPollError(e)` has an error of its test() handed to it and polls on (else the error stops the wait).
 # settledOn(frames, ms, then): then(true) once `frames()` (the page's frame count) did not change during ten
 # polls, each over a frame, so no frame the page asked for is still coming; then(false) after ms / 100 polls.
+# Each poll's request also carries the page's state in its query (no request more): p the polls this copy completed,
+# f r t d #view3d's data-frames, data-ring, data-ring-tiles and data-ready ("" when missing), v performance.now() in
+# virtual ms; tests/edge_timeline.py's Recorder reads them on the server's real clock (the ring test's timeline).
 UNTIL_JS = """
-  let n = 0;
+  let n = 0, untilDone = 0;
   const frameTick = window.requestAnimationFrame.bind(window), pollId = Math.random().toString(36).slice(2);
+  const untilState = () => {
+    try {
+      const el = document.getElementById("view3d"), at = (key) => encodeURIComponent((el && el.dataset[key]) || "");
+      return "&p=" + untilDone + "&f=" + at("frames") + "&r=" + at("ring") + "&t=" + at("ringTiles") + "&d=" +
+        at("ready") + "&v=" + Math.round(performance.now());
+    } catch (e) { return ""; }
+  };
   const tick = (then) => {
     let framed = false, ended = false;
     frameTick(() => { framed = true; });
     const guard = () => { if (!ended) setTimeout(guard, 1); };
-    const load = () => fetch("stubs.js?poll=" + pollId + "-" + (++n)).then(next, next);  // never from the cache
-    const next = () => { if (!framed) load(); else { ended = true; then(); } };
+    const load = () => fetch("stubs.js?poll=" + pollId + "-" + (++n) + untilState()).then(next, next);  // never cached
+    const next = () => { if (!framed) load(); else { ended = true; untilDone++; then(); } };
     guard();
     load();
   };

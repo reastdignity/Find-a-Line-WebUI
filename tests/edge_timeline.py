@@ -148,7 +148,8 @@ def edge_census(basetemp=None) -> dict:
 
 class _Sampler(threading.Thread):
     """Every SAMPLE_SECONDS (the first at once) the CPU seconds of the launched process and its descendants (kept
-    by pid and start time, so those left after the root ended are still read) and of this process. Touches no Popen
+    by pid and start time, so those left after the root ended are still read) and of this process; in between the
+    known processes are read again every second, and the last value seen per process counts. Touches no Popen
     object: psutil by pid only. Notes when the root process ended (Windows: a wait on its handle, which reaps
     nothing; elsewhere a poll every half second, never waitpid, which would take Popen's exit status)."""
 
@@ -193,9 +194,18 @@ class _Sampler(threading.Thread):
         self.samples.append({"t": time.monotonic(), "pytest": self._cpu(self.me),
                              "pids": {str(k[0]): [e[1], round(e[2], 3)] for k, e in self.known.items()}})
 
+    def _refresh(self):
+        """The known processes' CPU seconds read again (no search for new ones): a process that ends between two
+        samples keeps a value at most a second old, not ten."""
+        for entry in self.known.values():
+            cpu = self._cpu(entry[0])
+            if cpu is not None:
+                entry[2] = cpu
+
     def _wait(self, root, seconds):
         deadline = time.monotonic() + seconds
         while not self.stopping.is_set():
+            self._refresh()
             left = deadline - time.monotonic()
             if left <= 0:
                 return
@@ -273,7 +283,7 @@ def run_edge(command, seconds, recorder: Optional[Recorder] = None, label: str =
     timeout=seconds).stdout` gives it, also at the ceiling (CPython's run mirrored: kill of the one process started,
     the pipes drained, the same TimeoutExpired raised); the timeline printed at the end in every case. `basetemp`:
     pytest's basetemp, for the count of Edge processes an earlier launch of the tests left (None: not counted)."""
-    stamps: Dict[str, Optional[float]] = {"start": time.monotonic()}
+    stamps: Dict[str, Optional[float]] = {"census": time.monotonic(), "start": time.monotonic()}
     sampler = None
     census = None
     pytest_cpu = None
@@ -458,19 +468,21 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
     # 6. CPU
     logical, physical = cpus
     whole = finish * logical if logical and finish > 0 else None
-    share = lambda s: f" ({100 * s / whole:.1f} %)" if whole and s is not None else ""  # noqa: E731
+    share = lambda s: f"{100 * s / whole:.1f} %" if whole and s is not None else "-"  # noqa: E731
     cpu = cpu or {}
-    kinds = cpu.get("kinds") or {}
-    parts = [f"{k} {v:.1f}{share(v)}" for k, v in sorted(kinds.items())]
-    pytest_cpu = cpu.get("pytest")
-    lines.append("cpu s: " + (", ".join(parts) if parts else "none") + f"; pytest {_fmt(pytest_cpu)}{share(pytest_cpu)}")
+    kinds = sorted((cpu.get("kinds") or {}).items()) + [("pytest", cpu.get("pytest"))]
+    lines.append("cpu of            seconds  share of the launch x logical CPUs")
+    for kind, seconds in kinds:
+        lines.append(f"  {kind:<14} {_fmt(seconds):>8}  {share(seconds)}")
     lines.append(f"cpu: {cpu.get('samples', 0)} samples, {cpu.get('left') if cpu.get('left') is not None else '-'} of "
                  f"Edge's processes alive at return; {logical or '-'} logical CPUs, {physical or '-'} physical")
+    took = f" (read in {-rel(stamps['census']):.1f} s)" if stamps.get("census") is not None else ""
     if census is not None:
-        lines.append("msedge.exe before: " + (", ".join(f"{k} {v}" for k, v in sorted(census["kinds"].items())) or "none")
+        lines.append(f"msedge.exe before{took}: "
+                     + (", ".join(f"{k} {v}" for k, v in sorted(census["kinds"].items())) or "none")
                      + f"; under basetemp {census['under_basetemp'] if census['under_basetemp'] is not None else '-'}")
     else:
-        lines.append("msedge.exe before: -")
+        lines.append(f"msedge.exe before{took}: -")
     lines.append(f"requests: {len(reqs)}, stubs.js {len(stubs)}, polls {len(polls)}")
     lines.append("EDGE-TIMELINE end")
     return "\n".join(lines)

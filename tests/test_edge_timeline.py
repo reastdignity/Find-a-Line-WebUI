@@ -127,7 +127,8 @@ def test_summary_of_a_healthy_launch():
     assert "polls A: 80 requests, 39 completed, last at 40.0: p=39 f=39 r=loaded t=4 d=1 v=5850" in text
     assert "polls B: 2 requests, 1 completed" in text
     assert "k3j9x2" not in text and "zz81qq" not in text
-    assert "gpu-process 30.0 (16.6 %)" in text and "pytest 5.0 (2.8 %)" in text
+    assert ["gpu-process", "30.0", "16.6", "%"] in [line.split() for line in lines]
+    assert ["pytest", "5.0", "2.8", "%"] in [line.split() for line in lines]
     assert "open at Edge's end (45.0): 0" in text
     assert all(len(line) <= 120 for line in lines) and text.isascii()
     phase = next(line for line in lines if line.startswith("loaded -> result"))
