@@ -1900,6 +1900,81 @@ def held():
         yield port
 
 
+def test_web_on_a_free_port(tmp_path):
+    """`findaline.py web --port 0`: the app binds a free port itself, makes its local origins with that port and
+    names it in its first line once bound; the page answers there, and a change from that origin with the page's
+    token is accepted (an origin of another port is not). Stopped with its process tree."""
+    import queue
+    import re
+    import subprocess
+    import threading
+
+    import psutil
+    import requests
+    process = subprocess.Popen(
+        [sys.executable, "findaline.py", "web", "--port", "0", "--no-browser", "--no-worker", "--data-dir",
+         str(tmp_path)], cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+    lines = queue.Queue()
+    threading.Thread(target=lambda: [lines.put(text) for text in process.stdout], daemon=True).start()
+    session = requests.Session()
+    session.trust_env = False  # no proxy for this computer's own port
+    try:
+        line = lines.get(timeout=120)  # the app's first line, after the bind
+        named = re.fullmatch(r"Find-a-Line is running at http://127\.0\.0\.1:(\d+)/ \(close this window or press "
+                             r"Ctrl\+C to stop it\)", line.strip())
+        assert named and int(named.group(1)) != 0, line
+        site = f"http://127.0.0.1:{named.group(1)}"
+        deadline = time.monotonic() + 120
+        while True:  # bound at once, listening once the app has started
+            try:
+                home = session.get(site + "/", timeout=5)
+                break
+            except requests.ConnectionError:
+                assert process.poll() is None and time.monotonic() < deadline, "the app did not answer"
+                time.sleep(0.2)
+        assert home.status_code == 200
+        token = re.search(r'<meta name="findaline-token" content="([^"]+)">', home.text).group(1)
+        change = {"x-findaline-token": token, "content-type": "application/json"}
+        added = session.post(site + "/api/favourites/folders", data='{"name": "Tatras"}',
+                             headers={**change, "origin": site})
+        assert added.status_code == 200, added.text
+        foreign = session.post(site + "/api/favourites/folders", data='{"name": "Tatras"}',
+                               headers={**change, "origin": "http://127.0.0.1:9"})
+        assert foreign.status_code == 403 and foreign.json() == {"detail": "foreign or missing Origin"}
+    finally:
+        children = psutil.Process(process.pid).children(recursive=True)
+        for p in [psutil.Process(process.pid), *children]:
+            try:
+                p.kill()
+            except psutil.NoSuchProcess:
+                pass
+        process.wait(30)
+        process.stdout.close()
+
+
+def test_web_on_a_given_port_as_before(tmp_path, monkeypatch, capsys):
+    """`findaline.py web --port N` and the default port, as before `--port 0`: nothing is bound beforehand,
+    uvicorn.run binds N itself, the first line names N and the app's origins hold N (a change from that origin
+    passes the Origin check and is refused for its missing token only)."""
+    import uvicorn
+    from fastapi.testclient import TestClient
+    served = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: served.append((app, kw)))
+    monkeypatch.setattr(web, "free_socket", lambda host: pytest.fail("a port bound before uvicorn.run"))
+    for args, port in ((["--port", "8799"], 8799), ([], web.PORT)):
+        assert web.main(["--data-dir", str(tmp_path), "--no-browser", "--no-worker", *args]) == 0
+        (app, kw), = served
+        served.clear()
+        assert (kw["host"], kw["port"]) == ("127.0.0.1", port)
+        assert capsys.readouterr().out == (f"Find-a-Line is running at http://127.0.0.1:{port}/ (close this window "
+                                           f"or press Ctrl+C to stop it)\n")
+        with TestClient(app, base_url=f"http://127.0.0.1:{port}") as client:
+            for origin, detail in ((f"http://127.0.0.1:{port}", "missing or wrong token"),
+                                   ("http://127.0.0.1:9", "foreign or missing Origin")):
+                refused = client.post("/api/favourites/folders", json={"name": "Tatras"}, headers={"origin": origin})
+                assert refused.status_code == 403 and refused.json() == {"detail": detail}
+
+
 def test_event_stream(tmp_path, monkeypatch):
     """/api/events sends the events after Last-Event-ID (or `since`) with their ids, and keep-alive
     comments while nothing happens."""

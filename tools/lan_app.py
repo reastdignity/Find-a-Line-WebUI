@@ -4,7 +4,7 @@ opens the app's Home, a run's page `/?ui=c#run=`, as the default will open it). 
 
     python tools/lan_app.py prepare --from <data folder> --data-dir <scratch folder> [--run ID ...] [--no-clip]
                                     [--coast]
-    python tools/lan_app.py serve --data-dir <scratch folder> [--port 8443]
+    python tools/lan_app.py serve --data-dir <scratch folder> [--port 8443 | --port 0 (a free one)]
 
 `prepare` fills a scratch data folder (neither the folder copied from nor a folder inside it; a new or empty folder,
 or one it made before: a folder holding anything without MARKER is refused, so a real data folder is never written
@@ -382,11 +382,13 @@ def _break_as_interrupt(*_):
 
 
 def serve(data: str, port: int = PORT, host: str = "0.0.0.0", esri: bool = False, say=say_now):
-    """Serve the app over HTTPS until Ctrl+C or Ctrl+Break."""
+    """Serve the app over HTTPS until Ctrl+C or Ctrl+Break. Port 0: a free port, bound before the app is made and held
+    to the server's stop (uvicorn serves that socket), named in the addresses printed."""
     import uvicorn
 
     import cache
     import device_page
+    import held_port
     import web
     data = os.path.abspath(data)
     if port == web.PORT:
@@ -405,7 +407,11 @@ def serve(data: str, port: int = PORT, host: str = "0.0.0.0", esri: bool = False
     os.makedirs(folder)
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, _break_as_interrupt)
+    sock = None
     try:
+        if port == 0:
+            sock = held_port.bound_socket(host)
+            port = sock.getsockname()[1]
         cert_file, key_file = device_page.certificate(folder, addresses)
         app, _ = make_app(data, port, addresses, build, esri=esri)
 
@@ -435,8 +441,10 @@ def serve(data: str, port: int = PORT, host: str = "0.0.0.0", esri: bool = False
             app, host=host, port=port, log_level="warning", server_header=False, proxy_headers=False,
             timeout_graceful_shutdown=web.GRACEFUL_SECONDS, timeout_keep_alive=web.KEEP_ALIVE_SECONDS,
             ssl_certfile=cert_file, ssl_keyfile=key_file))
-        server.run()
+        server.run(sockets=None if sock is None else [sock])
     finally:
+        if sock is not None:
+            sock.close()
         shutil.rmtree(folder, ignore_errors=True)
 
 
@@ -453,7 +461,8 @@ def main(argv: Optional[Sequence[str]] = None):
                      help="also the Gozo coast's run: the request of a public place (COAST), a search of minutes")
     srv = commands.add_parser("serve", help="serve the app over HTTPS on the local network")
     srv.add_argument("--data-dir", required=True, help="the data folder made by prepare")
-    srv.add_argument("--port", type=int, default=PORT, help=f"the port (default {PORT}; never 8765)")
+    srv.add_argument("--port", type=int, default=PORT,
+                     help=f"the port (default {PORT}; never 8765; 0: a free one, named in the addresses printed)")
     srv.add_argument("--host", default="0.0.0.0", help="the address listened on (default: all of the PC's)")
     srv.add_argument("--esri", action="store_true", help="give the page ESRI_API_KEY (the satellite map)")
     args = parser.parse_args(argv)

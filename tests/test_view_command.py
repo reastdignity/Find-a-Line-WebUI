@@ -5,8 +5,8 @@ stub for the browser: never port 8765, never the user's browser."""
 
 import os
 import queue
+import re
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -41,12 +41,6 @@ def app(clip):
     """The app over the clip's data folder on a port of its own (a server in a thread); yields its port."""
     with _server(clip[0]) as port:
         yield port
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def _browser(monkeypatch) -> list:
@@ -118,12 +112,11 @@ def test_view_starts_the_app_when_none_answers(clip, monkeypatch, refusing_port)
 
 
 def test_view_runs_the_app(clip):
-    """The real start: `findaline.py view <id> --no-browser` on a free port keeps the app running, which serves the
-    run, and prints the run's address; stopped with its process tree."""
+    """The real start: `findaline.py view <id> --no-browser --port 0` (a free port the app binds and names in its first
+    line) keeps the app running, which serves the run, and prints the run's address; stopped with its process tree."""
     data, run_id = clip
-    port = _free_port()
     process = subprocess.Popen(
-        [sys.executable, "findaline.py", "view", run_id, "--port", str(port), "--data-dir", str(data), "--no-browser"],
+        [sys.executable, "findaline.py", "view", run_id, "--port", "0", "--data-dir", str(data), "--no-browser"],
         cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
         env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"})
     lines = queue.Queue()
@@ -132,6 +125,9 @@ def test_view_runs_the_app(clip):
     session.trust_env = False
     try:
         line = lines.get(timeout=DEADLINE)  # the app's first line, once it is about to serve
+        named = re.match(r"Find-a-Line is running at http://127\.0\.0\.1:(\d+)/", line)
+        assert named and int(named.group(1)) != 0, line  # the port it bound
+        port = int(named.group(1))
         assert line.strip() == (f"Find-a-Line is running at http://127.0.0.1:{port}/#run={urllib.parse.quote(run_id)} "
                                 f"(close this window or press Ctrl+C to stop it)"), line
         deadline = time.monotonic() + DEADLINE

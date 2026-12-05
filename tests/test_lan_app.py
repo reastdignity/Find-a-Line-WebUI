@@ -449,12 +449,6 @@ def test_a_failed_test_leaves_no_process():
     assert _running([Ending()]) == [] and _names([Ending()]) == ["pid 1"]
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 def _playwright() -> bool:
     import importlib.util
     return importlib.util.find_spec("playwright") is not None
@@ -524,11 +518,12 @@ def test_smoke_over_https(tmp_path, built, view_clip):
 
 @needs_esbuild
 def test_serve_starts_and_stops(tmp_path, view_clip):
-    """`serve` itself, as the user starts it (its own process; 127.0.0.1 and a free port): it builds the page, serves
-    Home over HTTPS with its certificate in the data folder, and Ctrl+Break (Windows; SIGINT elsewhere) stops it
-    cleanly: "Stopped.", exit 0, the port free, the certificate's folder gone, none of its processes left. Should it
-    fail midway, its whole process tree is stopped (_Tree), not the tool's process alone (the numba warm-up would go
-    on compiling in the data folder)."""
+    """`serve` itself, as the user starts it (its own process; 127.0.0.1 and `--port 0`: a free port it binds and
+    names in its addresses): it builds the page, serves Home over HTTPS with its certificate in the data folder, and
+    Ctrl+Break (Windows; SIGINT elsewhere) stops it cleanly: "Stopped.", exit 0, the port free, the certificate's
+    folder gone, none of its processes left. Should it fail midway, its whole process tree is stopped (_Tree), not the
+    tool's process alone (the numba warm-up would go on compiling in the data folder)."""
+    import re
     import signal
     import warnings
 
@@ -539,11 +534,10 @@ def test_serve_starts_and_stops(tmp_path, view_clip):
     data = tmp_path / "data"
     copy_clip(view_clip, data, BIG, "Clip")
     (data / lan_app.MARKER).write_text(json.dumps({"prepared": True}), encoding="utf-8")
-    port = _free_port()
     env = {k: v for k, v in os.environ.items() if k.upper() != "ESRI_API_KEY"}
     windows = sys.platform == "win32"
     server = subprocess.Popen([sys.executable, os.path.join(REPO, "tools", "lan_app.py"), "serve", "--data-dir",
-                               str(data), "--port", str(port), "--host", "127.0.0.1"], cwd=REPO, env=env,
+                               str(data), "--port", "0", "--host", "127.0.0.1"], cwd=REPO, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                               errors="replace", creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0)
     printed = []
@@ -557,6 +551,9 @@ def test_serve_starts_and_stops(tmp_path, view_clip):
             assert server.poll() is None and time.monotonic() < deadline, printed
             tree.watch()
             time.sleep(0.1)
+        named = [int(m.group(1)) for line in printed for m in [re.search(r"https://localhost:(\d+)/", line)] if m]
+        assert len(named) == 1 and named[0] != 0, printed  # the port it bound, in the address it names
+        port = named[0]
         assert any(f"https://localhost:{port}/" in line for line in printed), printed
         assert (data / lan_app.CERT_DIR / "device-key.pem").is_file()
         with warnings.catch_warnings():  # the self-signed certificate, on purpose

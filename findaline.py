@@ -247,7 +247,8 @@ def view_main(argv: List[str]) -> int:
     parser = argparse.ArgumentParser(prog="findaline.py view", description="Open a run in Find-a-Line.")
     parser.add_argument("run", metavar="RUN", nargs="?", default="",
                         help="a run folder, or the id of a run in the data folder (default: the newest run)")
-    parser.add_argument("--port", type=int, default=web.PORT, help=f"the app's port (default {web.PORT})")
+    parser.add_argument("--port", type=int, default=web.PORT,
+                        help=f"the app's port (default {web.PORT}; 0: an app started here on a free port, printed)")
     parser.add_argument("--data-dir", help="the data folder (default: FINDALINE_DATA, else the folder of the script)")
     parser.add_argument("--no-browser", action="store_true", help="print the address, do not open the browser")
     args = parser.parse_args(argv)
@@ -256,7 +257,7 @@ def view_main(argv: List[str]) -> int:
     data = os.path.dirname(os.path.dirname(folder))
     run_id = os.path.basename(folder)
     path = f"/#run={quote(run_id)}"
-    held = app_holds(args.port, folder)
+    held = app_holds(args.port, folder) if args.port else None  # port 0: no app to ask; one started on a free port
     if held is False:
         sys.exit(f"Port {args.port} answers, but not with this run: another Find-a-Line (another data folder) or "
                  f"another program. Stop it, or use --port.")

@@ -151,7 +151,7 @@ The store holds every line, and so do the CSV and GeoJSON exports. In an area, a
 | `python findaline.py runs remove-old --dry-run` | Lists the old runs with their size, and in the app's data folder their favourite lines. Deletes nothing. |
 | `python findaline.py runs remove-old --yes` | Deletes the old runs with their favourite lines and prints the list of what it deleted. The searches that saved them leave the list on Home. |
 
-When the app already runs on its port (8765, `--port`) and holds the run, `view` opens it there in the browser. When nothing runs there, `view` starts the app as `findaline.py web` does; it keeps running until you close its window or press Ctrl+C. An app of another data folder on the port is left alone, with a message.
+When the app already runs on its port (8765, `--port`) and holds the run, `view` opens it there in the browser. When nothing runs there, `view` starts the app as `findaline.py web` does; it keeps running until you close its window or press Ctrl+C. An app of another data folder on the port is left alone, with a message. With `--port 0`, `view` asks no app and starts one on a free port, which its first line names.
 
 An old run is one saved by an older version of Find-a-Line: its folder has no store of today's format, or a store without the columns the result page reads. `remove-old` leaves a run whole and names it when another program holds one of its files open; run the command again later. A run whose store cannot be read at that moment is never taken for an old one.
 

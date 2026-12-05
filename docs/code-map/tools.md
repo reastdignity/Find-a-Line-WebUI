@@ -442,7 +442,8 @@ run searched offline on the copy, the list of runs and a copy (never a link) of 
 and writes its mark `lan-app.json`; nothing is written into `--from`. `serve --data-dir <scratch> [--port 8443]
 [--esri]` starts `web.create_app` with its worker on every address of the PC over HTTPS with `device_page.py`'s
 certificate (kept in the data folder while it runs), never on the app's own port, and only on a folder with the
-mark. It sends no token and has no sign-in, so it refuses what would start work on the PC (a search, "Edit & run
+mark; `--port 0` binds a free port first (`held_port.bound_socket`), serves that socket and names the port in the
+addresses it prints. It sends no token and has no sign-in, so it refuses what would start work on the PC (a search, "Edit & run
 again", an OSM download: 403 with a plain reason); its page is a scratch build of the viewer with `VIEW_DEFAULT` true
 (`build_viewer`, as `tests/test_view_default.py` builds it), the repository's `viewer/dist` never written; a run's
 store goes out gzipped with its size before compression (`compressing`), as the public site sends it; the Esri key

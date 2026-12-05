@@ -353,8 +353,8 @@ def check_profiles(run_dir: str, work: str, count: int) -> list:
 
 def check_browser(run_dir: str, work: str, found: dict) -> list:
     """The spot count of the map in a headless browser equals the export's: the run's map.html through the local
-    app over http (findaline.py web on a free port of its own, without a worker, stopped afterwards), as a run
-    opens since store wave 4 (from disk a map loads nothing)."""
+    app over http (findaline.py web --port 0: a free port it binds itself and names in its first line, without a
+    worker, stopped afterwards), as a run opens since store wave 4 (from disk a map loads nothing)."""
     browser = next((b for b in BROWSERS if os.path.exists(b) or shutil.which(b)), None)
     if browser is None:
         return ["no headless browser found (Edge or Chrome)"]
@@ -375,15 +375,25 @@ def check_browser(run_dir: str, work: str, found: dict) -> list:
         page = f.read().replace("</body>", '<script src="zz_check.js"></script></body>')
     with open(os.path.join(folder, "zz_check.html"), "w", encoding="utf-8") as f:
         f.write(page)
+    import queue
     import socket
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    app = subprocess.Popen([sys.executable, "findaline.py", "web", "--no-browser", "--no-worker", "--port", str(port),
-                            "--data-dir", os.path.dirname(run_dir)], cwd=REPO, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL)
+    import threading
+    app = subprocess.Popen([sys.executable, "findaline.py", "web", "--no-browser", "--no-worker", "--port", "0",
+                            "--data-dir", os.path.dirname(run_dir)], cwd=REPO, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
+    lines = queue.Queue()  # the app's output, read to its end (a full pipe would stop the app)
+    threading.Thread(target=lambda: [lines.put(line) for line in app.stdout], daemon=True).start()
     try:
         deadline = time.time() + 120
+        port = None
+        while port is None:  # the app's line naming the port it bound
+            try:
+                named = re.search(r"is running at http://127\.0\.0\.1:(\d+)/", lines.get(timeout=0.2))
+                port = int(named.group(1)) if named else None
+            except queue.Empty:
+                pass
+            if port is None and (time.time() > deadline or app.poll() is not None):
+                return ["the app did not start for the browser check"]
         while True:  # until the app answers (it starts in a few seconds)
             with socket.socket() as s:
                 if s.connect_ex(("127.0.0.1", port)) == 0:
