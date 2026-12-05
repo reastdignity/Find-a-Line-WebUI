@@ -84,11 +84,9 @@ import hashlib
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1583,40 +1581,39 @@ def serve(data: str, run_folder: str | None = None, fresh: bool = False, times: 
     """The public site on a free port of 127.0.0.1, with a worker, over a data folder made ready by prepare;
     (address, session cookies by user, run, the run's share token, stop). `run_folder`: a saved run shown instead
     of the clip's (saved_run); `fresh`: the data folder's clip run and cubes made anew; `times`: the set-up's parts
-    timed into it."""
+    timed into it. The port is held from its pick to the server's stop, and a server that does not start fails with its
+    reason (held_port.py)."""
     times = {} if times is None else times
     with timed(times, "the server's modules"):  # the web app's imports, its settings and a free port
-        import uvicorn
-
         import web
+        from held_port import HeldPort
         from jobs import Scheduler
         from settings import AccountSettings, PublicSettings
 
         os.environ.update(ACCOUNTS)
         settings = AccountSettings.load()
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-    site = f"https://localhost:{port}"
-    cookies, run, share, jobs = prepare(data, settings, run_folder, fresh, times)
-    start = time.perf_counter()
-    scheduler = Scheduler(jobs, public=True)
-    scheduler.start()
-    public = PublicSettings(public_url=site, trusted_proxy="127.0.0.1", contact="admin@example.org")
-    app = web.create_app(data, public=public, accounts=settings)
-    cert_file, key_file = certificate(data)
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning",
-                                           ssl_certfile=cert_file, ssl_keyfile=key_file))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    while not server.started:
-        time.sleep(0.1)
+        held = HeldPort()
+    site = f"https://localhost:{held.port}"
+    scheduler = None
+    try:
+        cookies, run, share, jobs = prepare(data, settings, run_folder, fresh, times)
+        start = time.perf_counter()
+        scheduler = Scheduler(jobs, public=True)
+        scheduler.start()
+        public = PublicSettings(public_url=site, trusted_proxy="127.0.0.1", contact="admin@example.org")
+        app = web.create_app(data, public=public, accounts=settings)
+        cert_file, key_file = certificate(data)
+        held.start(app, ssl_certfile=cert_file, ssl_keyfile=key_file)
+    except BaseException:  # the port given back, the worker stopped
+        held.close()
+        if scheduler is not None:
+            scheduler.stop()
+        raise
     times["the server's start"] = time.perf_counter() - start
 
     def stop():
-        server.should_exit = True
+        held.close()
         scheduler.stop()
-        thread.join(timeout=10)
     return site, cookies, run, share, stop
 
 

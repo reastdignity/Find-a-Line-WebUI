@@ -38,12 +38,9 @@ import argparse
 import json
 import os
 import shutil
-import socket
 import statistics
 import sys
 import tempfile
-import threading
-import time
 import zlib
 from urllib.parse import quote
 
@@ -396,24 +393,20 @@ def scratch_data(folder: str, runs_dir: str, cache_dir: str, runs: list) -> list
 
 def serve(data: str):
     """The local app with its worker (the quick lane answers the 3D view's patches) on a free port of
-    127.0.0.1: (address, stop)."""
-    import uvicorn
-
+    127.0.0.1: (address, stop). The port is held from its pick to the server's stop, and a server that does not start
+    fails with its reason (held_port.py)."""
     import web
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    app = web.create_app(data, port=port)
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    while not server.started:
-        time.sleep(0.1)
+    from held_port import HeldPort
+    held = HeldPort()
+    try:
+        held.start(web.create_app(data, port=held.port))
+    except BaseException:  # the port given back
+        held.close()
+        raise
 
     def stop():
-        server.should_exit = True
-        thread.join(timeout=30)
-    return f"http://127.0.0.1:{port}", stop
+        held.close(join=30)
+    return f"http://127.0.0.1:{held.port}", stop
 
 
 def open_result(browser, site: str, run: str, timeout: float, out: str, keep_page: bool = False, view: bool = False,
