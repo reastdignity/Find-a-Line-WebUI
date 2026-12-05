@@ -37,7 +37,7 @@ next. Cutting them into mirror datasets is a later stage with its own plan: noth
 - **The licence**: CC BY 4.0 (CNIG's licence text); a derived copy credits "Obra derivada de <product> <years>
   CC-BY 4.0 scne.es", the same words in its metadata. The products' ids on scne.es carry no V1 or V2.
 
-## The user's decisions (2026-12-04)
+## The user's decisions (2026-12-04 and 2026-12-05)
 
 | Question | Answer |
 | --- | --- |
@@ -49,6 +49,10 @@ next. Cutting them into mirror datasets is a later stage with its own plan: noth
 | 0.5 m stored as it is or averaged | "Native 0.5 m" |
 | How a round of newer files reaches the mirror | "M1: new edition (Recommended)": a changed zone is cut again under a new folder name (U24) |
 | The held files whose bytes fit no list's size text (9 321 when asked; below) | "keep them, if possible veriffy againts other sources" |
+| (2026-12-05) A file fitting the size texts of two lists that give different CNIG ids | "Decide when a case appears" |
+| (2026-12-05) Sheets keyed by their zone (a zone-moved V1 counts as gone) | "In the cut stage's plan (Recommended)" |
+| (2026-12-05) Files CNIG replaces with no list change, no HEAD sent | "run small test with head": one test from a script (below); the tool still sends no HEAD; the decision is open |
+| (2026-12-05) The fetch's stop on five failures from the download's zero-start files | "Change tool now, restart if it stops (Recommended)"; narrowed to a zero start of an id already known to start so |
 
 ## The fetch area
 
@@ -69,7 +73,7 @@ text: a file issued again under its name is a newer version until it is fetched.
 | 3 | `cdd_fetch.py spain-adopt --from <download> --inventory <file> --list <kept list> ...`, then again with `--link` | takes the user's good files by hard links (same volume, nothing copied or moved); the lists oldest first by when each was answered; a file is recorded under the newest list whose size text its bytes fit, else the oldest; damage beyond doubt gets a damaged row, so the fetch never accepts those bytes again | 2026-12-04: 49 460 taken, 2 190 damaged rows |
 | 4 | `cdd_fetch.py spain-diff` | reports new, changed, superseded, gone, damaged and same per collection, and the bytes to fetch; changes nothing | 2026-12-04: 1.56 TiB to fetch, 698 gone |
 | 5 | `cdd_fetch.py spain-plan [--allow-gone N]` | writes the manifest; refuses to drop held files no longer listed unless their count is given | 2026-12-04: 57 950 rows |
-| 6 | `cdd_fetch.py spain-fetch` | one file at a time with a pause, `.part` then rename; Content-Length and the TIFF magic checked, ETag, Last-Modified and sha256 recorded; resumes after a stop; a file served without the TIFF magic fails, and five failed files in a row stop the run (exit 4) | running since 2026-12-04, about 2 MB/s, about 10 days if it does not stop |
+| 6 | `cdd_fetch.py spain-fetch` | one file at a time with a pause, `.part` then rename; Content-Length and the TIFF magic checked, ETag, Last-Modified and sha256 recorded; resumes after a stop; a file served without the TIFF magic fails, and five failed files in a row stop the run (exit 4), except a file whose first 8 bytes are zero when its earlier copy started so too: a "damaged as served" row at once | running since 2026-12-04 (the tool of d80026e0, without that exception), about 2 MB/s, about 10 days if it does not stop |
 | 7 | step 1 on the fetched files, then `cdd_fetch.py spain-check --inventory <file>` | marks each fetched file decoded or damaged; a damaged one is moved to `old/` and asked once more per version ("damaged as served" when the same bytes come again); CNIG may repair such a file with no new list (below): `spain-fetch --retry-served` asks again | not yet (an early check of the first 532 files: below) |
 | 8 | `spain-diff` again, then `spain-fetch` again | "same" for every file, a fetch with nothing to do: the trial's pass | not yet |
 | 9 | the cut as a new edition (M1), `mirror_publish.py verify`, publish, the catalogue | | a later stage |
@@ -87,10 +91,18 @@ text: a file issued again under its name is a newer version until it is fetched.
   Last-Modified 12 and 13 Nov 2026), while each user's copy fits the size text and both lists give the same CNIG id
   and size text. One of those copies was written 13 days after the served file's Last-Modified, so that header
   does not tell when a file reached the server.
+- **How many held files CNIG now serves at another size** (one HEAD test on the user's word, 2026-12-05: 108
+  requests from a script, the tool sends none; for the 8 files above the HEAD's size and ETag were the fetched
+  file's). Of 20 held files per stratum, chosen at random: MDT02 and MDS02 20 and 20 the same size; the zone-30
+  MDT50cm files whose bytes fit no size text 20 the same (their texts are stale, the copies current); MDS50cm files
+  that fit their text 20 of 20 at another size (6 by exactly 6 bytes less, 14 by -15 % to +79 %, Last-Modified 12
+  and 13 Nov 2026); MDT50cm V1 files that fit their text 11 of 20 (7 by 6 bytes less, 4 by +21 % to +57 %, all in
+  zone 29). A size compare is a lower bound of the files replaced, and it cannot tell new heights from a new
+  encoding.
 - **9 368 held zone-30 MDT50cm files fit no list's size text** (kept, the user's decision): they share one encoding
   (EPSG:25830, no predictor, one block of CNIG ids) with the 1 888 files whose size texts CNIG corrected; a sample
   of 20 agrees with the MDT02 at a median of 0.13 m (fitting files 0.18 m). My reading: CNIG re-encodes and corrects
-  the size texts in batches, so these texts are stale. In a median of 1.7 % of their pixels the terrain lies over
+  the size texts in batches, so these texts are stale; 20 of 20 such files are served at the held size (below). In a median of 1.7 % of their pixels the terrain lies over
   the same sheet's MDS50cm by more than 0.5 m (fitting files 0 %).
 - **CNIG serves damaged files** (2026-12-05, the first 532 fetched): 70 of the Canaries' 524 V2 files fail to decode
   (13 %), each sha256 equal to the one taken of the stream as it came. The four looked at each hold one run of zeros,
@@ -102,9 +114,10 @@ text: a file issued again under its name is a newer version until it is fetched.
 ## What it cannot see
 
 - A file CNIG replaces under its name with the same CNIG id and the same size text: no HEAD is sent (the user's
-  decision), so only a fetch of it shows (its ETag and Last-Modified are kept from the first fetch on). It happens
-  (the 8 MDS50CM files above), so a held file may be an older edition than CNIG serves, and a file "damaged as
-  served" may be repaired with no new list.
+  decision), so only a fetch of it shows (its ETag and Last-Modified are kept from the first fetch on). It happens,
+  and often (the HEAD test above: most held MDS50cm files), so a held file may be an older edition than CNIG
+  serves, and a file "damaged as served" may be repaired with no new list. How rounds deal with it is the user's
+  open decision.
 - A file issued again under a new CNIG id whose size text still fits the held bytes (within 0.005 MiB): recorded
   under the newest list for now, so not fetched again; spain-adopt counts such files apart. Which list such a file
   belongs to is the user's open decision. In the lists of 2026-11 and 2026-12 no held file's CNIG id changed: every
