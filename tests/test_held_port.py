@@ -162,8 +162,9 @@ def _parsed(items):
 
 
 def _read(folder: Path):
-    return _parsed((f"{folder.name}/{path.name}", path.read_text(encoding="utf-8"))
-                   for path in sorted(folder.glob("*.py")))
+    """Every .py file of the folder and its subfolders (tests/data's recorders too), named from the repository."""
+    return _parsed((path.relative_to(folder.parent).as_posix(), path.read_text(encoding="utf-8"))
+                   for path in sorted(folder.rglob("*.py")))
 
 
 def _scopes(tree):
