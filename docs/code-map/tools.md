@@ -1049,7 +1049,8 @@ as docs/known-bugs.md counts it; `--runs N` pytest processes one after another (
 `--basetemp ROOT-<i>`, default ROOT `C:\fal\rep`, and `--junitxml OUT/run-<i>.xml`; a ROOT or `ROOT-<digits>` that
 exists, an `--out` over them, or a `--basetemp` / `--junitxml` among the pytest arguments, refused), the environment
 without `ESRI_API_KEY`, `PYTEST_XDIST_WORKER` and `_COUNT`, with `--env NAME=VALUE` added (values never printed or
-recorded); each run in a process group of its own (POSIX: a session), on Windows started as `-c RUN_BOOT` (its
+recorded; `--env FINDALINE_TEST_TRACE=1`: a failed test's Playwright traces in its kept basetemp's `traces/`,
+`tests/browser_trace.py`, a traced rate not comparable with an untraced one); each run in a process group of its own (POSIX: a session), on Windows started as `-c RUN_BOOT` (its
 interpreter joins a job of its own, kill on close, and takes Ctrl+Break as Ctrl+C): what a run leaves running is
 ended with it; an interrupted run (Ctrl+C / Ctrl+Break / SIGTERM to the tool) is asked to stop as a console would
 (its teardown runs), then after `GRACE` (5 s) its tree is ended (`stop_run`, `end_tree`); `--load K` processes
