@@ -352,6 +352,8 @@ class Fake:
             self.send(h, 200, body, {"Content-Type": "image/tiff"})
         elif action == "magic":
             self.send(h, 200, b"XXXX" + body[4:], {"Content-Type": "image/tiff"})
+        elif action == "zeros":  # the right length, every byte zero
+            self.send(h, 200, bytes(len(body)), {"Content-Type": "image/tiff"})
         elif action == "size":
             self.send(h, 200, body + b"0123", {"Content-Type": "image/tiff"})
         elif action == "stop":
@@ -967,6 +969,19 @@ def test_five_failed_files_in_a_row_stop(fake, tmp_path):
     planned(fake, tmp_path)
     assert fetch(tmp_path) == cf.EXIT_FAILURES
     assert len([p for _, p, _ in fake.log if p.startswith("/dgt-be/v1/download/")]) == 5
+
+
+def test_zero_starts_are_failed_files_outside_spain(fake, tmp_path):
+    """Only Spain's job records a known zero start (SpainJob.served_zeros): for Portugal's a file served with its
+    first bytes zero is a failed file like any, and five in a row stop the run."""
+    mainland(fake, 7)
+    for item_id in fake.bodies:
+        fake.actions[item_id] = ["zeros"] * 3
+    planned(fake, tmp_path)
+    assert fetch(tmp_path, "--retries", "0") == cf.EXIT_FAILURES
+    assert not os.path.exists(tmp_path / "portugal" / "done.jsonl")
+    failed =[json.loads(line) for line in open(tmp_path / "portugal" / "failed.jsonl", encoding="utf-8")]
+    assert len(failed) == 5 and all("first 8 bytes are zero" in f["error"] for f in failed)
 
 
 def test_429_and_503_wait_longer_each_time_and_honour_retry_after(fake, tmp_path, monkeypatch):

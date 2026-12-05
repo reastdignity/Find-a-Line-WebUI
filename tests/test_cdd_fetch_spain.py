@@ -1158,17 +1158,18 @@ ZERO_NAMES = ["MDT50CM-ETRS89-H30-0458-1-%d-COB3-V1.tif" % i for i in range(1, 7
 AFTER_ZEROS = "MDT50CM-ETRS89-H30-0458-2-1-COB3-V1.tif"  # sorts after them: fetched once they are settled
 
 
-def zero_adopted(spain, tmp_path, names, more=()):
-    """`names` adopted from copies whose first bytes are zero (damaged rows "its first 16 bytes are zero"), `more`
-    listed and not held; the manifest planned."""
+def zero_adopted(spain, tmp_path, names, more=(), damage="zeros"):
+    """`names` adopted from damaged copies (damage "zeros": rows "its first 16 bytes are zero"; "failed": rows
+    "decode failed"), `more` listed and not held; the manifest planned."""
     out, source = tmp_path / "out", tmp_path / "src"
     source.mkdir()
     add(spain, list(names) + list(more))
     for name in names:
-        (source / name).write_bytes(b"\x00" * 3000)
+        (source / name).write_bytes(b"\x00" * 3000 if damage == "zeros" else spain.files[name])
     assert keep(tmp_path, out, listing(spain, list(names) + list(more)), "2026-11-20T10:00:00Z") == 0
     inventory = write_inventory(tmp_path / "inv.jsonl", [
-        inventory_line(name, source / name, magic="zeros", decode="skipped") for name in names])
+        inventory_line(name, source / name, magic="zeros", decode="skipped") if damage == "zeros" else
+        inventory_line(name, source / name, failed=1) for name in names])
     lists = rows(area(out) / "lists.jsonl")[0]["file"]
     assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
                "--link") == 0
@@ -1217,16 +1218,20 @@ def manifest_version(out, name):
     return next(r["version"] for r in rows(area(out) / "manifest.jsonl") if r["id"] == name[:-4])
 
 
-@pytest.mark.parametrize("held, action", [(True, "page"), (False, "zeros")])
+@pytest.mark.parametrize("held, action", [("zeros", "page"), (None, "zeros"), ("failed", "zeros"),
+                                          ("zeros", "nolength")])
 def test_other_starts_still_stop_the_run_at_five(spain, tmp_path, held, action):
-    """Only a zero start of an id whose earlier copy started so is recorded: an error page answered with 200 for
-    those ids, or zeros for ids never held (an outage serving zeros), are failed files: five in a row stop the run
-    and nothing is recorded as served."""
+    """Only a zero start with a Content-Length of an id whose earlier copy started so is recorded: an error page
+    answered with 200 for those ids, zeros for ids never held (an outage serving zeros) or for ids damaged otherwise
+    (decode failed), and zeros without a Content-Length are failed files: five in a row stop the run and nothing is
+    recorded as served."""
     if held:
-        out = zero_adopted(spain, tmp_path, ZERO_NAMES, more=[AFTER_ZEROS])
+        out = zero_adopted(spain, tmp_path, ZERO_NAMES, more=[AFTER_ZEROS], damage=held)
     else:
         out = fetched_area(spain, tmp_path, ZERO_NAMES + [AFTER_ZEROS])
     for name in ZERO_NAMES:
+        if action == "nolength":
+            spain.files[name] = b"\x00" * 3000
         spain.actions[name] = [action]
     assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == cf.EXIT_FAILURES
     assert len(rows(area(out) / "failed.jsonl")) == 5
@@ -1234,6 +1239,92 @@ def test_other_starts_still_stop_the_run_at_five(spain, tmp_path, held, action):
     assert not any(str(r.get("check")).startswith("damaged as served") for r in ledger.values())
     assert AFTER_ZEROS[:-4] not in ledger  # the run stopped before it
     assert not [f for _, _, files in os.walk(area(out)) for f in files if f.endswith(".part")]
+
+
+def test_recorded_zero_starts_do_not_break_the_failures_in_a_row(spain, tmp_path):
+    """Known and unknown ids alternating, every one answered with zeros (an outage): a recorded zero start neither
+    adds to nor ends the failures in a row, so the fifth unknown id stops the run, and the known ids met before it
+    are recorded. (The code review's probe of 2026-12-05.)"""
+    known = ["MDT50CM-ETRS89-H30-0458-%s-COB3-V1.tif" % s for s in ("1-1", "1-3", "1-5", "1-7", "2-1", "2-3")]
+    unknown = ["MDT50CM-ETRS89-H30-0458-%s-COB3-V1.tif" % s for s in ("1-2", "1-4", "1-6", "1-8", "2-2", "2-4")]
+    out = zero_adopted(spain, tmp_path, known, more=unknown)
+    for name in known + unknown:
+        spain.actions[name] = ["zeros"]
+    assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == cf.EXIT_FAILURES
+    assert [r["id"] for r in rows(area(out) / "failed.jsonl")] == [n[:-4] for n in unknown[:5]]
+    ledger = cf.spain_ledger(str(area(out)))
+    served = sorted(n for n in known if ledger[n[:-4]]["check"].startswith("damaged as served"))
+    assert served == sorted(known[:5])
+
+
+@pytest.mark.parametrize("ending", ["same damaged bytes", "zero start"])
+def test_a_trouble_settled_by_a_later_attempt_does_not_make_the_exit_an_error(spain, tmp_path, monkeypatch, capsys,
+                                                                              ending):
+    """Attempt 1: a file at the path cannot be moved aside (that file's error). Attempt 2 settles the id as damaged
+    as served (the same damaged bytes, or a known zero start): its trouble is cleared, the exit code is 0. (The code
+    review's probe of 2026-12-05.)"""
+    if ending == "zero start":
+        name = ZERO_NAMES[0]
+        out = zero_adopted(spain, tmp_path, [name])
+        spain.actions[name] = ["zeros", "zeros"]
+    else:
+        name = H30[0]
+        out = zero_adopted(spain, tmp_path, [name], damage="failed")
+    path = area(out) / "mdt50-h30" / "045" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"stray")
+    real, failures = cf._move, []
+
+    def held_once(area_, src, target):
+        if not failures:
+            failures.append(target)
+            raise PermissionError(13, "The process cannot access the file because it is being used")
+        return real(area_, src, target)
+    monkeypatch.setattr(cf, "_move", held_once)
+    capsys.readouterr()
+    assert run(out, "spain-fetch", "--pause", "0", "--retries", "1") == 0
+    assert failures and "moves that failed" not in capsys.readouterr().err
+    assert cf.spain_ledger(str(area(out)))[name[:-4]]["check"].startswith("damaged as served: ")
+
+
+if os.name == "nt":
+    import ctypes
+    from ctypes import wintypes
+
+    _K32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _K32.CreateFileW.restype = wintypes.HANDLE
+    _K32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                 wintypes.DWORD, wintypes.HANDLE]
+    _K32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a Windows share mode")
+def test_a_part_held_open_by_a_reader_is_that_files_error(spain, tmp_path, monkeypatch, capsys):
+    """A reader holds the fetched .part open with read sharing only (no write, no delete), as a virus scanner may:
+    the rename fails, and on the retry the stale .part cannot be removed either: both that file's error, the run
+    goes on to the end (without the removal, download's open("wb") fails and the run ends "stopped: error"). (The
+    code review's probe of 2026-12-05.)"""
+    out = fetched_area(spain, tmp_path)
+    real, handles = cf._move, []
+
+    def holding(area_, src, target):
+        if os.path.basename(target) == H30[0] and src.endswith(".part") and not handles:
+            handle = _K32.CreateFileW(str(src), 0x80000000, 1, None, 3, 0, None)  # GENERIC_READ, FILE_SHARE_READ
+            assert handle not in (None, wintypes.HANDLE(-1).value), ctypes.get_last_error()
+            handles.append(handle)
+        return real(area_, src, target)
+    monkeypatch.setattr(cf, "_move", holding)
+    try:
+        capsys.readouterr()
+        code = run(out, "spain-fetch", "--pause", "0", "--retries", "1")
+        err = capsys.readouterr().err
+    finally:
+        for handle in handles:
+            _K32.CloseHandle(handle)
+    state = json.load(open(area(out) / "status.json", encoding="utf-8"))["state"]
+    assert handles and code == cf.EXIT_ERROR and state.startswith("finished")
+    assert err.count(H30[0][:-4] + ": PermissionError") >= 2
+    assert len(cf.spain_ledger(str(area(out)))) == len(H30) - 1
 
 
 def test_undescribed_bytes_are_never_damaged_as_served(spain, tmp_path):

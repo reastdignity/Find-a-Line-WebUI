@@ -175,10 +175,12 @@ list, what changed; then it fetches only that.
   and "zeros" bytes get one (at adopt or at check): bytes merely undescribed by a row never do. A false "failed"
   verdict is undone by `--retry-served`: every id whose last row is "damaged as served" is asked again and what
   comes is recorded as "fetched" whatever its sha256 (`"retried": true`); spain-check then judges it like any
-  fetched file. A file served with its first 8 bytes zero whose id's last row says its first bytes were zero (an
-  earlier copy's damage) gets a "damaged as served" row at once (sha256 and was_sha256 null, size its
-  Content-Length; nothing written, the body not read on), not a failure; any other file without the TIFF magic is a
-  failed file, so five in a row still stop the run. Rows marked gone are not fetched. A rename that fails (a file
+  fetched file. A file served with its first 8 bytes zero and a Content-Length whose id's last row says its first
+  bytes were zero (an earlier copy's damage) gets a "damaged as served" row at once (sha256 and was_sha256 null,
+  size its Content-Length; nothing written, the body not read on), neither a failure nor a break in the failures in
+  a row; any other file without the TIFF magic is a failed file. So a page still stops the run at five, while an
+  outage serving zeros records the known ids it meets (--retry-served asks them again). Rows marked gone are not
+  fetched. A rename that fails (a file
   held open) is that file's error; a later attempt of the run removes the `.part` it left first (a `.part` it
   cannot remove is again that file's error), and a file fetched by a later attempt no longer counts for the exit
   code.
@@ -2404,6 +2406,7 @@ class SpainJob(Job):
             _append_jsonl(os.path.join(self.area, "done.jsonl"), new)
             run.done[item["id"]] = self.ledger[item["id"]] = new
             self.served_now += 1
+            self.troubles = [t for t in self.troubles if t[0] != item["id"]]  # settled in a later attempt
             self.log(item["id"], ": the server gave the same damaged bytes again (damaged as served: %s); not kept, "
                      "not asked again until the manifest names another version" % why, error=True)
             return
@@ -2415,13 +2418,15 @@ class SpainJob(Job):
         self.troubles = [t for t in self.troubles if t[0] != item["id"]]  # fetched in a later attempt
 
     def served_zeros(self, run, item, error):
-        """A file served with its first 8 bytes zero when the id's last row says the same of an earlier copy (the
-        user's download held 792 such files; CNIG's own damage, my reading): a "damaged as served" row (sha256 and
-        was_sha256 null, size the answer's Content-Length or null), nothing written and the body not read on; the
-        id is not asked again for this version unless --retry-served. Any other id served so is a failed file: an
-        outage that serves zeros, or a page, still stops the run at five in a row."""
+        """A file served with its first 8 bytes zero and a Content-Length when the id's last row says the same of an
+        earlier copy (the user's download held 792 such files; CNIG's own damage, my reading): a "damaged as served"
+        row (sha256 and was_sha256 null, size the Content-Length), nothing written and the body not read on; the id
+        is not asked again for this version unless --retry-served. Any other id served so, or an answer without a
+        Content-Length, is a failed file, and a recorded one neither adds to nor ends the failures in a row: a page
+        stops the run at five, an outage serving zeros only where it meets other ids (known ids it records, until
+        --retry-served asks them again)."""
         row = self.ledger.get(item["id"]) or {}
-        if row.get("sha256") or not _ZERO_ROW.search(str(row.get("check") or "")):
+        if error.length is None or row.get("sha256") or not _ZERO_ROW.search(str(row.get("check") or "")):
             return False
         meta = self.meta or {}
         new = {"id": item["id"], "collection": item["collection"], "path": item["path"], "sha256": None,
