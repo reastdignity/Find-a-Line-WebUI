@@ -77,12 +77,9 @@ import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
-import threading
-import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
@@ -663,23 +660,13 @@ def ready_folder(data: str):
 
 @contextlib.contextmanager
 def serve(data: str):
-    """The local app over a data folder on a free port of 127.0.0.1 (no worker); yields its address."""
-    import uvicorn
+    """The local app over a data folder on a free port of 127.0.0.1 (no worker); yields its address. The port is held
+    from its pick to the server's stop, and a server that does not start fails with its reason (held_port.py)."""
     import web
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(web.create_app(data, token=TOKEN, port=port, start_scheduler=False),
-                                           host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    try:
-        while not server.started:
-            time.sleep(0.05)
-        yield f"http://127.0.0.1:{port}"
-    finally:
-        server.should_exit = True
-        thread.join(10)
+    from held_port import HeldPort
+    with HeldPort() as held:
+        with held.serve(web.create_app(data, token=TOKEN, port=held.port, start_scheduler=False)):
+            yield f"http://127.0.0.1:{held.port}"
 
 
 def open_view(context, url: str, run: str):

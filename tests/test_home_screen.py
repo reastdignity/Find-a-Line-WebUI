@@ -7,14 +7,12 @@ the tests. What only a real phone shows (the name under the icon, the status bar
 app) is the user's check on the iPhone.
 """
 
+import contextlib
 import json
 import os
 import re
 import shutil
-import socket
 import sys
-import threading
-import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +21,7 @@ from PIL import Image
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "tools"))
+from held_port import HeldPort  # noqa: E402
 import home_screen_icons as icons  # noqa: E402
 import runs as rn  # noqa: E402
 import web  # noqa: E402
@@ -217,54 +216,41 @@ def test_icons_match_a_fresh_drawing():
 @pytest.fixture
 def servers(tmp_path, account_settings):
     """The local app and the public site on real servers (uvicorn in threads), each with a run's map.html (the
-    public site's behind a share link): {"local": address, "public": address}."""
-    import uvicorn
-
+    public site's behind a share link): {"local": address, "public": address}. Each port held from its pick to its
+    server's stop (tools/held_port.py)."""
     import accounts as ac
     from jobs import Jobs
     from settings import PublicSettings
 
-    found, threads = {}, []
-    for kind in ("local", "public"):
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        data = tmp_path / kind
-        folder = data / "runs" / RUN
-        folder.mkdir(parents=True)
-        (folder / "map.html").write_text(rn.map_page({"id": RUN, "name": "A run"}), "utf-8")  # no run.json: unlisted
-        if kind == "local":
-            shutil.copytree(web.APP_DIST, data / "runs" / rn.VIEWER_FOLDER)  # mapping.install_viewer's copy
-            # the control's page: a map without the lines (the local runs folder is served as it is)
-            (folder / "plain.html").write_text(rn.map_page({"id": RUN, "name": "A run"}).replace(HEAD + "\n", ""),
-                                               "utf-8")
-            app = web.create_app(str(data), token=TOKEN, port=port, start_scheduler=False)
-            site = f"http://127.0.0.1:{port}"
-        else:
-            site = f"http://localhost:{port}"
-            user_id, _, _ = session_of(data, account_settings, "a")
-            jobs = Jobs(str(data))
-            jobs.add_run(RUN, user_id, 1)
-            jobs.set_share(RUN, ac.digest(SHARE))
-            app = web.create_app(str(data), public=PublicSettings(public_url=site, trusted_proxy="127.0.0.1",
-                                                                  contact="admin@example.org"),
-                                 accounts=account_settings)
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-        threads.append((server, thread))
-        deadline = time.monotonic() + 30
-        while not server.started:
-            assert time.monotonic() < deadline, "the server did not start"
-            time.sleep(0.05)
-        found[kind] = site
-    try:
+    found = {}
+    with contextlib.ExitStack() as stack:
+        for kind in ("local", "public"):
+            held = stack.enter_context(HeldPort())
+            port = held.port
+            data = tmp_path / kind
+            folder = data / "runs" / RUN
+            folder.mkdir(parents=True)
+            # no run.json: unlisted
+            (folder / "map.html").write_text(rn.map_page({"id": RUN, "name": "A run"}), "utf-8")
+            if kind == "local":
+                shutil.copytree(web.APP_DIST, data / "runs" / rn.VIEWER_FOLDER)  # mapping.install_viewer's copy
+                # the control's page: a map without the lines (the local runs folder is served as it is)
+                (folder / "plain.html").write_text(rn.map_page({"id": RUN, "name": "A run"}).replace(HEAD + "\n", ""),
+                                                   "utf-8")
+                app = web.create_app(str(data), token=TOKEN, port=port, start_scheduler=False)
+                site = f"http://127.0.0.1:{port}"
+            else:
+                site = f"http://localhost:{port}"
+                user_id, _, _ = session_of(data, account_settings, "a")
+                jobs = Jobs(str(data))
+                jobs.add_run(RUN, user_id, 1)
+                jobs.set_share(RUN, ac.digest(SHARE))
+                app = web.create_app(str(data), public=PublicSettings(public_url=site, trusted_proxy="127.0.0.1",
+                                                                      contact="admin@example.org"),
+                                     accounts=account_settings)
+            stack.enter_context(held.serve(app))
+            found[kind] = site
         yield found
-    finally:
-        for server, thread in threads:
-            server.should_exit = True
-        for server, thread in threads:
-            thread.join(10)
 
 
 # Every CSP violation of the page (the manifest is fetched by the browser for the page: a block shows here)

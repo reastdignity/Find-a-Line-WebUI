@@ -15,7 +15,9 @@ import pytest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
+sys.path.insert(0, os.path.join(REPO, "tools"))
 import accounts as ac  # noqa: E402
+from held_port import HeldPort  # noqa: E402
 import messages  # noqa: E402
 import web  # noqa: E402
 from settings import AccountSettings, PublicSettings, ViewSettings  # noqa: E402
@@ -24,6 +26,7 @@ pytest.importorskip("httpx2")
 import httpx2  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from browser_hosts import edge_offline  # noqa: E402
+from test_web import held  # noqa: E402,F401  (a test server's port held for the test: fixture)
 
 TOKEN = "test-token"
 URL = "https://lines.example.org"
@@ -630,29 +633,16 @@ def test_authorization_of_jobs(public, people, tmp_path):
 
 
 def _public_server(data_dir, settings, account_settings, providers):
-    """The public app on a real server (uvicorn in a thread); yields its port."""
+    """The public app on a real server (uvicorn in a thread); yields its port, held from its pick to the server's
+    stop (tools/held_port.py)."""
     import contextlib
-    import socket
-    import threading
-
-    import uvicorn
 
     @contextlib.contextmanager
     def serve():
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        app = _public_app(data_dir, settings, account_settings, providers)
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-        try:
-            while not server.started:
-                time.sleep(0.1)
-            yield port
-        finally:
-            server.should_exit = True
-            thread.join(10)
+        with HeldPort() as held:
+            app = _public_app(data_dir, settings, account_settings, providers)
+            with held.serve(app):
+                yield held.port
     return serve()
 
 
@@ -2387,17 +2377,14 @@ SHARE_CHECK = """
 
 
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
-def test_signed_in_app_and_shared_map_in_edge(tmp_path, clip_run, account_settings, monkeypatch):
+def test_signed_in_app_and_shared_map_in_edge(tmp_path, clip_run, account_settings, monkeypatch, held):
     """Headless Edge signs in through a fake GitHub (its authorize page is a route of the test app,
     tokens and the user come from FakeProviders), gets the app with its user and no CSP violation;
     a share link opens the map without the list of runs, comparing, a way back or violations, with measuring (the
     user's D3 of 2026-11-26: profiles computed with the link's header, Measure too); a demo run's map for a visitor
     with measuring too (2026-11-30)."""
     import re
-    import socket
-    import threading
 
-    import uvicorn
     from fastapi import Request
     from starlette.staticfiles import StaticFiles
 
@@ -2405,9 +2392,7 @@ def test_signed_in_app_and_shared_map_in_edge(tmp_path, clip_run, account_settin
     from test_web import APP_STUBS, CSP_STUB, _violations
     sys.path.insert(0, os.path.join(REPO, "tools"))
     import today_page
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = held.port
     site = f"http://localhost:{port}"
     providers = FakeProviders(site)
     monkeypatch.setitem(ac.CLIENTS["github"].register, "authorize_url", f"{site}/test-provider/authorize")
@@ -2448,12 +2433,8 @@ def test_signed_in_app_and_shared_map_in_edge(tmp_path, clip_run, account_settin
         from fastapi.responses import RedirectResponse
         return RedirectResponse(providers.authorize(str(request.url), signing_in[0]), 302)
     app.mount("/test", StaticFiles(directory=str(stubs)))
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
+    held.start(app)
     try:
-        while not server.started:
-            time.sleep(0.1)
         dom = _edge(f"{site}/login/github?next=/", tmp_path / "edge")  # C, the default
         result = json.loads(re.search(r'<pre id="result">(.*?)</pre>', dom, re.S).group(1).replace("&quot;", '"'))
         assert result["user"] and result["user"].startswith("a") and result["signout"], result
@@ -2486,8 +2467,7 @@ def test_signed_in_app_and_shared_map_in_edge(tmp_path, clip_run, account_settin
         assert not result["download"], result  # a visitor who is not signed in: no export either
         assert result["lines"] > 0 and _violations(dom) == []
     finally:
-        server.should_exit = True
-        thread.join(10)
+        held.close()
 
 
 def test_jobs_database_gets_owners(tmp_path):

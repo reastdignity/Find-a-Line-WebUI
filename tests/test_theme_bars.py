@@ -10,11 +10,8 @@ pages without the lines and from disk."""
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
-import threading
-import time
 
 import pytest
 
@@ -22,8 +19,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VIEWER = os.path.join(REPO, "viewer")
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "tools"))
 import runs as rn  # noqa: E402
 import web  # noqa: E402
+from held_port import HeldPort  # noqa: E402
 from test_public import TOKEN, clip_run, copy_run  # noqa: E402,F401
 
 LIGHT, DARK = rn.GROUND_LIGHT, rn.GROUND_DARK
@@ -128,8 +127,6 @@ def site(clip_run, tmp_path_factory):
     """The local app on a real server (uvicorn in a thread) over a data folder with the clip's run (its store, its
     map.html as a search writes it today) and that page without the two lines (plain.html: a map.html saved before
     round 7): {"url", "folder" (the run's folder)}."""
-    import uvicorn
-
     import mapping
     data = tmp_path_factory.mktemp("bars")
     folder = copy_run(clip_run, data, RUN, "Bars run")
@@ -138,22 +135,10 @@ def site(clip_run, tmp_path_factory):
     page = (folder / "map.html").read_text("utf-8")
     assert page.count(rn.HOME_SCREEN_HEAD + "\n") == 1
     (folder / "plain.html").write_text(page.replace(rn.HOME_SCREEN_HEAD + "\n", ""), "utf-8")
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(web.create_app(str(data), token=TOKEN, port=port, start_scheduler=False),
-                                           host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 30
-    while not server.started:
-        assert time.monotonic() < deadline, "the server did not start"
-        time.sleep(0.05)
-    try:
-        yield {"url": f"http://127.0.0.1:{port}", "folder": folder}
-    finally:
-        server.should_exit = True
-        thread.join(10)
+    with HeldPort() as held:
+        port = held.port
+        with held.serve(web.create_app(str(data), token=TOKEN, port=port, start_scheduler=False)):
+            yield {"url": f"http://127.0.0.1:{port}", "folder": folder}
 
 
 NOT_INSTALLED = "executable doesn't exist"  # Playwright's words for a browser not installed (as on CI)

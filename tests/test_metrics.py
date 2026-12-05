@@ -462,13 +462,11 @@ def test_housekeeping_measures_the_cache(tmp_path):
 
 
 def test_metrics_server(tmp_path):
-    """metrics.serve: prometheus_client's server in a thread, the text format at /metrics."""
-    import socket
+    """metrics.serve: prometheus_client's server in a thread, the text format at /metrics. Port 0: the server binds a
+    free port itself and holds it (nothing picks one and gives it up before the bind)."""
     jb.Jobs(str(tmp_path))
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    server, thread = metrics.serve(port, "127.0.0.1", str(tmp_path), Limits(), quick_answers={("ok", "user"): 0})
+    server, thread = metrics.serve(0, "127.0.0.1", str(tmp_path), Limits(), quick_answers={("ok", "user"): 0})
+    port = server.server_port
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=10) as answer:
             text = answer.read().decode()

@@ -14,6 +14,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(REPO, "tests", "data")
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "tools"))
+from held_port import HeldPort  # noqa: E402  (a test server's port, held from its pick to the server's stop)
 import start_view  # noqa: E402  (the pin of the place map's first view)
 import today_page  # noqa: E402  (the pin of today's page)
 import messages  # noqa: E402
@@ -1882,26 +1883,89 @@ EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 
 @contextlib.contextmanager
 def _server(data_dir, start_scheduler: bool = False):
-    """The app on a real server (uvicorn in a thread) over the data folder; yields its port."""
-    import socket
-    import threading
+    """The app on a real server (uvicorn in a thread) over the data folder; yields its port. The port is held from
+    its pick to the server's stop, and a server that does not start fails with its reason (tools/held_port.py)."""
+    with HeldPort() as held:
+        port = held.port
+        app = web.create_app(str(data_dir), token=TOKEN, port=port, start_scheduler=start_scheduler)
+        with held.serve(app):
+            yield port
 
-    import uvicorn
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(web.create_app(str(data_dir), token=TOKEN, port=port,
-                                                          start_scheduler=start_scheduler),
-                                           host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    try:
-        while not server.started:
-            time.sleep(0.1)
+
+@pytest.fixture
+def held():
+    """A port held for the whole test (tools/held_port.py): `held.port` is known before the app is made,
+    `held.start(app)` serves the app there, and the port is given back at the test's end in every path."""
+    with HeldPort() as port:
         yield port
+
+
+def test_web_on_a_free_port(tmp_path):
+    """`findaline.py web --port 0`: the app binds a free port itself, makes its local origins with that port and
+    names it in its first line once bound; the page answers there, and a change from that origin with the page's
+    token is accepted (an origin of another port is not). An app that ends before its line fails the test at once, with
+    its exit code and output (held_port.ChildLines). Stopped with its process tree."""
+    import re
+    import subprocess
+
+    import requests
+
+    from held_port import ChildLines
+    process = subprocess.Popen(
+        [sys.executable, "findaline.py", "web", "--port", "0", "--no-browser", "--no-worker", "--data-dir",
+         str(tmp_path)], cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+    lines = ChildLines(process)
+    session = requests.Session()
+    session.trust_env = False  # no proxy for this computer's own port
+    try:
+        line = lines.line(0, wait=120)  # the app's first line, after the bind
+        named = re.fullmatch(r"Find-a-Line is running at http://127\.0\.0\.1:(\d+)/ \(close this window or press "
+                             r"Ctrl\+C to stop it\)", line.strip())
+        assert named and int(named.group(1)) != 0, line
+        site = f"http://127.0.0.1:{named.group(1)}"
+        deadline = time.monotonic() + 120
+        while True:  # bound at once, listening once the app has started
+            try:
+                home = session.get(site + "/", timeout=5)
+                break
+            except requests.ConnectionError:
+                assert process.poll() is None and time.monotonic() < deadline, \
+                    f"the app did not answer (exit code {process.poll()}): {lines.lines[-20:]}"
+                time.sleep(0.2)
+        assert home.status_code == 200
+        token = re.search(r'<meta name="findaline-token" content="([^"]+)">', home.text).group(1)
+        change = {"x-findaline-token": token, "content-type": "application/json"}
+        added = session.post(site + "/api/favourites/folders", data='{"name": "Tatras"}',
+                             headers={**change, "origin": site})
+        assert added.status_code == 200, added.text
+        foreign = session.post(site + "/api/favourites/folders", data='{"name": "Tatras"}',
+                               headers={**change, "origin": "http://127.0.0.1:9"})
+        assert foreign.status_code == 403 and foreign.json() == {"detail": "foreign or missing Origin"}
     finally:
-        server.should_exit = True
-        thread.join(10)
+        lines.stop()
+
+
+def test_web_on_a_given_port_as_before(tmp_path, monkeypatch, capsys):
+    """`findaline.py web --port N` and the default port, as before `--port 0`: nothing is bound beforehand,
+    uvicorn.run binds N itself, the first line names N and the app's origins hold N (a change from that origin
+    passes the Origin check and is refused for its missing token only)."""
+    import uvicorn
+    from fastapi.testclient import TestClient
+    served = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: served.append((app, kw)))
+    monkeypatch.setattr(web, "free_socket", lambda host: pytest.fail("a port bound before uvicorn.run"))
+    for args, port in ((["--port", "8799"], 8799), ([], web.PORT)):
+        assert web.main(["--data-dir", str(tmp_path), "--no-browser", "--no-worker", *args]) == 0
+        (app, kw), = served
+        served.clear()
+        assert (kw["host"], kw["port"]) == ("127.0.0.1", port)
+        assert capsys.readouterr().out == (f"Find-a-Line is running at http://127.0.0.1:{port}/ (close this window "
+                                           f"or press Ctrl+C to stop it)\n")
+        with TestClient(app, base_url=f"http://127.0.0.1:{port}") as client:
+            for origin, detail in ((f"http://127.0.0.1:{port}", "missing or wrong token"),
+                                   ("http://127.0.0.1:9", "foreign or missing Origin")):
+                refused = client.post("/api/favourites/folders", json={"name": "Tatras"}, headers={"origin": origin})
+                assert refused.status_code == 403 and refused.json() == {"detail": detail}
 
 
 def test_event_stream(tmp_path, monkeypatch):

@@ -17,6 +17,8 @@ import pytest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
+sys.path.insert(0, os.path.join(REPO, "tools"))
+from held_port import HeldPort  # noqa: E402
 import jobs as jb  # noqa: E402
 import web  # noqa: E402
 from settings import Limits  # noqa: E402
@@ -420,29 +422,16 @@ def test_content_disposition_names():
 
 
 def _server(data_dir):
-    """The local app on a real server (uvicorn in a thread, behind its guard middleware); yields its port."""
-    import socket
-
-    import uvicorn
+    """The local app on a real server (uvicorn in a thread, behind its guard middleware); yields its port, held from
+    its pick to the server's stop (tools/held_port.py)."""
 
     @contextlib.contextmanager
     def serve():
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            port = sock.getsockname()[1]
-        app = web.create_app(str(data_dir), token=TOKEN, port=port, start_scheduler=False)
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-        try:
-            deadline = time.monotonic() + 30
-            while not server.started:
-                assert time.monotonic() < deadline, "the server did not start"
-                time.sleep(0.05)
-            yield port
-        finally:
-            server.should_exit = True
-            thread.join(10)
+        with HeldPort() as held:
+            port = held.port
+            app = web.create_app(str(data_dir), token=TOKEN, port=port, start_scheduler=False)
+            with held.serve(app):
+                yield port
     return serve()
 
 

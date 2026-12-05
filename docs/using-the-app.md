@@ -10,7 +10,7 @@ On your own computer, start it with `uv run findaline.py web`, or with the start
 
 | Option | What it does |
 | --- | --- |
-| `--port` | Another port than 8765 |
+| `--port` | Another port than 8765; `0`: a free port the app picks itself and names in its first line (`--metrics-port 0` still means no metrics) |
 | `--no-browser` | Do not open the browser |
 | `--data-dir` | Keep `cache`, `runs` and `work` in another folder |
 | `--no-worker` | Run no searches itself: start `uv run findaline.py worker` separately, with the same `--data-dir`. The page says when no worker runs. |

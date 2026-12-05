@@ -3016,7 +3016,9 @@ def main(argv: List[str], open_path: str = "/") -> int:
     "/#run=<id>")."""
     import argparse
     parser = argparse.ArgumentParser(prog="findaline.py web", description="Find-a-Line in the browser.")
-    parser.add_argument("--port", type=int, default=PORT, help=f"port (default {PORT})")
+    parser.add_argument("--port", type=int, default=PORT,
+                        help=f"port (default {PORT}; 0: a free port the app binds itself and names in its first "
+                             f"line; --metrics-port 0 still means no metrics)")
     parser.add_argument("--host", default="127.0.0.1",
                         help="address to listen on (default 127.0.0.1); other than a loopback address only "
                              "with --public")
@@ -3042,7 +3044,11 @@ def main(argv: List[str], open_path: str = "/") -> int:
     accounts = AccountSettings.load() if args.public else None
     data = cache.data_dir(args.data_dir)
     cache.check_layout(os.path.join(data, "cache"))
-    app = create_app(data, port=args.port, start_scheduler=not args.no_worker, public=public, accounts=accounts,
+    port, sock = args.port, None
+    if port == 0:  # a free port, bound here and held to the server's stop: known before the app, printed after the bind
+        sock = free_socket(args.host)
+        port = sock.getsockname()[1]
+    app = create_app(data, port=port, start_scheduler=not args.no_worker, public=public, accounts=accounts,
                      warm_up=warm_up_wanted())
     metrics_port = args.metrics_port if args.metrics_port is not None else (METRICS_PORT if public else 0)
     if metrics_port:
@@ -3054,20 +3060,47 @@ def main(argv: List[str], open_path: str = "/") -> int:
                       quick_answers=app.state.quick_answers, routes=app.state.route_counts,
                       event_streams=lambda: len(app.state.hub.listeners))
         print(f"Metrics on port {metrics_port} (/metrics)")
-    server = {"host": args.host, "port": args.port, "log_level": "warning", "server_header": False,
+    server = {"host": args.host, "port": port, "log_level": "warning", "server_header": False,
               "timeout_graceful_shutdown": GRACEFUL_SECONDS, "timeout_keep_alive": KEEP_ALIVE_SECONDS}
     if public:
         # The client's address and scheme from the X-Forwarded-* headers of the proxy only; a cap
         # on connections (each open page holds one for its event stream)
         server.update(proxy_headers=True, forwarded_allow_ips=public.trusted_proxy,
                       limit_concurrency=public.concurrency)
-        print(f"Find-a-Line (public) serves {public.public_url} on {args.host}:{args.port}; the worker runs "
-              f"separately (findaline.py worker --public)")
+        print(f"Find-a-Line (public) serves {public.public_url} on {args.host}:{port}; the worker runs "
+              f"separately (findaline.py worker --public)", flush=True)
     else:
         server["proxy_headers"] = False  # no proxy in front of the local app
-        url = f"http://127.0.0.1:{args.port}{open_path}"
-        print(f"Find-a-Line is running at {url} (close this window or press Ctrl+C to stop it)")
+        url = f"http://127.0.0.1:{port}{open_path}"
+        print(f"Find-a-Line is running at {url} (close this window or press Ctrl+C to stop it)", flush=True)
         if not args.no_browser:
             threading.Timer(1.5, webbrowser.open, args=(url,)).start()
-    uvicorn.run(app, **server)
+    if sock is None:
+        uvicorn.run(app, **server)
+        return 0
+    served = uvicorn.Server(uvicorn.Config(app, **server))
+    try:  # as uvicorn.run, on the socket bound above
+        served.run(sockets=[sock])
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sock.close()
+    if not served.started:
+        sys.exit(3)  # uvicorn's STARTUP_FAILURE, as uvicorn.run ends then
     return 0
+
+
+def free_socket(host: str):
+    """A socket bound to a free port of `host` (port 0) and not yet listening, for `web --port 0`: uvicorn serves it
+    (`sockets=`), so the port is held from its pick to the server's stop; on Windows exclusive (no other bind of the
+    port, SO_REUSEADDR or not). tools/held_port.py's `bound_socket` is the tests' copy."""
+    import socket
+    sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET)
+    try:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        sock.bind((host, 0))
+    except BaseException:
+        sock.close()
+        raise
+    return sock

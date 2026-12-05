@@ -4,12 +4,10 @@ port that does not hold the run ends it with a message (never a second app). Tes
 stub for the browser: never port 8765, never the user's browser."""
 
 import os
-import queue
+import re
 import shutil
-import socket
 import subprocess
 import sys
-import threading
 import time
 import urllib.parse
 
@@ -24,6 +22,8 @@ import findaline  # noqa: E402
 import old_runs  # noqa: E402
 import web  # noqa: E402
 from test_web import _playwright, _server  # noqa: E402
+from test_gdal_connect import refusing_port  # noqa: E402,F401  (a port that refuses, held for the test: fixture)
+from held_port import ChildLines  # noqa: E402  (tools/, on the path through test_web: a child's lines)
 
 DEADLINE = 120  # s: the started app answering (an event awaited, never a fixed pause)
 
@@ -40,12 +40,6 @@ def app(clip):
     """The app over the clip's data folder on a port of its own (a server in a thread); yields its port."""
     with _server(clip[0]) as port:
         yield port
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def _browser(monkeypatch) -> list:
@@ -102,13 +96,13 @@ def test_view_never_starts_a_second_app(clip, app, tmp_path, monkeypatch):
     assert opened == []
 
 
-def test_view_starts_the_app_when_none_answers(clip, monkeypatch):
+def test_view_starts_the_app_when_none_answers(clip, monkeypatch, refusing_port):
     """Nothing on the port: view runs the app as findaline.py web does, on that port and data folder, with the
     browser sent to the run's result."""
     data, run_id = clip
     started = []
     monkeypatch.setattr(web, "main", lambda argv, open_path="/": started.append((argv, open_path)) or 0)
-    port = _free_port()
+    port = refusing_port
     assert findaline.view_main([run_id, "--port", str(port), "--data-dir", str(data)]) == 0
     assert findaline.view_main([run_id, "--port", str(port), "--data-dir", str(data), "--no-browser"]) == 0
     path = f"/#run={urllib.parse.quote(run_id)}"
@@ -117,20 +111,23 @@ def test_view_starts_the_app_when_none_answers(clip, monkeypatch):
 
 
 def test_view_runs_the_app(clip):
-    """The real start: `findaline.py view <id> --no-browser` on a free port keeps the app running, which serves the
-    run, and prints the run's address; stopped with its process tree."""
+    """The real start: `findaline.py view <id> --no-browser --port 0` (a free port the app binds and names in its first
+    line) keeps the app running, which serves the run, and prints the run's address; stopped with its process tree. An
+    app that ends before its line fails the test at once, with its exit code and output (held_port.ChildLines)."""
     data, run_id = clip
-    port = _free_port()
     process = subprocess.Popen(
-        [sys.executable, "findaline.py", "view", run_id, "--port", str(port), "--data-dir", str(data), "--no-browser"],
+        [sys.executable, "findaline.py", "view", run_id, "--port", "0", "--data-dir", str(data), "--no-browser"],
         cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
         env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"})
-    lines = queue.Queue()
-    threading.Thread(target=lambda: [lines.put(text) for text in process.stdout], daemon=True).start()
+    lines = ChildLines(process)
     session = requests.Session()
     session.trust_env = False
+    children = []
     try:
-        line = lines.get(timeout=DEADLINE)  # the app's first line, once it is about to serve
+        line = lines.line(0, wait=DEADLINE)  # the app's first line, once it is about to serve
+        named = re.match(r"Find-a-Line is running at http://127\.0\.0\.1:(\d+)/", line)
+        assert named and int(named.group(1)) != 0, line  # the port it bound
+        port = int(named.group(1))
         assert line.strip() == (f"Find-a-Line is running at http://127.0.0.1:{port}/#run={urllib.parse.quote(run_id)} "
                                 f"(close this window or press Ctrl+C to stop it)"), line
         deadline = time.monotonic() + DEADLINE
@@ -139,18 +136,12 @@ def test_view_runs_the_app(clip):
                 answer = session.get(f"http://127.0.0.1:{port}/runs/{run_id}/run.json", timeout=5)
                 break
             except requests.ConnectionError:
-                assert time.monotonic() < deadline, "the app did not answer"
+                assert process.poll() is None and time.monotonic() < deadline, \
+                    f"the app did not answer (exit code {process.poll()}): {lines.lines[-20:]}"
                 time.sleep(0.2)
         assert answer.status_code == 200 and answer.json()["id"] == run_id
     finally:
-        children = psutil.Process(process.pid).children(recursive=True)
-        for p in [psutil.Process(process.pid), *children]:
-            try:
-                p.kill()
-            except psutil.NoSuchProcess:
-                pass
-        process.wait(30)
-        process.stdout.close()
+        children = lines.stop()
     assert not psutil.wait_procs(children, timeout=30)[1]  # none left alive
 
 

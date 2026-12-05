@@ -27,6 +27,8 @@ paths:
   - "tests/test_name_pickers.py"
   - "tests/browser_hosts.py"
   - "tests/test_browser_hosts.py"
+  - "tools/held_port.py"
+  - "tests/test_held_port.py"
 ---
 # Tests that start a browser
 
@@ -96,3 +98,8 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   the host with its page and reason, or change the page. `tests/test_browser_hosts.py` fails on an own proxy or
   resolver rule, on any use of browser_hosts but `edge_offline`, on the xfail marker in a browser test, and on a
   literal outside URL given to Playwright's HTTP client (`page.request`: not refused).
+- **A test server's port** (2026-12-05, tag `history/flaky-ports`): a server in a thread gets its port from
+  `tools/held_port.py` (`HeldPort`, or test_web's `_server`/`held`), a child process from `--port 0` and its printed
+  line (read with `held_port.ChildLines`), a closed port from `test_gdal_connect.refusing_port`; never a port picked by
+  binding 0 and closing the socket (`tests/test_held_port.py`'s source check fails it; a deliberate rebind goes into
+  its `NUMBER_BINDS_KEPT` with the reason).

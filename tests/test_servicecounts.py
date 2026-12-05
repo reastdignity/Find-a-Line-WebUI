@@ -18,6 +18,7 @@ import requests
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import jobs as jb  # noqa: E402
 import servicecounts as sc  # noqa: E402
+from test_gdal_connect import refusing_port  # noqa: E402,F401  (a port that refuses, held for the test: fixture)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLIP = os.path.join(HERE, "data", "zabi_kon_nmt.tif")
@@ -126,18 +127,13 @@ def test_get_with_retries(counting, http_server, monkeypatch):
                      ("127.0.0.1", "ok"): (1, 1000)}
 
 
-def test_connection_refused(counting, monkeypatch):
+def test_connection_refused(counting, monkeypatch, refusing_port):
     """A host that refuses the connection: one `connection` per attempt."""
-    import socket
-
     from sources import net
     monkeypatch.setattr(net, "_sleep", lambda attempt: None)
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-    with socket.socket() as s:  # a free port nobody listens on
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
     with pytest.raises(RuntimeError):
-        net._get(f"http://127.0.0.1:{port}/x", timeout=5)
+        net._get(f"http://127.0.0.1:{refusing_port}/x", timeout=5)
     assert counting() == {("127.0.0.1", "connection"): (net.RETRIES, 0)}
 
 

@@ -154,6 +154,31 @@ tree with both the browsers' refusal of outside hosts (`tests/browser_hosts.py`)
 (0 of 20 runs on each of three trees without one or both; 3 of 20 against 0 of 60 is unlikely to be chance, Fisher's
 exact test p ≈ 0.014).
 
+## A test server's port could be taken before the server bound it (mended 2026-12-05)
+
+Fifteen test files started uvicorn in a thread on a port picked by binding port 0 and closing the socket; two tests
+started a child process on such a port (`findaline.py view` in test_view_command, `tools/lan_app.py serve` in
+test_lan_app), and so did the regression harness's check_browser (`tests/regression.py`, `findaline.py web`) and three
+tools (`tools/ui_shots.py`, `tools/view_numbers.py`, `tools/perf_run_load.py`). Under a parallel full pytest (another
+xdist worker's server) or beside another session's suite under the test lock, the number could be taken in that gap:
+uvicorn logged WinError 10048 and ended its thread with `sys.exit(3)`. Four of the waits had no deadline and hung the
+test (test_web's `_server`, test_public's `_public_server` and its signed-in test, one in test_shell_c), as did the
+three tools; the others failed at their 30 s deadline or at their first request, never with uvicorn's reason. Seen in
+tests/test_rename_home_page.py on 2026-12-05. With the port held by another socket (a scratch copy of the old pattern,
+Windows 11, 20 runs each): the old `_server` hung in 20 of 20, an old wait with a deadline failed in 20 of 20 (a plain
+hold and an SO_REUSEADDR hold); the new helper started and answered in 20 of 20 under both holds (the hold refused).
+Now a test's server keeps the socket it bound (`tools/held_port.py`: `uvicorn.Server.run(sockets=[sock])`) and waits
+for the start at most 30 s, failing with uvicorn's own reason; a child process binds port 0 itself and prints the port
+after the bind (`findaline.py web --port 0`, `view --port 0`, `tools/lan_app.py serve --port 0`), its lines read by
+`held_port.ChildLines`, which fails at once, with the child's exit code and last lines, when the child ends before the
+line; the two closed-port tests keep their port bound and not listening (`test_gdal_connect.refusing_port`), and the
+metrics test lets its server bind port 0. A source check (`tests/test_held_port.py`) fails a file of tests/ or tools/
+that picks a port and gives it up again, or binds a number it did not bind as port 0 itself (the deliberate ones
+listed with their reasons; what it does not read is listed in `port_picks`). An HTTPS test server's shutdown waits for
+the open TLS connection of the test's own client (uvicorn's "Waiting for connections to close") until the test's
+objects are freed: `tests/test_device_page.py` therefore only asks its server to end and its fixture joins it after
+the test (joined inside the test, 10 s were spent on every run; the user's choice of 2026-12-05).
+
 ## Two result view tests failed once each in a full pytest (2026-12-03)
 
 Each failed once in a parallel full pytest (six workers, under the test lock) of a branch that touches nothing of the

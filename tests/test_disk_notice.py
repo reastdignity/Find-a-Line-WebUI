@@ -26,6 +26,7 @@ pytest.importorskip("httpx2")
 from test_public import account_settings, clip_run, copy_run, session_of  # noqa: E402,F401
 from test_shell_c import copy_clip  # noqa: E402
 from test_web import CSP_STUB, EDGE, INTROS_SEEN, MAP_HELPERS, _result_in, _server, _violations  # noqa: E402
+from test_web import held  # noqa: E402,F401  (a test server's port held for the test: fixture)
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import today_page  # noqa: E402  (the pin of today's page)
 from browser_hosts import edge_offline  # noqa: E402
@@ -287,23 +288,16 @@ def test_notice_hidden_when_a_module_fails(disk_data, tmp_path):
 
 
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
-def test_share_link_hides_the_notice(tmp_path, clip_run, account_settings):
+def test_share_link_hides_the_notice(tmp_path, clip_run, account_settings, held):
     """A share link's page on the public site (/s/<token>/map.html: the same map.html through web.RunFiles): the
     notice hidden whenever observed and removed, the run read from its store, no CSP violation."""
-    import socket
-    import threading
-    import time
-
-    import uvicorn
     from starlette.staticfiles import StaticFiles
 
     import accounts as ac
     import web
     from jobs import Jobs
     from settings import PublicSettings
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = held.port
     site = f"http://localhost:{port}"
     stubs = tmp_path / "stubs"
     stubs.mkdir()
@@ -323,20 +317,13 @@ def test_share_link_hides_the_notice(tmp_path, clip_run, account_settings):
     app = web.create_app(str(data), public=PublicSettings(public_url=site, trusted_proxy="127.0.0.1",
                                                           contact="admin@example.org"), accounts=account_settings)
     app.mount("/test", StaticFiles(directory=str(stubs)))
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
+    held.start(app)
     try:
-        deadline = time.monotonic() + 30
-        while not server.started:
-            assert time.monotonic() < deadline, "the server did not start"
-            time.sleep(0.05)
         dom = subprocess.run(
             [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge-share'}", "--no-first-run",
              *edge_offline(), "--window-size=1280,800", "--virtual-time-budget=60000", "--dump-dom", f"{site}/s/{TOKEN}/map.html"],
             capture_output=True, text=True, encoding="utf-8", timeout=240).stdout
     finally:
-        server.should_exit = True
-        thread.join(10)
+        held.close()
     _hidden_over_http(_result_in(dom))
     assert _violations(dom) == []

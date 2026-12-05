@@ -7,7 +7,6 @@ import json
 import os
 import shutil
 import sys
-import time
 
 import pytest
 
@@ -22,6 +21,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from test_public import ACCOUNTS, FakeProviders, RUN_A, clip_run, copy_run, session_of  # noqa: E402,F401
 from test_web import CSP_STUB, EDGE, LOCAL, TOKEN, _result_of, _server, _violations  # noqa: E402
+from test_web import held  # noqa: E402,F401  (a test server's port held for the test: fixture)
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import today_page  # noqa: E402  (the pin of today's page)
 from browser_hosts import edge_offline  # noqa: E402
@@ -1503,16 +1503,13 @@ run({
 
 
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
-def test_shell_c_public(tmp_path, clip_run, monkeypatch):
+def test_shell_c_public(tmp_path, clip_run, monkeypatch, held):
     """The public site, signed in through a fake GitHub: a user's own run as a card whose menu shares it (a link
     shown once), the result's actions (Measure, Compare, Share, Download) with Share making a new link, and the
     card's menu deleting it after an in-page confirmation; the account menu has the user, privacy and about,
     no Admin; an administrator's has Admin, whose page embeds the old admin panel; no CSP violations."""
     import re
-    import socket
-    import threading
 
-    import uvicorn
     from fastapi import Request
     from fastapi.responses import RedirectResponse
     from starlette.staticfiles import StaticFiles
@@ -1523,9 +1520,7 @@ def test_shell_c_public(tmp_path, clip_run, monkeypatch):
     for key, value in ACCOUNTS.items():
         monkeypatch.setenv(key, value)
     account_settings = AccountSettings.load()
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = held.port
     site = f"http://localhost:{port}"
     providers = FakeProviders(site)
     monkeypatch.setitem(ac.CLIENTS["github"].register, "authorize_url", f"{site}/test-provider/authorize")
@@ -1554,9 +1549,7 @@ def test_shell_c_public(tmp_path, clip_run, monkeypatch):
         return RedirectResponse(providers.authorize(str(request.url), signing_in[0]), 302)
     app.mount("/test", StaticFiles(directory=str(stubs)))
     app.mount("/check", StaticFiles(directory=str(script)))
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
+    held.start(app)
 
     def signed_in(who: dict, admin: bool, profile: str) -> dict:
         import subprocess
@@ -1575,8 +1568,6 @@ def test_shell_c_public(tmp_path, clip_run, monkeypatch):
         return r
 
     try:
-        while not server.started:
-            time.sleep(0.1)
         r = signed_in({"id": 11, "login": "a"}, False, "edge-a")
         assert "timeout" not in r and "error" not in r, json.dumps(r)
         assert r["notice"] == {"title": "An early beta", "main": True, "closed": True, "cookie": False,
@@ -1607,8 +1598,7 @@ def test_shell_c_public(tmp_path, clip_run, monkeypatch):
         assert r["reportsAfter"] == 1, r
         assert r["csp"] == []
     finally:
-        server.should_exit = True
-        thread.join(10)
+        held.close()
 
 
 # The result's "Length" editor open with a long value typed: the boxes of its × and of the first row's number and unit
@@ -1984,17 +1974,13 @@ FOCUS_JS = """() => { const e = document.activeElement, card = e && e.closest(".
 
 
 @pytest.mark.skipif(not os.path.exists(EDGE) or not _playwright(), reason="needs Microsoft Edge and Playwright (group ui)")
-def test_shell_c_public_remove_and_delete(tmp_path, clip_run, monkeypatch):
+def test_shell_c_public_remove_and_delete(tmp_path, clip_run, monkeypatch, held):
     """The public site in Playwright's Edge, signed in through a fake GitHub. An administrator's Home lists every
     user's searches: Remove… on their own cancelled card, not on another user's. A user's "Delete…" of a run their
     search made takes the search's card away without a reload, and the focus goes to the card that took its place;
     removing the last card puts the focus on "Your searches". Remove…'s question says "It still counts toward your
     daily limit of searches." only when true: to a user with the site's limits for a search of today, not for one
     two days old, nor to an administrator (no daily limit)."""
-    import socket
-    import threading
-
-    import uvicorn
     from fastapi import Request
     from fastapi.responses import RedirectResponse
     from playwright.sync_api import sync_playwright
@@ -2006,9 +1992,7 @@ def test_shell_c_public_remove_and_delete(tmp_path, clip_run, monkeypatch):
     for key, value in ACCOUNTS.items():
         monkeypatch.setenv(key, value)
     account_settings = AccountSettings.load()
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = held.port
     site = f"http://localhost:{port}"
     providers = FakeProviders(site)
     monkeypatch.setitem(ac.CLIENTS["github"].register, "authorize_url", f"{site}/test-provider/authorize")
@@ -2041,9 +2025,7 @@ def test_shell_c_public_remove_and_delete(tmp_path, clip_run, monkeypatch):
     @app.get("/test-provider/authorize")
     def authorize(request: Request):  # the provider's page: the user agrees at once
         return RedirectResponse(providers.authorize(str(request.url), signing_in[0]), 302)
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
+    held.start(app)
     r = {}
 
     def menu(page, job: str) -> list:
@@ -2076,10 +2058,6 @@ def test_shell_c_public_remove_and_delete(tmp_path, clip_run, monkeypatch):
         return text
 
     try:
-        deadline = time.monotonic() + 30  # a port taken between the bind's close and uvicorn's: fail, not hang
-        while not server.started and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert server.started, "the public site did not start"
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="msedge", headless=True)
             try:
@@ -2129,8 +2107,7 @@ def test_shell_c_public_remove_and_delete(tmp_path, clip_run, monkeypatch):
             finally:
                 browser.close()
     finally:
-        server.should_exit = True
-        thread.join(10)
+        held.close()
     assert "Remove…" not in r["admin_theirs"] and "Edit & run again" in r["admin_theirs"], r
     assert "Remove…" in r["admin_own"], r
     # "It still counts ..." only when true: a daily limit and a search of the day's window (the user's words)
@@ -2177,7 +2154,7 @@ ICON_JS = """(svg) => { const s = getComputedStyle(svg), r = svg.getBoundingClie
 
 
 @pytest.mark.skipif(not os.path.exists(EDGE) or not _playwright(), reason="needs Microsoft Edge and Playwright (group ui)")
-def test_admin_block_asks_and_checkbox_apart(tmp_path, clip_run, monkeypatch):
+def test_admin_block_asks_and_checkbox_apart(tmp_path, clip_run, monkeypatch, held):
     """The admin page on the public site in Playwright's Edge (step 3c, group D's fix round; the user's "Both",
     2026-11-19). On a touch screen each checkbox ("Without limits", the Runs row's "Demo") stands on a line of its own
     under its row's buttons, and a finger's tap beside it (6 px above and under its line, the line's end) presses no
@@ -2186,10 +2163,6 @@ def test_admin_block_asks_and_checkbox_apart(tmp_path, clip_run, monkeypatch):
     press acts; while a question is open its row shows only its two buttons, the focus is on "Keep", and "Keep" or
     Escape puts it back on the button that asked (a report's "Delete…" alike). The sign-in page's "Open map" draws
     the arrow the kit's "next" icon draws (the Runs row's "Open")."""
-    import socket
-    import threading
-
-    import uvicorn
     from fastapi import Request
     from fastapi.responses import RedirectResponse
     from playwright.sync_api import sync_playwright
@@ -2200,9 +2173,7 @@ def test_admin_block_asks_and_checkbox_apart(tmp_path, clip_run, monkeypatch):
     for key, value in ACCOUNTS.items():
         monkeypatch.setenv(key, value)
     account_settings = AccountSettings.load()
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
+    port = held.port
     site = f"http://localhost:{port}"
     providers = FakeProviders(site)
     monkeypatch.setitem(ac.CLIENTS["github"].register, "authorize_url", f"{site}/test-provider/authorize")
@@ -2232,15 +2203,9 @@ def test_admin_block_asks_and_checkbox_apart(tmp_path, clip_run, monkeypatch):
     @app.get("/test-provider/authorize")
     def authorize(request: Request):  # the provider's page: the administrator agrees at once
         return RedirectResponse(providers.authorize(str(request.url), {"id": 1, "login": "admin"}), 302)
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
+    held.start(app)
     r = {"beside": [], "words": [], "pad": []}
     try:
-        deadline = time.monotonic() + 30
-        while not server.started and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert server.started, "the public site did not start"
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="msedge", headless=True)
             try:
@@ -2366,8 +2331,7 @@ def test_admin_block_asks_and_checkbox_apart(tmp_path, clip_run, monkeypatch):
             finally:
                 browser.close()
     finally:
-        server.should_exit = True
-        thread.join(10)
+        held.close()
     assert len(r["phone_rows"]) == 5 and all(row["holds"] for row in r["phone_rows"] + r["desk_rows"]), r
     for row in r["phone_rows"]:  # its own line, under every other control of its row
         assert all(row["label"][1] >= other[4] for other in row["others"]), row
