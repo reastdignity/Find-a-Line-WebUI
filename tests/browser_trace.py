@@ -30,7 +30,7 @@ Playwright call with its error, a DOM snapshot before and after it, screenshots,
   (one per context, in the order they were written). Under pytest-xdist each worker's basetemp is
   `<basetemp>/popen-gwN`: its traces are there. tools/flaky_repeat.py keeps a failed run's basetemp and removes a
   passed one's; a passed test's files are removed at its end (after its teardown), and `traces/` too when it is left
-  empty, so a traced full run does not fill the disk.
+  empty, so a traced full run does not fill its basetemp (Playwright's own temporary folder: Costs, below).
 
 Costs, measured 2026-12-05 on this PC (Playwright 1.64.1; under the test lock's heavy lane, other sessions' runs
 beside; each test alone in its own pytest process, three runs untraced and three traced, alternating; the seconds
@@ -41,12 +41,13 @@ JUnit gives the test; local/flaky-tests-2026-12-04/T/costs-run.txt):
   test_row_press_goes_to_the_map_and_back_on_a_desktop): 1.75-1.90 s, traced 1.98-2.11 s (+0.2 s, about +12 %);
   keeps 1.6 MB;
 - the result view's sheet on an iPhone, WebKit, three contexts, much drawing (tests/test_view_link.py::
-  test_sheet_moves[iPhone 13-webkit]): 15.8-16.2 s untraced (one first run 40.2 s), traced 20.2-21.2 s (+4.6 s,
-  about +28 %); keeps 22.3 MB (three files of 7.3-7.7 MB).
+  test_sheet_moves[iPhone 13-webkit]): 15.8-16.2 s untraced (one first run 40.2 s), traced 20.2-21.2 s (+4.7 s,
+  about +30 %); keeps 22.3 MB (three files of 7.3-7.7 MB).
 A passing test's files are written at each close and removed at its end: inside the times above. Playwright also
 keeps a traced browser's frames and snapshots in the system's temporary folder (`playwright-artifacts-*`) until the
 browser closes, dropped chunks included: peaks of 1.1, 3.8 and 29 MB in the three; a module's browser that lives
-through many tests holds more (about 4.5 KB per action on a small page, without screencast frames).
+through many tests holds more (4.5 to 8 KB per action on a small page). So a traced full run keeps its basetemp
+small, not that folder: it grows with each browser's life.
 
 Not covered:
 - Headless Edge's `--dump-dom` and `--screenshot` command lines (no Playwright context to trace).
