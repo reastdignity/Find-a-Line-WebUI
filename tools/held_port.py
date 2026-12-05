@@ -12,7 +12,7 @@ takes it). `serve(app, **config)` (a context) or `start`/`close` run uvicorn on 
 `uvicorn.Config`'s keywords pass through, `ssl_certfile` for HTTPS) and wait for the start at most `wait` seconds: a
 server whose thread ends first, or that has not started by then, fails at once with what happened (how the thread
 ended, uvicorn's error lines of that thread, or the deadline). `close` asks the server to end and waits `join` seconds
-for its thread; uvicorn's shutdown closes the listening socket first, then waits for open connections (an event
+for its thread, once (a second close does not wait again); uvicorn's shutdown closes the listening socket first, then waits for open connections (an event
 stream) and the app's lifespan (the worker's stop), so a thread still waiting there is left to finish, as before
 (`force_exit` would skip the lifespan's end and leave the app's worker running). The socket is closed in every path:
 by uvicorn's shutdown, `close` and the end of a `with HeldPort()` block, also when the app could not be made.
@@ -69,6 +69,7 @@ class HeldPort:
         self.host, self.port = self.sock.getsockname()[:2]
         self.server = self.thread = None
         self._ended = None  # how the server's thread ended: an exception, None while it runs or ended plainly
+        self._closed = False
 
     def __enter__(self):
         return self
@@ -124,10 +125,12 @@ class HeldPort:
 
     def close(self, join: float = JOIN):
         """The server (if one was started) asked to end and its thread awaited at most `join` s (see the module's
-        docstring); the socket closed, the port given back."""
-        if self.server is not None:
+        docstring); the socket closed, the port given back. A second close (a test's own, then its fixture's) does not
+        wait for the thread again."""
+        if self.server is not None and not self._closed:
             self.server.should_exit = True
             self.thread.join(join)
+        self._closed = True
         self.sock.close()
 
     @contextmanager

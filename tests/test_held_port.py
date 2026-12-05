@@ -21,8 +21,9 @@ import held_port  # noqa: E402
 from held_port import HeldPort  # noqa: E402
 
 
-def _app(port_given: int, startup=None):
-    """A plain ASGI app answering the port it was made with; `startup` (async) runs in its lifespan's start."""
+def _app(port_given: int, startup=None, shutdown=None):
+    """A plain ASGI app answering the port it was made with; `startup` and `shutdown` (async) run in its lifespan's
+    start and end."""
     async def app(scope, receive, send):
         if scope["type"] == "lifespan":
             while True:
@@ -36,6 +37,8 @@ def _app(port_given: int, startup=None):
                         return
                     await send({"type": "lifespan.startup.complete"})
                 elif message["type"] == "lifespan.shutdown":
+                    if shutdown is not None:
+                        await shutdown()
                     await send({"type": "lifespan.shutdown.complete"})
                     return
         elif scope["type"] == "http":
@@ -118,6 +121,29 @@ def test_a_server_that_does_not_start_fails_at_the_deadline():
         held.start(_app(held.port, stuck), wait=1)
     assert 1 <= time.monotonic() - started < 25  # the deadline, plus the stop's join (the start still blocks it)
     assert str(failed.value) == f"the server on port {held.port} did not start within 1 s: its thread still runs"
+    assert held.sock.fileno() == -1
+    release.set()
+    held.thread.join(20)
+    assert not held.thread.is_alive()
+
+
+def test_a_second_close_does_not_wait_again():
+    """close() twice (a test's own stop, then its fixture's, as tests/test_device_page.py does) while the server is
+    still shutting down: the first waits its join, the second returns without waiting its own; the thread ends when
+    the shutdown does, the socket is closed."""
+    release = threading.Event()
+
+    async def slow_stop():
+        while not release.is_set():
+            await asyncio.sleep(0.02)
+    held = HeldPort()
+    held.start(_app(held.port, shutdown=slow_stop))
+    began = time.monotonic()
+    held.close(join=0.5)
+    assert time.monotonic() - began >= 0.4 and held.thread.is_alive()
+    began = time.monotonic()
+    held.close(join=8)
+    assert time.monotonic() - began < 4 and held.thread.is_alive()  # not the second join's 8 s
     assert held.sock.fileno() == -1
     release.set()
     held.thread.join(20)
