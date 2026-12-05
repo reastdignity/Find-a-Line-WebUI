@@ -1065,6 +1065,19 @@ passed run's basetemp, log and JUnit file removed (`--keep-logs`), a failed or i
 docstring says what such a rate means beside a parallel full pytest; standard library only;
 `tests/test_flaky_repeat.py`
 
+## `tests/browser_hosts.py`, `tests/browser_trace.py`
+
+The browser tests' pytest plugin (registered by `tests/conftest.py`; `-p browser_hosts` in a run without it), rule
+`browser-tests`. `browser_hosts`: the tests' browsers ask no outside host (`install()` wraps Playwright's `launch`
+and `launch_persistent_context`: Chromium's resolver rules, WebKit's refusing proxy; headless Edge's command lines
+carry `edge_offline()`), and a test whose page asks a host off the allowed list fails at its teardown, naming it (the
+guard: a `request` listener on every context, `flush()`, `begin`/`end` in `pytest_runtest_protocol`).
+`browser_trace`, called from its wrappers and hooks: `FINDALINE_TEST_TRACE=1` traces every context the plugin
+reaches, and a failed test keeps `<basetemp>/traces/<node id>-<n>.zip` (`playwright show-trace`), a passed one
+nothing; kept off while a page key (`KEYS`: `settings.WebKeys`) is set; BrowserContext.close, Browser.close and
+Page.close wrapped only when on; its docstring: the closing cases, the costs, what is not covered;
+`tests/test_browser_hosts.py`, `tests/test_browser_trace.py`
+
 ## `tools/clean_temp.py`
 
 Run by hand: what tests and sessions leave in the system's temporary folder, by kind with sizes (`-v` every path),

@@ -5,8 +5,17 @@ Why: a browser test that fails only now and then (under load: tools/flaky_repeat
 assertion's message and its tmp_path, not what its pages showed and asked up to the failure. A trace holds each
 Playwright call with its error, a DOM snapshot before and after it, screenshots, the network and the console.
 
-- **Off** (the variable unset, empty or "0"): nothing changes. No wrapper is added, no Playwright call is made, no
-  folder is made: configure() reads the variable once per process and every other function returns at once.
+- **Off** (the variable unset, or empty, "0", "off", "false" or "no" in any case and with spaces around: the
+  project's other switches take "off", tests/conftest.py, read `.strip().lower()`): nothing changes. No wrapper is
+  added, no Playwright call is made, no folder is made: configure() reads the variable once per process and every
+  other function returns at once.
+- **Kept off while a key is set**: a trace holds every page's DOM and every request's full URL, and the app puts its
+  page keys into both (KEYS, the variables of settings.WebKeys: ESRI_API_KEY, in web.key_meta's meta element, runs.js's
+  FINDALINE_APP.esri_key and layers.ts esriTileUrl's `token=`). While one of them is set in the environment (its name
+  in any case, a value of only spaces counting as none, as settings reads it) the switch stays off and one line on
+  stderr names the variable, never its value: keys never go into a run's files (CLAUDE.md). tools/flaky_repeat.py
+  removes ESRI_API_KEY; a plain pytest needs it removed. A test that sets a made-up key for itself does so after the
+  switch was read: that value is no real key and may stay in its trace.
 - **On** (any other value; "1" is the one to use): every context made through Playwright's public API in the thread
   that runs the tests is traced, the contexts tests/browser_hosts.py reaches (Browser.new_context, Browser.new_page,
   BrowserType.launch_persistent_context: its wrappers call made()). Tracing starts as the context is made, with
@@ -20,12 +29,14 @@ Playwright call with its error, a DOM snapshot before and after it, screenshots,
   finalizer), `Browser.close` (each of its contexts; also `with browser:`), `Page.close` of a page made by
   `Browser.new_page` (which closes its own context), and the end of Playwright's `with` block or `Playwright.stop()`
   without any close (browser_hosts' wrapper of PlaywrightContextManager.__exit__ calls stopping(): every traced
-  context is that Playwright's, as a thread holds one sync Playwright at a time). The three closes are wrapped here,
-  only when the switch is on (browser_hosts wraps no close). A file written so is kept or removed with the test's
-  others at its end.
+  context is that Playwright's, as a thread holds one sync Playwright at a time; a second stop of a Playwright that
+  has stopped already, which Playwright ignores, changes nothing). The three closes are wrapped here, only when the
+  switch is on (browser_hosts wraps no close). A file written so is kept or removed with the test's others at its end.
 - **Failed**: pytest counted a failed report of the test (`session.testsfailed` grew between begin() and end()): its
   setup, its call or its teardown, browser_hosts' guard's error at teardown included. A skipped test, an expected
-  failure (xfail) and a passed one keep nothing.
+  failure (xfail) and a passed one keep nothing. The switch never changes a test's outcome: a tracing call that fails
+  costs only its trace (a failed start or write is printed on stderr as a `browser_trace:` line, a failed drop is not)
+  and the test goes on.
 - **Where**: `<basetemp>/traces/<the test's node id made safe>-<n>.zip` (name()), n counting the files of the test
   (one per context, in the order they were written). Under pytest-xdist each worker's basetemp is
   `<basetemp>/popen-gwN`: its traces are there. tools/flaky_repeat.py keeps a failed run's basetemp and removes a
@@ -46,8 +57,12 @@ JUnit gives the test; local/flaky-tests-2026-12-04/T/costs-run.txt):
 A passing test's files are written at each close and removed at its end: inside the times above. Playwright also
 keeps a traced browser's frames and snapshots in the system's temporary folder (`playwright-artifacts-*`) until the
 browser closes, dropped chunks included: peaks of 1.1, 3.8 and 29 MB in the three; a module's browser that lives
-through many tests holds more (4.5 to 8 KB per action on a small page). So a traced full run keeps its basetemp
-small, not that folder: it grows with each browser's life.
+through many tests holds more (4.5 to 7.5 KB per action on a small page, a dropped chunk freeing none:
+local/flaky-tests-2026-12-04/T/probe2-run.txt). So a traced full run keeps its basetemp small, not that folder: it
+grows with each browser's life. A traced run ended from outside (killed, a timeout, tools/flaky_repeat.py ending a
+run's tree after its grace) leaves `%TEMP%\\playwright-artifacts-*` behind, up to tens of MB per traced browser (the
+peaks above; untraced that folder stays nearly empty); tools/clean_temp.py does not list it: remove it by hand once
+no browser test runs.
 
 Not covered:
 - Headless Edge's `--dump-dom` and `--screenshot` command lines (no Playwright context to trace).
@@ -58,6 +73,10 @@ Not covered:
 - The guard's own judgement (tests/browser_hosts.py fails a test at its teardown, after the test's steps): the
   trace holds those steps, and the request the guard names in its network tab when the context was traced then.
 - A context closed between two tests (no test is running): its chunk is dropped.
+- A test that starts tracing on its own context: tracing runs there already, so its `tracing.start()` raises
+  "Tracing has been already started" and the test fails only with the switch on (no test of the suite traces itself).
+- A key in the web service's Docker secret (`/run/secrets/esri_api_key`, which settings.WebKeys reads too): only the
+  environment is looked at; the secret lives only in the public site's container, where no test runs.
 """
 
 import hashlib
@@ -69,6 +88,10 @@ import threading
 from typing import Dict, List, Optional
 
 VARIABLE = "FINDALINE_TEST_TRACE"
+OFF = ("", "0", "off", "false", "no")  # the variable's values (stripped, in lower case) that keep the switch off
+# The keys the app puts into its pages: the variables of settings.WebKeys (not imported: a nested run's path may hold
+# only tests/), kept in step by tests/test_browser_trace.py
+KEYS = ("ESRI_API_KEY",)
 FOLDER = "traces"
 NAME_LIMIT = 60  # characters of a file's name before "-<n>.zip": the basetemp is kept short on purpose
 UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -96,8 +119,17 @@ _files: List[str] = []  # the files written during the test running
 
 
 def wanted(value: Optional[str]) -> bool:
-    """Whether the variable's value switches tracing on: unset, empty and "0" do not."""
-    return (value or "").strip() not in ("", "0")
+    """Whether the variable's value switches tracing on: unset and OFF (stripped, in any case) do not."""
+    return (value or "").strip().lower() not in OFF
+
+
+def key_set() -> Optional[str]:
+    """The first of KEYS set in the environment, as settings reads it: the name in any case (pydantic-settings on
+    Linux too), a value of only spaces none. None when none is."""
+    for key in KEYS:
+        if any(name.upper() == key and value.strip() for name, value in os.environ.items()):
+            return key
+    return None
 
 
 def name(nodeid: str) -> str:
@@ -117,11 +149,19 @@ def traced() -> List[object]:
 
 
 def configure(config) -> bool:
-    """Reads the switch (once per process: browser_hosts' pytest_configure). When it is on and Playwright is
-    installed, wraps the three closes. Returns whether tracing is on."""
+    """Reads the switch (once per process: browser_hosts' pytest_configure). On while a key of KEYS is set, it stays
+    off and says so on stderr once a run (not again in each pytest-xdist worker), naming the variable, never its
+    value. When it is on and Playwright is installed, wraps the three closes. Returns whether tracing is on."""
     global _on, _config, _thread
     _on = wanted(os.environ.get(VARIABLE))
     if not _on:
+        return False
+    key = key_set()
+    if key is not None:
+        _on = False
+        if not hasattr(config, "workerinput"):
+            print(f"browser_trace: {VARIABLE} is on, but {key} is set: nothing is traced (a trace keeps the pages' DOM "
+                  f"and URLs, and the app puts the key into both); unset {key} for a traced run", file=sys.stderr)
         return False
     _config, _thread = config, threading.get_ident()
     if importlib.util.find_spec("playwright") is not None:
@@ -199,12 +239,14 @@ def closing(context) -> None:
     _stop_chunk(id(context), record, keep=True)
 
 
-def stopping() -> None:
-    """A Playwright is about to stop (the end of its `with` block or Playwright.stop(): browser_hosts' wrapper):
-    every traced context is its own, as one thread holds one sync Playwright at a time (a second one's start raises
-    "Sync API inside the asyncio loop": measured), so each writes its running chunk for the test running and all are
-    forgotten (between two tests the chunks are dropped with them)."""
-    if not _on or threading.get_ident() != _thread:
+def stopping(manager) -> None:
+    """A Playwright is about to stop (the end of its `with` block or Playwright.stop(): browser_hosts' wrapper of
+    PlaywrightContextManager.__exit__, which hands over the manager): every traced context is its own, as one thread
+    holds one sync Playwright at a time (a second one's start raises "Sync API inside the asyncio loop": measured), so
+    each writes its running chunk for the test running and all are forgotten (between two tests the chunks are
+    dropped with them). A Playwright that has stopped already (its manager's `_exit_was_called`: a second stop, which
+    Playwright ignores) changes nothing: the contexts traced then are a later Playwright's."""
+    if not _on or threading.get_ident() != _thread or getattr(manager, "_exit_was_called", False):
         return
     for key, record in list(_traced.items()):
         if record.chunk and _test is not None:

@@ -392,7 +392,7 @@ def install() -> bool:
 
     def _stop(self, *args):  # the end of a `with sync_playwright()` block and Playwright.stop()
         flush()
-        browser_trace.stopping()
+        browser_trace.stopping(self)
         return stop(self, *args)
 
     for wrapper, wrapped in ((_launch, launch), (_persistent, persistent), (_new_context, new_context),
