@@ -175,9 +175,13 @@ list, what changed; then it fetches only that.
   and "zeros" bytes get one (at adopt or at check): bytes merely undescribed by a row never do. A false "failed"
   verdict is undone by `--retry-served`: every id whose last row is "damaged as served" is asked again and what
   comes is recorded as "fetched" whatever its sha256 (`"retried": true`); spain-check then judges it like any
-  fetched file. Rows marked gone are not fetched. A rename that fails (a file held open) is that file's error; a
-  later attempt of the run removes the `.part` it left first (a `.part` it cannot remove is again that file's
-  error), and a file fetched by a later attempt no longer counts for the exit code.
+  fetched file. A file served with its first 8 bytes zero whose id's last row says its first bytes were zero (an
+  earlier copy's damage) gets a "damaged as served" row at once (sha256 and was_sha256 null, size its
+  Content-Length; nothing written, the body not read on), not a failure; any other file without the TIFF magic is a
+  failed file, so five in a row still stop the run. Rows marked gone are not fetched. A rename that fails (a file
+  held open) is that file's error; a later attempt of the run removes the `.part` it left first (a `.part` it
+  cannot remove is again that file's error), and a file fetched by a later attempt no longer counts for the exit
+  code.
 - `spain-check --inventory FILE`: an inventory of the area's own files (names `<collection>/<folder>/<id>.tif`), for
   held files whose line's sha256 is the row's: decode "ok" or "sparse" makes the row "decoded" (with checked,
   blocks_sparse, verified); "failed" moves the file to old/ first (`.damaged` before the extension) and then appends
@@ -445,6 +449,16 @@ class NetworkDown(BadFile):
 
 class BodyFailed(BadFile):
     """The answer's headers came, then its body stalled, was reset or cut short: that file's failed attempt."""
+
+
+class ZeroStart(BadFile):
+    """The answer's first 8 bytes are all zero: nothing written, the body not read on. A failed file like any other,
+    unless the job records it (Spain: a damage already known of the id, SpainJob.served_zeros). `length`: the
+    answer's Content-Length, or None."""
+
+    def __init__(self, length):
+        super().__init__("not the expected file (its first 8 bytes are zero)")
+        self.length = length
 
 
 class UnsafeLogin(Exception):
@@ -922,6 +936,11 @@ class Job:
         os.replace(path + ".part", path)
         run.record_done(item, size, sha)
 
+    def served_zeros(self, run, item, error):
+        """Whether the job records a file served with its first 8 bytes zero (a ZeroStart), which then is neither
+        done nor failed; here never: a failed file."""
+        return False
+
 
 class SigninsUnreadable(Exception):
     pass
@@ -1098,6 +1117,9 @@ def download(http, url, part, size, magic, min_free, sign_aware, progress=None, 
         if sign_aware and _is_login(answer.geturl(), first, headers):
             raise SessionLost()
         if not any(first.startswith(m) for m in magic):
+            if first == bytes(8):
+                length = headers.get("Content-Length")
+                raise ZeroStart(int(length) if length and length.isdigit() else None)
             raise BadFile("not the expected file (it starts %r)" % first[:4])
         length = headers.get("Content-Length")
         if need_length and not (length and length.isdigit()):
@@ -1414,7 +1436,7 @@ def _fetch_loop(job, args, http, log, run):
                 raise DiskLow()
             attempts[item["id"]] = attempts.get(item["id"], 0) + 1
             path = os.path.join(job.area, item["path"])
-            started, error = time.monotonic(), None
+            started, error, recorded = time.monotonic(), None, False
             while True:
                 try:
                     size, sha = fetch_one(item, path)
@@ -1454,10 +1476,18 @@ def _fetch_loop(job, args, http, log, run):
                     _wait(seconds)
                     if STOP.is_set():
                         raise Stopped() from None
+                except ZeroStart as e:  # recorded by the job (a damage known of the id), else a failed file
+                    recorded = job.served_zeros(run, item, e)
+                    if not recorded:
+                        error = str(e)
+                    break
                 except BadFile as e:
                     error = str(e)
                     break
             run.state = "running"
+            if recorded:  # neither done nor failed: the failures in a row neither grow nor start again
+                run.save()
+                continue
             if error is None:
                 try:
                     job.place(run, item, path, size, sha)
@@ -2019,6 +2049,9 @@ def _served(row, version):
         and row.get("version") == version
 
 
+_ZERO_ROW = re.compile(r"^damaged(?: as served)?: its first \d+ bytes are zero$")  # adopt's or served_zeros' words
+
+
 def _held_key(item_id, row):
     """(collection, (product, zone, sheet), release) of a held file, from its name (else its row's collection)."""
     n = spain_name(item_id + ".tif")
@@ -2380,6 +2413,28 @@ class SpainJob(Job):
             raise self.trouble(item["id"], error) from None
         run.record_done(item, size, sha, retried)
         self.troubles = [t for t in self.troubles if t[0] != item["id"]]  # fetched in a later attempt
+
+    def served_zeros(self, run, item, error):
+        """A file served with its first 8 bytes zero when the id's last row says the same of an earlier copy (the
+        user's download held 792 such files; CNIG's own damage, my reading): a "damaged as served" row (sha256 and
+        was_sha256 null, size the answer's Content-Length or null), nothing written and the body not read on; the
+        id is not asked again for this version unless --retry-served. Any other id served so is a failed file: an
+        outage that serves zeros, or a page, still stops the run at five in a row."""
+        row = self.ledger.get(item["id"]) or {}
+        if row.get("sha256") or not _ZERO_ROW.search(str(row.get("check") or "")):
+            return False
+        meta = self.meta or {}
+        new = {"id": item["id"], "collection": item["collection"], "path": item["path"], "sha256": None,
+               "was_sha256": None, "size": error.length, "version": item["version"], "etag": meta.get("etag"),
+               "last_modified": meta.get("last_modified"), "fetched": now(),
+               "check": "damaged as served: its first 8 bytes are zero"}
+        _append_jsonl(os.path.join(self.area, "done.jsonl"), new)
+        run.done[item["id"]] = self.ledger[item["id"]] = new
+        self.served_now += 1
+        self.troubles = [t for t in self.troubles if t[0] != item["id"]]  # settled in a later attempt
+        self.log(item["id"], ": served with its first 8 bytes zero, as its earlier copy (damaged as served); not "
+                 "kept, not asked again until the manifest names another version", error=True)
+        return True
 
 
 def _spain_items(area, log):

@@ -186,12 +186,14 @@ Content-Length and TIFF magic checked, ETag and Last-Modified into done.jsonl; a
 first, under its row's version only when its sha256 is the row's, else `.unrecorded`; `SpainJob.place`: bytes equal
 to the last damaged row's `was_sha256` (non-null only for "failed" and "zeros" bytes) are not kept and give a
 "damaged as served" row, not asked again until the manifest's version changes or `--retry-served`, which records
-what comes as fetched with `"retried": true`); `spain-check` marks rows decoded (with `checked`, `blocks_sparse`, `verified`) or
+what comes as fetched with `"retried": true`; `SpainJob.served_zeros`: a `ZeroStart` answer (first 8 bytes zero,
+nothing written) of an id whose last row says its first bytes were zero gives such a row at once, `was_sha256` and
+sha256 null, not a failure; any other start without the magic stays a failed file); `spain-check` marks rows decoded (with `checked`, `blocks_sparse`, `verified`) or
 damaged from an inventory of the area (a sha256 not the row's, the line still current, moves the file to
 `.unrecorded`, `was_sha256` null; a damaged file moved to `old/` before its row, so tools/mirror_tiles.py's
 `Fetched("spain", collection=...)` counts it missing; a move that fails is that file's error, exit 1).
 `Http(headers=, hosts=, redirects=)`, `download(meta=, need_length=)` and the `Job` hooks (`new_run`, `queue`,
-`place`) serve Spain without changing Portugal's or Wallonia's paths. How a round runs on real data:
+`place`, `served_zeros`: never for them) serve Spain without changing Portugal's or Wallonia's paths. How a round runs on real data:
 docs/mirror-hosting/updates.md. Secrets are masked in every output (`Scrub`);
 `tests/test_cdd_fetch.py` runs it against a fake CDD, `tests/test_cdd_fetch_spain.py` against a fake CNIG.
 

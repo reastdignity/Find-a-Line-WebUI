@@ -35,6 +35,10 @@ into a mirror dataset is `providers.md` (`tools/mirror_tiles.py`), publishing it
   MiB), else the oldest naming it (`test_adopt_orders_the_lists_by_when_they_were_answered`,
   `test_adopt_records_a_file_under_the_newest_list_its_bytes_fit`). A damaged row only for damage beyond doubt
   (inventory "failed" or zeros); none while a sparse or open-messages copy of the id is still under `--from`.
+- A served file whose first 8 bytes are zero is recorded ("damaged as served", not a failure) only when the id's
+  last row already says its first bytes were zero (`_ZERO_ROW`, adopt's words "its first 16 bytes are zero");
+  anything else without the magic stays a failed file, so an outage serving pages or zeros still stops the run at
+  five (`test_a_known_zero_start_served_again_is_recorded_not_failed`, `test_other_starts_still_stop_the_run_at_five`).
 - `cdd_fetch.py` is standard library only (it runs alone beside a fetch area, also from a copy of the file);
   `raster_inventory.py` imports nothing of the repository and reconfigures its own streams to UTF-8.
 
@@ -46,7 +50,8 @@ into a mirror dataset is `providers.md` (`tools/mirror_tiles.py`), publishing it
   a network capture. Nothing of CNIG's Java client enters the repository (no jar, no decompiled code, no quoted
   expression): the tool speaks the protocol from three facts (docs/mirror-hosting/updates.md).
 - **Requests to CNIG**: one list GET per JNLP (CNIG's https host, no redirect) and one GET per file, files only from
-  `ftpcdd.cnig.es` (http or https); no HEAD ever and Java's headers (the user's decisions of 2026-12-04); Portugal's
+  `ftpcdd.cnig.es` (http or https); no HEAD in the tool and Java's headers (the user's decisions of 2026-12-04; one
+  small HEAD test from a script on their word of 2026-12-05, updates.md); Portugal's
   and Wallonia's stay https only with the project's name (`test_the_real_addresses_hosts_and_headers`). A real
   request to CNIG only on the user's word.
 - **The inventory never writes under the folder it scans**: `GDAL_SETTINGS` (no `.aux.xml`), `out_refusal` (an

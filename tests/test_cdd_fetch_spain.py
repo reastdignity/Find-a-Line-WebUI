@@ -27,8 +27,8 @@ H30 = ["MDT50CM-ETRS89-H30-0458-2-8-COB3-V1.tif", "MDT50CM-ETRS89-H30-0458-2-7-C
 class SpainFake(Fake):
     """CNIG as the tool meets it: GET /CentroDescargas/generarFichero.do?codLicencia=<id> answers `list_body` (or a
     fault: `list_action`), GET /ftp/.../<name> a file of `files` with Content-Length, Last-Modified, ETag and
-    Content-Type image/tiff (faults by `actions[name]`: zeros, short, nolength, elsewhere, 500, stop). Every method
-    is logged (HEAD, PUT, DELETE, OPTIONS, PATCH answer 404)."""
+    Content-Type image/tiff (faults by `actions[name]`: zeros, page, short, nolength, elsewhere, 500, stop). Every
+    method is logged (HEAD, PUT, DELETE, OPTIONS, PATCH answer 404)."""
 
     def __init__(self):
         super().__init__()
@@ -78,6 +78,8 @@ class SpainFake(Fake):
                        "ETag": '"%s"' % hashlib.sha256(body).hexdigest()[:16]}
             if action == "zeros":
                 self.send(h, 200, b"\x00" * len(body), headers)
+            elif action == "page":  # an error page answered with 200
+                self.send(h, 200, b"<!DOCTYPE html><html>maintenance</html>", {"Content-Type": "text/html"})
             elif action == "short":
                 self.send(h, 200, body[:len(body) // 2], headers, length=len(body))
                 h.close_connection = True
@@ -1150,6 +1152,88 @@ def test_retry_served_undoes_a_false_failed_verdict(spain, tmp_path, capsys):
     check = write_inventory(tmp_path / "area.jsonl", [inventory_line(last["path"], path)])
     assert run(out, "spain-check", "--inventory", str(check)) == 0  # judged like any fetched file
     assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["check"] == "decoded"
+
+
+ZERO_NAMES = ["MDT50CM-ETRS89-H30-0458-1-%d-COB3-V1.tif" % i for i in range(1, 7)]
+AFTER_ZEROS = "MDT50CM-ETRS89-H30-0458-2-1-COB3-V1.tif"  # sorts after them: fetched once they are settled
+
+
+def zero_adopted(spain, tmp_path, names, more=()):
+    """`names` adopted from copies whose first bytes are zero (damaged rows "its first 16 bytes are zero"), `more`
+    listed and not held; the manifest planned."""
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    add(spain, list(names) + list(more))
+    for name in names:
+        (source / name).write_bytes(b"\x00" * 3000)
+    assert keep(tmp_path, out, listing(spain, list(names) + list(more)), "2026-11-20T10:00:00Z") == 0
+    inventory = write_inventory(tmp_path / "inv.jsonl", [
+        inventory_line(name, source / name, magic="zeros", decode="skipped") for name in names])
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+               "--link") == 0
+    assert run(out, "spain-plan") == 0
+    return out
+
+
+def test_a_known_zero_start_served_again_is_recorded_not_failed(spain, tmp_path, capsys):
+    """The user's 792 files whose first bytes are zero: CNIG serving that start again is recorded as damaged as
+    served after 8 bytes, never a failed file, so six in a row do not stop the run and the file after them is
+    fetched; such an id is not asked again, counts as served, and --retry-served asks it again."""
+    out = zero_adopted(spain, tmp_path, ZERO_NAMES, more=[AFTER_ZEROS])
+    for name in ZERO_NAMES:
+        spain.actions[name] = ["zeros"]
+    capsys.readouterr()
+    assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == 0
+    assert "served with its first 8 bytes zero" in capsys.readouterr().err
+    ledger = cf.spain_ledger(str(area(out)))
+    for name in ZERO_NAMES:
+        last = ledger[name[:-4]]
+        assert last["check"] == "damaged as served: its first 8 bytes are zero"
+        assert last["sha256"] is None and last["was_sha256"] is None and last["size"] == 3000
+        assert last["etag"] and last["last_modified"] == MTIME and last["version"] == manifest_version(out, name)
+    assert ledger[AFTER_ZEROS[:-4]]["check"] == "fetched"
+    assert not os.path.exists(area(out) / "failed.jsonl")
+    assert not [f for _, _, files in os.walk(area(out)) for f in files if f.endswith(".part") or f in ZERO_NAMES]
+    assert json.load(open(area(out) / "status.json", encoding="utf-8"))["state"] == "finished"
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked  # not asked again
+    capsys.readouterr()
+    assert run(out, "spain-diff") == 0
+    assert json.loads((area(out) / "diff.json").read_text(encoding="utf-8"))["collections"]["mdt50-h30"][
+        "served"] == 6
+    assert run(out, "status") == 0 and "damaged as served: 6" in capsys.readouterr().out
+    spain.actions[ZERO_NAMES[0]] = ["zeros"]  # still served so: recorded again; the others come whole now
+    assert run(out, "spain-fetch", "--pause", "0", "--retry-served") == 0 and len(spain.log) == asked + 6
+    ledger = cf.spain_ledger(str(area(out)))
+    assert ledger[ZERO_NAMES[0][:-4]]["check"] == "damaged as served: its first 8 bytes are zero"
+    for name in ZERO_NAMES[1:]:
+        last = ledger[name[:-4]]
+        assert last["check"] == "fetched" and last["retried"] is True
+        assert (area(out) / last["path"]).read_bytes() == spain.files[name]
+
+
+def manifest_version(out, name):
+    return next(r["version"] for r in rows(area(out) / "manifest.jsonl") if r["id"] == name[:-4])
+
+
+@pytest.mark.parametrize("held, action", [(True, "page"), (False, "zeros")])
+def test_other_starts_still_stop_the_run_at_five(spain, tmp_path, held, action):
+    """Only a zero start of an id whose earlier copy started so is recorded: an error page answered with 200 for
+    those ids, or zeros for ids never held (an outage serving zeros), are failed files: five in a row stop the run
+    and nothing is recorded as served."""
+    if held:
+        out = zero_adopted(spain, tmp_path, ZERO_NAMES, more=[AFTER_ZEROS])
+    else:
+        out = fetched_area(spain, tmp_path, ZERO_NAMES + [AFTER_ZEROS])
+    for name in ZERO_NAMES:
+        spain.actions[name] = [action]
+    assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == cf.EXIT_FAILURES
+    assert len(rows(area(out) / "failed.jsonl")) == 5
+    ledger = cf.spain_ledger(str(area(out)))
+    assert not any(str(r.get("check")).startswith("damaged as served") for r in ledger.values())
+    assert AFTER_ZEROS[:-4] not in ledger  # the run stopped before it
+    assert not [f for _, _, files in os.walk(area(out)) for f in files if f.endswith(".part")]
 
 
 def test_undescribed_bytes_are_never_damaged_as_served(spain, tmp_path):
