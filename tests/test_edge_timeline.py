@@ -308,3 +308,51 @@ def test_edge_census_counts_only(monkeypatch, tmp_path):
     assert et.edge_census(None)["under_basetemp"] is None
     text = json.dumps(found)
     assert "someone" not in text and str(tmp_path) not in text and "--" not in text  # counts only
+
+
+def test_probe_hold_answered_by_the_recorder(monkeypatch):
+    """PROBE: a `hold` request never reaches the app; it is answered 204 when the client went away (or after
+    HOLD_SECONDS), recorded with its query."""
+    recorder = et.Recorder()
+    called = []
+
+    async def app(scope, receive, send):
+        called.append(scope["path"])
+
+    wrapped = recorder.wrap(app)
+
+    async def call(messages):
+        sent = []
+
+        async def receive():
+            if messages:
+                return messages.pop(0)
+            await asyncio.sleep(3600)
+
+        async def send(message):
+            sent.append(message)
+
+        await wrapped({"type": "http", "path": "/runs/view3dtest/hold", "query_string": b"poll=a-1&p=0"}, receive,
+                      send)
+        return sent
+
+    gone = asyncio.run(call([{"type": "http.request", "body": b""}, {"type": "http.disconnect"}]))
+    monkeypatch.setattr(et, "HOLD_SECONDS", 0.2)
+    late = asyncio.run(call([{"type": "http.request", "body": b""}]))
+    assert called == [] and gone[0]["status"] == 204 and late[0]["status"] == 204
+    first, second = recorder.requests()
+    assert first.query == "poll=a-1&p=0" and first.end is not None and second.end - second.start >= 0.2
+
+
+def test_probe_frames_and_name_in_the_summary():
+    reqs = [_poll(1, "aaa", 1, 0), _poll(2, "aaa", 2, 1),
+            et.Request(T0 + 1.5, T0 + 1.51, "/runs/view3dtest/stubs.js", "frame=10&f=3&r=loading", 200),
+            et.Request(T0 + 70, T0 + 70.01, "/runs/view3dtest/stubs.js", "frame=40&f=9&r=loading", 200),
+            et.Request(T0 + 3, T0 + 3.01, "/runs/view3dtest/hold", "poll=bbb-1&p=0&r=loaded", 204)]
+    text = et.summary("full-None", reqs, {"start": T0, "ended": T0 + 80, "return": T0 + 80}, probe="frames")
+    lines = text.splitlines()
+    assert lines[0] == "EDGE-TIMELINE full-None 80.0 s probe=frames"
+    assert "frames: 2 reports, largest frame 40, last at 70.0" in text
+    rows = [line.split() for line in lines if line[:4].strip().isdigit()]
+    assert rows[0][1] == "3" and rows[0][-2] == "10" and rows[1][-2] == "40"  # the hold request is a poll request
+    assert "polls B: 1 requests" in text and "requests: 5, stubs.js 3, polls 3" in text

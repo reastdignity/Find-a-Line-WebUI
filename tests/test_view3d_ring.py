@@ -280,6 +280,58 @@ RING_SCRIPT = _with_until("""
 """)
 
 
+# PROBE, not for merge (branch ring-stall-probe, local/ring-stall-2026-12-05): FINDALINE_RING_PROBE picks a variant of
+# the Edge launch below; unset or "base" is the test as it is on ring-stall, with no request more.
+# - frames: ring.js also counts the browser's own animation frames in a loop of its own and reports every tenth with
+#   the page's state (stubs.js?frame=...), so frames are counted when polls have stopped. The browser's own
+#   requestAnimationFrame is taken by ortho.js, which runs before test.js wraps it.
+# - window: the Edge window 600 x 400 in place of 1200 x 800 (a quarter of the pixels).
+# - hold: while a poll waits for its frame, both copies of UNTIL_JS hold one request (`hold?poll=...`, answered by
+#   edge_timeline.Recorder after the client went away or 30 s) in place of the tight loop of stubs.js fetches; the
+#   frame's callback aborts it, and one that returned before the frame is asked again.
+PROBE = os.environ.get("FINDALINE_RING_PROBE") or "base"
+assert PROBE in ("base", "frames", "window", "hold"), f"FINDALINE_RING_PROBE={PROBE!r}"
+FRAMES_TICK = "window.falFrameTick = window.requestAnimationFrame.bind(window);  // PROBE frames\n"
+FRAMES_JS = """  // PROBE frames: the browser's own frames, every tenth reported with the page's state
+  let frameCount = 0;
+  const frameLoop = () => {
+    if (++frameCount % 10 === 0) {
+      fetch("stubs.js?frame=" + frameCount + untilState().replace(/^&p=[^&]*/, "")).catch(() => {});
+    }
+    window.falFrameTick(frameLoop);
+  };
+  window.falFrameTick(frameLoop);
+"""
+TIGHT_LOOP = """    let framed = false, ended = false;
+    frameTick(() => { framed = true; });
+    const guard = () => { if (!ended) setTimeout(guard, 1); };
+    const load = () => fetch("stubs.js?poll=" + pollId + "-" + (++n) + untilState()).then(next, next);  // never cached
+"""
+HELD_LOOP = """    let framed = false, ended = false, held = null;
+    frameTick(() => { framed = true; if (held) held.abort(); });
+    const guard = () => { if (!ended) setTimeout(guard, 1); };
+    const load = () => {  // PROBE hold: one request held by the server until the frame aborts it (or 30 s)
+      held = new AbortController();
+      fetch("hold?poll=" + pollId + "-" + (++n) + untilState(), {signal: held.signal}).then(next, next);
+    };
+"""
+
+
+def _probe_scripts(folder):
+    """The page's scripts as the variant wants them (nothing changes for base and window)."""
+    if PROBE == "frames":
+        (folder / "ortho.js").write_text(FRAMES_TICK + ORTHO_STUB, encoding="utf-8")
+        ring = (folder / "ring.js").read_text("utf-8")
+        assert ring.count("  const loaded = () =>") == 1
+        (folder / "ring.js").write_text(ring.replace("  const loaded = () =>", FRAMES_JS + "  const loaded = () =>"),
+                                        encoding="utf-8")
+    if PROBE == "hold":
+        for name in ("test.js", "ring.js"):
+            text = (folder / name).read_text("utf-8")
+            assert text.count(TIGHT_LOOP) == 1, name
+            (folder / name).write_text(text.replace(TIGHT_LOOP, HELD_LOOP), encoding="utf-8")
+
+
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
 @pytest.mark.parametrize("level,look", [("full", None), ("phone", None), ("full", "edges")])
 def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, look):
@@ -302,6 +354,8 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     (folder / "ortho.js").write_text(ORTHO_STUB, encoding="utf-8")
     (folder / "ring.js").write_text(RING_SCRIPT, encoding="utf-8")
     (folder / "edges.js").write_text("window.FINDALINE_RING_EDGES = true;" if look == "edges" else "", encoding="utf-8")
+    _probe_scripts(folder)
+    window = "600,400" if PROBE == "window" else "1200,800"
     html = (folder / "index.html").read_text("utf-8")
     template = "/runs/view3dtest/ring/{z}/{x}/{y}.png"
     html = re.sub(r'(<meta name="findaline-3d-ring" content=")[^"]*(")', lambda m: m.group(1) + template + m.group(2),
@@ -320,9 +374,9 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
             try:
                 dom = run_edge(
                     [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-                     *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
+                     *edge_offline(), f"--window-size={window}", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
                      f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-                    EDGE_SECONDS, recorder, label, basetemp=tmp_path.parent)
+                    EDGE_SECONDS, recorder, label, basetemp=tmp_path.parent, probe=PROBE)
             finally:
                 steps["launch returned"] = time.monotonic()
     finally:

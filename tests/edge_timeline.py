@@ -28,6 +28,7 @@ What it prints, at the end of every launch, also when the ceiling raised: one bl
 start: the stamps, the polls per script, a table by minute, the phases with seconds per completed poll, the requests
 still open at the kill (or Edge's end) and the slow ones, the CPU seconds by kind of process."""
 
+import asyncio
 import bisect
 import collections
 import gzip
@@ -71,6 +72,30 @@ class _Live:
         self.start, self.end, self.path, self.query, self.status = start, None, path, query, None
 
 
+HOLD_SECONDS = 30.0
+
+
+async def _hold(receive, send):
+    """PROBE: waits until the client went away (the page aborted the request when its frame came) or HOLD_SECONDS,
+    then answers an empty 204 (ignored when nobody is left to read it)."""
+    deadline = time.monotonic() + HOLD_SECONDS
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        try:
+            message = await asyncio.wait_for(receive(), left)
+        except asyncio.TimeoutError:
+            break
+        if message.get("type") == "http.disconnect":
+            break
+    try:
+        await send({"type": "http.response.start", "status": 204, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+    except Exception:
+        pass
+
+
 class Recorder:
     """Records every HTTP request of the ASGI app it wraps; `requests()` is a snapshot, safe from another thread."""
 
@@ -83,7 +108,8 @@ class Recorder:
             if scope.get("type") != "http":  # lifespan (the scheduler's start) and websockets pass untouched
                 return await app(scope, receive, send)
             path = sys.intern(scope.get("path") or "")
-            query = scope.get("query_string", b"").decode("latin-1") if path.rsplit("/", 1)[-1] == "stubs.js" else None
+            last = path.rsplit("/", 1)[-1]
+            query = scope.get("query_string", b"").decode("latin-1") if last in ("stubs.js", "hold") else None
             live = _Live(time.monotonic(), path, query)
             with self._lock:
                 self._live.append(live)
@@ -97,6 +123,13 @@ class Recorder:
                                          or kind in ("http.response.pathsend", "http.response.zerocopysend")):
                     live.end = time.monotonic()
 
+            if last == "hold":  # PROBE (FINDALINE_RING_PROBE=hold): a poll's held request, answered here, not by the app
+                try:
+                    await _hold(receive, sending)
+                finally:
+                    if live.end is None:
+                        live.end = time.monotonic()
+                return
             try:
                 return await app(scope, receive, sending)
             finally:
@@ -297,7 +330,8 @@ def _write_raw(label: str, raw: dict):
     return path
 
 
-def run_edge(command, seconds, recorder: Optional[Recorder] = None, label: str = "", basetemp=None) -> str:
+def run_edge(command, seconds, recorder: Optional[Recorder] = None, label: str = "", basetemp=None,
+             probe: Optional[str] = None) -> str:
     """Edge's stdout, as `subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
     timeout=seconds).stdout` gives it, also at the ceiling (CPython's run mirrored: kill of the one process started,
     the pipes drained, the same TimeoutExpired raised); the timeline printed at the end in every case. `basetemp`:
@@ -354,11 +388,11 @@ def run_edge(command, seconds, recorder: Optional[Recorder] = None, label: str =
                    "pytest": (t.user + t.system - pytest_cpu) if pytest_cpu is not None else None,
                    "samples": len(samples), "left": sampler.left if sampler is not None else None}
             cpus = (psutil.cpu_count(), psutil.cpu_count(logical=False))
-            print(summary(label, requests, stamps, cpu, census, cpus), flush=True)
+            print(summary(label, requests, stamps, cpu, census, cpus, probe), flush=True)
             t0 = stamps["start"]
             compact = [[round(r.start - t0, 4), None if r.end is None else round(r.end - t0, 4), r.path, r.query,
                         r.status] for r in requests]
-            _write_raw(label, {"label": label, "stamps": stamps, "census": census, "cpu": cpu, "cpus": cpus,
+            _write_raw(label, {"label": label, "probe": probe, "stamps": stamps, "census": census, "cpu": cpu, "cpus": cpus,
                                "samples": samples, "requests": compact,
                                "requests_fields": "start end (s from the launch's start) path query status"})
         except Exception as e:  # the timeline only watches: never in place of the launch's own result
@@ -374,7 +408,7 @@ def _label(i: int) -> str:
 
 
 def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[float]], cpu: Optional[dict] = None,
-            census: Optional[dict] = None, cpus=(None, None)) -> str:
+            census: Optional[dict] = None, cpus=(None, None), probe: Optional[str] = None) -> str:
     """The timeline's text block: a pure function of the request records, the stamps (monotonic seconds: `start`
     before Popen, `popen`, `kill`, `ended`, `return`, `root_ended`), the CPU seconds (`kinds`, `pytest`, `samples`,
     `left`), the msedge.exe census before the launch and (logical, physical) CPUs.
@@ -391,12 +425,18 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
     reqs = sorted(requests, key=lambda r: r.start)
 
     # The polls and marks (stubs.js with poll= or mark=; the page's plain load of stubs.js is neither)
-    polls, marks, stubs = [], [], []
+    # (PROBE: a `hold` request is a poll request too; a `frame=` report of the frames variant is counted apart and
+    # left out of the gaps between stubs.js requests, so the gaps compare with the other variants')
+    polls, marks, stubs, frames = [], [], [], []
     for r in reqs:
         if r.query is None:
             continue
-        stubs.append(rel(r.start))
         q = parse_qs(r.query, keep_blank_values=True)
+        if "frame" in q:
+            count = q["frame"][0]
+            frames.append((rel(r.start), int(count) if count.isdigit() else 0))
+            continue
+        stubs.append(rel(r.start))
         if "poll" in q:
             pid = q["poll"][0].rpartition("-")[0]
             state = {k: q.get(k, [""])[0] for k in STATE_KEYS}
@@ -440,7 +480,7 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
         return (_fmt(rel(group[0].start)), _fmt(rel(max(ends))) if ends else "-", len(group),
                 sum(1 for r in group if r.status != 200))
 
-    lines = [f"EDGE-TIMELINE {label} {finish:.1f} s"]
+    lines = [f"EDGE-TIMELINE {label} {finish:.1f} s" + (f" probe={probe}" if probe else "")]
     lines.append(f"stamps: Edge started {_fmt(rel(stamps.get('popen')))}, first request "
                  f"{_fmt(rel(reqs[0].start)) if reqs else '-'}, patch asked {_fmt(rel(patch.start) if patch else None)} "
                  f"answered {_fmt(rel(patch.end) if patch else None)}, loaded {_fmt(loaded)}, result {_fmt(result)}")
@@ -458,6 +498,11 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
                      + " ".join(f"{k}={s[k] or '-'}" for k in STATE_KEYS))
     if not names:
         lines.append("polls: none")
+    if frames:
+        lines.append(f"frames: {len(frames)} reports, largest frame {max(c for _, c in frames)}, "
+                     f"last at {frames[-1][0]:.1f}")
+    else:
+        lines.append("frames: -")
 
     # 3. by minute
     minutes = max(1, math.ceil(finish / 60))
@@ -466,15 +511,17 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
     for a, b in zip(stream, stream[1:]):
         m = min(minutes - 1, max(0, int(b // 60)))
         gaps[m] = max(gaps[m], b - a)
-    lines.append("min  polls  done  gap s  f       r         t     v virtual ms  other requests")
+    lines.append("min  polls  done  gap s  f       r         t     v virtual ms  frames  other requests")
     for m in range(minutes):
         lo, hi = m * 60.0, ((m + 1) * 60.0 if m < minutes - 1 else math.inf)
         inside = [x for x in polls if lo <= x[0] < hi]
         last = {k: next((x[3][k] for x in reversed(inside) if x[3][k]), "") for k in STATE_KEYS}  # any script's
         others = sum(1 for r in reqs if r.query is None and lo <= rel(r.start) < hi)
         asked, done = counted(lo, hi)
+        seen = [c for t, c in frames if lo <= t < hi]
         lines.append(f"{m:>3} {asked:>6} {done:>5} {gaps[m]:>6.1f}  {last.get('f') or '-':<7} "
-                     f"{last.get('r') or '-':<9} {last.get('t') or '-':<5} {last.get('v') or '-':>12}  {others}")
+                     f"{last.get('r') or '-':<9} {last.get('t') or '-':<5} {last.get('v') or '-':>12}  "
+                     f"{max(seen) if seen else '-':>6}  {others}")
 
     # 4. the phases
     marks_at = [("start", 0.0), ("patch answered", rel(patch.end) if patch and patch.end else None),
