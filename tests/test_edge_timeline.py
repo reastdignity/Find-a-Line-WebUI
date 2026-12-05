@@ -371,12 +371,14 @@ def test_probe_one_counts_polls_from_g():
     text = et.summary("full-None", reqs, stamps, probe="one")
     assert "polls: counted from g (one chain)" in text
     assert "polls A: 4 requests, 3 completed" in text and "polls B: 2 requests, 7 completed" in text
+    assert all(line.endswith(" (own requests only)") for line in text.splitlines() if line.startswith("polls ")
+               and not line.startswith("polls:"))
     minutes = [line.split() for line in text.splitlines() if line[:4].strip().isdigit()]
     assert [row[2] for row in minutes] == ["8", "12"]  # minute 0: g 8 less 0; minute 1: g 20 less 8
     rows = _phases(text)
     assert rows["start -> loaded"][1] == 8 and rows["loaded -> Edge's end"][1] == 12, rows
     plain = et.summary("x", [r._replace(query=r.query.rsplit("&g=", 1)[0]) for r in reqs], stamps)
-    assert "counted from g" not in plain  # without g: per script the largest p, summed (3 + 7)
+    assert "counted from g" not in plain and "own requests" not in plain  # without g: per script the largest p, summed (3 + 7)
     assert [line.split()[2] for line in plain.splitlines() if line[:4].strip().isdigit()] == ["2", "8"]
 
 
@@ -391,5 +393,7 @@ def test_probe_real_lines_in_the_summary():
     assert "stamps: #ring seen 20.0, #result seen 24.5" in lines
     assert lines[-3:] == ["renderer: SwiftShader", "left after close: 0", "EDGE-TIMELINE end"]
     assert any(line.startswith("cpu: 0 samples") and line.endswith("; no CPU sampler (0 new, not one)") for line in lines)
+    stamps.update(watchdog=T0 + 65)
+    assert "stamps: #ring seen 20.0, #result seen 24.5, watchdog 65.0" in et.summary("x", [], stamps)
     plain = et.summary("full-None", [], {"start": T0, "return": T0 + 1})
-    assert "seen" not in plain and "renderer" not in plain and "sampler" not in plain
+    assert "seen" not in plain and "watchdog" not in plain and "renderer" not in plain and "sampler" not in plain

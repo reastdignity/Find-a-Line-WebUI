@@ -436,23 +436,54 @@ def _edges_below() -> Dict[tuple, psutil.Process]:
     return out
 
 
+def _own_edges(before: Dict[tuple, psutil.Process], own: Dict[tuple, psutil.Process]) -> None:
+    """Adds to `own` the msedge processes among this process's descendants that were not in `before` (by pid and
+    create time): this launch's, the browser's children that came since included."""
+    for key, process in _edges_below().items():
+        if key not in before:
+            own.setdefault(key, process)
+
+
+def _kill_own(own: Dict[tuple, psutil.Process]) -> None:
+    """Kills this launch's own msedge processes, the browser process first; psutil checks a process's create time
+    before the kill, so a pid taken by another process since is never touched."""
+    def is_root(process):
+        try:
+            return kind_of(process.cmdline()) == "browser"
+        except _PS_ERRORS:
+            return False
+    for process in sorted(own.values(), key=lambda p: not is_root(p)):
+        try:
+            process.kill()
+        except _PS_ERRORS:
+            pass
+
+
 def run_real(url, seconds, recorder: Optional[Recorder] = None, label: str = "", basetemp=None,
-             probe: Optional[str] = None, window=(1200, 800)) -> str:
+             probe: Optional[str] = None, window=(1200, 800), margin: float = 60.0) -> str:
     """PROBE real: the page in headless Edge through Playwright, in real time (no virtual time budget, no dump of
-    the DOM by Edge): the page's HTML once #ring and then #result are attached, as run_edge returns Edge's stdout.
-    At the ceiling (`seconds` from the start, for the page's load and both selectors) the browser is closed and
-    subprocess.TimeoutExpired raised, as from run_edge. The timeline is printed in every case, with the stamps `ring`
-    and `result` (each selector found), the renderer WebGL reports and the msedge processes still among this
-    process's descendants after the close. No outside host: the launch and its page go through the wrappers that
-    tests/browser_hosts.py installs (registered by tests/conftest.py)."""
+    the DOM by Edge): the page's HTML once #ring and then #result are attached (and the recorder holds the ring
+    script's mark=result, at most 30 s more), as run_edge returns Edge's stdout. At the ceiling (`seconds` from the
+    start, for the page's load and both selectors) the browser is closed and subprocess.TimeoutExpired raised, as
+    from run_edge. A watchdog bounds the calls that have no timeout of their own (the page's content, evaluate, the
+    close): at `seconds` + `margin` after the start it kills this launch's own msedge processes (new against those
+    among this process's descendants before the launch, by pid and create time; never another), and whatever
+    Playwright call then fails counts as the ceiling. The timeline is printed in every case, with the stamps `ring`
+    and `result` (each selector found) and `watchdog` (when it fired), the renderer WebGL reports and how many of
+    the launch's own processes still ran 3 s after the close. No outside host: the launch and its page go through
+    the wrappers that tests/browser_hosts.py installs (registered by tests/conftest.py)."""
     stamps: Dict[str, Optional[float]] = {"census": time.monotonic(), "start": time.monotonic()}
     sampler = None
     census = None
     pytest_cpu = None
     before: Dict[tuple, psutil.Process] = {}
+    own: Dict[tuple, psutil.Process] = {}
     cpu_note = None
     renderer = "-"
     left = None
+    extra: List[str] = []
+    fired = threading.Event()
+    watchdog = None
     try:
         try:
             census = edge_census(basetemp)
@@ -463,66 +494,110 @@ def run_real(url, seconds, recorder: Optional[Recorder] = None, label: str = "",
             print(f"EDGE-TIMELINE census failed: {type(e).__name__}: {e}", file=sys.stderr)
         from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
         stamps["start"] = time.monotonic()  # before Playwright starts, after the census
-        remaining = lambda: max(1.0, seconds - (time.monotonic() - stamps["start"])) * 1000  # noqa: E731 (ms; 0 = none)
+        left_s = lambda: seconds - (time.monotonic() - stamps["start"])  # noqa: E731
+        remaining = lambda: max(1.0, left_s()) * 1000  # noqa: E731 (ms; Playwright reads 0 as no timeout)
+
+        def fire():
+            stamps["watchdog"] = time.monotonic()
+            fired.set()
+            try:
+                _own_edges(before, own)  # the browser's children that came since the launch
+            except Exception:
+                pass
+            _kill_own(own)
+
         timed_out = False
         dom = ""
-        with sync_playwright() as p:
-            browser = None
-            try:
-                browser = p.chromium.launch(channel="msedge", headless=True, args=["--disable-gpu"])
-                stamps["popen"] = time.monotonic()
-                roots = []
-                for key, process in _edges_below().items():
-                    try:
-                        if key not in before and kind_of(process.cmdline()) == "browser":
-                            roots.append(process)
-                    except _PS_ERRORS:
-                        pass
-                if len(roots) == 1:
-                    try:
-                        sampler = _Sampler(roots[0].pid)
-                        sampler.start()
-                    except Exception as e:
-                        sampler = None
-                        cpu_note = f"no CPU sampler (not started: {type(e).__name__})"
-                else:
-                    cpu_note = (f"no CPU sampler ({len(roots)} new browser processes of msedge among this "
-                                "process's descendants, not one)")
-                page = browser.new_page(viewport={"width": window[0], "height": window[1]})
+        try:
+            with sync_playwright() as p:
+                browser = None
                 try:
-                    page.goto(url, wait_until="domcontentloaded", timeout=remaining())
-                    for name in ("ring", "result"):
-                        page.wait_for_selector("#" + name, state="attached", timeout=remaining())
-                        stamps[name] = time.monotonic()
-                except PlaywrightTimeout:
-                    stamps["kill"] = time.monotonic()
-                    timed_out = True
-                if not timed_out:
-                    dom = page.content()
+                    browser = p.chromium.launch(channel="msedge", headless=True, args=["--disable-gpu"])
+                    stamps["popen"] = time.monotonic()
+                    watchdog = threading.Timer(max(0.0, left_s() + margin), fire)
+                    watchdog.daemon = True
+                    watchdog.start()
+                    _own_edges(before, own)
+                    roots = []
+                    for process in own.values():
+                        try:
+                            if kind_of(process.cmdline()) == "browser":
+                                roots.append(process)
+                        except _PS_ERRORS:
+                            pass
+                    if len(roots) == 1:
+                        try:
+                            sampler = _Sampler(roots[0].pid)
+                            sampler.start()
+                        except Exception as e:
+                            sampler = None
+                            cpu_note = f"no CPU sampler (not started: {type(e).__name__})"
+                    else:
+                        cpu_note = (f"no CPU sampler ({len(roots)} new browser processes of msedge among this "
+                                    "process's descendants, not one)")
+                    page = browser.new_page(viewport={"width": window[0], "height": window[1]})
                     try:
-                        found = page.evaluate(RENDERER_JS)
-                        if found:
-                            renderer = found.encode("ascii", "replace").decode("ascii")[:100]
+                        page.goto(url, wait_until="domcontentloaded", timeout=remaining())
+                        for name in ("ring", "result"):
+                            page.wait_for_selector("#" + name, state="attached", timeout=remaining())
+                            stamps[name] = time.monotonic()
+                    except PlaywrightTimeout:
+                        stamps["kill"] = time.monotonic()
+                        timed_out = True
+                    if not timed_out and recorder is not None:
+                        # The ring script starts its mark=result request after it wrote #ring; when #result came
+                        # last, the close could cut that request off (and the test fail without a stall)
+                        limit = max(0.0, min(left_s(), 30.0))
+                        while not any(r.query and r.query.startswith("mark=result") for r in recorder.requests()):
+                            if time.monotonic() - stamps["result"] >= limit:
+                                extra.append(f"mark=result: not seen within {limit:.0f} s of #result")
+                                break
+                            page.wait_for_timeout(100)
+                    if not timed_out:
+                        dom = page.content()
+                        try:
+                            found = page.evaluate(RENDERER_JS)
+                            if found:
+                                renderer = found.encode("ascii", "replace").decode("ascii")[:100]
+                        except Exception:
+                            if fired.is_set():
+                                raise
+                        if '<pre id="csp">' not in dom:  # CSP_STUB writes it after 30 s of page time: real seconds
+                            listed = page.evaluate("() => JSON.stringify(window.CSP_VIOLATIONS || null)")
+                            if listed is not None and listed != "null":
+                                dom += '<pre id="csp">' + html.escape(listed, quote=False) + "</pre>"
+                except Exception:
+                    if not fired.is_set():
+                        raise
+                finally:
+                    try:
+                        _own_edges(before, own)  # once more just before the close
                     except Exception:
                         pass
-                    if '<pre id="csp">' not in dom:  # CSP_STUB writes it after 30 s of page time: real seconds here
-                        listed = page.evaluate("() => JSON.stringify(window.CSP_VIOLATIONS || null)")
-                        if listed is not None and listed != "null":
-                            dom += '<pre id="csp">' + html.escape(listed, quote=False) + "</pre>"
-            finally:
-                if browser is not None:
-                    browser.close()
-                stamps["ended"] = time.monotonic()
-                try:
-                    left = len(_edges_below())  # Playwright's driver still runs: its orphans would be left out after
-                except Exception:
-                    left = None
-        if timed_out:
+                    try:
+                        if browser is not None:
+                            browser.close()
+                    except Exception:
+                        if not fired.is_set():
+                            raise
+                    finally:
+                        stamps["ended"] = time.monotonic()
+                        try:
+                            left = len(psutil.wait_procs(list(own.values()), timeout=3)[1])
+                        except Exception:
+                            left = None
+        except Exception:
+            if not fired.is_set():
+                raise
+        finally:
+            if watchdog is not None:  # after the end of the Playwright block, which the watchdog's reach covers too
+                watchdog.cancel()
+        if timed_out or fired.is_set():  # a fired watchdog is a ceiling, whether or not a call failed after it
             raise subprocess.TimeoutExpired(["playwright", "channel msedge, real time", label or url], seconds)
         return dom
     finally:
         stamps["return"] = time.monotonic()
-        notes = [f"renderer: {renderer}", f"left after close: {'-' if left is None else left}"]
+        notes = [f"renderer: {renderer}", f"left after close: {'-' if left is None else left}", *extra]
         _report(label, recorder, stamps, sampler, pytest_cpu, census, probe, cpu_note, notes)
 
 
@@ -539,7 +614,7 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
             notes: Sequence[str] = ()) -> str:
     """The timeline's text block: a pure function of the request records, the stamps (monotonic seconds: `start`
     before Popen, `popen`, `kill`, `ended`, `return`, `root_ended`; run_real's `ring` and `result`, its selectors
-    found), the CPU seconds (`kinds`, `pytest`, `samples`, `left`; `note`, why there are none), the msedge.exe census
+    found, and `watchdog`), the CPU seconds (`kinds`, `pytest`, `samples`, `left`; `note`, why there are none), the msedge.exe census
     before the launch, (logical, physical) CPUs and lines of the launch's own (`notes`, before the end line).
 
     One rule for the minutes and the phases: a request belongs to the span (minute or phase, from its start included
@@ -623,8 +698,10 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
                  f"answered {_fmt(rel(patch.end) if patch else None)}, loaded {_fmt(loaded)}, result {_fmt(result)}")
     lines.append(f"stamps: kill {_fmt(rel(stamps.get('kill')))}, Edge's process ended {_fmt(rel(stamps.get('root_ended')))}, "
                  f"Edge's end (pipes closed) {_fmt(ended)}, return {_fmt(finish)}")
-    found = [f"#{name} seen {_fmt(rel(stamps[name]))}" for name in ("ring", "result") if stamps.get(name) is not None]
-    if found:  # PROBE real: the selectors Playwright found (a line of its own: the two above are near 120 characters)
+    found = [f"{name} {_fmt(rel(stamps[key]))}" for key, name in (("ring", "#ring seen"), ("result", "#result seen"),
+                                                                 ("watchdog", "watchdog")) if stamps.get(key) is not None]
+    if found:  # PROBE real: the selectors Playwright found and the watchdog (a line of its own: the two above are
+        # near 120 characters)
         lines.append("stamps: " + ", ".join(found))
     for name, group in (("ring tiles", ring), ("imagery", img)):
         a, b, n, bad = span(group)
@@ -635,7 +712,8 @@ def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[floa
         mine = [x for x in polls if x[1] == pid]
         t, _, _, s = mine[-1]
         lines.append(f"polls {name}: {len(mine)} requests, {max(x[2] for x in mine)} completed, last at {t:.1f}: "
-                     + " ".join(f"{k}={s[k] or '-'}" for k in STATE_KEYS))
+                     + " ".join(f"{k}={s[k] or '-'}" for k in STATE_KEYS)
+                     + (" (own requests only)" if from_g else ""))  # one: a script's p rides only on its own
     if not names:
         lines.append("polls: none")
     if from_g:

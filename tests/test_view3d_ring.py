@@ -296,7 +296,12 @@ RING_SCRIPT = _with_until("""
 #   request also carries the page's completed polls of both scripts (&g=, window.falPollsDone), since a script's own
 #   `p` reaches the server only on the requests it started itself.
 # - real (round 2): the page in Edge through Playwright in real time (edge_timeline.run_real): no virtual time, no
-#   --dump-dom, the page's scripts as they are.
+#   --dump-dom, the page's scripts as they are. It differs from base by more than real time: Playwright's own
+#   command-line switches (among them --disable-background-timer-throttling, --disable-backgrounding-occluded-windows,
+#   --disable-renderer-backgrounding, --disable-field-trial-config, --enable-unsafe-swiftshader, --no-sandbox), so
+#   WebGL may draw with another software renderer (the block's `renderer:` line), and the launch returns at #result
+#   in place of the page going idle. So a pass of real says "the page through Playwright", not "virtual time is the
+#   cause".
 PROBE = os.environ.get("FINDALINE_RING_PROBE") or "base"
 assert PROBE in ("base", "frames", "window", "hold", "one", "real"), f"FINDALINE_RING_PROBE={PROBE!r}"
 FRAMES_TICK = "window.falFrameTick = window.requestAnimationFrame.bind(window);  // PROBE frames\n"
