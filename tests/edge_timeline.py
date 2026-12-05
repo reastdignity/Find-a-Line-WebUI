@@ -157,7 +157,7 @@ class _Sampler(threading.Thread):
         super().__init__(daemon=True, name="edge-timeline")
         self.pid = pid
         self.stopping = threading.Event()
-        self.known: Dict[tuple, list] = {}  # (pid, create time) -> [psutil.Process, kind, last CPU seconds]
+        self.known: Dict[tuple, list] = {}  # (pid, create time) -> [psutil.Process, kind, last CPU s, still read]
         self.samples: List[dict] = []
         self.root_ended: Optional[float] = None
         self.left = 0  # of the known processes, those alive at the last sample
@@ -173,7 +173,7 @@ class _Sampler(threading.Thread):
     def _sample(self, root):
         self._read(root)
         self.samples.append({"t": time.monotonic(), "pytest": self._cpu(self.me),
-                             "pids": {str(k[0]): [e[1], round(e[2], 3)] for k, e in self.known.items()}})
+                             "pids": {f"{k[0]}-{k[1]:.3f}": [e[1], round(e[2], 3)] for k, e in self.known.items()}})
 
     def _read(self, root):
         """New descendants found (while the root lives) and every known process's CPU seconds read; run every
@@ -188,13 +188,22 @@ class _Sampler(threading.Thread):
             try:
                 key = (process.pid, process.create_time())
                 if key not in self.known:
-                    self.known[key] = [process, kind_of(process.cmdline()), 0.0]
+                    self.known[key] = [process, kind_of(process.cmdline()), 0.0, True]
             except _PS_ERRORS:
                 pass
         alive = 0
         for entry in self.known.values():
-            cpu = self._cpu(entry[0])
-            if cpu is not None:
+            if not entry[3]:
+                continue
+            # is_running() compares the start time: an ended process's pid taken by another is never read again
+            try:
+                running = entry[0].is_running()
+            except _PS_ERRORS:
+                running = False
+            cpu = self._cpu(entry[0]) if running else None
+            if cpu is None:
+                entry[3] = False
+            else:
                 entry[2] = cpu
                 alive += 1
         self.left = alive
