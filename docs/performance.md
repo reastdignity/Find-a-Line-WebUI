@@ -5083,7 +5083,7 @@ thread, and `_pairs` takes 5.7 to 6.5 s longer beside it (39.1 → 44.9 and 45.7
 1.2 s longer and the whole search is 6.3 s shorter in the medians of three pairs (128.5 → 122.3 s, −4.9 %; step 3
 89.9 → 84.1 s, the stage "anchor pairs" 67.4 → 61.3 s; the spread of the three runs without the thread 0.5 s, and
 the second run with it, 126.5 s, has its excess outside step 3). The search's thread spent 0.35 to 0.42 s of a
-search in the queue's `put` in the series of this section (0.15 to 0.50 s in the three pairs below), all but 0.03 s
+search in the queue's `put` in the series of this section (0.15 to 0.51 s in the three pairs below, both layers), all but 0.03 s
 of it in one wait of its 1 374 parts.
 
 The cause of the default layer's `_pairs` seconds is not measured; a hint, two pairs on 2026-12-05 (02:17 to 02:26,
@@ -5167,6 +5167,21 @@ steep square 1 374 parts of 23 824 lines on average (the wait above: the queue w
 37 558 and the circle 3 of 10 107 (no wait: 0.002 s and less in all their `put`s), the 1.5 km circle 105 of 596 355,
 about 0.1 GB each (no wait: 0.001 s). They do not hold the largest part of a search, nor how many parts existed at
 once. The peak working set of every pair above is equal within 2 MB, the 1.5 km circle's too.
+
+A counter on `Behind` for one run of each case (2026-12-05, the final code; it sees a part from its hand-in,
+waiting for a place included, to the end of the reducer's call; a part still being built is not seen, and none is
+built while one waits):
+
+| Case | Parts | Largest part, lines | Most parts at once | Most lines at once |
+|---|---:|---:|---:|---:|
+| the steep square | 1 374 | 162 783 | 4 | 162 783 |
+| the coast | 97 | 186 934 | 2 | 199 648 |
+| the 1 km circle | 3 | 10 642 | 1 | 10 642 |
+| the 1.5 km circle | 105 | 1 048 576 | 2 | 1 143 030 |
+
+So the bound of four parts is reached in a real search (the steep square, with small parts), and so is a part of
+`SINK_PART` lines (the 1.5 km circle); the two did not meet in one search: the most lines waiting at once were
+1 143 030, 0.16 to 0.20 GB at 144 to 176 B a line.
 
 ### The image: 7, 4 and 2 threads
 
