@@ -319,6 +319,10 @@ def test_folder_rows_ring_inside(site, kit_site, forced):
         page.focus(".v-result .r-fav")
         page.keyboard.press("Enter")
         page.wait_for_selector(".r-picker .r-folder", timeout=WAIT)
+        # Popover gives the focus to the picker's first control (its one row) after the next frame or 35 ms: a Tab of
+        # the loop below, sent after its check saw the star and before that focus, took the focus past the row and
+        # the next Tab out of the picker (docs/known-bugs.md). The focus is in the box first
+        page.wait_for_function("() => !!document.activeElement?.closest('.v-result .r-pop')", timeout=WAIT)
         for _ in range(8):
             if page.evaluate("() => !!document.activeElement?.classList.contains('r-folder')"):
                 break

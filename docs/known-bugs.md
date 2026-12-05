@@ -136,6 +136,24 @@ regression.
 In the first full pytest of the evening of 2026-11-16, `tests/test_web.py::test_search_panel_estimate_rate` (headless
 Edge) timed out once, with other sessions running under the test lock; alone it passed 4 of 4.
 
+## The folder picker's ring test tabbed past its only row (mended 2026-12-05)
+
+`tests/test_view_kit.py::test_folder_rows_ring_inside` opens the favourites' picker with Enter and presses Tab until
+a folder row has the focus. It failed once ([forced]) in a full pytest of the flaky-tests task's final tree on
+2026-12-05, then 3 of 20 runs beside a load of 8 (`tools/flaky_repeat.py`), and 1 of 30 in a probe that logged every
+focus change. The fault was the test's. `Popover` gives the focus to the picker's first control, its one row, after
+the next frame or 35 ms; when that came between the loop's check (the focus still on the star) and its Tab, the Tab
+took the focus on to "New folder" and the next Tab out of the picker, which closed. Forced in that order on `main`'s
+tree, the old loop failed in every run where its check saw the star (5 of 5; in a sixth the opening focus came first
+and it passed). The test now waits for that opening focus before the loop: the row then has the focus from the box's
+script after the keyboard's Enter, and `:focus-visible` matches it as before; a Popover that stopped giving that focus
+would make the test time out at the wait. With the row's ring drawn outside, or the forced-colours outline 2 px
+outside (each rule overridden in the page of a copy of the test), the mended steps fail. The mended test passed 30 of
+30 runs beside a load of 8 on the tree where it had failed 3 of 20. Not explained: why the failures came only on the
+tree with both the browsers' refusal of outside hosts (`tests/browser_hosts.py`) and the Popover change of 2026-12-04
+(0 of 20 runs on each of three trees without one or both; 3 of 20 against 0 of 60 is unlikely to be chance, Fisher's
+exact test p ≈ 0.014).
+
 ## Two result view tests failed once each in a full pytest (2026-12-03)
 
 Each failed once in a parallel full pytest (six workers, under the test lock) of a branch that touches nothing of the
