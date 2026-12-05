@@ -99,8 +99,10 @@ def test_a_hold_cannot_take_the_port(reuse):
 
 
 def test_a_server_that_ends_fails_at_once_with_its_reason():
-    """An app whose start fails ends uvicorn's thread (its SystemExit(3)): the start fails at once, long before the
-    deadline, naming the thread's end and uvicorn's lines of it; the socket is closed, no thread left."""
+    """An app whose start fails ends uvicorn's thread (its SystemExit(3), uvicorn's own exit, not raised again): the
+    start fails at once, long before the deadline, naming the thread's end and uvicorn's lines of it; the socket is
+    closed (uvicorn leaves a given socket open when the start fails), no thread left, nothing of this process
+    listening on the port."""
     async def broken():
         raise RuntimeError("the database is gone")
     held = HeldPort()
@@ -112,7 +114,7 @@ def test_a_server_that_ends_fails_at_once_with_its_reason():
     assert text.startswith(f"the server on port {held.port} ended before it started: its thread ended with "
                            "SystemExit(3)"), text
     assert "uvicorn: RuntimeError('the database is gone')" in text and "Application startup failed" in text, text
-    assert held.sock.fileno() == -1 and not held.thread.is_alive()
+    assert held.sock.fileno() == -1 and not held.thread.is_alive() and _listening(held.port) == []
 
 
 def test_a_server_that_does_not_start_fails_at_the_deadline():
