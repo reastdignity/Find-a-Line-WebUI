@@ -90,8 +90,9 @@ def test_a_trace_s_name_is_safe_and_short():
 
 # --- the hooks with stand-in contexts, in a nested run ---------------------------------------------------------------
 
-# A stand-in context records every Playwright call of the switch into the file TRACE_LOG names (one JSON line each:
-# [the context's label, the call, its argument]), and writes a small file where stop_chunk is given a path. One that
+# A stand-in context records every Playwright call of the switch into a file of its process, TRACE_LOG.<pid> (one
+# JSON line each: [the context's label, the call, its argument]; xdist's workers would interleave their appends to one
+# file), and writes a small file where stop_chunk is given a path. One that
 # is not `lasting` stands for a context gone after its test (its browser closed): a chunk for another test raises.
 # `fails` names its calls that raise after they are noted: "start", "save" (stop_chunk with a path), "drop" (without)
 STAND_IN = '''
@@ -103,7 +104,7 @@ import pytest
 import browser_hosts
 import browser_trace
 
-LOG = os.environ["TRACE_LOG"]
+LOG = f"{os.environ['TRACE_LOG']}.{os.getpid()}"
 
 
 def note(*what):
@@ -345,13 +346,18 @@ def _traces(inner: Path) -> dict:
     return {p.name: p.relative_to(inner).as_posix() for p in inner.rglob("*.zip") if p.parent.name == "traces"}
 
 
+def _logged(path: Path) -> list:
+    """Every line the stand-ins logged, from the files of all processes (`<path>.<pid>`; a label's lines are all in
+    one, as a test runs in one process), each file in its order."""
+    return [json.loads(line) for part in sorted(path.parent.glob(path.name + ".*"))
+            for line in part.read_text(encoding="utf-8").splitlines()]
+
+
 def _log(path: Path) -> dict:
     """{label: [(call, argument), ...]} of the stand-ins' calls, in their order."""
     calls = {}
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            label, call, *argument = json.loads(line)
-            calls.setdefault(label, []).append((call, argument[0] if argument else None))
+    for label, call, *argument in _logged(path):
+        calls.setdefault(label, []).append((call, argument[0] if argument else None))
     return calls
 
 
@@ -420,8 +426,7 @@ def test_a_failed_test_keeps_its_part(tmp_path, workers):
     assert calls["shared"] == [("start", node + "test_shared_1"), ("stop_chunk", None),
                                ("start_chunk", node + "test_shared_2"), ("stop_chunk", "test_offline-test_shared_2-1.zip"),
                                ("start_chunk", node + "test_shared_3"), ("stop_chunk", "test_offline-test_shared_3-1.zip")]
-    with open(log, encoding="utf-8") as f:
-        starts = [json.loads(line)[3] for line in f if json.loads(line)[1] == "start"]
+    starts = [line[3] for line in _logged(log) if line[1] == "start"]
     assert starts and all(s == options for s in starts)  # Tracing.start's options that are on: never the sources
     errors = "test_offline_errors.py::"
     assert calls["start_fails_passing"] == [("start", errors + "test_start_fails_passing")]  # then untraced
@@ -446,7 +451,7 @@ def test_off_nothing_is_traced(tmp_path):
     log = tmp_path / "calls.jsonl"
     result, kinds, inner = _nested(tmp_path, OFFLINE_FILES, "0", False, {"TRACE_LOG": str(log)})
     assert kinds == OFFLINE_KINDS, result.stdout + result.stderr
-    assert not log.exists() and not any(inner.rglob("traces")), _log(log)
+    assert not _logged(log) and not any(inner.rglob("traces")), _log(log)
     assert "browser_trace" not in result.stderr + "".join(_captured(tmp_path / "junit.xml").values())
 
 
@@ -459,7 +464,7 @@ def test_a_key_in_the_environment_keeps_it_off(tmp_path, workers):
     result, kinds, inner = _nested(tmp_path, OFFLINE_FILES, workers, True,
                                    {"TRACE_LOG": str(log), "ESRI_API_KEY": STAND_IN_KEY})
     assert kinds == OFFLINE_KINDS, result.stdout + result.stderr
-    assert not log.exists() and not any(inner.rglob("traces")), _log(log)
+    assert not _logged(log) and not any(inner.rglob("traces")), _log(log)
     printed = [line for line in result.stderr.splitlines() if "browser_trace" in line]
     assert len(printed) == 1 and printed[0].startswith("browser_trace: FINDALINE_TEST_TRACE is on, but ESRI_API_KEY "
                                                        "is set: nothing is traced"), result.stderr
