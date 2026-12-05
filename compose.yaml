@@ -110,6 +110,13 @@ services:
       HOME: /tmp/home
       NUMBA_CACHE_DIR: /tmp/numba
       MPLCONFIGDIR: /tmp/matplotlib
+      # glibc asks the kernel for transparent huge pages for the memory it hands out itself
+      # (numba's kernels' own arrays; glibc's heap and its large blocks; NumPy asks for its large
+      # arrays by itself). It has an effect only where the host's
+      # /sys/kernel/mm/transparent_hugepage/enabled is "madvise" (Ubuntu's default): with "always"
+      # the kernel gives huge pages anyway, with "never" none. Results do not change.
+      # docs/performance.md, "Huge pages for the worker's own memory"
+      GLIBC_TUNABLES: glibc.malloc.hugetlb=1
     # The keys of data services as Docker secrets, the worker's only (settings.ServiceKeys; an
     # empty file means no key, and a source needing it is not offered): OpenTopography for
     # --source nasadem (admins only on the public site), Datafordeler for denmark,
