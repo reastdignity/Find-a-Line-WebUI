@@ -1,0 +1,476 @@
+"""A timeline of one headless Edge launch of a 3D page test, taken on the test server's real clock.
+
+Why: CI's ring job (tests/test_view3d_ring.py) runs three Edge launches; of 230 since 2026-11-14, 41 % ran into the
+1 500 s ceiling while a healthy one takes 16 to 60 s, on the same runners (local/ring-stall-2026-12-05/plan.md). A
+stopped Edge prints nothing and the page's clock is virtual, so nothing said where the time went: slow frames, frames
+that stopped, polls held by a request that never ended, or a result written and Edge never ending.
+
+What it records:
+- **`Recorder`**, around the test server's ASGI app (`test_web._server(..., wrap=recorder.wrap)`): every HTTP
+  request's start and end (`time.monotonic()`), its path and status; the query only of `stubs.js` requests, which
+  carry the page's state (`test_view3d.UNTIL_JS`'s polls: `p f r t d v`; the ring script's `mark=result`); every
+  other query is dropped (a token may be in it). No I/O per request: an append to a list.
+- **`run_edge`**: Edge started as `subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
+  timeout=seconds)` starts it, stopped at the ceiling as it stops it (only the process it started is killed, the
+  pipes drained, the same `TimeoutExpired` raised again); beside it stamps of the start, the kill and the end, the
+  `msedge.exe` processes alive before the launch (counts by kind, and how many under pytest's basetemp: left by an
+  earlier launch), and every 10 s the CPU seconds of the launched process and its descendants by kind (`--type=`)
+  and of pytest's own process (the server runs in it), read with psutil.
+
+What it never does: change anything of a launch (the command line, the ceiling, the way Edge is stopped, the page's
+requests); end a process it did not start; print or store a process's command line or path (the user's own browser
+runs on the same PC); write a file unless FINDALINE_EDGE_TIMELINE names a folder (then one JSON file per launch with
+the raw records). A fault of the timeline itself is printed and swallowed, never raised in place of the launch's own
+result.
+
+What it prints, at the end of every launch, also when the ceiling raised: one block (`summary`) between the lines
+`EDGE-TIMELINE <label> <seconds> s` and `EDGE-TIMELINE end`, plain ASCII, all times in seconds from the launch's
+start: the stamps, the polls per script, a table by minute, the phases with seconds per completed poll, the requests
+still open at the kill (or Edge's end) and the slow ones, the CPU seconds by kind of process."""
+
+import bisect
+import collections
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from typing import Dict, List, NamedTuple, Optional
+from urllib.parse import parse_qs
+
+import psutil
+
+RING_PATH = "/runs/view3dtest/ring/"
+IMG_PATH = "/runs/view3dtest/img/"
+SAMPLE_SECONDS = 10.0
+SLOW_SECONDS = 10.0
+LISTED = 20
+STATE_KEYS = "pfrtdv"
+_PS_ERRORS = (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess)
+
+
+class Request(NamedTuple):
+    """One request as the recorder saw it: monotonic start and end (None: still open), path, the query of a
+    `stubs.js` request (None for every other path), the response's status (None: not started)."""
+    start: float
+    end: Optional[float]
+    path: str
+    query: Optional[str]
+    status: Optional[int]
+
+
+class _Live:
+    __slots__ = ("start", "end", "path", "query", "status")
+
+    def __init__(self, start, path, query):
+        self.start, self.end, self.path, self.query, self.status = start, None, path, query, None
+
+
+class Recorder:
+    """Records every HTTP request of the ASGI app it wraps; `requests()` is a snapshot, safe from another thread."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._live: List[_Live] = []
+
+    def wrap(self, app):
+        async def recorded(scope, receive, send):
+            if scope.get("type") != "http":  # lifespan (the scheduler's start) and websockets pass untouched
+                return await app(scope, receive, send)
+            path = sys.intern(scope.get("path") or "")
+            query = scope.get("query_string", b"").decode("latin-1") if path.rsplit("/", 1)[-1] == "stubs.js" else None
+            live = _Live(time.monotonic(), path, query)
+            with self._lock:
+                self._live.append(live)
+
+            async def sending(message):
+                kind = message.get("type")
+                if kind == "http.response.start":
+                    live.status = message.get("status")
+                await send(message)
+                if live.end is None and ((kind == "http.response.body" and not message.get("more_body", False))
+                                         or kind in ("http.response.pathsend", "http.response.zerocopysend")):
+                    live.end = time.monotonic()
+
+            try:
+                return await app(scope, receive, sending)
+            finally:
+                if live.end is None:
+                    live.end = time.monotonic()
+        return recorded
+
+    def requests(self) -> List[Request]:
+        with self._lock:
+            return [Request(r.start, r.end, r.path, r.query, r.status) for r in self._live]
+
+
+def kind_of(cmdline, utility_split: bool = True) -> str:
+    """An Edge process's kind from its command line: browser (no --type), gpu-process, renderer, network (a utility
+    process of the network service) or utility (with utility_split False: both utility), other."""
+    kind = next((a[len("--type="):] for a in cmdline if a.startswith("--type=")), None)
+    if kind is None:
+        return "browser"
+    if kind in ("gpu-process", "renderer"):
+        return kind
+    if kind == "utility":
+        sub = next((a for a in cmdline if a.startswith("--utility-sub-type=")), "")
+        return "network" if utility_split and "network" in sub.lower() else "utility"
+    return "other"
+
+
+def _under(path: str, folder: str) -> bool:
+    a, b = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(folder))
+    return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
+
+
+def edge_census(basetemp=None) -> dict:
+    """The msedge.exe processes alive on the machine, counted by kind, and how many have a --user-data-dir under
+    `basetemp` (None: not counted). Counts only: no command line or path leaves this function."""
+    kinds: Dict[str, int] = collections.Counter()
+    ours = 0
+    for process in psutil.process_iter(["name"]):
+        try:
+            if (process.info.get("name") or "").lower() not in ("msedge.exe", "msedge"):
+                continue
+            cmdline = process.cmdline()
+        except _PS_ERRORS:
+            kinds["unreadable"] += 1
+            continue
+        kinds[kind_of(cmdline, utility_split=False)] += 1
+        profile = next((a.split("=", 1)[1] for a in cmdline if a.startswith("--user-data-dir=")), None)
+        if basetemp is not None and profile and _under(profile.strip('"'), str(basetemp)):
+            ours += 1
+    return {"kinds": dict(kinds), "total": sum(kinds.values()), "under_basetemp": ours if basetemp is not None else None}
+
+
+class _Sampler(threading.Thread):
+    """Every SAMPLE_SECONDS (the first at once) the CPU seconds of the launched process and its descendants (kept
+    by pid and start time, so those left after the root ended are still read) and of this process. Touches no Popen
+    object: psutil by pid only. Notes when the root process ended (Windows: a wait on its handle, which reaps
+    nothing; elsewhere a poll every half second, never waitpid, which would take Popen's exit status)."""
+
+    def __init__(self, pid: int):
+        super().__init__(daemon=True, name="edge-timeline")
+        self.pid = pid
+        self.stopping = threading.Event()
+        self.known: Dict[tuple, list] = {}  # (pid, create time) -> [psutil.Process, kind, last CPU seconds]
+        self.samples: List[dict] = []
+        self.root_ended: Optional[float] = None
+        self.left = 0  # of the known processes, those alive at the last sample
+        self.me = psutil.Process()
+
+    def _cpu(self, process) -> Optional[float]:
+        try:
+            t = process.cpu_times()
+            return t.user + t.system
+        except _PS_ERRORS:
+            return None
+
+    def _sample(self, root):
+        found = []
+        if root is not None and self.root_ended is None:
+            try:
+                found = [root] + root.children(recursive=True)
+            except _PS_ERRORS:
+                found = [root]
+        for process in found:
+            try:
+                key = (process.pid, process.create_time())
+                if key not in self.known:
+                    self.known[key] = [process, kind_of(process.cmdline()), 0.0]
+            except _PS_ERRORS:
+                pass
+        alive = 0
+        for entry in self.known.values():
+            cpu = self._cpu(entry[0])
+            if cpu is not None:
+                entry[2] = cpu
+                alive += 1
+        self.left = alive
+        self.samples.append({"t": time.monotonic(), "pytest": self._cpu(self.me),
+                             "pids": {str(k[0]): [e[1], round(e[2], 3)] for k, e in self.known.items()}})
+
+    def _wait(self, root, seconds):
+        deadline = time.monotonic() + seconds
+        while not self.stopping.is_set():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            if root is None or self.root_ended is not None:
+                self.stopping.wait(min(left, 1.0))
+                continue
+            try:
+                if os.name == "nt":
+                    root.wait(timeout=min(left, 1.0))
+                    self.root_ended = time.monotonic()
+                else:
+                    gone = not root.is_running() or root.status() == psutil.STATUS_ZOMBIE
+                    if gone:
+                        self.root_ended = time.monotonic()
+                    else:
+                        self.stopping.wait(min(left, 0.5))
+            except psutil.TimeoutExpired:
+                pass
+            except _PS_ERRORS:
+                self.root_ended = time.monotonic()
+
+    def run(self):
+        try:
+            try:
+                root = psutil.Process(self.pid)
+            except _PS_ERRORS:
+                root = None
+            while True:
+                self._sample(root)
+                if self.stopping.is_set():
+                    return
+                self._wait(root, SAMPLE_SECONDS)
+        except Exception as e:  # the timeline only watches: a fault here never reaches the launch
+            print(f"EDGE-TIMELINE sampler failed: {type(e).__name__}: {e}", file=sys.stderr)
+
+    def stop(self):
+        self.stopping.set()
+        self.join(5)
+
+
+def cpu_by_kind(samples: List[dict]) -> Dict[str, float]:
+    """The last CPU seconds seen per pid, summed by kind."""
+    last: Dict[str, list] = {}
+    for sample in samples:
+        last.update(sample["pids"])
+    out: Dict[str, float] = collections.defaultdict(float)
+    for kind, cpu in last.values():
+        out[kind] += cpu
+    return dict(out)
+
+
+_runs = collections.Counter()
+
+
+def _write_raw(label: str, raw: dict):
+    folder = os.environ.get("FINDALINE_EDGE_TIMELINE")
+    if not folder:
+        return None
+    os.makedirs(folder, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", label) or "edge"
+    n = _runs[safe]
+    while True:
+        n += 1
+        path = os.path.join(folder, f"{safe}-{n}.json")
+        if not os.path.exists(path):
+            break
+    _runs[safe] = n
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(raw, f)
+    return path
+
+
+def run_edge(command, seconds, recorder: Optional[Recorder] = None, label: str = "", basetemp=None) -> str:
+    """Edge's stdout, as `subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
+    timeout=seconds).stdout` gives it, also at the ceiling (CPython's run mirrored: kill of the one process started,
+    the pipes drained, the same TimeoutExpired raised); the timeline printed at the end in every case. `basetemp`:
+    pytest's basetemp, for the count of Edge processes an earlier launch of the tests left (None: not counted)."""
+    stamps: Dict[str, Optional[float]] = {"start": time.monotonic()}
+    sampler = None
+    census = None
+    pytest_cpu = None
+    try:
+        try:
+            census = edge_census(basetemp)
+            t = psutil.Process().cpu_times()
+            pytest_cpu = t.user + t.system
+        except Exception as e:
+            print(f"EDGE-TIMELINE census failed: {type(e).__name__}: {e}", file=sys.stderr)
+        stamps["start"] = time.monotonic()  # the launch's start: right before Popen, after the census
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              encoding="utf-8") as process:
+            stamps["popen"] = time.monotonic()
+            try:
+                sampler = _Sampler(process.pid)
+                sampler.start()
+            except Exception as e:
+                sampler = None
+                print(f"EDGE-TIMELINE sampler not started: {type(e).__name__}: {e}", file=sys.stderr)
+            try:
+                stdout, _ = process.communicate(None, timeout=seconds)
+            except subprocess.TimeoutExpired as exc:
+                stamps["kill"] = time.monotonic()
+                process.kill()
+                if os.name == "nt":
+                    exc.stdout, exc.stderr = process.communicate()
+                else:
+                    process.wait()
+                stamps["ended"] = time.monotonic()
+                raise
+            except:  # noqa: E722 (as subprocess.run: KeyboardInterrupt too)
+                process.kill()
+                raise
+            stamps["ended"] = time.monotonic()
+            process.poll()
+        return stdout
+    finally:
+        stamps["return"] = time.monotonic()
+        try:
+            if sampler is not None:
+                sampler.stop()
+            samples = sampler.samples if sampler is not None else []
+            if sampler is not None and sampler.root_ended is not None:
+                stamps["root_ended"] = sampler.root_ended
+            requests = recorder.requests() if recorder is not None else []
+            t = psutil.Process().cpu_times()
+            cpu = {"kinds": cpu_by_kind(samples),
+                   "pytest": (t.user + t.system - pytest_cpu) if pytest_cpu is not None else None,
+                   "samples": len(samples), "left": sampler.left if sampler is not None else None}
+            cpus = (psutil.cpu_count(), psutil.cpu_count(logical=False))
+            print(summary(label, requests, stamps, cpu, census, cpus), flush=True)
+            _write_raw(label, {"label": label, "stamps": stamps, "census": census, "cpu": cpu, "cpus": cpus,
+                               "samples": samples, "requests": [list(r) for r in requests]})
+        except Exception as e:  # the timeline only watches: never in place of the launch's own result
+            print(f"EDGE-TIMELINE failed: {type(e).__name__}: {e}", flush=True)
+
+
+def _fmt(x: Optional[float]) -> str:
+    return "-" if x is None else f"{x:.1f}"
+
+
+def _label(i: int) -> str:
+    return chr(ord("A") + i) if i < 26 else f"S{i + 1}"
+
+
+def summary(label: str, requests: List[Request], stamps: Dict[str, Optional[float]], cpu: Optional[dict] = None,
+            census: Optional[dict] = None, cpus=(None, None)) -> str:
+    """The timeline's text block: a pure function of the request records, the stamps (monotonic seconds: `start`
+    before Popen, `popen`, `kill`, `ended`, `return`, `root_ended`), the CPU seconds (`kinds`, `pytest`, `samples`,
+    `left`), the msedge.exe census before the launch and (logical, physical) CPUs."""
+    t0 = stamps["start"]
+    rel = lambda t: None if t is None else t - t0  # noqa: E731
+    finish = rel(stamps.get("return")) or 0.0
+    ended = rel(stamps.get("ended"))
+    cut = rel(stamps.get("kill")) if stamps.get("kill") is not None else (ended if ended is not None else finish)
+    reqs = sorted(requests, key=lambda r: r.start)
+
+    # The polls and marks (stubs.js with poll= or mark=; the page's plain load of stubs.js is neither)
+    polls, marks, stubs = [], [], []
+    for r in reqs:
+        if r.query is None:
+            continue
+        stubs.append(rel(r.start))
+        q = parse_qs(r.query, keep_blank_values=True)
+        if "poll" in q:
+            pid = q["poll"][0].rpartition("-")[0]
+            state = {k: q.get(k, [""])[0] for k in STATE_KEYS}
+            p = int(state["p"]) if state["p"].isdigit() else 0
+            polls.append((rel(r.start), pid, p, state))
+        elif "mark" in q:
+            marks.append((rel(r.start), q["mark"][0]))
+    names: Dict[str, str] = {}
+    for _, pid, _, _ in polls:
+        names.setdefault(pid, _label(len(names)))
+    # polls completed by a time: per script the largest p seen, summed
+    best: Dict[str, int] = {}
+    times, totals = [], []
+    for t, pid, p, _ in polls:
+        best[pid] = max(best.get(pid, 0), p)
+        times.append(t)
+        totals.append(sum(best.values()))
+    done_at = lambda t: totals[bisect.bisect_right(times, t) - 1] if t is not None and bisect.bisect_right(times, t) else 0  # noqa: E731,E501
+
+    def first(pred):
+        return next((r for r in reqs if pred(r)), None)
+
+    patch = first(lambda r: r.path.startswith("/api/patch"))
+    ring = [r for r in reqs if r.path.startswith(RING_PATH)]
+    img = [r for r in reqs if r.path.startswith(IMG_PATH)]
+    loaded = next((t for t, _, _, s in polls if s["r"] == "loaded"), None)
+    result = next((t for t, m in marks if m == "result"), None)
+
+    def span(group):
+        if not group:
+            return "-", "-", 0, 0
+        ends = [r.end for r in group if r.end is not None]
+        return (_fmt(rel(group[0].start)), _fmt(rel(max(ends))) if ends else "-", len(group),
+                sum(1 for r in group if r.status != 200))
+
+    lines = [f"EDGE-TIMELINE {label} {finish:.1f} s"]
+    lines.append(f"stamps: Edge started {_fmt(rel(stamps.get('popen')))}, first request "
+                 f"{_fmt(rel(reqs[0].start)) if reqs else '-'}, patch asked {_fmt(rel(patch.start) if patch else None)} "
+                 f"answered {_fmt(rel(patch.end) if patch else None)}, loaded {_fmt(loaded)}, result {_fmt(result)}")
+    lines.append(f"stamps: kill {_fmt(rel(stamps.get('kill')))}, Edge's process ended {_fmt(rel(stamps.get('root_ended')))}, "
+                 f"Edge's end (pipes closed) {_fmt(ended)}, return {_fmt(finish)}")
+    for name, group in (("ring tiles", ring), ("imagery", img)):
+        a, b, n, bad = span(group)
+        lines.append(f"{name}: first {a} last end {b}, {n} requests, {bad} not 200")
+
+    # 2. the polls per script
+    for pid, name in names.items():
+        mine = [x for x in polls if x[1] == pid]
+        t, _, _, s = mine[-1]
+        lines.append(f"polls {name}: {len(mine)} requests, {max(x[2] for x in mine)} completed, last at {t:.1f}: "
+                     + " ".join(f"{k}={s[k] or '-'}" for k in STATE_KEYS))
+    if not names:
+        lines.append("polls: none")
+
+    # 3. by minute
+    minutes = max(1, math.ceil(finish / 60))
+    stream = stubs + [ended if ended is not None else finish]
+    gaps = [0.0] * minutes
+    for a, b in zip(stream, stream[1:]):
+        m = min(minutes - 1, max(0, int(b // 60)))
+        gaps[m] = max(gaps[m], b - a)
+    lines.append("min  polls  done  gap s  f       r         t     v virtual ms  other requests")
+    for m in range(minutes):
+        lo, hi = m * 60.0, (m + 1) * 60.0
+        inside = [x for x in polls if lo <= x[0] < hi]
+        last = {k: next((x[3][k] for x in reversed(inside) if x[3][k]), "") for k in STATE_KEYS}  # any script's
+        others = sum(1 for r in reqs if r.query is None and lo <= rel(r.start) < hi)
+        done = done_at(hi - 1e-9) - done_at(lo - 1e-9)
+        lines.append(f"{m:>3} {len(inside):>6} {done:>5} {gaps[m]:>6.1f}  {last.get('f') or '-':<7} "
+                     f"{last.get('r') or '-':<9} {last.get('t') or '-':<5} {last.get('v') or '-':>12}  {others}")
+
+    # 4. the phases
+    marks_at = [("start", 0.0), ("patch answered", rel(patch.end) if patch and patch.end else None),
+                ("first ring tile", rel(ring[0].start) if ring else None),
+                ("last ring tile", rel(max(r.end for r in ring if r.end is not None))
+                 if any(r.end is not None for r in ring) else None),
+                ("loaded", loaded), ("result", result), ("Edge's end", ended if ended is not None else finish)]
+    present = [(n, t) for n, t in marks_at if t is not None]
+    lines.append("phase                              seconds  polls done  s/poll  requests/poll")
+    for (na, ta), (nb, tb) in zip(present, present[1:]):
+        done = done_at(tb) - done_at(ta)
+        asked = sum(1 for x in polls if ta <= x[0] < tb)
+        lines.append(f"{(na + ' -> ' + nb)[:34]:<34} {tb - ta:>7.1f} {done:>11} "
+                     f"{(f'{(tb - ta) / done:.2f}' if done else '-'):>7} {(f'{asked / done:.1f}' if done else '-'):>14}")
+
+    # 5. open and slow requests
+    still = [r for r in reqs if r.end is None or rel(r.end) > cut]
+    moment = "the kill" if stamps.get("kill") is not None else "Edge's end"
+    lines.append(f"open at {moment} ({_fmt(cut)}): {len(still)}")
+    for r in still[:LISTED]:
+        lines.append(f"  open {r.path} for {cut - rel(r.start):.1f} s")
+    slow = [r for r in reqs if r.end is not None and r.end - r.start > SLOW_SECONDS]
+    lines.append(f"over {SLOW_SECONDS:.0f} s: {len(slow)}")
+    for r in slow[:LISTED]:
+        lines.append(f"  slow {r.path} {r.end - r.start:.1f} s")
+
+    # 6. CPU
+    logical, physical = cpus
+    whole = finish * logical if logical and finish > 0 else None
+    share = lambda s: f" ({100 * s / whole:.1f} %)" if whole and s is not None else ""  # noqa: E731
+    cpu = cpu or {}
+    kinds = cpu.get("kinds") or {}
+    parts = [f"{k} {v:.1f}{share(v)}" for k, v in sorted(kinds.items())]
+    pytest_cpu = cpu.get("pytest")
+    lines.append("cpu s: " + (", ".join(parts) if parts else "none") + f"; pytest {_fmt(pytest_cpu)}{share(pytest_cpu)}")
+    lines.append(f"cpu: {cpu.get('samples', 0)} samples, {cpu.get('left') if cpu.get('left') is not None else '-'} of "
+                 f"Edge's processes alive at return; {logical or '-'} logical CPUs, {physical or '-'} physical")
+    if census is not None:
+        lines.append("msedge.exe before: " + (", ".join(f"{k} {v}" for k, v in sorted(census["kinds"].items())) or "none")
+                     + f"; under basetemp {census['under_basetemp'] if census['under_basetemp'] is not None else '-'}")
+    else:
+        lines.append("msedge.exe before: -")
+    lines.append(f"requests: {len(reqs)}, stubs.js {len(stubs)}, polls {len(polls)}")
+    lines.append("EDGE-TIMELINE end")
+    return "\n".join(lines)
