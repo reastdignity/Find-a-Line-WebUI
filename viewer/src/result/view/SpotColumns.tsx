@@ -882,8 +882,9 @@ function shiftInto(a0: number, a1: number, r0: number, r1: number, m: number): n
  *  the switch (full) nothing moves and what was in sight is kept for the next stop; a line selected there counts as in
  *  sight. A line in sight before and not moved by the person then gets one end clear of the controls where none is
  *  (oneEndInView: the user's G-E a). The map column's `data-sheet-checks` counts the checks made, each once its move
- *  ended (tests wait for it). A selection made at full (P3: `drop`, the sheet on its way to half) counts as in sight,
- *  is checked at the next rest also where the sheet was already checked at half (it rose and dropped before resting),
+ *  ended (tests wait for it). A selection made at full, or while the sheet still rises to it (P3: `drop`, the sheet on
+ *  its way to half), counts as in sight until that rest (a move's end meanwhile measures nothing: `note`), is checked
+ *  at the next rest also where the sheet was already checked at half (it rose and dropped before resting),
  *  and there the person's moves are the drop's own count (since the line selected last; a selection's fit is not one):
  *  `atRest` (its fit's check) is called first at that rest, before the bring-back and the one-end step. */
 function useSheetKeeps(view: SpotView, map: L.Map | null, snap: Snap, col: {current: HTMLElement | null},
@@ -924,7 +925,10 @@ function useSheetKeeps(view: SpotView, map: L.Map | null, snap: Snap, col: {curr
   const roomy = (): boolean => { const r = room(); return r.bottom - r.top > 0; };
   useEffect(() => {
     if (!map) return;
-    const note = () => { if (roomy()) seen.current = inSight(); };
+    // (nothing measured while P3's drop is pending: a selection made at full, or while the sheet still rises to full,
+    // counts as in sight until the drop's rest; its fit ends with the sheet where the press found it, high in a rise,
+    // and that would hide a line fitted for half: flaky-tests item 3)
+    const note = () => { if (roomy() && !latest.current.drop?.()) seen.current = inSight(); };
     let row = view.selected?.row;
     const selected = () => {
       if (view.selected?.row === row) return;
