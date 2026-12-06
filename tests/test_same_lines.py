@@ -608,7 +608,7 @@ KERNELS = ("linesearch._sector_masks", "linesearch._free_rings", "linesearch._op
            "linesearch._pairs", "linesearch._copy_buffered", "linesearch._evaluate", "linesearch._covered_pixels",
            "lineprofiles._profiles", "lineprofiles._compact", "terrain._prominence", "terrain._window",
            "terrain._min_rows", "terrain._min_cols_at", "grouping.greedy", "grouping.gather",
-           "access._walk", "access._stands_near")
+           "access._walk", "access._stands_near", "grouping._ward_chain", "grouping._ward_labels")
 # The kernels that only other kernels call: ONE tuple. The guard cannot wrap them (a kernel that calls a wrapped
 # one would not compile) and need not: they start inside a kernel of KERNELS, on its thread.
 INNER_KERNELS = (
@@ -621,6 +621,8 @@ INNER_KERNELS = (
     "lineprofiles._first_min",                           # _profiles'
     "terrain._find",                                     # _prominence's union-find
     "grouping._close",                                   # greedy's distance test
+    "grouping._condensed",                               # _ward_chain's pair index
+    "grouping._ward_root",                               # _ward_labels' union-find
     "access._sift_up",                                   # _walk's heap
 )
 # Modules with kernels that no search calls: countkernels counts the country layer's cube, started by

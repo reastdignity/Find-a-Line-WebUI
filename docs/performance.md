@@ -4289,6 +4289,18 @@ so the worker now warns at its start, and the lines that fit a slot with grids o
 refusals' and the warning's "fits"); `tools/perf_country.py`'s `lines_gb_today` counts the term too. No new
 measurement; no result changes.
 
+**4 B since the clustering in place (2026-12-06, C8 of docs/search-limits/spec.md).** `grouping.ward_linkage` holds
+the condensed distances once (below, "The sectors' memory in place"), so `WARD_SPOT_BYTES` is 4: 400 MB at the cap
+instead of 800 (the user's choice of 2026-12-06, "4, excess named"). The measured peaks lie a little above 4 B times
+the spots squared: 401.1 MB at 10 000 spots (1.1 MB above), 100.3 to 100.4 MB at 5 000 (0.3 to 0.4 MB above), 16.1
+MB at 2 000 (0.09 MB above), measured 2026-12-06. The excess is there already with `pdist` alone (its peak at
+10 000 spots the same within 0.05 MB as the linkage's and the whole clustering's); it is not placed further. The 8 B
+before were exceeded likewise (802.2 MB at 10 000). In the example above (a slot of 4.94 GiB, grids of 64 Mpx) the
+lines that fit go from 1 450 644 to 1 895 088 and the largest public search needs about 4.61 GiB: the worker no
+longer warns (with 16 GiB free it warns and names 1 099 724). Room for about 0.44 million more lines at 900 B a
+line (an estimate: 400 MB over 900 B). Only fewer searches are refused for memory; no limit changes (`lines_max`,
+`SECTOR_WARD_SPOTS`); no result changes.
+
 ## The result view's columns (2026-11-16, tag `history/view-columns`, step 3a)
 
 `mapping.view_columns` computes a new run's `spot`, `top`, `by_spot` and the head's `sectors`, `box`, `lengths` at
@@ -4335,6 +4347,49 @@ Agreement: the share of spots in the same sector under the best one-to-one match
 | 10 000 | 1.66 s, 808 MB | 1.36 s, 800 MB |
 
 So 10 000: the goal case's 8 269 spots stay as specified.
+
+### The sectors' memory in place (2026-12-06, C8 of docs/search-limits/spec.md)
+`grouping.ward_linkage` replaces SciPy's `linkage(points, method="ward")` in `_ward_sectors`: SciPy's `pdist`, then
+a numba copy of SciPy 1.18.1's nearest-neighbour chain for Ward run in place on the condensed distances (SciPy's runs
+on a copy), SciPy's stable sort and labelling; `fcluster` stays SciPy's. The linkage is SciPy's bit for bit
+(`tests/test_view_columns.py`; 119 of 119 sets of the evaluation, on Windows and in the repository's Docker image),
+and the store's `spot`, `top`, `by_spot` and the head's `sectors` are the same bytes. Whole `_ward_sectors` on made-up
+ends (a coast of 40 km on whole metres), one process per row, three rows each, the extra peak as above (the OS's peak
+private bytes after the call less the private bytes before it; memory does not follow the lane); seconds on the
+shared lane, indicative:
+
+| Spots | SciPy's linkage: extra peak | In place: extra peak | 4 B × spots² | SciPy's: seconds | In place: seconds |
+|---:|---:|---:|---:|---|---|
+| 2 000 | 32.1 MB | 16.1 MB | 16.0 MB | 0.031-0.035 | 0.022-0.024 |
+| 5 000 | 200.5 MB | 100.3-100.4 MB | 100.0 MB | 0.24-0.25 | 0.19-0.20 |
+| 10 000 | 802.2 MB | 401.1 MB | 400.0 MB | 1.19-1.25 | 0.96-0.99 |
+
+The first call of a process with numba's cache empty compiles the kernels: 2.27 s against 1.41 s with the cache
+warm (10 000 ends; indicative). The worker's warm-up compiles them (`warmup._sectors`). The seconds above leave out
+a process's first call (a call on 200 ends before each row): with the cache warm it loads the kernels from it, 0.30
+to 0.34 s against SciPy's 0.17 to 0.20 s at 71 spots and 0.32 to 0.37 s against 0.21 to 0.24 s at 2 000 (three
+processes each, `grouping` imported first as a search has it; shared lane, indicative). The cap stays: in place,
+60 000 spots would still take about 15 GB (an estimate).
+
+#### Step by step (exclusive lane, 2026-12-06)
+Whole searches with numba's cache warm, the base `main` 813d2b9b against the build, pairs in both orders: six pairs
+for the circle and the coast, three for the steep square. Medians without -> with, and the spread of the unchanged
+runs:
+
+| Case | Whole search, s | Step 5, s | `view_columns`, s |
+| --- | --- | --- | --- |
+| The 1 km circle (71 spots) | 9.54 -> 9.55 (0.12) | 4.41 -> 4.43 (0.07) | 0.0353 -> 0.0511 (0.0057): **+0.016** |
+| The coast | 83.98 -> 80.59 (18.73) | 0.4060 -> 0.3965 (0.0340) | 0.1977 -> 0.1900 (0.0194) |
+| The steep 50 km² square | 127.54 -> 126.96 (0.90) | 1.90 -> 1.74 (0.02; -8.4 %) | 1.37 -> 1.21 (0.01; -11.8 %) |
+
+A small search's clustering takes 0.016 s longer, above the spread; its whole search and step 5 stay inside it.
+The cause as attributed: a process's first call loads the kernels from numba's cache (above); that cause was not
+measured apart on the exclusive lane. The steep square's clustering is shorter (-11.8 %, above the spread); the
+coast's changes inside its spread. The user accepted the 0.016 s. In the
+first three pairs four rows of stages the build does not touch read above the spread (the circle's step 2 2.20 ->
+2.22 s, finding anchors 0.0210 -> 0.0220 s, anchor prominence and drop 0.6010 -> 0.6150 s; the coast's time outside
+the steps 0.565 -> 0.635 s); over six pairs none does (2.20 -> 2.21 s, 0.0210 -> 0.0215 s, 0.6010 -> 0.6020 s,
+0.5675 -> 0.5815 s).
 
 ### The store's bytes and seconds (no profiles in these stores)
 | Table | Lines | `view_columns` | `write` without / with | `lines.arrow` raw without → with | gzip level 5 without → with |

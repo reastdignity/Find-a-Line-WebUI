@@ -212,9 +212,11 @@ SECTOR_CENTRE_SHARE = 0.12  # or nearer than this share of the lines' extent in 
 STACK_CELL = 8.0  # m: the plan cells of the top-level flag (K-17 'Higher wins on a face', tools/prune_study.py)
 STACK_STEP = 10.0  # m: a stack spans this much mean anchor height or more; its top level is this thick
 VIEW_COLUMNS = ("spot", "top", "by_spot")  # the store's columns view_columns gives (linestore.VIEW)
-# Ward's clustering of the sectors takes memory by the square of its spots (scipy's linkage: about 16 B per pair, its
-# distances and a copy): every spot up to this many, above it this many taken evenly (_ward_sectors). Measured
-# 2026-11-16 (docs/performance.md, "The result view's columns"): the largest cap whose extra peak stays under 900 MB
+# Ward's clustering of the sectors takes memory by the square of its spots (8 B per pair: the condensed distances,
+# worked on in place by grouping.ward_linkage; scipy's linkage took about 16 B per pair, its distances and a copy,
+# until C8 of docs/search-limits/spec.md): every spot up to this many, above it this many taken evenly
+# (_ward_sectors). Measured 2026-11-16 with scipy's linkage (docs/performance.md, "The result view's columns"): the
+# largest cap whose extra peak stays under 900 MB
 # both at the cap (exact Ward) and above it (1.5 M lines in 200 000 spots); at least the goal case's 8 269 spots
 SECTOR_WARD_SPOTS = 10_000
 NEAREST_PART = 1 << 16  # spots per step of the nearest centroid (their distances to the centroids held meanwhile)
@@ -251,7 +253,8 @@ def _nearest(points: np.ndarray, centres: np.ndarray) -> np.ndarray:
 
 def _ward_sectors(ends: np.ndarray) -> np.ndarray:
     """A sector per spot (0 .. k-1, unnumbered; a number may be unused) from the ends of the spots' shown lines (a
-    row per spot: west end x, y, east end x, y): Ward's clustering (scipy) cut into at most SECTORS_MAX clusters;
+    row per spot: west end x, y, east end x, y): Ward's clustering (scipy's linkage bit for bit, computed in place
+    by grouping.ward_linkage; scipy's fcluster) cut into at most SECTORS_MAX clusters;
     a run of at most SECTORS_MAX spots has a sector per spot (the accepted mock-up's data, P7's tree_lib.sectors).
     Above SECTOR_WARD_SPOTS spots Ward's clustering takes that many spots evenly in their order (group_lines':
     a fixed choice, no random draw) and every spot joins the cluster whose mean of the taken spots' ends is the
@@ -259,8 +262,10 @@ def _ward_sectors(ends: np.ndarray) -> np.ndarray:
     n = len(ends)
     if n <= SECTORS_MAX:
         return np.arange(n, dtype=np.int64)
-    from scipy.cluster.hierarchy import fcluster, linkage
-    cut = lambda points: fcluster(linkage(points, method="ward"), SECTORS_MAX,  # noqa: E731
+    from scipy.cluster.hierarchy import fcluster
+
+    import grouping  # numba: imported here, so that `import mapping` stays free of it
+    cut = lambda points: fcluster(grouping.ward_linkage(points), SECTORS_MAX,  # noqa: E731
                                   criterion="maxclust").astype(np.int64) - 1
     if n <= SECTOR_WARD_SPOTS:
         return cut(ends)

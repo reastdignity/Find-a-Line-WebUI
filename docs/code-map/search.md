@@ -84,8 +84,8 @@ a compute slot's budget, `slot_memory`, for every user, also for the tile size; 
 divides, the worker's shared memory budget, never a search's) with the grids are refused:
 `memory_needed`, `PIXEL_BYTES` (about 50 bytes per pixel), `LINE_BYTES` (about 900 bytes per line),
 `PROFILE_POINT_BYTES` (about 100 bytes per point) for a circle's profiles
-of every line, `WARD_SPOT_BYTES` x min(lines, `mapping.SECTOR_WARD_SPOTS`)² for the sectors' clustering at saving (up
-to about 0.75 GiB for sorting the spots into sectors, all of it from 10 000 lines on); `lines_fitting`,
+of every line, `WARD_SPOT_BYTES` x min(lines, `mapping.SECTOR_WARD_SPOTS`)² for the sectors' clustering at saving (4 B:
+up to 400 MB for sorting the spots into sectors, all of it from 10 000 lines on); `lines_fitting`,
 its one inversion, names the lines that fit in the refusals and the warning; also the tile size and `memory_warning`
 at the worker's start; `tile_core_size`: a tile's core from `TILE_MEMORY_SHARE` of the budget at `PIXEL_BYTES` per
 pixel, at most `TILE_PX_MAX` pixels whatever the memory), off by default, so the CLI and the regression checksums are
@@ -394,16 +394,25 @@ installs the viewer (its orthophoto entry
 spec-store.md 1.3, from the values as the store holds them): `spot` (`group_lines`' groups renumbered by sector, then
 by their first line's mean height), `by_spot` (rows by spot, inside a spot by mean height, clearance, length, then
 the row; NaN last), `top` (`top_level`: K-17 'Higher wins on a face', `tools/prune_study.py`'s `higher_wins` with
-`STACK_CELL`/`STACK_STEP`) and the head's `sectors` (`_ward_sectors`: Ward's clustering, scipy, of the spots' shown
-lines' ends into at most `SECTORS_MAX`; above `SECTOR_WARD_SPOTS` spots (10 000, memory by their square) Ward's of
+`STACK_CELL`/`STACK_STEP`) and the head's `sectors` (`_ward_sectors`: Ward's clustering of the spots' shown lines'
+ends, SciPy's linkage computed in place by `grouping.ward_linkage`, cut by SciPy's `fcluster` into at most
+`SECTORS_MAX`; above `SECTOR_WARD_SPOTS` spots (10 000, memory by their square) Ward's of
 that many taken evenly in group order, every spot then to the nearest cluster's mean, `_nearest`; a word of
-`SECTOR_WORDS` or "centre"), `box`, `lengths`; NaN after every number in each order (`_highest_first`)
+`SECTOR_WORDS` or "centre"), `box`, `lengths`; NaN after every number in each order (`_highest_first`).
+`top` (`mapping.top_level` = `tools/prune_study.py`'s `higher_wins`, `STACK_CELL`/`STACK_STEP`) and the text of
+"Top level only"'s count (the lines whose `top` is 0), still to be built: a change of the rule changes its meaning.
 
 ## `grouping.py`
 
 The greedy loop of `mapping.group_lines` in numba (`greedy`: the representatives and their members over
 `mapping._cell_index`, `GROUP_PART` lines per call between progress updates; `gather`: the members in the groups'
-final order); imported inside `group_lines`, so `import mapping` stays free of numba
+final order); imported inside `group_lines`, so `import mapping` stays free of numba. Also Ward's linkage of
+`mapping._ward_sectors` (`ward_linkage`, imported inside it too): SciPy's `pdist`, then a numba copy of SciPy 1.18.1's
+nearest-neighbour chain for Ward (`_ward_chain`, with `_condensed`) run in place on the condensed distances, SciPy's
+stable sort of the merges and its labelling (`_ward_labels`, `_ward_root`): SciPy's `linkage(points, method="ward")` bit
+for bit without its copy of the distances (8 B a pair instead of 16), with SciPy's copyright notice and licence text
+beside the routine (`NOTICE` names it). `tests/test_view_columns.py::test_the_linkage_is_scipys_bit_for_bit` compares
+it with the installed SciPy: failing after a SciPy upgrade, SciPy's routine changed and the copy follows it
 
 ## `runs.py`
 
@@ -505,7 +514,9 @@ every combination that gives the kernels other argument types (`SEARCHES`: surfa
 and filled gaps (`MASKS`, read-only memory-mapped as a search's), a tile's core, `linesearch.PAIR_BUFFER` overflowing,
 parts of one and of several anchors, thinned profiles, the sag estimator once; the first search also
 computes the access grid, `search._access_grid`: `access.py`'s kernels on the read-only memory-mapped
-terrain and on the smoothed heights of whole metres); in a temporary data folder
+terrain and on the smoothed heights of whole metres), then the sectors' clustering of a saved run on made-up ends
+(`_sectors`: `mapping._ward_sectors`, `grouping.ward_linkage`'s kernels, which no search without a saved run reaches);
+in a temporary data folder
 `work/warmup/<id>` (never the cache, the runs or `jobs.sqlite`), output dropped, a failure printed to stderr;
 `tests/test_public.py::test_numba_warm_up` (a search afterwards compiles nothing): a kernel's new argument type needs
 a search here

@@ -4176,8 +4176,8 @@ def test_lines_refused_for_memory(tmp_path, monkeypatch):
     import gc
     gc.collect()
     # A circle keeps the profile of every line: 10 lines fit without their profiles, 5 with them (each profile as
-    # large as its line: 5 lines and their profiles take 2 x 5 x LINE_BYTES and the sectors' 8 B x 5², less than
-    # 10 lines and 8 B x 10²; 6 lines more)
+    # large as its line: 5 lines and their profiles take 2 x 5 x LINE_BYTES and the sectors' 4 B x 5², less than
+    # 10 lines and 4 B x 10²; 6 lines more)
     plan = SimpleNamespace(limits=None, memory=int(search.memory_needed(0, 10)),
                            params=pm.with_slope(pm.SearchParams(lat=50, lon=19), 1.0))  # as plan_search resolves it
     search._check_lines(plan, 10)
@@ -4217,7 +4217,7 @@ def test_memory_warning(monkeypatch):
     limits = Limits(grid_mpx_max=36, lines_max=20_000_000)
     monkeypatch.setattr(search, "available_memory", lambda: 8 * 2 ** 30)
     warning = search.memory_warning(limits)
-    sectors = search.WARD_SPOT_BYTES * mapping.SECTOR_WARD_SPOTS ** 2  # Ward's clustering at its cap: 800 MB
+    sectors = search.WARD_SPOT_BYTES * mapping.SECTOR_WARD_SPOTS ** 2  # Ward's clustering at its cap: 400 MB
     fits = int((8 * 2 ** 30 - 36e6 * search.PIXEL_BYTES - sectors) // search.LINE_BYTES)
     assert fits > mapping.SECTOR_WARD_SPOTS
     assert warning and f"FINDALINE_LIMIT_LINES_MAX={fits}" in warning, warning
@@ -4556,7 +4556,8 @@ def test_numba_warm_up(tmp_path):
     missing = {"linesearch._free_rings", "linesearch._pairs", "linesearch._copy_buffered", "linesearch._evaluate",
                "linesearch._covered_pixels", "lineprofiles._profiles", "lineprofiles._compact", "terrain._prominence",
                "terrain._window", "terrain._min_rows", "terrain._min_cols_at", "grouping.greedy",
-               "grouping.gather"} - kernels
+               "grouping.gather", "grouping._ward_chain", "grouping._ward_labels", "grouping._condensed",
+               "grouping._ward_root"} - kernels
     if missing:
         problems.append(f"not in numba's cache after the warm-up: {sorted(missing)} (cached: {sorted(kernels)})")
     assert os.listdir(data) == ["work"] and os.listdir(data / "work") == ["warmup"]
