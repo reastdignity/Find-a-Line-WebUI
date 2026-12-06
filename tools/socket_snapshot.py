@@ -11,7 +11,8 @@ socket state of that moment as evidence.
 
 Who calls it (`once()`): tools/held_port.py, when a test server's start fails because its thread ended with the error
 or uvicorn's lines name it (`HeldPort.start`), or a child server's lines name it (`ChildLines`): the snapshot becomes
-a note of the RuntimeError, printed under the error in pytest's log. tests/browser_hosts.py, when a request of a
+a note of the RuntimeError, printed under the error in pytest's log; the same for the OSError of a held port's own
+socket or bind (`bound_socket`). tests/browser_hosts.py, when a request of a
 watched Playwright context fails with `net::ERR_NO_BUFFER_SPACE`: the snapshot becomes a section of the test's failed
 report. `met()` tells the error from others: the error object (`winerror` or `errno` 10055, through its causes) or
 a text naming it (`[WinError 10055]`, `[Errno 10055]`, `OSError(10055`, WSAENOBUFS, ERR_NO_BUFFER_SPACE): never a
@@ -36,8 +37,8 @@ be read says "not read (<the error's type>)", never the error's message (it may 
 How: psutil's connection table (one call for TCP and UDP), the process names from one Toolhelp32 snapshot (psutil
 asks each process: 68 of them took 0.27 s, measured 2026-12-06), netsh twice and wevtutil once, side by side, each
 cut at DEADLINE s. Windows only: elsewhere `once()` returns None and nothing is read. Never raises: a snapshot that
-fails as a whole is one line, "socket snapshot: not taken (<the error's type>)". Time: 0.13-0.34 s on this PC, idle
-and beside other parallel test runs (a full pytest of 8 workers among them), measured 2026-12-06
+fails as a whole is one line, "socket snapshot: not taken (<the error's type>)". Time: 0.12-0.34 s on this PC, idle,
+beside a load of 6 and beside other parallel test runs (a full pytest of 8 workers among them), measured 2026-12-06
 (local/flaky-tests-2026-12-04/S).
 
 At most one per test (`once()`): per process (an xdist worker is one), keyed by the test pytest names in
