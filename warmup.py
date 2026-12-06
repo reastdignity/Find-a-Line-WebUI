@@ -21,8 +21,9 @@ profiles thinned to their max_points (lines of more than 205 pixels, in `wide`).
 gives the kernels arrays of the types of the formula's (float64, C order), but its default
 --max-anchor-diff-m is an int: one search of it. The first search also marks the access to the anchors
 (--access: access.py's walk and its standing ground, on the read-only memory-mapped terrain and, as the
-scenes' heights are whole metres, on the smoothed heights in memory). Not covered: grids of 2**31 pixels or more
-(terrain.prominence's int64 indices), compiled by the first such search.
+scenes' heights are whole metres, on the smoothed heights in memory). The searches save no run, so the sectors'
+clustering of a run at saving (grouping.ward_linkage) is compiled apart, on made-up ends. Not covered: grids of
+2**31 pixels or more (terrain.prominence's int64 indices), compiled by the first such search.
 
 It never writes to the cache, the runs or jobs.sqlite: its data folder is a temporary folder under
 work/ (removed afterwards, or after a day by the housekeeping when it was killed); its output is
@@ -139,6 +140,17 @@ def run(folder: str):
                 linesearch.PAIR_BUFFER = buffer
         del data, water, filled
         gc.collect()  # the memory-mapped grids closed before the next plan's are written (Windows)
+    _sectors()
+
+
+def _sectors():
+    """The sectors' clustering of a saved run (mapping._ward_sectors: grouping.ward_linkage's kernels), which the
+    searches above never reach (they save no run): the ends of more spots than mapping.SECTORS_MAX, float64 as
+    view_columns gives them, so the kernels get a run's argument types (the condensed distances, the linkage)."""
+    import mapping
+
+    rng = np.random.default_rng(0)
+    mapping._ward_sectors(np.round(rng.uniform(0, 300, (3 * mapping.SECTORS_MAX, 4))))
 
 
 def warm_up(data_dir: str):
