@@ -8,6 +8,7 @@ visitor gets no list."""
 import json
 import os
 import re
+import shutil
 import sys
 
 import pytest
@@ -29,6 +30,11 @@ from browser_hosts import edge_offline  # noqa: E402
 
 TOKEN = "AbCdEf0123456789-share_token-xyzXYZ0123"  # a share link's token (token_urlsafe's alphabet)
 OTHER_TOKEN = TOKEN[::-1]
+
+# The tests of load.ts in Node skip without it (the module's Edge tests do not need it)
+node = pytest.mark.skipif(
+    shutil.which("node") is None or not os.path.isdir(os.path.join(REPO, "viewer", "node_modules", "esbuild")),
+    reason="needs Node and `npm install` in viewer/")
 
 PROBE_SCRIPT = r"""
 const fs = require("fs");
@@ -102,6 +108,7 @@ const outcome = async (f) => {
 """
 
 
+@node
 def test_share_links_and_unlisted_runs_read_the_store(tmp_path, store_cases):
     """load.ts over http with a made-up XMLHttpRequest: a share link's run, and a run the page's list of runs does not
     name, are read from lines.arrow and profiles.arrow; without a store (404) they fail (StoreFailed) and ask for
@@ -391,6 +398,7 @@ const outcome = async (token, run) => {
 """
 
 
+@node
 def test_the_probes_failures_and_progress(tmp_path, store_cases):
     """The probe (a share link's run here): its two store files asked for at once (both sent before either answers);
     a 404 (with a short body that has a Content-Length) reports no progress and is a StoreFailed, as are a file that
