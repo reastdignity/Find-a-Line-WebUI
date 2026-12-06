@@ -50,9 +50,14 @@ jobs:
             pytest: -n 0 -o python_files=test_view3d*.py --ignore=tests/test_view3d_ring.py
             edge_seconds: 300
             timeout: 30
+          # The ring page runs through Playwright in real time (tests/edge_real.py, since 2026-12-06: its wait under
+          # the dump-dom harness nearly stopped on these runners), with the runner's own Edge (channel msedge: no
+          # `playwright install`): the part installs the ui group, which holds Playwright; without it the ring's
+          # launches fail on CI. -rA prints each passed launch's EDGE-REAL line
           - os: windows-latest
             part: view3d ring
-            pytest: -n 0 tests/test_view3d_ring.py
+            pytest: -n 0 -rA tests/test_view3d_ring.py
+            groups: --group tui --group ui
             edge_seconds: 1500
             timeout: 85
     runs-on: ${{ matrix.os }}
@@ -82,8 +87,9 @@ jobs:
         with:
           python-version: "3.15"
 
+      # The groups: tui everywhere, the ring's part also ui (its matrix field `groups`)
       - name: Python dependencies
-        run: uv sync --frozen --group tui
+        run: uv sync --frozen ${{ matrix.groups || '--group tui' }}
 
       # rclone for tests/test_mirror_publish.py (skipped without it): the publish tool needs 1.76 or newer
       # (mirror_publish.MIN_VERSION). The release's zip from rclone's own downloads, checked against the
