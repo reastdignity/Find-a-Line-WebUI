@@ -112,6 +112,11 @@ HELPERS = r"""
 window.T = {
   v() { return window.FINDALINE_VIEW; }, m() { return window.FINDALINE_MAP; },
   frames() { return new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ok, 0)))); },
+  // a phone's sheet: its stop (peek, half, full; its class changes as the move starts), and at rest there: its drawn
+  // height exactly its stop's (test_view_parity.py's sheetRests; the move is a 0.22 s transition of the height, and
+  // within 1 px of the stop the sheet still had 0.86 px to go, measured 2026-12-05)
+  snap() { const s = document.querySelector(".u-sheet"); return s ? ["peek", "half", "full"].find((k) => s.classList.contains("u-" + k)) : null; },
+  rest() { const s = document.querySelector(".u-sheet"); return !!s && !!s.style.height && s.getBoundingClientRect().height === parseFloat(s.style.height); },
   box() { return this.m().getContainer().getBoundingClientRect(); },
   // the part of the map's box a person sees: above a phone's sheet, above a desktop's profile card (the canvas's
   // covered term, step 3c)
@@ -878,10 +883,15 @@ def test_phone_controls_apart(boxes_site):
     status line's two lines; the user's answer of 2026-11-20, a known bug for now), and each stands above
     the sheet: at Area, Spots, Lines, Lines with All refused, and after a tap on several spots (the message up). The
     legend is unfolded by itself while the sheet is low and folded at half, where this phone has no room for it: a
-    press on "Legend" there lowers the sheet and unfolds it. An opened layers list lies above the bar. A tap on a
-    square fits it into the part of the map free of the bar and the sheet."""
+    press on "Legend" there lowers the sheet and unfolds it. An opened layers list lies above the bar (at half: the
+    tap drops the sheet, raised again with the list open). A tap on a square fits it into the part of the map free of
+    the bar and the sheet. Each stop is read at rest."""
     from playwright.sync_api import sync_playwright
     settled = "() => { const s = T.state(); return %s && s.spots.length === s.inPixels.length; }"
+    # the sheet at a stop and at rest there: its move is a transition of 0.22 s, and the free part's share alone was
+    # passed during it (a fit or the boxes read then are of a sheet still moving: the files' run of 2026-12-05)
+    low = "s.free[3] > s.size[1] * 0.75 && T.snap() === 'peek' && T.rest()"
+    half = "s.free[3] < s.size[1] * 0.6 && T.snap() === 'half' && T.rest()"
     fit = "map.fitArea({top: 115, right: 10, bottom: T.box().height - T.free()[3] + 80, left: 10});"
     states = (("area", "view.setTopOnly(true); view.setBest(10); view.setLevel('area');"), ("spots", "view.setLevel('spots');"),
               ("lines", "view.setLevel('lines');"), ("refused", "view.setTopOnly(false); view.setBest('all');"))
@@ -901,7 +911,7 @@ def test_phone_controls_apart(boxes_site):
                 if stop == "half":
                     page.focus(".u-sheet-handle")
                     page.keyboard.press("ArrowUp")
-                    page.wait_for_function(settled % "s.free[3] < s.size[1] * 0.6", timeout=WAIT)
+                    page.wait_for_function(settled % half, timeout=WAIT)
                 for name, script in states:
                     s = _state(page, fit + script)
                     boxes = seen[stop, name] = _apart(page, f"{stop} {name}", known=CHIPS_HALF_HELD if stop == "half" else ())
@@ -968,20 +978,30 @@ def test_phone_controls_apart(boxes_site):
             _state(page, fit + "view.setLevel('spots');")
             assert page.evaluate("() => document.querySelector('.v-fold').disabled") is False and page.evaluate(legend) == ["false", False]
             _tap_on(page, ".v-fold")
-            page.wait_for_function(settled % "s.free[3] > s.size[1] * 0.75", timeout=WAIT)
+            page.wait_for_function(settled % low, timeout=WAIT)
             page.wait_for_function(f"() => JSON.stringify(({legend})()) === '[\"true\",true]'", timeout=WAIT)
             lowered = _apart(page, "lowered by a press on Legend")
             assert "legend" in lowered and _state(page)["selected"] is None
             page.focus(".u-sheet-handle")
             page.keyboard.press("ArrowUp")
-            page.wait_for_function(settled % "s.free[3] < s.size[1] * 0.6", timeout=WAIT)
+            page.wait_for_function(settled % half, timeout=WAIT)
             _state(page, fit + "view.setLevel('spots');")
             assert page.evaluate(legend) == ["false", False]
             _apart(page, "half again", known=CHIPS_HALF_HELD)
             # an opened layers list lies above the bar: where it crosses the bar's boxes, a press reaches the list (the
-            # clip's list is short: made as long as a run's with an orthophoto and overlays, it crosses the bar's foot)
+            # clip's list is short: made as long as a run's with an orthophoto and overlays, it crosses the bar's foot).
+            # The tap that opens it at half drops the sheet to its low stop (the user's gate-2 answer 9 a,
+            # test_view_gaps.py::test_layers_menu_lowers_the_sheet), where the list reaches none of the foot's boxes:
+            # read during that drop, the foot was halfway down (2 of 10 files' runs, 2026-12-05). So the drop is
+            # awaited, and the sheet raised to half again with the list open (the handle's key closes nothing on the
+            # map), at rest
             _tap_on(page, ".leaflet-control-layers-toggle")
             page.wait_for_selector(".leaflet-control-layers-expanded", timeout=WAIT)
+            page.wait_for_function(settled % low, timeout=WAIT)
+            page.focus(".u-sheet-handle")
+            page.keyboard.press("ArrowUp")
+            page.wait_for_function(settled % half, timeout=WAIT)
+            assert page.evaluate("() => !!document.querySelector('.leaflet-control-layers-expanded')"), "the layers list closed as the sheet rose"
             over = page.evaluate("""() => { const control = document.querySelector(".leaflet-control-layers");
                 control.style.minHeight = "190px";
                 const list = control.getBoundingClientRect(), found = [];
