@@ -110,8 +110,10 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
     the browser process this launch started: Playwright gives each launch a profile folder of its own and Edge hands
     that argument to every process of the browser. Not the process tree: its walks were slow under load, missed late
     processes and took other browsers' children. A miss leaves a process alive, never ends another (the user's Edge
-    runs on this PC). One line `EDGE-REAL <label>: ...` (seconds from the call's start; no URL) in every case. Its
-    own sync Playwright: no call from a test holding one open in the same thread (Playwright refuses; 2026-12-06)."""
+    runs on this PC); a launch whose Edge cannot be identified runs without the watchdog's bound (a hung call then
+    lasts until the job's limit) and its line says so. One line `EDGE-REAL <label>: ...` (seconds from the call's
+    start; no URL) in every case. Its own sync Playwright: no call from a test holding one open in the same thread
+    (Playwright refuses; 2026-12-06)."""
     start, since = time.monotonic(), time.time()
     stamps: Dict[str, Optional[float]] = {}
     profile = None
@@ -124,11 +126,10 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
     def fire():
         stamps["watchdog"] = time.monotonic()
         fired.set()
-        if profile is not None:
-            try:
-                _end_profile(profile)
-            except Exception:
-                pass
+        try:  # armed only with a profile
+            _end_profile(profile)
+        except Exception:
+            pass
 
     try:
         from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
@@ -140,15 +141,16 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
                 try:
                     browser = p.chromium.launch(channel="msedge", headless=True, args=["--disable-gpu"])
                     stamps["up"] = time.monotonic()
-                    # Before the timer (at once after a late start). An Edge not told runs as measured, with no target
-                    # to kill: the launch is what CI measures, a wrong guess about a runner's Edge must not turn it red
+                    # Before the timer (at once after a late start). An Edge not identified runs as measured, with no
+                    # timer: the launch is what CI measures, a wrong guess about a runner's Edge must not turn it red
                     try:
                         profile = _launched(since)
                     except Exception:
                         profile = None
-                    watchdog = threading.Timer(max(0.0, left_s() + margin), fire)
-                    watchdog.daemon = True
-                    watchdog.start()
+                    if profile is not None:
+                        watchdog = threading.Timer(max(0.0, left_s() + margin), fire)
+                        watchdog.daemon = True
+                        watchdog.start()
                     page = browser.new_page(viewport={"width": window[0], "height": window[1]})
                     try:
                         page.goto(url, wait_until="domcontentloaded", timeout=remaining())

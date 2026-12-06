@@ -127,8 +127,12 @@ def test_the_module_imports_without_playwright(monkeypatch):
 
 
 @needs_edge
-def test_a_page_s_html_comes_back(capsys):
+@pytest.mark.parametrize("identified", [True, False])
+def test_a_page_s_html_comes_back(capsys, monkeypatch, identified):
+    """Also when the launch's Edge cannot be identified: the launch runs as it is, without a watchdog, and says so."""
     pytest.importorskip("playwright")
+    if not identified:
+        monkeypatch.setattr(edge_real, "_launched", lambda since: None)
     start = time.monotonic()
     # A wide margin: under load the close and Playwright's end ran past the default margin's watchdog
     dom = edge_real.page_html(_page(WRITE + 'window.CSP_VIOLATIONS = ["x"];'), 60, ("one", "two"), label="small",
@@ -138,7 +142,9 @@ def test_a_page_s_html_comes_back(capsys):
     assert '<pre id="csp">["x"]</pre>' in dom  # as test_web.CSP_STUB writes it after 30 s
     line = _edge_lines(capsys, "small")
     assert len(line) == 1 and "#one after " in line[0] and "#two after " in line[0], line
-    assert "after - s" not in line[0] and line[0].endswith(", 0 of its processes left"), line
+    assert "after - s" not in line[0], line
+    assert line[0].endswith(", 0 of its processes left" if identified else
+                            ", - of its processes left (its Edge not identified: no watchdog)"), line
 
 
 def _spy_end(monkeypatch) -> list:
@@ -178,7 +184,7 @@ def test_the_watchdog(capsys, monkeypatch, tmp_path):
                               "--remote-debugging-port=0", "about:blank"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     real_end, real_of, real_launched = edge_real._end_profile, edge_real._of_profile, edge_real._launched
-    launched, calls, killed, active = [], [], {}, []
+    launched, calls, killed, active, spared = [], [], {}, [], []
 
     def launched_spy(since):
         launched.append(real_launched(since))
@@ -196,10 +202,12 @@ def test_the_watchdog(capsys, monkeypatch, tmp_path):
     def end_profile(argument, *a, **k):  # the kill first; nothing read before it but the argument
         calls.append(argument)
         active.append(argument)
+        ran = decoy.poll() is None  # the handle's state: no scan before the kill
         try:
             real_end(argument, *a, **k)
         finally:
             active.remove(argument)
+            spared.append(not ran or decoy.poll() is None)  # a decoy that ended by itself before proves nothing
     monkeypatch.setattr(edge_real, "_launched", launched_spy)
     monkeypatch.setattr(edge_real, "_of_profile", of_profile)
     monkeypatch.setattr(edge_real, "_end_profile", end_profile)
@@ -225,6 +233,7 @@ def test_the_watchdog(capsys, monkeypatch, tmp_path):
         assert isinstance(error, TimeoutError) and "the watchdog ended it" in str(error), repr(error)
         assert len(launched) == 1 and (launched[0] or "").startswith("--user-data-dir="), launched
         assert calls and set(calls) == {launched[0]}, calls
+        assert all(spared), "a kill ended the decoy's browser process"
         assert any(not any(a.startswith("--type=") for a in args) for args in killed.values()), killed
         assert any(any(a.startswith("--type=") for a in args) for args in killed.values()), killed
         assert real_of(launched[0], fresh=True) == []
