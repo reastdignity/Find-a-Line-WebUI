@@ -32,14 +32,19 @@ What it holds (`take()`: `read()`, then `render()`):
   how many seconds before the snapshot.
 Never an address, the port number of a connection, a process's name or command line, a user name or a path: the text
 goes into test output that CI's logs publish (CLAUDE.md, "Always"). Owners are counted in kinds; a part that cannot
-be read says "not read (<the error's type>)", never the error's message (it may hold an address or a path).
+be read says "not read (<the error's type>)" or, for a command, "not read (exit code N)", never the error's message
+or the command's stderr (they may hold an address or a path).
 
-How: psutil's connection table (one call for TCP and UDP), the process names from one Toolhelp32 snapshot (psutil
-asks each process: 68 of them took 0.27 s, measured 2026-12-06), netsh twice and wevtutil once, side by side, each
-cut at DEADLINE s. Windows only: elsewhere `once()` returns None and nothing is read. Never raises: a snapshot that
-fails as a whole is one line, "socket snapshot: not taken (<the error's type>)". Time: 0.12-0.34 s on this PC, idle,
-beside a load of 6 and beside other parallel test runs (a full pytest of 8 workers among them), measured 2026-12-06
-(local/flaky-tests-2026-12-04/S).
+How: netsh twice and wevtutil once, started first and side by side; while they run, psutil's connection table (one
+call for TCP and UDP), the process names from one Toolhelp32 snapshot (psutil asks each process: 68 of them took
+0.27 s, measured 2026-12-06) and the pool. A command is read only when it ended with exit code 0: another code makes
+its part "not read (exit code N)", never an empty answer ("none", "0 excluded"); its stderr is never read. Bounded:
+the commands are killed DEADLINE s after their start, and the killed ones are waited for KILL_WAIT s more in all (plus
+at most 0.05 s per command once DEADLINE has passed): about 1.9 s at most; this process's own reads have no limit of
+their own (in-process calls: psutil's table took 11 ms for 2 597 sockets, measured 2026-12-06). Windows only:
+elsewhere `once()` returns None and nothing is read. Never raises: a snapshot that fails as a whole is one line,
+"socket snapshot: not taken (<the error's type>)". Time: 0.08-0.13 s on this PC beside another session's tests (20
+readings, 2026-12-06; local/flaky-tests-2026-12-04/S, forced-sample-r1.txt).
 
 At most one per test (`once()`): per process (an xdist worker is one), keyed by the test pytest names in
 PYTEST_CURRENT_TEST; a later call in the same test returns None. Outside pytest the first call is taken and later ones
@@ -62,7 +67,8 @@ from datetime import datetime, timezone
 WINDOWS = os.name == "nt"
 WSAENOBUFS = 10055
 HEADER = "socket snapshot"
-DEADLINE = 1.5  # s: each command's limit (they run side by side); psutil and the process list come before
+DEADLINE = 1.2  # s: the commands' limit from their start (side by side, while this process reads its own parts)
+KILL_WAIT = 0.5  # s: how long the commands killed at DEADLINE are waited for, all together
 EVENT_MINUTES = 10
 EVENT_PROVIDERS = ("Tcpip", "AFD", "Microsoft-Windows-Winsock-AFD", "Microsoft-Windows-Resource-Exhaustion-Detector")
 # The error named in a text: never a bare 10055 (a port may be 10055)
@@ -133,29 +139,59 @@ def commands() -> dict:
             "events": [wevtutil, "qe", "System", f"/q:{query}", "/rd:true", "/c:50", "/f:xml"]}
 
 
-def run_all(argvs: dict, deadline: float) -> dict:
-    """Each command's standard output (bytes), or the error that stopped it; all started at once, each killed when it
-    has not ended `deadline` s after the start."""
+class CommandFailed(Exception):
+    """A command that ended with an exit code other than 0 (wevtutil and netsh say so on stderr, with nothing on
+    stdout): its part is not read. Only the code is kept, never the command's error text (it may hold a path)."""
+
+    def __init__(self, code: int):
+        super().__init__(code)
+        self.code = code
+
+
+def start(argvs: dict) -> dict:
+    """Each command started (its Popen; stderr dropped), or the error that stopped its start."""
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    started, out = {}, {}
-    end = time.monotonic() + deadline
+    started = {}
     for name, argv in argvs.items():
         try:
             started[name] = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                              stderr=subprocess.DEVNULL, creationflags=flags)
         except Exception as error:  # noqa: BLE001
-            out[name] = error
+            started[name] = error
+    return started
+
+
+def collect(started: dict, end: float) -> dict:
+    """Each started command's standard output (bytes) when it ended with exit code 0 by `end` (time.monotonic()), or
+    the error in its place: CommandFailed (another exit code), TimeoutExpired (it was killed at `end`), the start's own
+    error. Killed commands are waited for KILL_WAIT s more, all of them together, then left to the system."""
+    out, killed = {}, []
     for name, process in started.items():
+        if isinstance(process, Exception):
+            out[name] = process
+            continue
         try:
-            out[name] = process.communicate(timeout=max(0.05, end - time.monotonic()))[0]
+            stdout = process.communicate(timeout=max(0.05, end - time.monotonic()))[0]
+            out[name] = stdout if process.returncode == 0 else CommandFailed(process.returncode)
         except Exception as error:  # noqa: BLE001 - TimeoutExpired, or the pipe's own error
             out[name] = error
-            process.kill()
+            killed.append(process)
             try:
-                process.communicate(timeout=2)
-            except Exception:  # noqa: BLE001
+                process.kill()
+            except Exception:  # noqa: BLE001 - ended meanwhile
                 pass
+    wait_end = time.monotonic() + KILL_WAIT
+    for process in killed:
+        try:
+            process.communicate(timeout=max(0.01, wait_end - time.monotonic()))
+        except Exception:  # noqa: BLE001
+            pass
     return out
+
+
+def run_all(argvs: dict, deadline: float) -> dict:
+    """`collect(start(argvs), ...)`: all started at once, each killed when it has not ended `deadline` s after."""
+    return collect(start(argvs), time.monotonic() + deadline)
 
 
 def connections():
@@ -223,10 +259,13 @@ def _attempt(read, *args):
 
 def read() -> dict:
     """The raw parts: "connections" (psutil's rows), "names" ({pid: name}), "nonpaged" (MB), and each command's
-    output (bytes); each part may be the error that stopped it."""
+    output (bytes); each part may be the error that stopped it. The commands start first and run while this process
+    reads its own parts; they are collected DEADLINE s after their start (collect)."""
+    end = time.monotonic() + DEADLINE
+    started = _attempt(start, commands())
     data = {"connections": _attempt(connections), "names": _attempt(process_names),
             "nonpaged": _attempt(nonpaged_mb)}
-    outputs = _attempt(run_all, commands(), DEADLINE)
+    outputs = _attempt(collect, started, end) if isinstance(started, dict) else started
     for name in ("range", "excluded", "events"):
         data[name] = outputs.get(name, KeyError(name)) if isinstance(outputs, dict) else outputs
     return data
@@ -235,6 +274,9 @@ def read() -> dict:
 # --- rendering: counts only -----------------------------------------------------------------------------------------
 
 def _failed(value) -> str:
+    """A part not read: its error's type, or a command's exit code; never the error's message."""
+    if isinstance(value, CommandFailed) and isinstance(value.code, int):
+        return f"not read (exit code {value.code})"
     return f"not read ({type(value).__name__})"
 
 
@@ -266,7 +308,10 @@ def _range(text) -> tuple:
 
 
 def _excluded(text, start: int, size: int) -> int:
-    """How many ports of [start, start + size) netsh's reserved ranges (lines of two numbers) exclude."""
+    """How many ports of [start, start + size) netsh's reserved ranges (lines of two numbers) exclude; an answer
+    without the table's rule line (dashes) is not netsh's table (raises), never "0 excluded"."""
+    if not re.search(r"(?m)^\s*-{4,}", text):
+        raise ValueError("no table")
     end, seen = start + size - 1, set()
     for low, high in re.findall(r"(?m)^\s*(\d+)\s+(\d+)", text):
         seen.update(range(max(int(low), start), min(int(high), end) + 1))

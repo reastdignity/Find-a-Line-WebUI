@@ -1,15 +1,19 @@
 """tools/socket_snapshot.py, the snapshot of the PC's sockets in counts only that a test meeting Windows' "no buffer
 space" (WSAENOBUFS, 10055; flaky-tests item 4) carries: what it counts from planted data, that no address, port of a
 connection, process name, user name or path gets into it (the text goes into test output that CI's logs publish), that
-a part that cannot be read says so with its error's type only, that it never raises, is cut at its deadline, is taken
-once per test and only on Windows. The hooks' tests: tests/test_held_port.py (a test server's start) and
-tests/test_browser_hosts.py (a page's failed request). Offline, no browser."""
+a part that cannot be read says so with its error's type or a command's exit code only (never as an empty answer),
+that it never raises, is cut at its deadline with a bounded wait after the kill, is taken once per test and only on
+Windows, and that this PC's commands are accepted and every real part is read. The hooks' tests:
+tests/test_held_port.py (a test server's start) and tests/test_browser_hosts.py (a page's failed request). Offline, no
+browser."""
 
 import collections
+import contextlib
 import getpass
 import os
 import re
 import socket
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -81,7 +85,8 @@ def _planted(monkeypatch, **parts):
     monkeypatch.setattr(socket_snapshot, "connections", reader("connections"))
     monkeypatch.setattr(socket_snapshot, "process_names", reader("names"))
     monkeypatch.setattr(socket_snapshot, "nonpaged_mb", reader("nonpaged"))
-    monkeypatch.setattr(socket_snapshot, "run_all", reader("outputs"))
+    monkeypatch.setattr(socket_snapshot, "start", reader("outputs"))  # "started": each output, or its error
+    monkeypatch.setattr(socket_snapshot, "collect", lambda started, end: started)
 
 
 def _no_address(text: str) -> None:
@@ -146,6 +151,68 @@ def test_a_part_that_fails_names_only_its_error_s_type(monkeypatch):
     text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
     assert [line.split(": ", 1)[1] for line in text.splitlines()[1:6]] == ["not read (OSError)"] * 5, text
     _no_address(text)
+
+
+def test_a_command_that_fails_is_not_read(monkeypatch):
+    """A command that ends with an exit code other than 0 (wevtutil's and netsh's way to fail: a message on stderr,
+    nothing on stdout) is its part's error, named by the code only, never read as an empty answer: the System log's
+    line says "not read (exit code N)", not "none"; netsh's excluded ranges likewise, not "0 of them excluded", and
+    an answer of exit code 0 without netsh's table is not read either. The command's stderr (a planted path here)
+    never gets in. An empty answer of wevtutil with exit code 0 is "none" (no event matched)."""
+    planted = r"C:\Users\planted-user\wevtutil 203.0.113.77"
+    out = socket_snapshot.run_all({
+        "bad": [sys.executable, "-c", f"import sys; sys.stderr.write({planted!r}); sys.exit(15)"],
+        "good": [sys.executable, "-c", "print(5)"]}, 30.0)
+    assert isinstance(out["bad"], socket_snapshot.CommandFailed) and out["bad"].code == 15, out
+    assert out["good"].strip() == b"5", out
+    _planted(monkeypatch, outputs={"range": RANGE, "excluded": out["bad"],
+                                   "events": socket_snapshot.CommandFailed(15001)})
+    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
+    assert ("  dynamic TCP ports: in use IPv4 3, IPv6 1; the range 16384 ports, the excluded ones not read "
+            "(exit code 15)") in text, text
+    assert text.endswith(f"last {socket_snapshot.EVENT_MINUTES} min: not read (exit code 15001)"), text
+    _no_address(text)
+    _planted(monkeypatch, outputs={"range": socket_snapshot.CommandFailed(1), "excluded": EXCLUDED, "events": b""})
+    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
+    assert ("  dynamic TCP ports: in use IPv4 3, IPv6 1; the range not read (exit code 1), Windows' default of 16384 "
+            "ports assumed") in text, text
+    assert text.endswith(f"last {socket_snapshot.EVENT_MINUTES} min: none"), text
+    _planted(monkeypatch, outputs={"range": RANGE, "excluded": b"", "events": EVENTS})
+    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
+    assert "the range 16384 ports, the excluded ones not read (ValueError)" in text, text
+
+
+@pytest.mark.skipif(os.name != "nt", reason="cmd and ping: Windows'")
+def test_the_commands_are_bounded_also_when_a_killed_one_holds_its_pipe():
+    """collect(): commands not ended by their deadline are killed and waited for KILL_WAIT s more in all, not each:
+    here two whose child (ping) inherits the output pipe and keeps it open after the kill, as a command's own child
+    could. Before, each killed command was waited for 2 s more; now the whole is the deadline and KILL_WAIT (plus a
+    margin for a loaded PC). The children are ended afterwards."""
+    import psutil
+    hold = ["cmd.exe", "/d", "/c", "ping -n 60 -w 1000 127.0.0.1"]
+    started = socket_snapshot.start({"one": hold, "two": hold})
+    children, wait = [], time.monotonic() + 10
+    try:
+        while len(children) < 2 and time.monotonic() < wait:  # each cmd's ping, once it runs (not its conhost)
+            children = [c for p in started.values() for c in psutil.Process(p.pid).children()
+                        if c.name().lower() == "ping.exe"]
+            time.sleep(0.05)
+        assert len(children) == 2, children
+        begun = time.monotonic()
+        out = socket_snapshot.collect(started, begun + 0.5)
+        took = time.monotonic() - begun
+        assert all(isinstance(value, subprocess.TimeoutExpired) for value in out.values()), out
+        assert took < 0.5 + socket_snapshot.KILL_WAIT + 1.5, took  # before: 0.5 + 2 x 2 s
+        assert took >= 0.5 + socket_snapshot.KILL_WAIT * 0.9, took  # the pipes were held: the kill wait was used
+    finally:
+        for child in children:
+            with contextlib.suppress(psutil.Error):
+                child.kill()
+        for process in started.values():  # its pipe closed with the ping: reaped, nothing left open
+            with contextlib.suppress(Exception):
+                process.kill()
+            with contextlib.suppress(Exception):
+                process.communicate(timeout=10)
 
 
 def test_it_never_raises(monkeypatch):
@@ -232,10 +299,26 @@ def test_a_command_that_hangs_is_cut_at_the_deadline():
     assert not left
 
 
+@pytest.mark.skipif(os.name != "nt", reason="the commands are Windows'")
+def test_the_commands_are_accepted_here():
+    """Each command of commands() ends with exit code 0 on this system and its answer parses: netsh's range and its
+    excluded ranges' table, wevtutil's XML (none or some events). A broken query (wevtutil's exit code 15001) fails
+    here. A generous deadline: the hook's own is tested above."""
+    out = socket_snapshot.run_all(socket_snapshot.commands(), 30.0)
+    assert {name: type(value).__name__ for name, value in out.items()} == {
+        "range": "bytes", "excluded": "bytes", "events": "bytes"}, out
+    start, size = socket_snapshot._range(out["range"].decode("latin-1"))
+    assert 0 <= socket_snapshot._excluded(out["excluded"].decode("latin-1"), start, size) <= size
+    assert isinstance(socket_snapshot._events(out["events"].decode("utf-8", "replace")), list)
+    assert not out["events"].strip() or b"<Event" in out["events"], out["events"][:200]
+
+
 @pytest.mark.skipif(os.name != "nt", reason="the snapshot is Windows'")
-def test_a_real_snapshot_holds_the_counts_and_no_address():
-    """This PC's snapshot: a header and a line per part with its label, no address form, no user name, no home; on
-    this PC every part is read (CI's Windows runner may lack a log, so only the connections' parts are asked there)."""
+def test_a_real_snapshot_holds_the_counts_and_no_address(monkeypatch):
+    """This PC's snapshot: a header and a line per part with its label, every part read (the pool in MB, the System
+    log's line "none" or its events: never "not read"), no address form, no user name, no home. The commands get a
+    generous deadline here, so a loaded PC does not cut them (the deadline is tested above)."""
+    monkeypatch.setattr(socket_snapshot, "DEADLINE", 20.0)
     started = time.monotonic()
     text = socket_snapshot.take("a test's own")
     seconds = time.monotonic() - started
@@ -243,8 +326,10 @@ def test_a_real_snapshot_holds_the_counts_and_no_address():
     lines = text.splitlines()
     assert lines[0].startswith("socket snapshot at ") and "(a test's own), read in " in lines[0], text
     assert [line.split(": ", 1)[0].strip() for line in lines[1:]] == LABELS, text
-    for label in ("TCP by state", "TCP by owner", "TCP loopback", "dynamic TCP ports", "UDP sockets by owner"):
-        assert "not read" not in next(line for line in lines if line.strip().startswith(label)), text
+    assert "not read" not in text and "assumed" not in text, text
+    assert re.fullmatch(r"  non-paged pool: \d+ MB", lines[LABELS.index("non-paged pool") + 1]), text
+    assert re.fullmatch(r"  System log, [^:]+: (none|(\S+ \d+ x\d+ \(newest \d\d:\d\d:\d\d, \d+ s before\)(, )?)+)",
+                        lines[-1]), text
     assert "TIME_WAIT" in text or "ESTABLISHED" in text, text
     assert not IPV4.search(text) and not IPV6.search(text), text
     user = getpass.getuser()
