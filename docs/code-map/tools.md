@@ -1068,8 +1068,10 @@ as docs/known-bugs.md counts it; `--runs N` pytest processes one after another (
 `--basetemp ROOT-<i>`, default ROOT `C:\fal\rep`, and `--junitxml OUT/run-<i>.xml`; a ROOT or `ROOT-<digits>` that
 exists, an `--out` over them, or a `--basetemp` / `--junitxml` among the pytest arguments, refused), the environment
 without `ESRI_API_KEY`, `PYTEST_XDIST_WORKER` and `_COUNT`, with `--env NAME=VALUE` added (values never printed or
-recorded); each run in a process group of its own (POSIX: a session), on Windows started as `-c RUN_BOOT` (its
-interpreter joins a job of its own, kill on close, and takes Ctrl+Break as Ctrl+C): what a run leaves running is
+recorded; `--env FINDALINE_TEST_TRACE=1`: a failed test's Playwright traces in its kept basetemp's `traces/`,
+`tests/browser_trace.py`, a traced rate not comparable with an untraced one); each run in a process group of its own
+(POSIX: a session), on Windows started as `-c RUN_BOOT` (its interpreter joins a job of its own, kill on close, and
+takes Ctrl+Break as Ctrl+C): what a run leaves running is
 ended with it; an interrupted run (Ctrl+C / Ctrl+Break / SIGTERM to the tool) is asked to stop as a console would
 (its teardown runs), then after `GRACE` (5 s) its tree is ended (`stop_run`, `end_tree`); `--load K` processes
 spinning one core each (`LOAD_CODE`, mark `flaky-repeat-load:<token>` in their command line) from before the first
@@ -1081,6 +1083,20 @@ passed run's basetemp, log and JUnit file removed (`--keep-logs`), a failed or i
 `--out` (default `ROOT-out-<time>`) holds them and `summary.json` (written after every run); `--until-fail`; the
 docstring says what such a rate means beside a parallel full pytest; standard library only;
 `tests/test_flaky_repeat.py`
+
+## `tests/browser_hosts.py`, `tests/browser_trace.py`
+
+The browser tests' pytest plugin (registered by `tests/conftest.py`; `-p browser_hosts` in a run without it), rule
+`browser-tests`. `browser_hosts`: the tests' browsers ask no outside host (`install()` wraps Playwright's `launch`
+and `launch_persistent_context`: Chromium's resolver rules, WebKit's refusing proxy; headless Edge's command lines
+carry `edge_offline()`), and a test whose page asks a host off the allowed list fails at its teardown, naming it (the
+guard: a `request` listener on every context, `flush()`, `begin`/`end` in `pytest_runtest_protocol`).
+`browser_trace`, called from its wrappers and hooks: `FINDALINE_TEST_TRACE=1` traces every context the plugin
+reaches, and a failed test keeps `<basetemp>/traces/<node id>-<n>.zip` (`playwright show-trace`), a passed one
+nothing; kept off while a page key (`KEYS`: `settings.WebKeys`) is set or the 3D ring's URL holds a query
+(`RING_URL`); BrowserContext.close, Browser.close and Page.close wrapped only when on; its docstring: the closing
+cases, the costs, what is not covered;
+`tests/test_browser_hosts.py`, `tests/test_browser_trace.py`
 
 ## `tools/clean_temp.py`
 

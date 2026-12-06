@@ -64,6 +64,9 @@ Not covered:
 
 Without Playwright (CI's jobs without the `ui` group, the Linux container) `install()` imports nothing and does
 nothing.
+
+The wrappers, `pytest_configure` and `pytest_runtest_protocol` also call tests/browser_trace.py, the tracing switch
+(FINDALINE_TEST_TRACE; off, it does nothing).
 """
 
 import contextlib
@@ -80,6 +83,8 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 import pytest
+
+import browser_trace  # the tracing switch (FINDALINE_TEST_TRACE): called from the wrappers and hooks below
 
 # This PC: the addresses and names that answer in every engine and that the guard counts as local, and the rest
 # made from them
@@ -370,20 +375,24 @@ def install() -> bool:
     def _persistent(self, *args, **kwargs):
         context = persistent(self, *args, **launch_settings(self.name, kwargs))
         watch(context)
+        browser_trace.made(context)
         return context
 
     def _new_context(self, *args, **kwargs):
         context = new_context(self, *args, **kwargs)
         watch(context)
+        browser_trace.made(context)
         return context
 
     def _new_page(self, *args, **kwargs):
         page = new_page(self, *args, **kwargs)
         watch(page.context)
+        browser_trace.made(page.context, page)
         return page
 
     def _stop(self, *args):  # the end of a `with sync_playwright()` block and Playwright.stop()
         flush()
+        browser_trace.stopping(self)
         return stop(self, *args)
 
     for wrapper, wrapped in ((_launch, launch), (_persistent, persistent), (_new_context, new_context),
@@ -399,16 +408,19 @@ def install() -> bool:
 # --- the pytest plugin (registered by tests/conftest.py; `-p browser_hosts` in a run without it) ---------------------
 
 def pytest_configure(config):
+    browser_trace.configure(config)
     install()
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
     begin(item.nodeid)
+    browser_trace.begin(item)
     try:
         return (yield)
     finally:
         end()
+        browser_trace.end(item)  # after end(): an event its calls hand over goes to the next test, never dropped
 
 
 @pytest.hookimpl(wrapper=True)
