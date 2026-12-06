@@ -1,8 +1,10 @@
-"""tests/edge_real.py: need_playwright's skip and CI's failure, the module without Playwright, the walk that counts
-only true descendants, and with Edge and Playwright here a page's HTML, the ceiling (nothing killed) and the
-watchdog (only processes new under this process killed, a browser this test held open left alive), each leaving
-none of the launch's processes. The small pages are data: URLs (no host: tests/browser_hosts.py's wrappers let
-them through and no server is needed)."""
+"""tests/edge_real.py: need_playwright's skip and CI's failure, the module without Playwright, how a launch's
+processes are known (by the whole `--user-data-dir=` argument; the launched browser among this process's
+grandchildren), and with Edge and Playwright here a page's HTML, the ceiling (nothing killed) and the watchdog (the
+launch's own processes killed, none of a browser this test holds open), each leaving none of the launch's
+processes. These assert on what was killed, never on seconds or on a foreign process being alive: both failed under
+load without a defect. The small pages are data: URLs (no host: tests/browser_hosts.py's wrappers let them through
+and no server is needed)."""
 
 import importlib
 import importlib.util
@@ -36,13 +38,6 @@ setTimeout(() => put("two"), 300);
 """
 
 
-def _alive(key) -> bool:
-    try:
-        return psutil.Process(key[0]).create_time() == key[1]
-    except psutil.NoSuchProcess:
-        return False
-
-
 def _edge_lines(capsys, label: str) -> list:
     """The EDGE-REAL lines of `label` printed so far; the captured text is written back, so -rA still shows it."""
     out = capsys.readouterr().out
@@ -50,21 +45,61 @@ def _edge_lines(capsys, label: str) -> list:
     return [x for x in out.splitlines() if x.startswith(f"EDGE-REAL {label}: ")]
 
 
-def _record_kills(monkeypatch, at_kill=None) -> list:
-    """edge_real._kill_own wrapped: each call's keys of `own` recorded (one list per call), then the real kill; with
-    `at_kill`, what it returns at that moment is recorded first (`at_kill` attribute of the list)."""
-    class Calls(list):
-        at_kill: list
-    calls, real = Calls(), edge_real._kill_own
-    calls.at_kill = []
+class Fake:
+    """A process as edge_real reads it: name, command line, create time, children."""
+    def __init__(self, name, args=(), created=0.0, children=()):
+        self.pid, self._name, self._args, self._created, self._children = id(self), name, args, created, children
 
-    def kill(own):
-        if at_kill is not None:
-            calls.at_kill.append(at_kill())
-        calls.append(list(own))
-        real(own)
-    monkeypatch.setattr(edge_real, "_kill_own", kill)
-    return calls
+    def name(self):
+        return self._name
+
+    def cmdline(self):
+        if self._args is None:
+            raise psutil.AccessDenied(self.pid)
+        return list(self._args)
+
+    def create_time(self):
+        return self._created
+
+    def children(self):
+        return list(self._children)
+
+
+def test_of_profile_takes_the_whole_argument_only(monkeypatch):
+    one = "--user-data-dir=C:\\t\\profile-1"
+    browser = Fake("msedge.exe", ["msedge.exe", one])
+    renderer = Fake("msedge.exe", ["msedge.exe", "--type=renderer", one])
+    longer = Fake("msedge.exe", ["msedge.exe", one + "0"])
+    other = Fake("python.exe", ["python.exe", one])
+    unreadable = Fake("msedge.exe", None)
+    cleared = []
+
+    def process_iter(*a, **k):
+        return iter([renderer, longer, other, unreadable, browser])
+    process_iter.cache_clear = lambda: cleared.append(1)
+    monkeypatch.setattr(psutil, "process_iter", process_iter)
+    assert edge_real._of_profile(one) == [browser, renderer] and not cleared  # the browser process first
+    # fresh: the cache cleared first, whose objects keep a reused pid's old name on Windows
+    assert edge_real._of_profile(one, fresh=True) == [browser, renderer] and cleared == [1]
+
+
+@pytest.mark.parametrize("roots, expected", [
+    ([], None),
+    ([["--user-data-dir=C:\\a"]], "--user-data-dir=C:\\a"),
+    ([["--user-data-dir=C:\\a"], ["--user-data-dir=C:\\b"]], None),
+    ([["--no-first-run"]], None),
+    ([["--user-data-dir=C:\\a", "--user-data-dir=C:\\b"]], None),
+])
+def test_launched_wants_exactly_one_new_browser(monkeypatch, roots, expected):
+    since = 1000.0
+    browsers = [Fake("msedge.exe", ["msedge.exe"] + args, created=since + 0.5) for args in roots]
+    ignored = [Fake("msedge.exe", ["msedge.exe", "--user-data-dir=C:\\old"], created=since - 5),  # before the launch
+               Fake("msedge.exe", ["msedge.exe", "--type=gpu-process", "--user-data-dir=C:\\c"], created=since + 1),
+               Fake("node.exe", ["node.exe", "--user-data-dir=C:\\d"], created=since + 1)]
+    driver = Fake("node.exe", children=ignored[:1] + browsers + ignored[1:])
+    me = Fake("python.exe", children=[Fake("conhost.exe"), driver])
+    monkeypatch.setattr(psutil, "Process", lambda *a: me)
+    assert edge_real._launched(since) == expected
 
 
 def test_need_playwright_skips_or_fails_without_it(monkeypatch):
@@ -91,32 +126,13 @@ def test_the_module_imports_without_playwright(monkeypatch):
         module.need_playwright()
 
 
-def test_an_orphan_under_a_reused_pid_is_not_counted(monkeypatch):
-    """B, started first, is shown (a patched table of parent pids) as the child of C, started after it, as if C had
-    taken the pid of B's dead parent (Windows keeps it as B's parent pid): psutil's recursive walk would count B."""
-    sleep = [sys.executable, "-c", "import time; time.sleep(30)"]
-    b = subprocess.Popen(sleep)
-    time.sleep(0.5)
-    c = subprocess.Popen(sleep)
-    try:
-        time.sleep(0.5)
-        real = psutil._ppid_map
-        monkeypatch.setattr(psutil, "_ppid_map", lambda: {**real(), b.pid: c.pid})
-        monkeypatch.setattr(edge_real, "BROWSER_NAMES", (psutil.Process(c.pid).name().lower(),))
-        assert b.pid in {p.pid for p in psutil.Process().children(recursive=True)}  # what the walk avoids
-        found = {pid for pid, _ in edge_real._edges_below()}
-        assert c.pid in found and b.pid not in found, found
-    finally:
-        for process in (b, c):
-            process.kill()
-            process.wait()
-
-
 @needs_edge
 def test_a_page_s_html_comes_back(capsys):
     pytest.importorskip("playwright")
     start = time.monotonic()
-    dom = edge_real.page_html(_page(WRITE + 'window.CSP_VIOLATIONS = ["x"];'), 60, ("one", "two"), label="small")
+    # A wide margin: under load the close and Playwright's end ran past the default margin's watchdog
+    dom = edge_real.page_html(_page(WRITE + 'window.CSP_VIOLATIONS = ["x"];'), 60, ("one", "two"), label="small",
+                              margin=600)
     print(f"page_html took {time.monotonic() - start:.1f} s")
     assert '<pre id="one">' in dom and '<pre id="two">' in dom
     assert '<pre id="csp">["x"]</pre>' in dom  # as test_web.CSP_STUB writes it after 30 s
@@ -125,102 +141,106 @@ def test_a_page_s_html_comes_back(capsys):
     assert "after - s" not in line[0] and line[0].endswith(", 0 of its processes left"), line
 
 
+def _spy_end(monkeypatch) -> list:
+    """edge_real._end_profile wrapped: each call's argument recorded, then the real one."""
+    calls, real = [], edge_real._end_profile
+
+    def end(argument, *a, **k):
+        calls.append(argument)
+        real(argument, *a, **k)
+    monkeypatch.setattr(edge_real, "_end_profile", end)
+    return calls
+
+
 @needs_edge
 def test_the_ceiling(capsys, monkeypatch):
     pytest.importorskip("playwright")
-    kills = _record_kills(monkeypatch)
+    calls = _spy_end(monkeypatch)
     start = time.monotonic()
+    # A wide margin, as above (here the close and Playwright's end took 50 s)
     with pytest.raises(TimeoutError, match="#one missing"):
-        edge_real.page_html(_page("// writes nothing"), 3, ("one", "two"), label="never")
-    took = time.monotonic() - start
-    print(f"page_html took {took:.1f} s")
-    assert took < 20, took
-    assert kills == []  # the browser is closed at the ceiling, nothing killed
+        edge_real.page_html(_page("// writes nothing"), 15, ("one", "two"), label="never", margin=600)
+    print(f"page_html took {time.monotonic() - start:.1f} s")
+    assert calls == []  # the browser is closed at the ceiling, nothing killed
     line = _edge_lines(capsys, "never")
     assert len(line) == 1 and "#one after - s, #two after - s" in line[0], line
-    assert line[0].endswith(", 0 of its processes left"), line
-
-
-def _tree(process) -> dict:
-    """A process and its descendants, level by level: (pid, create time) -> process."""
-    out, stack = {}, [process]
-    while stack:
-        p = stack.pop()
-        try:
-            out[(p.pid, p.create_time())] = p
-            stack.extend(p.children())
-        except psutil.Error:
-            pass
-    return out
 
 
 @needs_edge
 def test_the_watchdog(capsys, monkeypatch, tmp_path):
     """Both elements are there and then the page never yields: its list of violations is a getter that spins, so
     the evaluate (which has no timeout of its own) hangs until the watchdog kills the launch's processes. A headless
-    Edge of this test's own (the decoy, as a browser another test of this process holds open) stays alive."""
+    Edge of this test's own (the decoy, as a browser another test of this process holds open) loses none."""
     pytest.importorskip("playwright")
     spin = 'Object.defineProperty(window, "CSP_VIOLATIONS", {get() { for (;;) {} }});'
-    decoy = subprocess.Popen([EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'decoy'}",
-                              "--no-first-run", *edge_offline(), "--remote-debugging-port=0", "about:blank"],
+    mine = f"--user-data-dir={tmp_path / 'decoy'}"
+    decoy = subprocess.Popen([EDGE, "--headless", "--disable-gpu", mine, "--no-first-run", *edge_offline(),
+                              "--remote-debugging-port=0", "about:blank"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    # At the kill: the decoy's whole tree as it is then (it starts processes during the launch), and every msedge
-    # under this process
-    kills = _record_kills(monkeypatch, lambda: (_tree(psutil.Process(decoy.pid)), edge_real._edges_below()))
-    seen = {}
+    real_end, real_of, real_launched = edge_real._end_profile, edge_real._of_profile, edge_real._launched
+    launched, calls, killed, active = [], [], {}, []
+
+    def launched_spy(since):
+        launched.append(real_launched(since))
+        return launched[-1]
+
+    def of_profile(argument, *a, **k):  # what the real kill found while the spy below runs (two threads may overlap)
+        found = real_of(argument, *a, **k)
+        for process in found if active else ():
+            try:
+                killed[(process.pid, process.create_time())] = process.cmdline()
+            except psutil.Error:
+                killed.setdefault((process.pid, None), [])
+        return found
+
+    def end_profile(argument, *a, **k):  # the kill first; nothing read before it but the argument
+        calls.append(argument)
+        active.append(argument)
+        try:
+            real_end(argument, *a, **k)
+        finally:
+            active.remove(argument)
+    monkeypatch.setattr(edge_real, "_launched", launched_spy)
+    monkeypatch.setattr(edge_real, "_of_profile", of_profile)
+    monkeypatch.setattr(edge_real, "_end_profile", end_profile)
     try:
-        deadline = time.monotonic() + 30
-        while len(seen) < 2 and time.monotonic() < deadline:  # the decoy and at least one child of it
-            assert decoy.poll() is None, "the decoy ended by itself"
-            seen = _tree(psutil.Process(decoy.pid))
-            time.sleep(0.2)
-        assert len(seen) >= 2, seen
-        before = edge_real._edges_below()
-        assert set(seen) <= set(before)
         outcome = {}
 
         def launch():
             try:
-                edge_real.page_html(_page(WRITE + spin), 5, ("one", "two"), label="spins", margin=2)
+                # 45 s: under load Edge came up after 18 s and the page had not loaded at 15 s
+                edge_real.page_html(_page(WRITE + spin), 45, ("one", "two"), label="spins", margin=2)
             except BaseException as e:  # noqa: BLE001 - handed to the test's thread
                 outcome["error"] = e
         start = time.monotonic()
         thread = threading.Thread(target=launch, daemon=True)
         thread.start()
-        thread.join(60)
-        took = time.monotonic() - start
-        if thread.is_alive():  # a broken watchdog: a failure within a minute, the launch's own processes ended
-            own = {}
-            edge_real._own_edges(before, own)
-            edge_real._kill_own(own)
-            pytest.fail(f"page_html had not returned after {took:.0f} s: the watchdog did not end it")
-        print(f"page_html took {took:.1f} s")
+        thread.join(120)
+        if thread.is_alive():  # a broken watchdog: the launch's own processes ended, then a failure
+            if launched and launched[0]:
+                real_end(launched[0])
+            pytest.fail("page_html had not returned after 120 s: the watchdog did not end it")
+        print(f"page_html took {time.monotonic() - start:.1f} s")
         error = outcome.get("error")
         assert isinstance(error, TimeoutError) and "the watchdog ended it" in str(error), repr(error)
-        assert 7 <= took < 20, took
+        assert len(launched) == 1 and (launched[0] or "").startswith("--user-data-dir="), launched
+        assert calls and set(calls) == {launched[0]}, calls
+        assert any(not any(a.startswith("--type=") for a in args) for args in killed.values()), killed
+        assert any(any(a.startswith("--type=") for a in args) for args in killed.values()), killed
+        assert real_of(launched[0], fresh=True) == []
         line = _edge_lines(capsys, "spins")
-        assert len(line) == 1 and "after - s" not in line[0], line
+        assert len(line) == 1 and "after - s" not in line[0], line  # the page loaded: the evaluate hung
         assert line[0].endswith(", 0 of its processes left"), line
-        killed = [key for call in kills for key in call]
-        assert len(kills) == 1 and killed, kills
-        assert not set(killed) & set(before), "killed a process that was under this process before the launch"
-        assert not set(killed) & set(seen), "killed a process of the decoy"
-        decoy_then, below_then = kills.at_kill[0]
-        assert not set(killed) & set(decoy_then), "killed a process the decoy started during the launch"
-        launch_tree = set(below_then) - set(before) - set(decoy_then)  # the launch's own processes at the kill
-        print(f"killed {len(killed)} processes; the launch's tree at the kill: {len(launch_tree)}")
-        assert launch_tree <= set(killed), launch_tree - set(killed)
-        assert all(_alive(key) for key in seen),[key for key in seen if not _alive(key)]
-    finally:  # the decoy's own tree only: the children listed, and those it has now
-        listed = dict(seen)
-        try:
-            listed.update(_tree(psutil.Process(decoy.pid)))
-        except psutil.Error:
-            pass
-        for process in listed.values():
+        decoy_keys = set()  # read after the kill returned; a decoy that ended by itself leaves it empty
+        for process in real_of(mine, fresh=True):
             try:
-                process.kill()
+                decoy_keys.add((process.pid, process.create_time()))
             except psutil.Error:
                 pass
+        print(f"killed {len(killed)} processes; the decoy's processes now: {len(decoy_keys)}")
+        assert not set(killed) & decoy_keys, "killed a process of the decoy"
+        assert not any(mine in args for args in killed.values()), "killed a process of the decoy"
+    finally:
+        real_end(mine)
         decoy.kill()
         decoy.wait()

@@ -20,7 +20,7 @@ import importlib.util
 import os
 import threading
 import time
-from typing import Dict, Optional, Sequence
+from typing import Dict, List, Optional, Sequence
 
 import psutil
 import pytest
@@ -40,69 +40,64 @@ def need_playwright() -> None:
     pytest.skip("needs Playwright: `uv sync --group ui`")
 
 
-def _walk() -> Dict[tuple, tuple]:
-    """The msedge processes among this process's descendants: (pid, create time) -> (process, the key of its nearest
-    msedge ancestor on the way down from this process, or None)."""
-    # Level by level: children(recursive=True) compares each process's create time with this process's, so an orphan
-    # whose dead parent's pid went to one of our processes would count; children() compares it with its own parent's
-    out = {}
-    stack = [(psutil.Process(), None)]
-    while stack:
-        parent, edge = stack.pop()
+def _launched(since: float) -> Optional[str]:
+    """The `--user-data-dir=...` argument of the Edge this call's Playwright started: the one msedge process without a
+    `--type=` that is a child of a child of this process (Playwright's driver) created at or after `since` (epoch
+    seconds); None for none or several. Two levels of children() only: a scan of every process here, between the
+    launch and the page's load, cost seconds in a loaded process."""
+    found = []
+    try:
+        drivers = psutil.Process().children()
+    except _PS_ERRORS:
+        return None
+    for driver in drivers:
         try:
-            children = parent.children()
+            children = driver.children()
         except _PS_ERRORS:
             continue
         for process in children:
             try:
-                key = (process.pid, process.create_time())
-                if process.name().lower() in BROWSER_NAMES:
-                    out[key] = (process, edge)
-                    stack.append((process, key))
-                else:
-                    stack.append((process, edge))
-            except _PS_ERRORS:
+                if process.name().lower() in BROWSER_NAMES and process.create_time() >= since - 1:
+                    args = process.cmdline()
+                    if not any(a.startswith("--type=") for a in args):
+                        found.append([a for a in args if a.startswith("--user-data-dir=")])
+            except _PS_ERRORS:  # an unreadable process is no candidate
                 pass
+    return found[0][0] if len(found) == 1 and len(found[0]) == 1 else None
+
+
+def _of_profile(argument: str, fresh: bool = False) -> List[psutil.Process]:
+    """Every msedge process holding `argument` itself (never a prefix), the browser processes first. `fresh` clears
+    process_iter's cache (seconds; its objects keep a reused pid's old name on Windows: a renderer escaped so)."""
+    out = []
+    if fresh:  # a rescan right after one uses the cache: milliseconds
+        psutil.process_iter.cache_clear()
+    for process in psutil.process_iter():
+        try:
+            args = process.cmdline() if process.name().lower() in BROWSER_NAMES else []
+            if argument in args:
+                out.insert(len(out) if any(a.startswith("--type=") for a in args) else 0, process)
+        except _PS_ERRORS:
+            pass
     return out
 
 
-def _edges_below() -> Dict[tuple, psutil.Process]:
-    """The msedge processes among this process's descendants: (pid, create time) -> process."""
-    return {key: process for key, (process, _) in _walk().items()}
-
-
-def _own_edges(before: Dict[tuple, psutil.Process], own: Dict[tuple, psutil.Process]) -> None:
-    """Adds to `own` this launch's msedge processes among those new under this process since `before` (by pid and
-    create time): its root (no msedge on the way down from this process: its parent is Playwright's driver) and every
-    process whose nearest msedge ancestor is already in `own` or a root of this call. What another browser of this
-    pytest process starts meanwhile (a renderer, its GPU process) is not taken, nor a process the walk down from this
-    process does not reach (its ancestry unread): never a kill on doubt. A process once taken stays, also when its
-    parent has died since. The ancestry comes from the walk itself: psutil's parents() read the whole process table
-    once per level and made a launch seconds slower."""
-    found = {key: item for key, item in _walk().items() if key not in before and key not in own}
-    added = True
-    while added:  # a parent taken in one pass lets its children in on the next
-        added = False
-        for key, (process, edge) in list(found.items()):
-            if edge is None or edge in own:
-                own[key] = process
-                del found[key]
-                added = True
-
-
-def _kill_own(own: Dict[tuple, psutil.Process]) -> None:
-    """Kills this launch's own msedge processes, the browser process (the one without `--type=`) first; psutil
-    checks a process's create time before the kill, so a pid taken by another process since is never touched."""
-    def is_root(process):
-        try:
-            return not any(a.startswith("--type=") for a in process.cmdline())
-        except _PS_ERRORS:
-            return False
-    for process in sorted(own.values(), key=lambda p: not is_root(p)):
-        try:
-            process.kill()
-        except _PS_ERRORS:
-            pass
+def _end_profile(argument: str, seconds: float = 10.0, scans: int = 10) -> None:
+    """Kills every msedge process that carries `argument` and scans again until a scan finds none or the bound is
+    reached: one born after a scan is caught by the next. psutil's kill checks the create time (a reused pid)."""
+    end = time.monotonic() + seconds
+    for scan in range(scans):
+        found = _of_profile(argument, fresh=scan == 0)
+        if not found:
+            return
+        for process in found:
+            try:
+                process.kill()
+            except _PS_ERRORS:
+                pass
+        if time.monotonic() > end:
+            return
+        psutil.wait_procs(found, timeout=0.5)
 
 
 def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 800), label: str = "",
@@ -110,16 +105,16 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
     """The page's HTML once each element of `selectors` (ids, in this order) is attached. `seconds` is one ceiling
     from the call's start for the page's load and all the selectors; at it the browser is closed and TimeoutError
     raised, saying which element was missing. A watchdog bounds the calls that have no timeout of their own (the
-    page's content, the evaluate, the close): at `seconds` + `margin` it kills this launch's own msedge processes
-    (new among this process's descendants against those before the launch, by pid and create time; never another:
-    the user's browser runs on this PC, other tests' browsers under xdist are other processes' children), and
-    whatever fails after it fired counts as the ceiling. One line `EDGE-REAL <label>: ...` is printed in every case
-    (seconds from the call's start; no URL). It starts its own sync Playwright, so it cannot be called from a test
-    that holds a sync Playwright open in the same thread (Playwright refuses the second one; tried 2026-12-06)."""
-    start = time.monotonic()
+    page's content, the evaluate, the close): at `seconds` + `margin` it kills this launch's own msedge processes,
+    and whatever fails after it fired counts as the ceiling. Its own are those that carry the `--user-data-dir=` of
+    the browser process this launch started: Playwright gives each launch a profile folder of its own and Edge hands
+    that argument to every process of the browser. Not the process tree: its walks were slow under load, missed late
+    processes and took other browsers' children. A miss leaves a process alive, never ends another (the user's Edge
+    runs on this PC). One line `EDGE-REAL <label>: ...` (seconds from the call's start; no URL) in every case. Its
+    own sync Playwright: no call from a test holding one open in the same thread (Playwright refuses; 2026-12-06)."""
+    start, since = time.monotonic(), time.time()
     stamps: Dict[str, Optional[float]] = {}
-    before: Dict[tuple, psutil.Process] = {}
-    own: Dict[tuple, psutil.Process] = {}
+    profile = None
     fired = threading.Event()
     watchdog = None
     left = None
@@ -129,14 +124,13 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
     def fire():
         stamps["watchdog"] = time.monotonic()
         fired.set()
-        try:
-            _own_edges(before, own)  # the browser's children that came since the launch
-        except Exception:
-            pass
-        _kill_own(own)
+        if profile is not None:
+            try:
+                _end_profile(profile)
+            except Exception:
+                pass
 
     try:
-        before = _edges_below()
         from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
         timed_out = False
         dom = ""
@@ -146,10 +140,15 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
                 try:
                     browser = p.chromium.launch(channel="msedge", headless=True, args=["--disable-gpu"])
                     stamps["up"] = time.monotonic()
+                    # Before the timer (at once after a late start). An Edge not told runs as measured, with no target
+                    # to kill: the launch is what CI measures, a wrong guess about a runner's Edge must not turn it red
+                    try:
+                        profile = _launched(since)
+                    except Exception:
+                        profile = None
                     watchdog = threading.Timer(max(0.0, left_s() + margin), fire)
                     watchdog.daemon = True
                     watchdog.start()
-                    _own_edges(before, own)
                     page = browser.new_page(viewport={"width": window[0], "height": window[1]})
                     try:
                         page.goto(url, wait_until="domcontentloaded", timeout=remaining())
@@ -172,10 +171,6 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
                         raise
                 finally:
                     try:
-                        _own_edges(before, own)  # once more just before the close
-                    except Exception:
-                        pass
-                    try:
                         if browser is not None:
                             browser.close()
                     except Exception:
@@ -184,7 +179,10 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
                     finally:
                         stamps["closed"] = time.monotonic()
                         try:
-                            left = len(psutil.wait_procs(list(own.values()), timeout=3)[1])
+                            if profile is not None:
+                                if fired.is_set():  # what the browser started after the watchdog's last scan
+                                    _end_profile(profile)
+                                left = len(psutil.wait_procs(_of_profile(profile, fresh=True), timeout=3)[1])
                         except Exception:
                             left = None
         except Exception:
@@ -208,5 +206,6 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
     finally:
         at = lambda key: "-" if stamps.get(key) is None else f"{stamps[key] - start:.1f}"  # noqa: E731
         found = ", ".join(f"#{name} after {at(name)} s" for name in selectors)
+        note = " (its Edge not identified: no watchdog)" if "up" in stamps and profile is None else ""
         print(f"EDGE-REAL {label}: Edge up after {at('up')} s, {found}, closed after {at('closed')} s, "
-              f"{'-' if left is None else left} of its processes left", flush=True)
+              f"{'-' if left is None else left} of its processes left{note}", flush=True)
