@@ -59,8 +59,8 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   `prepare_data`) or step 2 per pixel or per anchor (`helpers.find_significant_slopes`, `terrain.py`) is measured
   again with it. Since 2026-11-04 step 1 of a tiled search runs once on the whole grid in strips
   (`prepare_data(strips=True)`): its memory no longer follows the tile but the area, about 23 B per pixel of the area
-  of RSS on Windows (docs/performance.md, "Done, wave 4"; a tile's copies through mappings of their own,
-  `_tile_data`); a change of what the strips hold (`filling.STRIP_PX`) or of the full-grid arrays of step 1 is measured again
+  of RSS on Windows (docs/performance.md, "Step 1's memory per area, as the search's rule had it"); a change of
+  what the strips hold (`filling.STRIP_PX`) or of the full-grid arrays of step 1 is measured again
   with `tools/perf_profile.py`; it sizes the tiles (`tile_core_size` with `TILE_MEMORY_SHARE` and `TILE_PX_MAX`), the
   quick lane's reserve of `slot_memory` and the refusals of lines, and public-site.md's `GRID_MPX_MAX` row and
   `settings.Limits.grid_mpx_max`'s description name its value.

@@ -1355,6 +1355,13 @@ that file with a `<dynamic>` module name (every later import fails with "No modu
   mapped pages, 4b (the tiles in parallel, next round), the `bytes` plan of the contract (the
   one-grid path is covered by the checksums and swiss-long's four files byte for byte).
 
+#### Step 1's memory per area, as the search's rule had it (moved here 2026-12-06)
+The words `.claude/rules/search-pipeline.md` gave after "about 23 B per pixel of the area of RSS on Windows", word
+for word: "(the Gozo coast, 126 Mpx: 2 850 MB at the surface pair's medians of the gap filling), of which 4 B the
+int32 labels in memory and the rest the resident pages of the memory-mapped grids (file-backed, reclaimable; a
+tile's copies are read through mappings of their own, `_tile_data`, so steps 2-4 of a tile stay at the tile's own
+grids)".
+
 ## Round 4 (2026-11-04): the country layer
 
 The runs of Slovakia's pilot (`countries/slovakia`: 3435 tiles of the bands S, M, L and M2, counted
@@ -4188,17 +4195,109 @@ the largest difference +0.037; the same grid sha256); the steep square's and the
 **The model** (search.py's constants, each the safe side of the six grids), in units of a window pixel's walk on one
 worker: today at once `ACCESS_ONCE_WORK` 1.009 a pixel of the grid; side by side `ACCESS_PASS_WORK` a pixel of the grid
 for the grid-wide part (from memory 0.140 on float heights, 0.448 on whole metres; in files 0.228) plus the window
-pixels' work on the busiest worker (the blocks dealt to the least loaded worker, largest first) times
-`ACCESS_CONTENTION` at the workers (1.0, 1.11, 1.26, 1.48 at 1, 2, 4, 7; linear between, on the last slope beyond). The
-count: blocks from memory hold the grid-wide judgements in memory, `ACCESS_MEMORY_AREA_BYTES` 24 a pixel of the grid
-(measured at most 22.2 on whole metres, 19.1 on float heights), in files `ACCESS_AREA_BYTES` 4; plus
-`ACCESS_FIXED_BYTES` and 50 B a pixel of each of the n largest windows (n the workers; every block counted, the search
-area not).
+pixels' work on the busiest worker times `ACCESS_CONTENTION` at the workers (1.0, 1.11, 1.26, 1.48 at 1, 2, 4, 7;
+linear between, on the last slope beyond). The busiest worker (`_access_makespan`): the windows taken in the grid's
+order (in rows of blocks, each row from the west), each given to the worker least loaded so far, as the pool's
+threads take the next block when they are free; the windows are not sorted. The count: blocks from memory hold the
+grid-wide judgements in memory,
+`ACCESS_MEMORY_AREA_BYTES` 24 a pixel of the grid (measured at most 22.2 on whole metres, 19.1 on float heights), in
+files `ACCESS_AREA_BYTES` 4; plus `ACCESS_FIXED_BYTES` and 50 B a pixel of each of the n largest windows (n the
+workers; every block counted, the search area not).
+
+**The term per block, fitted and left out.** The first measurement (2026-12-03) fitted a block on one worker as
+a + b x its window's pixels, per grid: a = -0.29 to +0.07 s (the coast at 1 m -0.287, the steep square -0.094, the
+1 km circle -0.000, the 2 km circle +0.066, the Gozo 1 m square -0.106, the coast at 2 m -0.110), so a / b = -1.35 to
++0.33 Mpx. A cost per block that is about nothing or below nothing would only favour more blocks, so the model has
+none: a block costs its window's pixels. A per-block term stays a choice of the user's (it would make smaller blocks
+dearer than they measured).
 
 **Predicted against measured** (the ratio = the way's seconds over today's way's in the same run; 75 rows):
 measured / predicted 0.71 at least, 0.91 the median, 1.25 at most (the steep square's blocks of 3 837 px from memory at
 4 workers: one block of four took 4.79 s on one worker against 2.70 to 3.86 s for the others, and with one block a
-worker the busiest worker's seconds are the heaviest block's). By the margin:
+worker the busiest worker's seconds are the heaviest block's). Every row below compared the grid with today's pixel
+for pixel inside the search area (0 differ) and left no pixel of the area out; the count and the peaks are above the
+stage's start, MB = 10^6 B, the peaks the largest sampled. The rows of the four small grids were measured on
+2026-12-03 and confirmed on 2026-12-06 (above); the others measured on 2026-12-06.
+
+| Case | Way: side, workers | Measured ratio | Predicted | Measured / predicted | Count, MB | Peak private / working set, MB | Measured |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Steep square | memory 3 837 px, 1 | 1.34 | 1.43 | 0.94 | 2 511 | 1 125 / 1 123 | 2026-12-06 |
+| Steep square | memory 2 558 px, 1 | 1.62 | 1.76 | 0.92 | 2 214 | 1 125 / 1 124 | 2026-12-06 |
+| Steep square | memory 1 919 px, 1 | 1.98 | 2.14 | 0.93 | 2 002 | 1 125 / 1 123 | 2026-12-06 |
+| Steep square | memory 3 837 px, 2 | 0.87 | 0.85 | 1.02 | 3 468 | 1 314 / 1 194 | 2026-12-06 |
+| Steep square | memory 2 558 px, 2 | 1.01 | 1.10 | 0.92 | 2 777 | 1 126 / 1 124 | 2026-12-06 |
+| Steep square | memory 1 919 px, 2 | 1.20 | 1.25 | 0.96 | 2 451 | 1 127 / 1 124 | 2026-12-06 |
+| Steep square | memory 3 436 px, 4 | 0.60 | 0.68 | 0.88 | 5 156 | 2 260 / 1 979 | 2026-12-06 |
+| Steep square | memory 2 558 px, 4 | 0.65 | 0.78 | 0.83 | 3 903 | 1 543 / 1 357 | 2026-12-06 |
+| Steep square | memory 1 919 px, 4 | 0.71 | 0.80 | 0.89 | 3 350 | 1 195 / 1 124 | 2026-12-06 |
+| Steep square | memory 2 334 px, 7 | 0.54 | 0.67 | 0.80 | 5 352 | 2 184 / 1 900 | 2026-12-06 |
+| Steep square | memory 1 919 px, 7 | 0.54 | 0.66 | 0.83 | 4 455 | 1 751 / 1 507 | 2026-12-06 |
+| Steep square | memory 1 535 px, 7 | 0.62 | 0.71 | 0.86 | 3 943 | 1 473 / 1 290 | 2026-12-06 |
+| Steep square | memory 3 837 px, 4 | 0.68 | 0.54 | 1.25 | 5 383 | 2 349 / 2 225 | 2026-12-06 |
+| 1 km circle | memory 1 301 px, 1 | 2.04 | 2.12 | 0.96 | 472 | 131 / 123 | 2026-12-03 |
+| 1 km circle | memory 867 px, 1 | 3.37 | 3.45 | 0.98 | 492 | 136 / 132 | 2026-12-03 |
+| 1 km circle | memory 651 px, 1 | 5.01 | 5.13 | 0.98 | 452 | 129 / 130 | 2026-12-03 |
+| 1 km circle | memory 1 301 px, 2 | 1.18 | 1.24 | 0.95 | 641 | 217 / 197 | 2026-12-03 |
+| 1 km circle | memory 867 px, 2 | 1.96 | 2.04 | 0.96 | 628 | 211 / 189 | 2026-12-03 |
+| 1 km circle | memory 651 px, 2 | 2.79 | 2.91 | 0.96 | 601 | 194 / 180 | 2026-12-03 |
+| 1 km circle | memory 1 301 px, 4 | 0.77 | 0.76 | 1.01 | 979 | 407 / 384 | 2026-12-03 |
+| 1 km circle | memory 867 px, 4 | 1.20 | 1.37 | 0.87 | 902 | 360 / 309 | 2026-12-03 |
+| 1 km circle | memory 651 px, 4 | 1.64 | 1.83 | 0.90 | 900 | 333 / 293 | 2026-12-03 |
+| 1 km circle | memory 1 301 px, 7 | 0.78 | 0.87 | 0.89 | 979 | 410 / 386 | 2026-12-03 |
+| 1 km circle | memory 867 px, 7 | 0.91 | 1.16 | 0.78 | 1 236 | 530 / 465 | 2026-12-03 |
+| 1 km circle | memory 651 px, 7 | 1.09 | 1.33 | 0.82 | 1 209 | 491 / 438 | 2026-12-03 |
+| 2 km circle | memory 2 301 px, 1 | 1.55 | 1.65 | 0.94 | 1 051 | 405 / 404 | 2026-12-03 |
+| 2 km circle | memory 1 534 px, 1 | 2.23 | 2.28 | 0.98 | 989 | 404 / 404 | 2026-12-03 |
+| 2 km circle | memory 1 151 px, 1 | 3.04 | 3.01 | 1.01 | 896 | 405 / 404 | 2026-12-03 |
+| 2 km circle | memory 2 301 px, 2 | 0.94 | 0.98 | 0.96 | 1 454 | 541 / 492 | 2026-12-03 |
+| 2 km circle | memory 1 534 px, 2 | 1.35 | 1.39 | 0.97 | 1 260 | 432 / 404 | 2026-12-03 |
+| 2 km circle | memory 1 151 px, 2 | 1.76 | 1.73 | 1.02 | 1 145 | 404 / 404 | 2026-12-03 |
+| 2 km circle | memory 2 301 px, 4 | 0.71 | 0.61 | 1.15 | 2 261 | 985 / 879 | 2026-12-03 |
+| 2 km circle | memory 1 534 px, 4 | 0.86 | 0.96 | 0.90 | 1 801 | 721 / 635 | 2026-12-03 |
+| 2 km circle | memory 1 151 px, 4 | 1.02 | 1.10 | 0.93 | 1 642 | 603 / 524 | 2026-12-03 |
+| 2 km circle | memory 2 301 px, 7 | 0.70 | 0.70 | 1.01 | 2 261 | 983 / 901 | 2026-12-03 |
+| 2 km circle | memory 1 534 px, 7 | 0.63 | 0.81 | 0.77 | 2 501 | 1 086 / 1 004 | 2026-12-03 |
+| 2 km circle | memory 1 151 px, 7 | 0.72 | 0.86 | 0.84 | 2 207 | 884 / 760 | 2026-12-03 |
+| Gozo 1 m square | memory 1 801 px, 1 | 2.00 | 2.12 | 0.94 | 725 | 286 / 279 | 2026-12-03 |
+| Gozo 1 m square | memory 1 201 px, 1 | 2.82 | 2.98 | 0.95 | 711 | 286 / 247 | 2026-12-03 |
+| Gozo 1 m square | memory 901 px, 1 | 3.81 | 4.01 | 0.95 | 647 | 287 / 248 | 2026-12-03 |
+| Gozo 1 m square | memory 1 801 px, 2 | 1.41 | 1.37 | 1.03 | 999 | 415 / 380 | 2026-12-03 |
+| Gozo 1 m square | memory 1 201 px, 2 | 1.83 | 1.91 | 0.96 | 909 | 385 / 349 | 2026-12-03 |
+| Gozo 1 m square | memory 901 px, 2 | 2.42 | 2.43 | 1.00 | 843 | 321 / 295 | 2026-12-03 |
+| Gozo 1 m square | memory 1 801 px, 4 | 0.93 | 0.97 | 0.96 | 1 546 | 723 / 639 | 2026-12-03 |
+| Gozo 1 m square | memory 1 201 px, 4 | 1.21 | 1.41 | 0.86 | 1 305 | 637 / 601 | 2026-12-03 |
+| Gozo 1 m square | memory 901 px, 4 | 1.51 | 1.64 | 0.92 | 1 235 | 480 / 438 | 2026-12-03 |
+| Gozo 1 m square | memory 1 801 px, 7 | 0.94 | 1.06 | 0.89 | 1 546 | 724 / 642 | 2026-12-03 |
+| Gozo 1 m square | memory 1 201 px, 7 | 0.98 | 1.23 | 0.80 | 1 806 | 816 / 733 | 2026-12-03 |
+| Gozo 1 m square | memory 901 px, 7 | 1.18 | 1.32 | 0.89 | 1 662 | 783 / 711 | 2026-12-03 |
+| Gozo coast 1 m | blocks 3 914 px, 1 | 1.18 | 1.35 | 0.88 | 1 890 | 1 101 / 1 185 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 696 px, 1 | 1.14 | 1.62 | 0.71 | 1 356 | 629 / 739 | 2026-12-06 |
+| Gozo coast 1 m | blocks 5 983 px, 2 | 0.79 | 0.75 | 1.05 | 5 074 | 3 861 / 3 672 | 2026-12-06 |
+| Gozo coast 1 m | blocks 3 914 px, 2 | 0.80 | 0.83 | 0.96 | 3 136 | 1 874 / 1 839 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 696 px, 2 | 0.76 | 0.98 | 0.78 | 2 069 | 1 089 / 1 119 | 2026-12-06 |
+| Gozo coast 1 m | blocks 3 914 px, 4 | 0.57 | 0.56 | 1.01 | 5 359 | 3 462 / 3 281 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 696 px, 4 | 0.56 | 0.65 | 0.87 | 3 493 | 2 141 / 2 071 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 022 px, 4 | 0.57 | 0.73 | 0.78 | 2 566 | 1 496 / 1 489 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 696 px, 7 | 0.45 | 0.52 | 0.86 | 5 629 | 3 016 / 2 942 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 022 px, 7 | 0.47 | 0.55 | 0.86 | 4 008 | 2 221 / 2 160 | 2026-12-06 |
+| Gozo coast 1 m | blocks 1 348 px, 7 | 0.49 | 0.68 | 0.73 | 2 704 | 1 456 / 1 443 | 2026-12-06 |
+| Gozo coast 1 m | blocks 4 849 px, 2 | 0.79 | 0.73 | 1.09 | 3 692 | 2 633 / 2 513 | 2026-12-06 |
+| Gozo coast 1 m | blocks 3 637 px, 4 | 0.61 | 0.56 | 1.09 | 4 836 | 3 044 / 2 939 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 425 px, 7 | 0.46 | 0.50 | 0.91 | 4 939 | 2 791 / 2 624 | 2026-12-06 |
+| Gozo coast 2 m | memory 4 005 px, 1 | 1.48 | 1.63 | 0.90 | 1 899 | 875 / 847 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 670 px, 1 | 1.48 | 1.71 | 0.86 | 1 457 | 777 / 735 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 003 px, 1 | 1.58 | 1.93 | 0.81 | 1 309 | 775 / 766 | 2026-12-03 |
+| Gozo coast 2 m | memory 4 005 px, 2 | 1.03 | 1.10 | 0.93 | 2 814 | 1 592 / 1 491 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 670 px, 2 | 1.05 | 1.17 | 0.89 | 1 890 | 859 / 790 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 003 px, 2 | 1.09 | 1.27 | 0.85 | 1 634 | 775 / 737 | 2026-12-03 |
+| Gozo coast 2 m | memory 4 005 px, 4 | 0.98 | 1.09 | 0.90 | 3 096 | 1 573 / 1 499 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 670 px, 4 | 0.86 | 0.96 | 0.90 | 2 644 | 1 252 / 1 128 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 003 px, 4 | 0.83 | 0.93 | 0.89 | 2 214 | 950 / 882 | 2026-12-03 |
+| Gozo coast 2 m | memory 3 097 px, 7 | 0.82 | 0.96 | 0.86 | 3 230 | 1 342 / 1 230 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 670 px, 7 | 0.74 | 0.84 | 0.88 | 3 230 | 1 423 / 1 272 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 003 px, 7 | 0.79 | 0.90 | 0.87 | 3 053 | 1 566 / 1 443 | 2026-12-03 |
+
+By the margin:
 
 | `ACCESS_GAIN_MARGIN` | 0.00 | 0.05 | 0.10 | 0.15 (proposed) | 0.20 | 0.25 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -4208,17 +4307,25 @@ worker the busiest worker's seconds are the heaviest block's). By the margin:
 At 0.20 the Gozo coast at 2 m's way (predicted 0.82) falls back to the grid at once; at 0.10 the steep square at 2
 workers takes blocks of 3 837 px from memory (predicted 0.85, measured 0.87). The value is the user's (O8).
 
-**Per case at 7 workers** (the budget 5.63 GB in every run; seconds of the stage alone; count and peaks above the
-stage's start):
+**Per case at 7 workers** (the budget 5.63 GB in every run; seconds of the stage alone; counts and peaks above the
+stage's start, MB = 10^6 B; "the stage" = the largest sampled, "the process" = the OS's own peak of the process; the
+records of `perf_access.py ways`, the chosen way's run with the highest peak):
 
-| Case | Today, s | The rule's way | Measured / predicted ratio | Count | Peak private / working set | Today's peak private |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 km circle | 1.54-1.70 | memory, 1 301 px, 4 workers | 0.755-0.77 / 0.76 | 979 MB | 407 / 384 MB | 212 MB |
-| 2 km circle | 4.44-4.82 | memory, 2 301 px, 4 workers | 0.695-0.71 / 0.61 | 2 261 MB | 985 / 879 MB | 659 MB |
-| Gozo 1 m square | 2.87-3.01 | at once (nothing predicted under 0.85) | | 648 MB | | 547 MB |
-| Steep square | 11.86-12.81 | memory, 3 837 px, 4 workers | 0.68 / 0.54 | 5 383 MB | 2 349 / 2 225 MB | 1 832 MB |
-| Gozo coast 1 m | 35.4-36.6 (blocks of 8 907 px) | blocks, 2 425 px, 7 workers | 0.46 / 0.50 | 4 939 MB | 2 791 / 2 624 MB | |
-| Gozo coast 2 m | 6.56-6.79 | memory, 2 670 px, 6 workers | 0.737 / 0.82 | 3 230 MB | 1 407 / 1 265 MB | 1 481 MB |
+| Case | Today's way: s; count | Today: the stage's peak private / working set; the process's | The rule's way: s; measured / predicted ratio; count | Chosen: the stage's peak private / working set; the process's |
+| --- | --- | --- | --- | --- |
+| 1 km circle | at once: 1.54-1.70 s; 338 MB | 212 / 185 MB; 213 / 185 MB | memory, 1 301 px, 4 workers: 1.19 s; 0.755-0.77 / 0.76; 979 MB | 407 / 384 MB; 407 / 398 MB |
+| 2 km circle | at once: 4.44-4.82 s; 1 058 MB | 661 / 575 MB; 661 / 575 MB | memory, 2 301 px, 4 workers: 3.31 s; 0.695-0.71 / 0.61; 2 261 MB | 985 / 879 MB; 985 / 921 MB |
+| Gozo 1 m square | at once: 2.87-3.01 s; 648 MB | 547 / 526 MB; 548 / 533 MB | at once (nothing predicted under 0.85) | |
+| Steep square | at once: 11.86-12.81 s; 2 944 MB | 1 832 / 1 593 MB; 1 832 / 1 593 MB | memory, 3 837 px, 4 workers: 8.40 s; 0.68 / 0.54; 5 383 MB | 2 349 / 2 225 MB; 2 368 / 2 286 MB |
+| Gozo coast 1 m | blocks of 8 907 px: 35.4-36.6 s; 4 737 MB | 3 612 / 3 515 MB; 3 612 / 3 524 MB | blocks, 2 425 px, 7 workers: 16.32 s; 0.46 / 0.50; 4 939 MB | 2 791 / 2 624 MB; 2 841 / 2 673 MB |
+| Gozo coast 2 m | at once: 6.56-6.79 s; 1 758 MB | 1 481 / 1 438 MB; 1 481 / 1 443 MB | memory, 2 670 px, 6 workers: 4.98 s; 0.737 / 0.82; 3 230 MB | 1 407 / 1 265 MB; 1 436 / 1 286 MB |
+
+- **The pixels of `access.npy` left out** (`access.NOT_COMPUTED`, blocks whose core holds no pixel of the search
+  area), per case with the rule's way: the coast at 1 m in blocks of 2 425 px 24 371 930 of 126 049 755 (its today's
+  blocks of 8 907 px: none), the others none (at once, or every block holds area); none of them in the search area.
+  Where each number comes from: the way's record of `perf_access.py ways` (`left_out_px`, and `compare.left_out_in_area`
+  0, `compare.differ` 0); the coast's whole search with the rule says the same blocks ("19 blocks of 2425 m on 7
+  threads ...; 5 more blocks left out, outside the search area").
 
 - No peak above its count on any of the 75 rows (the highest peak / count 0.76: the coast at 1 m, blocks of 5 983 px
   at 2 workers). At 2 workers the rule takes only the coast at 1 m's blocks (4 849 px: 0.79 measured, 0.73 predicted).
