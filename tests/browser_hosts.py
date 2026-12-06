@@ -51,7 +51,9 @@ waiting. Only this PC answers; no test can come to depend on an outside host (th
   it; a failed report of the test carries it as a section ("socket snapshot ..."), printed under the failure. Before
   a failed report is made the events are fetched (`flush()`), so an event still in Playwright's queue is not missed.
   No retry: the test fails as it would have. tools/held_port.py does the same for a test server's start (a note of
-  its error).
+  its error). The section is in pytest's log (also from an xdist worker), not in a JUnit file (pytest writes only
+  the captured output there: tools/flaky_repeat.py's `run-<i>.log` holds it, its `.xml` not), and `--tb=line`,
+  `--tb=no` or a `--show-capture` other than `all` hide it.
 
 Not covered:
 - Playwright's own HTTP client (`page.request`, `context.request`, `playwright.request`): the driver's, not a
@@ -71,7 +73,8 @@ Not covered:
   the marker out of browser test files), and a finalizer that calls pytest.skip (the teardown is reported skipped;
   the guard's message is a note on the skip that the report does not show).
 - The socket snapshot where no listener is: headless Edge's command lines, Playwright's own HTTP client, the event
-  loop `sync_playwright()` makes (its self-pipe is a loopback connection too), a test's own HTTP client, and a
+  loop `sync_playwright()` makes (its self-pipe is a loopback connection too), a test's own HTTP client, a test
+  server other than held_port's (tests/http_server.py's `HttpServer`, refused at its bind or its start), and a
   failure event that comes after the test's last report (its snapshot is dropped with the test); and WebKit's
   failures, whose text is not Chromium's (none seen: the four failures were Edge's and Python's).
 

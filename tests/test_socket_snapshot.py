@@ -270,11 +270,12 @@ def test_once_per_test_and_only_on_windows(monkeypatch):
     (RuntimeError("wrapped"), "", False),
     (None, "its thread ended with OSError(10055, 'Nie można przeprowadzić operacji', None, 10055, None)", True),
     (None, "OSError: [WinError 10055] An operation on a socket could not be performed", True),
-    (None, "Page.goto: net::ERR_NO_BUFFER_SPACE at http://127.0.0.1:52598/", True),
+    (None, "Page.goto: net::ERR_NO_BUFFER_SPACE at http://127.0.0.1:9/", True),  # a made-up port
     (None, "WSAENOBUFS", True),
     (None, "the server on port 10055 ended before it started", False),
     (None, "OSError(100550, 'other')", False),
-])
+], ids=["error-10055", "error-10054", "other-error", "repr-localised", "winerror-text", "edge-text", "wsaenobufs",
+        "port-10055", "errno-100550"])
 def test_met_knows_the_error_and_not_a_port(error, text, expected):
     """met(): the error object (winerror or errno 10055, also as the cause of another error) or a text naming it in
     one of its forms; a bare 10055 (a port) is not it."""
