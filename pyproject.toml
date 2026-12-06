@@ -60,8 +60,7 @@ tui = [
 ]
 # Screenshots of the UI on desktop and phone profiles (tools/ui_shots.py) and the coverage map's media
 # (tools/coverage_media.py): `uv sync --group ui`, then `uv run playwright install chromium webkit`; not installed
-# by a plain `uv sync` nor in the image. Its Playwright also drives the 3D ring page's test in the installed Edge
-# (tests/edge_real.py, CI's ring job; no browser download needed for that)
+# by a plain `uv sync` nor in the image
 ui = [
     "playwright>=1.64.1",
     "imageio-ffmpeg>=0.8.0",  # its ffmpeg encodes tools/coverage_media.py's videos and GIFs

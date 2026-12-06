@@ -42,13 +42,22 @@ def need_playwright() -> None:
 
 def _edges_below() -> Dict[tuple, psutil.Process]:
     """The msedge processes among this process's descendants: (pid, create time) -> process."""
+    # Level by level: children(recursive=True) compares each process's create time with this process's, so an orphan
+    # whose dead parent's pid went to one of our processes would count; children() compares it with its own parent's
     out = {}
-    for process in psutil.Process().children(recursive=True):
+    stack = [psutil.Process()]
+    while stack:
         try:
-            if process.name().lower() in BROWSER_NAMES:
-                out[(process.pid, process.create_time())] = process
+            children = stack.pop().children()
         except _PS_ERRORS:
-            pass
+            continue
+        for process in children:
+            stack.append(process)
+            try:
+                if process.name().lower() in BROWSER_NAMES:
+                    out[(process.pid, process.create_time())] = process
+            except _PS_ERRORS:
+                pass
     return out
 
 
@@ -84,10 +93,11 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
     (new among this process's descendants against those before the launch, by pid and create time; never another:
     the user's browser runs on this PC, other tests' browsers under xdist are other processes' children), and
     whatever fails after it fired counts as the ceiling. One line `EDGE-REAL <label>: ...` is printed in every case
-    (seconds from the call's start; no URL)."""
+    (seconds from the call's start; no URL). It starts its own sync Playwright, so it cannot be called from a test
+    that holds a sync Playwright open in the same thread (Playwright refuses the second one; tried 2026-12-06)."""
     start = time.monotonic()
     stamps: Dict[str, Optional[float]] = {}
-    before = _edges_below()
+    before: Dict[tuple, psutil.Process] = {}
     own: Dict[tuple, psutil.Process] = {}
     fired = threading.Event()
     watchdog = None
@@ -105,6 +115,7 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
         _kill_own(own)
 
     try:
+        before = _edges_below()
         from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
         timed_out = False
         dom = ""
