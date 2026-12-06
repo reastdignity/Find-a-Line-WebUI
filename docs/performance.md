@@ -4293,11 +4293,12 @@ measurement; no result changes.
 the condensed distances once (below, "The sectors' memory in place"), so `WARD_SPOT_BYTES` is 4: 400 MB at the cap
 instead of 800 (the user's choice of 2026-12-06, "4, excess named"). The measured peaks lie a little above 4 B times
 the spots squared: 401.1 MB at 10 000 spots (1.1 MB above), 100.3 to 100.4 MB at 5 000 (0.3 to 0.4 MB above), 16.1
-MB at 2 000 (0.09 MB above): the linkage, its labels and SciPy's cut beside the distances. The 8 B before were
-exceeded likewise (802.2 MB at 10 000). In the example above (a slot of 4.94 GiB, grids of 64 Mpx) the lines that
-fit go from 1 450 644 to 1 895 088 and the largest public search needs about 4.61 GiB: the worker no longer warns
-(with 16 GiB free it warns and names 1 099 724). Room for about 0.44 million more lines at 900 B a line (an
-estimate: 400 MB over 900 B). Only fewer searches are refused for memory; no limit changes (`lines_max`,
+MB at 2 000 (0.09 MB above), measured 2026-12-06. The excess is there already with `pdist` alone (its peak at
+10 000 spots the same within 0.05 MB as the linkage's and the whole clustering's); it is not placed further. The 8 B
+before were exceeded likewise (802.2 MB at 10 000). In the example above (a slot of 4.94 GiB, grids of 64 Mpx) the
+lines that fit go from 1 450 644 to 1 895 088 and the largest public search needs about 4.61 GiB: the worker no
+longer warns (with 16 GiB free it warns and names 1 099 724). Room for about 0.44 million more lines at 900 B a
+line (an estimate: 400 MB over 900 B). Only fewer searches are refused for memory; no limit changes (`lines_max`,
 `SECTOR_WARD_SPOTS`); no result changes.
 
 ## The result view's columns (2026-11-16, tag `history/view-columns`, step 3a)
@@ -4367,9 +4368,28 @@ The first call of a process with numba's cache empty compiles the kernels: 2.27 
 warm (10 000 ends; indicative). The worker's warm-up compiles them (`warmup._sectors`). The seconds above leave out
 a process's first call (a call on 200 ends before each row): with the cache warm it loads the kernels from it, 0.30
 to 0.34 s against SciPy's 0.17 to 0.20 s at 71 spots and 0.32 to 0.37 s against 0.21 to 0.24 s at 2 000 (three
-processes each, `grouping` imported first as a search has it; shared lane, indicative). A run's saving calls it once,
-so a small run's may take about 0.1 s longer; the circle's whole `view_columns` on the heavy lane, 0.08 s against
-0.03 to 0.04 s (indicative). The cap stays: in place, 60 000 spots would still take about 15 GB (an estimate).
+processes each, `grouping` imported first as a search has it; shared lane, indicative). The cap stays: in place,
+60 000 spots would still take about 15 GB (an estimate).
+
+#### Step by step (exclusive lane, 2026-12-06)
+Whole searches with numba's cache warm, the base `main` 813d2b9b against the build, pairs in both orders: six pairs
+for the circle and the coast, three for the steep square. Medians without -> with, and the spread of the unchanged
+runs:
+
+| Case | Whole search, s | Step 5, s | `view_columns`, s |
+| --- | --- | --- | --- |
+| The 1 km circle (71 spots) | 9.54 -> 9.55 (0.12) | 4.41 -> 4.43 (0.07) | 0.0353 -> 0.0511 (0.0057): **+0.016** |
+| The coast | 83.98 -> 80.59 (18.73) | 0.4060 -> 0.3965 (0.0340) | 0.1977 -> 0.1900 (0.0194) |
+| The steep 50 km² square | 127.54 -> 126.96 (0.90) | 1.90 -> 1.74 (0.02; -8.4 %) | 1.37 -> 1.21 (0.01; -11.8 %) |
+
+A small search's clustering takes 0.016 s longer, above the spread; its whole search and step 5 stay inside it.
+The cause as attributed: a process's first call loads the kernels from numba's cache (above); that cause was not
+measured apart on the exclusive lane. The steep square's clustering is shorter (-11.8 %, above the spread); the
+coast's changes inside its spread. The user accepted the 0.016 s. In the
+first three pairs four rows of stages the build does not touch read above the spread (the circle's step 2 2.20 ->
+2.22 s, finding anchors 0.0210 -> 0.0220 s, anchor prominence and drop 0.6010 -> 0.6150 s; the coast's time outside
+the steps 0.565 -> 0.635 s); over six pairs none does (2.20 -> 2.21 s, 0.0210 -> 0.0215 s, 0.6010 -> 0.6020 s,
+0.5675 -> 0.5815 s).
 
 ### The store's bytes and seconds (no profiles in these stores)
 | Table | Lines | `view_columns` | `write` without / with | `lines.arrow` raw without → with | gzip level 5 without → with |
