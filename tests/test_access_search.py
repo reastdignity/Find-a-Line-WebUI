@@ -9,6 +9,7 @@ access.py, and today's page reading a run made with the option as one made witho
 import dataclasses
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -614,7 +615,8 @@ def test_a_tiled_search_over_blocks_left_out(tmp_path, offline, monkeypatch):
     (tmp_path / "triangle.geojson").write_text(json.dumps({"type": "Feature", "properties": {}, "geometry": triangle}))
     params = SearchParams(elevation_file=str(path), area=str(tmp_path / "triangle.geojson"), resolution=5, nmpt="off",
                           water="off", fill_gaps="off", min_length=50, max_length=300, slope_threshold=55,
-                          prominence_span=10, drop_radius=10, ortho="never", tile_size=800, name="tiled", access=True)
+                          prominence_span=10, drop_radius=10, ortho="never", tile_size=800, name="tiled", access=True,
+                          threads=1)  # today's way, one thread (access_way)
     tables, made = {}, []
     for name, free in (("at-once", 10 ** 12), ("blocks", 9_000_000)):
         monkeypatch.setattr(search, "available_memory", lambda free=free: free)
@@ -974,6 +976,186 @@ def test_the_one_thread_kernel_answers_as_the_parallel_one():
         assert bool(par[2, 1]) is flat, res
 
 
+# The rule of the blocks side by side (search.access_way) on the grids it was measured on (rows, columns, metres a
+# pixel, whole metres) with a compute slot's budget, at the margin it was proposed with: (way, side, workers) at 1,
+# 2, 4 and 7 workers. A change of a constant of the rule changes this table (and the measurement behind it:
+# docs/performance.md, "The access grid's memory")
+RULE_MARGIN = 0.15
+RULE_BUDGET = 5_630_000_000
+RULE_CASES = {
+    "1 km circle": ((2601, 2601, 1.0, False), {1: ("once", None, 1), 2: ("once", None, 1),
+                                               4: ("memory", 1301, 4), 7: ("memory", 1301, 4)}),
+    "2 km circle": ((4601, 4601, 1.0, False), {1: ("once", None, 1), 2: ("once", None, 1),
+                                               4: ("memory", 2301, 4), 7: ("memory", 2301, 4)}),
+    "Gozo 1 m square": ((3601, 3601, 1.0, True), {1: ("once", None, 1), 2: ("once", None, 1),
+                                                  4: ("once", None, 1), 7: ("once", None, 1)}),
+    "steep square": ((7673, 7674, 1.0, False), {1: ("once", None, 1), 2: ("once", None, 1),
+                                                4: ("memory", 3837, 4), 7: ("memory", 3837, 4)}),
+    "the coast": ((8665, 14547, 1.0, True), {1: ("blocks", 8907, 1), 2: ("blocks", 4849, 2),
+                                             4: ("blocks", 3637, 4), 7: ("blocks", 2425, 7)}),
+    "Gozo 2 m": ((4390, 8010, 2.0, True), {1: ("once", None, 1), 2: ("once", None, 1),
+                                           4: ("once", None, 1), 7: ("memory", 2670, 6)}),
+}
+
+
+def _rule_plan(height: int, width: int, res: float, budget: int):
+    """What search.access_way reads of a plan: its grid, its resolution, its budget (Plan.memory)."""
+    from types import SimpleNamespace
+    return SimpleNamespace(grid=SimpleNamespace(height=height, width=width), resolution=res, memory=budget,
+                           params=SimpleNamespace(threads=None))
+
+
+@pytest.mark.parametrize("case", list(RULE_CASES))
+def test_the_rule_of_the_blocks(case, monkeypatch):
+    """search.access_way's choice on the measured grids at 1, 2, 4 and 7 workers (RULE_CASES, at RULE_MARGIN): today's
+    way at one worker; blocks from memory only where the grid is made at once today, in files only where it is made in
+    blocks today. Then at the margin the rule has (search.ACCESS_GAIN_MARGIN): a way side by side only with a
+    predicted gain of at least that margin, inside the budget, and the fastest predicted of the ways the rule
+    weighs; whole_metres() asked at most once."""
+    (height, width, res, whole), table = RULE_CASES[case]
+    with monkeypatch.context() as patch:
+        patch.setattr(search, "ACCESS_GAIN_MARGIN", RULE_MARGIN)
+        for workers, expected in table.items():
+            way = search.access_way(_rule_plan(height, width, res, RULE_BUDGET), workers, lambda: whole)
+            assert (way.way, way.block_px, way.workers) == expected, (case, workers, way)
+    today = search._access_block_px(_rule_plan(height, width, res, RULE_BUDGET))
+    for workers in (1, 2, 3, 4, 5, 7, 8, 16):
+        asked = []
+        way = search.access_way(_rule_plan(height, width, res, RULE_BUDGET), workers,
+                                lambda: asked.append(1) or whole)
+        assert len(asked) <= 1 and way.workers <= workers
+        if way.workers == 1:
+            assert (way.way, way.block_px, way.predicted) == ("once" if today is None else "blocks", today, 1.0)
+            continue
+        assert way.way == ("memory" if today is None else "blocks") and way.predicted <= 1 - search.ACCESS_GAIN_MARGIN
+        assert way.count <= RULE_BUDGET and way.block_px >= math.ceil(search.ACCESS_BLOCK_MIN_M / res)
+        if today is not None:
+            assert way.block_px <= today
+
+
+def test_the_rule_never_plans_beyond_the_searchs_budget():
+    """No way side by side the rule takes counts more than the search's budget (search._access_budget: here
+    Plan.memory) or is slower than today's by the rule's own prediction: every grid of RULE_CASES, every worker count
+    from 1 to 12, whole metres or not, and a ladder of budgets from 0.25 GB to 64 GB. Its count is the bytes it would
+    hold (ACCESS_MEMORY_AREA_BYTES or ACCESS_AREA_BYTES a pixel of the grid, ACCESS_FIXED_BYTES and a window a
+    worker); one worker is today's way, which _check_access judges as before. No blocks from memory for a grid of
+    2^31 pixels or more."""
+    budgets = [int(0.25e9 * 2 ** (k / 2)) for k in range(17)]
+    grids = [shape[:3] for shape, _ in RULE_CASES.values()] + [(48000, 48000, 1.0), (1200, 900, 5.0)]
+    taken = 0
+    for height, width, res in grids:
+        for budget in budgets:
+            for workers in range(1, 13):
+                for whole in (False, True):
+                    way = search.access_way(_rule_plan(height, width, res, budget), workers, lambda: whole)
+                    assert way.predicted <= 1.0, (height, width, budget, workers, way)
+                    if way.workers > 1:
+                        taken += 1
+                        assert way.count <= budget, (height, width, budget, workers, way)
+                        assert way.predicted <= 1 - search.ACCESS_GAIN_MARGIN
+                    if height * width >= access.WALK_PX_MAX:
+                        assert way.way != "memory"
+    assert taken > 100  # the ladder reaches ways side by side
+
+
+def _wide_scene(folder):
+    """Made-up hills of 12 km at 20 m (600 x 600 pixels; access.margin_px 33) and a square area inside them: a grid
+    wide against the access mark's margin, so that search.access_way takes blocks side by side at 3 or more threads.
+    (elevation file, area file)."""
+    import rasterio as rio
+    from rasterio.transform import from_origin
+    path = os.path.join(str(folder), "hills.tif")
+    with rio.open(path, "w", driver="GTiff", width=600, height=600, count=1, dtype="float32", crs="EPSG:2180",
+                  transform=from_origin(LEFT, TOP, 20, 20), nodata=np.nan) as dst:
+        dst.write(_hills(600, 600, 20.0, 5).astype(np.float32), 1)
+    import pathlib
+    area = _square(pathlib.Path(str(folder)) / "hills.geojson", LEFT + 400, TOP - 11600, LEFT + 11600, TOP - 400)
+    return path, area
+
+
+def _wide_params(folder, **values) -> SearchParams:
+    """A tiled search of _wide_scene with --access (tiles of 6 km)."""
+    path, area = _wide_scene(folder)
+    return SearchParams(**{"elevation_file": path, "area": area, "resolution": 20, "nmpt": "off", "water": "off",
+                           "fill_gaps": "off", "ortho": "never", "min_length": 60, "max_length": 300,
+                           "slope_threshold": 40, "prominence_span": 10, "drop_radius": 40, "tile_size": 6000,
+                           "access": True, **values})
+
+
+def test_a_tiled_search_marks_the_same_ends_at_any_threads(tmp_path, offline, monkeypatch):
+    """A tiled search with --access at 1 and at 4 threads: at 4 search.access_way makes the access grid in blocks
+    side by side (from memory, 2 or more workers), at 1 at once; the lines, their ends and their marks are the
+    same (the found lines' anchors and access1, access2 of every line)."""
+    ways, real = [], search.access_way
+    monkeypatch.setattr(search, "access_way", lambda plan, *a, **k: ways.append(real(plan, *a, **k)) or ways[-1])
+    tables = {}
+    for threads in (1, 4):
+        paths = search.Paths(str(tmp_path / f"t{threads}"), str(tmp_path / f"t{threads}" / "work"))
+        os.makedirs(paths.work)
+        plan = dataclasses.replace(search.plan_search(_wide_params(tmp_path, threads=threads), paths,
+                                                      lambda kind, text: None), index_runs=False)
+        assert plan.tiles and len(plan.tiles) > 1
+        lines, _ = search.search_lines(plan)
+        c = lines.results.columns
+        tables[threads] = {k: np.array(c[k]) for k in ("a1_xy", "a2_xy", "access1", "access2")}
+        del lines, c
+    assert [(w.way, w.workers) for w in ways][0] == ("once", 1)
+    assert ways[1].way == "memory" and ways[1].workers >= 2, ways
+    for k, v in tables[1].items():
+        assert len(v) > 20 and np.array_equal(v, tables[4][k]), k
+    assert len(np.unique(tables[1]["access1"])) >= 2  # marks of more than one kind
+
+
+WORKQUEUE_SEARCH = r"""
+import os, sys
+sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, os.path.join(sys.argv[1], "tests"))
+import dataclasses
+import numba
+import search
+from test_access_search import _wide_params
+ways, real = [], search.access_way
+search.access_way = lambda plan, *a, **k: ways.append(real(plan, *a, **k)) or ways[-1]
+paths = search.Paths(os.path.join(sys.argv[2], "run"), os.path.join(sys.argv[2], "run", "work"))
+os.makedirs(paths.work)
+plan = dataclasses.replace(search.plan_search(_wide_params(sys.argv[2], threads=3), paths, lambda kind, text: None),
+                           index_runs=False)
+lines, _ = search.search_lines(plan)
+assert numba.threading_layer() == "workqueue", numba.threading_layer()
+assert ways and ways[0].workers >= 2, ways
+print("ok workqueue", ways[0].way, ways[0].workers, len(lines.results.columns["access1"]))
+"""
+
+
+def test_a_search_with_access_blocks_under_workqueue(tmp_path):
+    """A whole tiled search with --access at 3 threads under numba's workqueue layer (which ends the process when two
+    threads start a parallel region at once), in a subprocess: search.access_way takes blocks side by side, the
+    pair search runs on the layer after them, exit code 0."""
+    env = {**os.environ, **OFFLINE_ENV, "NUMBA_THREADING_LAYER": "workqueue", "NUMBA_NUM_THREADS": "4"}
+    result = subprocess.run([sys.executable, "-c", WORKQUEUE_SEARCH, REPO, str(tmp_path)],
+                            cwd=os.path.join(REPO, "tests"), capture_output=True, text=True, encoding="utf-8",
+                            timeout=900, env=env)
+    assert result.returncode == 0 and "ok workqueue" in result.stdout, result.stdout + result.stderr
+
+
+def test_warm_up_compiles_the_access_kernels(tmp_path, monkeypatch):
+    """warmup.run makes an access grid in blocks side by side on two workers, so that access._stands_near_one (a
+    worker thread's kernel) is compiled by the warm-up, not by the first search that takes blocks side by side: the
+    kernel is called on access.py's pool threads during the warm-up (with --access's at-once grid too)."""
+    import threading
+
+    import warmup
+    threads, real = set(), access._stands_near_one
+
+    def one(*a):
+        threads.add(threading.current_thread().name)
+        return real(*a)
+
+    monkeypatch.setattr(access, "_stands_near_one", one)
+    warmup.run(str(tmp_path / "warm"))
+    assert threads and all(name.startswith(access.BLOCK_THREAD + "_") for name in threads), threads
+
+
 def test_a_polygon_in_a_wide_box(tmp_path, offline, monkeypatch):
     """E through the search: a triangle in the made-up box of 3 km at 5 m, the access grid in blocks of 300 m with
     the blocks outside the triangle left out: the lines and their marks are those of the grid at once, and the blocks
@@ -988,7 +1170,7 @@ def test_a_polygon_in_a_wide_box(tmp_path, offline, monkeypatch):
     (tmp_path / "triangle.geojson").write_text(json.dumps({"type": "Feature", "properties": {}, "geometry": triangle}))
     params = SearchParams(elevation_file=str(path), area=str(tmp_path / "triangle.geojson"), resolution=5, nmpt="off",
                           water="off", fill_gaps="off", min_length=50, max_length=300, slope_threshold=55,
-                          prominence_span=10, drop_radius=10, ortho="never", name="triangle", access=True)
+                          prominence_span=10, drop_radius=10, ortho="never", name="triangle", access=True, threads=1)
     tables, made = {}, []
     for name, block in (("one", None), ("blocks", 60)):
         events = []
@@ -1059,7 +1241,7 @@ def test_blocks_from_the_free_memory(tmp_path, offline, monkeypatch):
     params = SearchParams(elevation_file=str(path), northing=TOP - 1500, easting=LEFT + 1500, radius=1400,
                           resolution=5, nmpt="off", water="off", fill_gaps="off", min_length=50, max_length=300,
                           slope_threshold=55, prominence_span=10, drop_radius=10, ortho="never", name="free",
-                          access=True)
+                          access=True, threads=1)  # threads=1: today's way (access_way)
     grids = {}
     for name, free in (("at-once", 10 ** 12), ("blocks", 12_000_000)):
         monkeypatch.setattr(search, "available_memory", lambda free=free: free)
@@ -1105,7 +1287,7 @@ def test_a_tiled_search_in_blocks(tmp_path, offline, monkeypatch):
     area = _square(tmp_path / "square.geojson", LEFT + 300, TOP - 2700, LEFT + 2700, TOP - 300)
     params = SearchParams(elevation_file=str(path), area=area, resolution=5, nmpt="off", water="off",
                           fill_gaps="off", min_length=50, max_length=300, slope_threshold=55, prominence_span=10,
-                          drop_radius=10, ortho="never", tile_size=800, name="tiled", access=True)
+                          drop_radius=10, ortho="never", tile_size=800, name="tiled", access=True, threads=1)
     tables = {}
     for name, free in (("at-once", 10 ** 12), ("blocks", 9_000_000)):
         monkeypatch.setattr(search, "available_memory", lambda free=free: free)
