@@ -5,7 +5,12 @@ a part that cannot be read says so with its error's type or a command's exit cod
 that it never raises, is cut at its deadline with a bounded wait after the kill, is taken once per test and only on
 Windows, and that this PC's commands are accepted and every real part is read. The hooks' tests:
 tests/test_held_port.py (a test server's start) and tests/test_browser_hosts.py (a page's failed request). Offline, no
-browser."""
+browser.
+
+What a failure prints: pytest shows a failed assert's operands as well as its message (cut at 240 characters, at 2 400
+with `-v`, whole with `-vv`; a message that is a string is never cut). Of anything read from this PC (a command's
+answer, the real snapshot before its privacy check) the asserts hold only types, exit codes, lengths and counts; an
+operand may hold text the test planted (stand-in strings, forced errors, the snapshot rendered from planted data)."""
 
 import collections
 import contextlib
@@ -89,16 +94,65 @@ def _planted(monkeypatch, **parts):
     monkeypatch.setattr(socket_snapshot, "collect", lambda started, end: started)
 
 
+def _found(text: str, planted: bool = True) -> dict:
+    """How many of what must never come out `text` holds: address forms, this user's name, the home folder or a users'
+    folder, this PC's name; with `planted`, also the planted texts and the planted connections' ports (as numbers).
+    Counts only, for the asserts: pytest prints a failed assert's operands as well as its message, and this user's
+    name, home and host are among what is looked for."""
+    lower, user, host = text.lower(), getpass.getuser().lower(), socket.gethostname().lower()
+    found = {"addresses": len(IPV4.findall(text)) + len(IPV6.findall(text)),
+             "user name": lower.count(user) if len(user) >= 3 else 0,
+             "home": lower.count(str(Path.home()).lower()) + lower.count("\\users\\"),
+             "host name": lower.count(host) if len(host) >= 3 else 0}
+    if planted:
+        found["planted texts"] = sum(text.count(item) for item in PLANTED_TEXTS)
+        found["planted ports"] = len(set(re.findall(r"\d+", text)) & {str(p) for p in PLANTED_PORTS})
+    return found
+
+
 def _no_address(text: str) -> None:
-    """No address form, no planted text, none of the planted connections' ports as a number, no user name, no home."""
-    assert not IPV4.search(text) and not IPV6.search(text), text
-    assert not any(planted in text for planted in PLANTED_TEXTS), text
-    numbers = set(re.findall(r"\d+", text))
-    assert not numbers & {str(p) for p in PLANTED_PORTS}, (numbers & {str(p) for p in PLANTED_PORTS}, text)
-    user = getpass.getuser()
-    if len(user) >= 3:
-        assert user.lower() not in text.lower(), text
-    assert str(Path.home()).lower() not in text.lower() and "\\users\\" not in text.lower(), text
+    """No address form, no planted text, none of the planted connections' ports as a number, no user name, no home,
+    not this PC's name (`_found`: counts only, in the assert too)."""
+    found = _found(text)
+    assert found == dict.fromkeys(found, 0)
+
+
+def _shape(out: dict) -> dict:
+    """Each command's answer as (its type's name, its length if bytes, a CommandFailed's exit code): all that an
+    assert may show of a command's answer, never its bytes (wevtutil's XML names this PC, `<Computer>`, and holds the
+    events' data)."""
+    return {name: (type(value).__name__, len(value) if isinstance(value, bytes) else
+                   value.code if isinstance(value, socket_snapshot.CommandFailed) else None)
+            for name, value in out.items()}
+
+
+def _answer_problems(out: dict) -> list:
+    """What is wrong with the commands' answers (test_the_commands_are_accepted_here): a part missing or not bytes (its
+    shape), netsh's range or excluded table that does not parse, wevtutil's answer that does not parse or is neither
+    empty nor XML events (the parser's error type and the answer's length). Part names, type names, exit codes, counts
+    and lengths only, never an answer's bytes: the test asserts on this list and prints it when it fails."""
+    shape = _shape(out)
+    problems = [("parts", sorted(out))] if sorted(out) != ["events", "excluded", "range"] else []
+    problems += [(name, *shape[name]) for name in sorted(out) if shape[name][0] != "bytes"]
+    if problems:
+        return problems
+    try:
+        start, size = socket_snapshot._range(out["range"].decode("latin-1"))
+    except Exception as error:  # noqa: BLE001
+        return [("range", type(error).__name__, len(out["range"]))]
+    try:
+        excluded = socket_snapshot._excluded(out["excluded"].decode("latin-1"), start, size)
+        if not 0 <= excluded <= size:
+            problems.append(("excluded", excluded, "of", size))
+    except Exception as error:  # noqa: BLE001
+        problems.append(("excluded", type(error).__name__, len(out["excluded"])))
+    try:
+        socket_snapshot._events(out["events"].decode("utf-8", "replace"))
+    except Exception as error:  # noqa: BLE001
+        problems.append(("events", type(error).__name__, len(out["events"])))
+    if out["events"].strip() and b"<Event" not in out["events"]:
+        problems.append(("events", "not XML events", len(out["events"])))
+    return problems
 
 
 def _local(stamp: str) -> str:
@@ -127,7 +181,7 @@ def test_counts_from_planted_data_and_nothing_else(monkeypatch):
         f"  System log, Tcpip/AFD/resource exhaustion, last {socket_snapshot.EVENT_MINUTES} min: "
         f"Tcpip 4231 x2 (newest {_local('2026-12-06T11:07:15Z')}, 2 s before), "
         f"other 1 x1 (newest {_local('2026-12-06T11:06:00Z')}, 77 s before), "
-        f"AFD 16001 x1 (newest {_local('2026-12-06T11:00:17Z')}, 420 s before)"], text
+        f"AFD 16001 x1 (newest {_local('2026-12-06T11:00:17Z')}, 420 s before)"]
     _no_address(text)
 
 
@@ -149,7 +203,7 @@ def test_a_part_that_fails_names_only_its_error_s_type(monkeypatch):
     _no_address(text)
     _planted(monkeypatch, connections=OSError("203.0.113.77 and 2001:db8:4:5::7"))
     text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
-    assert [line.split(": ", 1)[1] for line in text.splitlines()[1:6]] == ["not read (OSError)"] * 5, text
+    assert [line.split(": ", 1)[1] for line in text.splitlines()[1:6]] == ["not read (OSError)"] * 5
     _no_address(text)
 
 
@@ -163,23 +217,24 @@ def test_a_command_that_fails_is_not_read(monkeypatch):
     out = socket_snapshot.run_all({
         "bad": [sys.executable, "-c", f"import sys; sys.stderr.write({planted!r}); sys.exit(15)"],
         "good": [sys.executable, "-c", "print(5)"]}, 30.0)
-    assert isinstance(out["bad"], socket_snapshot.CommandFailed) and out["bad"].code == 15, out
-    assert out["good"].strip() == b"5", out
+    shape = _shape(out)
+    assert (shape["bad"], shape["good"][0]) == (("CommandFailed", 15), "bytes")
+    assert out["good"].strip() == b"5"
     _planted(monkeypatch, outputs={"range": RANGE, "excluded": out["bad"],
                                    "events": socket_snapshot.CommandFailed(15001)})
     text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
     assert ("  dynamic TCP ports: in use IPv4 3, IPv6 1; the range 16384 ports, the excluded ones not read "
-            "(exit code 15)") in text, text
-    assert text.endswith(f"last {socket_snapshot.EVENT_MINUTES} min: not read (exit code 15001)"), text
+            "(exit code 15)") in text
+    assert text.endswith(f"last {socket_snapshot.EVENT_MINUTES} min: not read (exit code 15001)")
     _no_address(text)
     _planted(monkeypatch, outputs={"range": socket_snapshot.CommandFailed(1), "excluded": EXCLUDED, "events": b""})
     text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
     assert ("  dynamic TCP ports: in use IPv4 3, IPv6 1; the range not read (exit code 1), Windows' default of 16384 "
-            "ports assumed") in text, text
-    assert text.endswith(f"last {socket_snapshot.EVENT_MINUTES} min: none"), text
+            "ports assumed") in text
+    assert text.endswith(f"last {socket_snapshot.EVENT_MINUTES} min: none")
     _planted(monkeypatch, outputs={"range": RANGE, "excluded": b"", "events": EVENTS})
     text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
-    assert "the range 16384 ports, the excluded ones not read (ValueError)" in text, text
+    assert "the range 16384 ports, the excluded ones not read (ValueError)" in text
 
 
 @pytest.mark.skipif(os.name != "nt", reason="cmd and ping: Windows'")
@@ -197,11 +252,11 @@ def test_the_commands_are_bounded_also_when_a_killed_one_holds_its_pipe():
             children = [c for p in started.values() for c in psutil.Process(p.pid).children()
                         if c.name().lower() == "ping.exe"]
             time.sleep(0.05)
-        assert len(children) == 2, children
+        assert len(children) == 2
         begun = time.monotonic()
         out = socket_snapshot.collect(started, begun + 0.5)
         took = time.monotonic() - begun
-        assert all(isinstance(value, subprocess.TimeoutExpired) for value in out.values()), out
+        assert _shape(out) == {"one": ("TimeoutExpired", None), "two": ("TimeoutExpired", None)}
         assert took < 0.5 + socket_snapshot.KILL_WAIT + 1.5, took  # before: 0.5 + 2 x 2 s
         assert took >= 0.5 + socket_snapshot.KILL_WAIT * 0.9, took  # the pipes were held: the kill wait was used
     finally:
@@ -226,7 +281,7 @@ def test_it_never_raises(monkeypatch):
     _planted(monkeypatch, connections=[object()], names="not a dict", nonpaged="x",
              outputs={"range": b"no numbers", "excluded": None, "events": 5})
     text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 0.0)
-    assert len(text.splitlines()) == 1 + len(LABELS) and text.count("not read (") == len(LABELS), text
+    assert (len(text.splitlines()), text.count("not read (")) == (1 + len(LABELS), len(LABELS))
     monkeypatch.setattr(socket_snapshot, "WINDOWS", True)
     monkeypatch.setattr(socket_snapshot, "_last", socket_snapshot._NOT_YET)
     monkeypatch.setattr(socket_snapshot, "current_test", lambda: 1 / 0)
@@ -299,7 +354,8 @@ def test_a_command_that_hangs_is_cut_at_the_deadline():
     started = time.monotonic()
     out = socket_snapshot.run_all({"slow": slow, "quick": quick}, 1.0)
     assert time.monotonic() - started < 30
-    assert isinstance(out["slow"], Exception) and out["quick"].strip() == b"5", out
+    assert {name: kind for name, (kind, _) in _shape(out).items()} == {"slow": "TimeoutExpired", "quick": "bytes"}
+    assert out["quick"].strip() == b"5"
     left = []
     for child in psutil.Process().children(recursive=True):
         try:
@@ -313,36 +369,64 @@ def test_a_command_that_hangs_is_cut_at_the_deadline():
 def test_the_commands_are_accepted_here():
     """Each command of commands() ends with exit code 0 on this system and its answer parses: netsh's range and its
     excluded ranges' table, wevtutil's XML (none or some events). A broken query (wevtutil's exit code 15001) fails
-    here. A generous deadline: the hook's own is tested above."""
-    out = socket_snapshot.run_all(socket_snapshot.commands(), 30.0)
-    assert {name: type(value).__name__ for name, value in out.items()} == {
-        "range": "bytes", "excluded": "bytes", "events": "bytes"}, out
-    start, size = socket_snapshot._range(out["range"].decode("latin-1"))
-    assert 0 <= socket_snapshot._excluded(out["excluded"].decode("latin-1"), start, size) <= size
-    assert isinstance(socket_snapshot._events(out["events"].decode("utf-8", "replace")), list)
-    assert not out["events"].strip() or b"<Event" in out["events"], out["events"][:200]
+    here. A generous deadline: the hook's own is tested above. A failure shows only what is wrong, by part name, type,
+    exit code and length (`_answer_problems`), never an answer: wevtutil's XML names this PC and holds the events'
+    data, and the answers are kept in no local of this test's frame (`--showlocals`)."""
+    problems = _answer_problems(socket_snapshot.run_all(socket_snapshot.commands(), 30.0))
+    assert not problems, problems
+
+
+# Planted answers that do not parse, each holding what must never be printed
+NOT_A_RANGE = b"<Computer>planted-host</Computer>"
+NOT_A_TABLE = b"C:\\Users\\planted-user 203.0.113.77"
+NOT_XML = b"planted-host: 203.0.113.77 C:\\Users\\planted-user\\x"
+BAD_TIME = (b"<Event><System><Provider Name='Tcpip'/><EventID>4231</EventID><TimeCreated SystemTime='planted-host'/>"
+            b"<Computer>planted-host</Computer></System><EventData><Data>203.0.113.77</Data></EventData></Event>")
+
+
+@pytest.mark.parametrize("outputs, problems", [
+    ({"range": RANGE, "excluded": EXCLUDED, "events": EVENTS}, []),
+    ({"range": RANGE, "excluded": EXCLUDED, "events": b""}, []),
+    ({"range": socket_snapshot.CommandFailed(1), "excluded": EXCLUDED, "events": EVENTS},
+     [("range", "CommandFailed", 1)]),
+    ({"range": RANGE, "excluded": subprocess.TimeoutExpired("netsh", 1.2), "events": FileNotFoundError("x")},
+     [("events", "FileNotFoundError", None), ("excluded", "TimeoutExpired", None)]),
+    ({"range": RANGE, "events": EVENTS}, [("parts", ["events", "range"])]),
+    ({"range": NOT_A_RANGE, "excluded": EXCLUDED, "events": EVENTS}, [("range", "ValueError", len(NOT_A_RANGE))]),
+    ({"range": RANGE, "excluded": NOT_A_TABLE, "events": EVENTS}, [("excluded", "ValueError", len(NOT_A_TABLE))]),
+    ({"range": RANGE, "excluded": EXCLUDED, "events": NOT_XML}, [("events", "not XML events", len(NOT_XML))]),
+    ({"range": RANGE, "excluded": EXCLUDED, "events": BAD_TIME}, [("events", "ValueError", len(BAD_TIME))]),
+], ids=["events", "no-events", "range-failed", "timeout-and-start-error", "part-missing", "range-unparsed",
+        "excluded-unparsed", "events-not-xml", "events-unparsed"])
+def test_the_commands_check_names_what_is_wrong_and_shows_no_answer(outputs, problems):
+    """test_the_commands_are_accepted_here's check, on planted answers (holding a planted host, event data, address
+    and path): each wrong part is named by its name, type, exit code and length only, and what that test prints of a
+    failure (its problems, as the assert's message and operand) holds nothing of an answer."""
+    found = _answer_problems(outputs)
+    assert found == problems
+    _no_address(repr(found))
+    assert not re.search(r"(?i)Computer|EventData|<Data|<Event\b|Provider|Tcpip|planted", repr(found))
 
 
 @pytest.mark.skipif(os.name != "nt", reason="the snapshot is Windows'")
 def test_a_real_snapshot_holds_the_counts_and_no_address(monkeypatch):
     """This PC's snapshot: a header and a line per part with its label, every part read (the pool in MB, the System
-    log's line "none" or its events: never "not read"), no address form, no user name, no home. The commands get a
-    generous deadline here, so a loaded PC does not cut them (the deadline is tested above)."""
+    log's line "none" or its events: never "not read"), no address form, no user name, no home, not this PC's name.
+    That is checked first and in counts only (`_found`): the later asserts show the text when they fail, and it is
+    printed only once every check has passed. The commands get a generous deadline here, so a loaded PC does not cut
+    them (the deadline is tested above)."""
     monkeypatch.setattr(socket_snapshot, "DEADLINE", 20.0)
     started = time.monotonic()
     text = socket_snapshot.take("a test's own")
     seconds = time.monotonic() - started
-    print(f"{seconds:.2f} s\n{text}")
+    found = _found(text, planted=False)
+    assert found == dict.fromkeys(found, 0)
     lines = text.splitlines()
-    assert lines[0].startswith("socket snapshot at ") and "(a test's own), read in " in lines[0], text
-    assert [line.split(": ", 1)[0].strip() for line in lines[1:]] == LABELS, text
-    assert "not read" not in text and "assumed" not in text, text
-    assert re.fullmatch(r"  non-paged pool: \d+ MB", lines[LABELS.index("non-paged pool") + 1]), text
+    assert lines[0].startswith("socket snapshot at ") and "(a test's own), read in " in lines[0]
+    assert [line.split(": ", 1)[0].strip() for line in lines[1:]] == LABELS
+    assert "not read" not in text and "assumed" not in text
+    assert re.fullmatch(r"  non-paged pool: \d+ MB", lines[LABELS.index("non-paged pool") + 1])
     assert re.fullmatch(r"  System log, [^:]+: (none|(\S+ \d+ x\d+ \(newest \d\d:\d\d:\d\d, \d+ s before\)(, )?)+)",
-                        lines[-1]), text
-    assert "TIME_WAIT" in text or "ESTABLISHED" in text, text
-    assert not IPV4.search(text) and not IPV6.search(text), text
-    user = getpass.getuser()
-    if len(user) >= 3:
-        assert user.lower() not in text.lower(), text
-    assert str(Path.home()).lower() not in text.lower() and "\\users\\" not in text.lower(), text
+                        lines[-1])
+    assert "TIME_WAIT" in text or "ESTABLISHED" in text
+    print(f"{seconds:.2f} s\n{text}")

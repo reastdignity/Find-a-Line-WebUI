@@ -213,22 +213,23 @@ def test_a_start_that_meets_no_buffer_space_carries_a_snapshot(monkeypatch, snap
         with pytest.raises(RuntimeError) as failed:
             held.start(_app(held.port), wait=60)
         assert time.monotonic() - started < 30
-        text = str(failed.value)
-        assert text.startswith(f"the server on port {held.port} ended before it started: its thread ended with "
-                               "OSError(10055, 'no buffer space (forced by the test)'"), text
+        text = str(failed.value).replace(f"the server on port {held.port} ", "the server on port <port> ", 1)
+        assert text.startswith("the server on port <port> ended before it started: its thread ended with "
+                               "OSError(10055, 'no buffer space (forced by the test)'")
         assert "socket snapshot" not in text and "STAND-IN" not in text  # the error's own text is as it was
         assert held.sock.fileno() == -1 and not held.thread.is_alive()
         notes.append(getattr(failed.value, "__notes__", []))
-    assert [type(e) for e in raised] == [OSError, OSError], raised
+    assert [type(e) for e in raised] == [OSError, OSError]
     raised.clear()
     held = failed = None  # their tracebacks hold the half-made loops
     gc.collect()
     if taken is not None:
         assert notes == [["STAND-IN SNAPSHOT 1"], []]
         assert taken == ["a test server's start met Windows' WSAENOBUFS, 10055"]
-    else:
-        assert len(notes[0]) == 1 and notes[1] == [], notes
-        assert notes[0][0].startswith("socket snapshot at ") and "\n  TCP by state: " in notes[0][0], notes
+    else:  # the real snapshot: what the asserts show of it, counts only (its privacy: tests/test_socket_snapshot.py)
+        note = notes[0][0] if len(notes[0]) == 1 else ""
+        seen = (len(notes[0]), len(notes[1]), note.startswith("socket snapshot at "), "\n  TCP by state: " in note)
+        assert seen == (1, 0, True, True)
 
 
 @pytest.mark.parametrize("ci", ["", "true"], ids=["local", "CI"])
@@ -290,15 +291,18 @@ def test_starts():
                              f"--basetemp={tmp_path / 'inner'}", "test_inner.py"], cwd=tmp_path, env=env,
                             capture_output=True, text=True, encoding="utf-8", timeout=300)
     out = result.stdout
-    assert "1 passed, 1 error" in out, out + result.stderr
     snapshot = "STAND-IN SNAPSHOT: a test server's start met Windows' WSAENOBUFS, 10055"
-    block = out.split("ERROR at setup of test_served", 1)[1].split("\n===", 1)[0]  # up to the next banner
-    assert "ended before it started: its thread ended with OSError(10055" in block, out
-    assert block.count(snapshot) == 1, out
-    summary = out.split("short test summary info", 1)[1]
-    assert "ERROR test_inner.py::test_served" in summary, out
-    assert summary.count(snapshot) == (1 if ci else 0), out
-    assert out.count(snapshot) == (2 if ci else 1), out
+    block = out.partition("ERROR at setup of test_served")[2].split("\n===", 1)[0]  # up to the next banner
+    summary = out.partition("short test summary info")[2]
+    # counts and yes/no only: the run's output holds paths (its header, the tracebacks into tools/)
+    seen = {"exit code": result.returncode, "1 passed, 1 error": "1 passed, 1 error" in out,
+            "the start's error in its block": "ended before it started: its thread ended with OSError(10055" in block,
+            "snapshots in the block": block.count(snapshot),
+            "the error in the summary": "ERROR test_inner.py::test_served" in summary,
+            "snapshots in the summary": summary.count(snapshot), "snapshots in all": out.count(snapshot)}
+    assert seen == {"exit code": 1, "1 passed, 1 error": True, "the start's error in its block": True,
+                    "snapshots in the block": 1, "the error in the summary": True,
+                    "snapshots in the summary": 1 if ci else 0, "snapshots in all": 2 if ci else 1}
 
 
 def test_a_child_whose_lines_name_no_buffer_space_carries_a_snapshot(monkeypatch):
@@ -312,7 +316,7 @@ def test_a_child_whose_lines_name_no_buffer_space_carries_a_snapshot(monkeypatch
         with pytest.raises(RuntimeError) as failed:
             lines.line(1, wait=60)
         assert str(failed.value).startswith("the process ended with exit code 1 before its line 2; its last lines: "
-                                            "['OSError: [WinError 100"), failed.value
+                                            "['OSError: [WinError 100")
         assert getattr(failed.value, "__notes__", []) == note
         lines.stop()
     assert taken == ["a child server's start met Windows' WSAENOBUFS, 10055"]
@@ -333,7 +337,7 @@ def test_a_bind_that_meets_no_buffer_space_carries_a_snapshot(monkeypatch):
         monkeypatch.setattr(socket.socket, "bind", bind)
         with pytest.raises(OSError) as failed:
             HeldPort()
-        assert failed.value.args[:2] == (code, "refused (forced by the test)"), failed.value
+        assert failed.value.args[:2] == (code, "refused (forced by the test)")
         assert getattr(failed.value, "__notes__", []) == note
         assert made[-1].fileno() == -1
     assert taken == ["a server's port bind met Windows' WSAENOBUFS, 10055"]

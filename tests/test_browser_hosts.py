@@ -1048,6 +1048,16 @@ def _nested(tmp_path, files: dict, workers: str, extra_env=None):
             {name: " ".join(t) for name, (_, t) in outcomes.items()})
 
 
+def _tally(result) -> dict:
+    """A nested run's output in counts only, for an assert's message: its exit code, its lines, its internal errors
+    and the numbers of its last line ("2 failed, 1 passed in 0.5s"). The output itself holds paths (the tracebacks
+    into tests/), and a message that is a string is printed whole."""
+    last = (result.stdout.strip().splitlines() or [""])[-1]
+    return {"exit code": result.returncode, "lines": len((result.stdout + result.stderr).splitlines()),
+            "internal errors": (result.stdout + result.stderr).count("INTERNALERROR"),
+            **{word: int(n) for n, word in re.findall(r"(\d+) (passed|failed|errors?|skipped|warnings?)\b", last)}}
+
+
 @pytest.mark.parametrize("workers", ["0", "2"])
 def test_the_guard_fails_the_test_that_asked(tmp_path, workers):
     """In a nested run with the plugin (`-p browser_hosts`), alone and under xdist: the test whose context asked a
@@ -1410,27 +1420,37 @@ def test_a_failed_request_s_snapshot_comes_with_the_failure(tmp_path, workers, s
     assert kinds == {"test_misses_its_script": ["failure"], "test_other_failure_takes_none": ["failure"],
                      "test_passes_with_one": [], "test_handed_over_at_the_report": ["failure"],
                      "test_shared_page": ["failure"], "test_fails_at_setup": ["error"],
-                     "test_gone_at_the_report": ["failure"], "test_last_passes": []}, result.stdout + result.stderr
-    assert "INTERNALERROR" not in result.stdout + result.stderr
-    assert "the view never drew" in text["test_misses_its_script"]
-    assert "the page never loaded" in text["test_fails_at_setup"]
-    assert "the browser was gone" in text["test_gone_at_the_report"]
+                     "test_gone_at_the_report": ["failure"], "test_last_passes": []}, _tally(result)
     sections = _sections(result.stdout)
     marker = "STAND-IN SNAPSHOT " if snapshot == "stand-in" else "socket snapshot at "
-    counts = {name: section.count(marker) for name, section in sections.items()}
-    assert counts == {"test_misses_its_script": 1, "test_other_failure_takes_none": 0,
-                      "test_handed_over_at_the_report": 1, "test_shared_page": 1, "test_fails_at_setup": 1,
-                      "test_gone_at_the_report": 0}, result.stdout
-    assert result.stdout.count(marker) == 4, result.stdout
-    assert "ERR_NO_BUFFER_SPACE on a request of a page, a script" in sections["test_misses_its_script"]
-    assert "ERR_NO_BUFFER_SPACE on a request of a page, a document" in sections["test_fails_at_setup"]
-    for name, count in counts.items():
-        if count:
-            snap = sections[name].split("- socket snapshot (Windows' no buffer space, WSAENOBUFS) -", 1)[1]
-            assert marker in snap, sections[name]
-            if snapshot == "real":
-                assert "\n  TCP by state: " in snap, snap
-                assert not re.search(r"\d+\.\d+\.\d+\.\d+|::", snap), snap  # no IPv4, no IPv6 address
+    snaps = {name: section.partition("- socket snapshot (Windows' no buffer space, WSAENOBUFS) -")[2]
+             for name, section in sections.items() if marker in section}
+    # counts and yes/no only: the run's output holds paths (the tracebacks into tests/), the real snapshot this PC's
+    seen = {"internal errors": (result.stdout + result.stderr).count("INTERNALERROR"),
+            "the view's failure": "the view never drew" in text.get("test_misses_its_script", ""),
+            "the setup's error": "the page never loaded" in text.get("test_fails_at_setup", ""),
+            "the gone browser's failure": "the browser was gone" in text.get("test_gone_at_the_report", ""),
+            "snapshots by test": {name: section.count(marker) for name, section in sections.items()},
+            "snapshots in all": result.stdout.count(marker),
+            "a script's why": "ERR_NO_BUFFER_SPACE on a request of a page, a script" in sections.get(
+                "test_misses_its_script", ""),
+            "a document's why": "ERR_NO_BUFFER_SPACE on a request of a page, a document" in sections.get(
+                "test_fails_at_setup", ""),
+            "under the section's heading": {name: marker in snap for name, snap in snaps.items()}}
+    if snapshot == "real":
+        seen["counted"] = {name: "\n  TCP by state: " in snap for name, snap in snaps.items()}
+        seen["addresses"] = {name: len(re.findall(r"\d+\.\d+\.\d+\.\d+|::", snap)) for name, snap in snaps.items()}
+    with_one = ("test_misses_its_script", "test_handed_over_at_the_report", "test_shared_page", "test_fails_at_setup")
+    expected = {"internal errors": 0, "the view's failure": True, "the setup's error": True,
+                "the gone browser's failure": True,
+                "snapshots by test": {"test_misses_its_script": 1, "test_other_failure_takes_none": 0,
+                                      "test_handed_over_at_the_report": 1, "test_shared_page": 1,
+                                      "test_fails_at_setup": 1, "test_gone_at_the_report": 0},
+                "snapshots in all": 4, "a script's why": True, "a document's why": True,
+                "under the section's heading": dict.fromkeys(with_one, True)}
+    if snapshot == "real":
+        expected.update(counted=dict.fromkeys(with_one, True), addresses=dict.fromkeys(with_one, 0))
+    assert seen == expected
 
 
 # A page's request that fails with "no buffer space" during its test's teardown: the event comes at the guard's
@@ -1520,20 +1540,25 @@ def test_a_snapshot_at_the_teardown_is_its_test_s_own(tmp_path, workers):
     own under its teardown's error. Before, both went to one key, None: a second snapshot for the first test, none for
     the next (the code review's probe, finding 3)."""
     result, kinds, _ = _nested(tmp_path, {"test_teardown_key.py": TEARDOWN_KEY}, workers)
-    out = result.stdout + result.stderr
-    assert "INTERNALERROR" not in out, out
-    assert kinds == {"test_a_call_and_teardown": ["error", "failure"], "test_b_teardown_only": ["error"]}, out
+    assert kinds == {"test_a_call_and_teardown": ["error", "failure"], "test_b_teardown_only": ["error"]}, \
+        _tally(result)
     blocks = _blocks(result.stdout)
     a_call, a_down, b_down = (("call", "test_a_call_and_teardown"), ("teardown", "test_a_call_and_teardown"),
                               ("teardown", "test_b_teardown_only"))
-    assert set(blocks) == {a_call, a_down, b_down}, out
-    assert "the view never drew" in blocks[a_call] and "outside.example.org" in blocks[b_down], out
-    assert blocks[a_call].count("STAND-IN SNAPSHOT") == 1, out
-    assert "STAND-IN SNAPSHOT 1 key=test_teardown_key.py::test_a_call_and_teardown" in blocks[a_call], out
-    assert "STAND-IN SNAPSHOT" not in blocks[a_down], out
-    assert blocks[b_down].count("STAND-IN SNAPSHOT") == 1, out
-    assert "STAND-IN SNAPSHOT 2 key=test_teardown_key.py::test_b_teardown_only" in blocks[b_down], out
-    assert result.stdout.count("STAND-IN SNAPSHOT") == 2, out
+    # counts and yes/no only: the run's output holds paths (the tracebacks into tests/)
+    seen = {"internal errors": (result.stdout + result.stderr).count("INTERNALERROR"),
+            "snapshots by block": {key: block.count("STAND-IN SNAPSHOT") for key, block in blocks.items()},
+            "the call's own failure": "the view never drew" in blocks.get(a_call, ""),
+            "the guard names the host": "outside.example.org" in blocks.get(b_down, ""),
+            "the call's snapshot is its test's": "STAND-IN SNAPSHOT 1 key=test_teardown_key.py::"
+                                                 "test_a_call_and_teardown" in blocks.get(a_call, ""),
+            "the teardown's snapshot is its test's": "STAND-IN SNAPSHOT 2 key=test_teardown_key.py::"
+                                                     "test_b_teardown_only" in blocks.get(b_down, ""),
+            "snapshots in all": result.stdout.count("STAND-IN SNAPSHOT")}
+    assert seen == {"internal errors": 0, "snapshots by block": {a_call: 1, a_down: 0, b_down: 1},
+                    "the call's own failure": True, "the guard names the host": True,
+                    "the call's snapshot is its test's": True, "the teardown's snapshot is its test's": True,
+                    "snapshots in all": 2}
 
 
 def test_a_real_failed_request_reaches_the_snapshot(page_server, monkeypatch):
@@ -1563,7 +1588,7 @@ def test_a_real_failed_request_reaches_the_snapshot(page_server, monkeypatch):
             page.goto(page_server.url("/two.html"))
             end = time.monotonic() + 20
             while len(failed) < 2:  # each call hands the events over
-                assert time.monotonic() < end, failed
+                assert time.monotonic() < end, len(failed)
                 page.evaluate("1")
         finally:
             browser.close()
