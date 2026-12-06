@@ -4165,6 +4165,71 @@ line fixed before the runs holds. Measured unless marked.
   to the run's largest anonymous memory (3.58 GB) and 0.4 GB: finished, not killed, 39.20 s against 37.64 s. The
   tool's test passed ten runs of ten.
 
+### Blocks side by side (2026-12-03 to 06, the search-limits task's C6)
+docs/search-limits/spec.md 5.5. The access grid's blocks are computed on several threads at once
+(`access.access_grid(block_px=, workers=)` from memory, `access.block_grid(workers=)` in files): a pool of
+`access.py`'s own (`BLOCK_THREAD`) whose threads call only the serial kernels `_walk` and `_stands_near_one`; a block's
+answers come from its window and the judgements made before it, so the grid is the same at any number of threads. The
+rule `search.access_way` decides the way, the block's side and the workers, before the stage, from the plan alone
+(and, on whole metres, whether the heights are whole, asked once where it decides): blocks from memory only where
+today's rule makes the grid at once, in files only where it makes it in blocks; each way within the search's budget
+and taken only when its predicted seconds are at most (1 - `ACCESS_GAIN_MARGIN`) times today's. `_access_block_px`
+still gives today's way, on one thread. Development PC only (Windows, 7 workers), heavy lane (indicative: other
+sessions' tests ran beside); every grid side by side compared with today's grid pixel for pixel: 0 differ on every
+run below.
+
+**The measurement** (`tools/perf_access.py ways`, the stage alone after step 1, one way a child process): six grids,
+the 1 km and 2 km circles (2 601², 4 601² px, float), the Gozo 1 m square (3 601², whole metres), the steep square
+(7 673 x 7 674, float), the Gozo coast at 1 m (8 665 x 14 547, whole metres, in blocks today) and at 2 m (4 390 x 8 010,
+whole metres); 1, 2, 4 and 7 workers, three sides each. The four small grids' rows are of 2026-12-03 (r1), confirmed on
+the rebased code on 2026-12-06 (r2: each re-run row's ratio within max(0.05, twice r1's spread of today's runs) of r1's,
+the largest difference +0.037; the same grid sha256); the steep square's and the coast's rows of 2026-12-06 (r2).
+
+**The model** (search.py's constants, each the safe side of the six grids), in units of a window pixel's walk on one
+worker: today at once `ACCESS_ONCE_WORK` 1.009 a pixel of the grid; side by side `ACCESS_PASS_WORK` a pixel of the grid
+for the grid-wide part (from memory 0.140 on float heights, 0.448 on whole metres; in files 0.228) plus the window
+pixels' work on the busiest worker (the blocks dealt to the least loaded worker, largest first) times
+`ACCESS_CONTENTION` at the workers (1.0, 1.11, 1.26, 1.48 at 1, 2, 4, 7; linear between, on the last slope beyond). The
+count: blocks from memory hold the grid-wide judgements in memory, `ACCESS_MEMORY_AREA_BYTES` 24 a pixel of the grid
+(measured at most 22.2 on whole metres, 19.1 on float heights), in files `ACCESS_AREA_BYTES` 4; plus
+`ACCESS_FIXED_BYTES` and 50 B a pixel of each of the n largest windows (n the workers; every block counted, the search
+area not).
+
+**Predicted against measured** (the ratio = the way's seconds over today's way's in the same run; 75 rows):
+measured / predicted 0.71 at least, 0.91 the median, 1.25 at most (the steep square's blocks of 3 837 px from memory at
+4 workers: one block of four took 4.79 s on one worker against 2.70 to 3.86 s for the others, and with one block a
+worker the busiest worker's seconds are the heaviest block's). By the margin:
+
+| `ACCESS_GAIN_MARGIN` | 0.00 | 0.05 | 0.10 | 0.15 (proposed) | 0.20 | 0.25 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Rows the rule would take | 34 | 28 | 26 | 23 | 20 | 16 |
+| Of them measured slower than today | 0 | 0 | 0 | 0 | 0 | 0 |
+
+At 0.20 the Gozo coast at 2 m's way (predicted 0.82) falls back to the grid at once; at 0.10 the steep square at 2
+workers takes blocks of 3 837 px from memory (predicted 0.85, measured 0.87). The value is the user's (O8).
+
+**Per case at 7 workers** (the budget 5.63 GB in every run; seconds of the stage alone; count and peaks above the
+stage's start):
+
+| Case | Today, s | The rule's way | Measured / predicted ratio | Count | Peak private / working set | Today's peak private |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 km circle | 1.54-1.70 | memory, 1 301 px, 4 workers | 0.755-0.77 / 0.76 | 979 MB | 407 / 384 MB | 212 MB |
+| 2 km circle | 4.44-4.82 | memory, 2 301 px, 4 workers | 0.695-0.71 / 0.61 | 2 261 MB | 985 / 879 MB | 659 MB |
+| Gozo 1 m square | 2.87-3.01 | at once (nothing predicted under 0.85) | | 648 MB | | 547 MB |
+| Steep square | 11.86-12.81 | memory, 3 837 px, 4 workers | 0.68 / 0.54 | 5 383 MB | 2 349 / 2 225 MB | 1 832 MB |
+| Gozo coast 1 m | 35.4-36.6 (blocks of 8 907 px) | blocks, 2 425 px, 7 workers | 0.46 / 0.50 | 4 939 MB | 2 791 / 2 624 MB | |
+| Gozo coast 2 m | 6.56-6.79 | memory, 2 670 px, 6 workers | 0.737 / 0.82 | 3 230 MB | 1 407 / 1 265 MB | 1 481 MB |
+
+- No peak above its count on any of the 75 rows (the highest peak / count 0.76: the coast at 1 m, blocks of 5 983 px
+  at 2 workers). At 2 workers the rule takes only the coast at 1 m's blocks (4 849 px: 0.79 measured, 0.73 predicted).
+- The best measured way on the steep square at 7 workers was blocks of 2 334 or 1 919 px on 7 (0.54); the rule
+  predicts them at 0.66 to 0.67 and takes 3 837 on 4 (0.54 predicted). A factor for a heavy block (H = 1.3 on the
+  busiest worker) was weighed and not built: it moves the 1 km circle to the grid at once (losing its measured 0.76)
+  and the steep square only to an unmeasured way.
+- Whole searches (`profile_job.py`, 3666dd6b against the build, three pairs in both orders, heavy lane): the 1 km
+  circle 9.99 -> 9.51 s, the 2 km circle 21.78 -> 20.34 s, the Gozo coast at 1 m 82.66 -> 64.15 s (step 2 39.8 ->
+  21.4 s); the steep square's step 2 22.20 -> 19.02 s.
+
 ## The memory constant (2026-11-15, tag `history/memory-constant`)
 
 The line-volume work's part 5.1 (docs/line-volume/spec-search.md). `search.LINE_BYTES` went from 450 to 900 B a line
