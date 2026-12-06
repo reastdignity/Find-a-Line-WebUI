@@ -120,9 +120,19 @@ race happens in every run, and first asserts that the hold caught the effect: 0 
 beside a load of 8 (`tools/flaky_repeat.py`); on the old bundle 6 failed of 6, and 5 of 5 beside the load. Both are
 Playwright tests: they run on a PC with the `ui` group, not on CI.
 
-Left as they are, the same before the change: the box's Esc and outside-press listeners are added in that same
-late effect, so Esc pressed within a frame of the opening does not close it (the tests' `close_compare` waits for
-it), and the favourites' "Remove from favourites" closes the picker without ending a "New folder" naming.
+The two left then were mended on 2026-12-06. The box's Esc and outside-press listeners were added in that same late
+effect, so an Esc or a press outside within a frame of the opening did nothing. They are now added in a
+`useLayoutEffect`, from the box's first draw. The opening focus still waits for the frame, and a box that closed
+itself before that focus came (Esc, a press outside, the focus leaving, its button) gets none: Preact runs the waiting
+effect first in the closing render, which focused a control of the box going away. Two tests in
+`tests/test_compare_causes_page.py`, `test_esc_at_once_closes_compare` and
+`test_a_press_outside_at_once_closes_compare`, hold Preact's after-paint step, check that the hold caught the box's
+effects, then press Esc, or press the header's empty middle, which takes no focus: on the old bundle each failed 10
+of 10 runs, on the fix 0 of 10. The tests' `close_compare` now presses Esc at once (the user's choice): with the old
+bundle that failed 1 of 10 runs of its users, with the fix 0 of 10. The favourites' "Remove from favourites" now ends
+a "New folder" naming, as the picker's other ways out do, and the name typed stays for the next naming, as after Esc
+(the user's choice; `tests/test_view_details.py::test_remove_ends_the_naming_of_a_new_folder`, desktop and phone: 10
+of 10 failed on the old bundle, 0 of 10 on the fix). Playwright tests: on a PC with the `ui` group, not on CI.
 
 ## `test_search_panel_on_a_phone` fails under a full pytest
 
@@ -1105,8 +1115,6 @@ Found in round 7's reviews and checks (renaming a run, the size on Home, the scr
   owner's own run); a name may also start or end with a joiner (U+200C, U+200D).
 - **Home's Share and Delete panels show an empty line** for a failure without words (a gateway's error with no text);
   the rename's form shows "The run was not renamed. Try again in a moment." there (the user's answer 1).
-- **`Popover` adds its Esc listener after the paint** (`common.tsx`): an Esc right after the box opens can do nothing
-  (a test saw it once in four runs: the worker's count, not re-run, `local/line-volume-7-2026-11-23/PG/report.md`).
 - **A card's menu low on a phone** (the mock-up's point 25 a): the page scrolls so that the whole menu stands above the
   bottom bar, and the point the menu's button was pressed at then lies on a menu item: a second press there (a double
   tap, or a press meant to close the menu) presses that item ("Delete…" only opens its question; "Open the result"
@@ -1827,10 +1835,27 @@ that specification closes one, it says so there.
 - **Subscriptions added in `useEffect` that an event fired at once can miss** (the pattern of the access help's Esc
   listener, mended on 2026-12-03 with `useLayoutEffect`; `.claude/rules/browser-tests.md`). Read in `viewer/src` by
   the agent of that fix, not exercised: the Esc that closes the coverage page's selected area
-  (`coverage/page/CoveragePage.tsx`), `Popover`'s Esc, outside press and focus (`result/view/common.tsx`), the Esc
-  and the map press that close the legend's panel (`result/view/MapBar.tsx`), and, in a view's first frame only,
-  `useEscape` and `useLayersLowerTheSheet` (`result/view/SpotColumns.tsx`) and `watchUserMoves`
-  (`search/useSearch.ts`). The four `hashchange` subscriptions are named in the rule already.
+  (`coverage/page/CoveragePage.tsx`), `Popover`'s opening focus (`result/view/common.tsx`; on purpose: its Esc and
+  outside press are in a layout effect since 2026-12-06), the Esc and the map press that close the legend's panel
+  (`result/view/MapBar.tsx`), and, in a view's first frame only, `useEscape` and `useLayersLowerTheSheet`
+  (`result/view/SpotColumns.tsx`) and `watchUserMoves` (`search/useSearch.ts`). The four `hashchange` subscriptions
+  are named in the rule already.
+- **An Esc in the frame after a box opens also reaches the page's own Esc** (seen in the review of the `Popover`
+  change of 2026-12-06; left as it is, the user's choice): `useEscape` (`result/view/SpotColumns.tsx`) and `onKey`
+  (`result/view/ResultMap.ts`) listen on the document from before the box and decide by the focus, which is still on
+  the box's button in that frame. With a line selected, such an Esc after opening Compare, Share, Download, the rename
+  box or a star's favourites picker closes the box and ends the selection (or "Lines from here"); before that change
+  it ended the selection only. After the first frame the focus is in the box and Esc closes the box alone.
+- **One Esc closes both the map's legend or help and an open box**: MapBar's capturing Esc handlers call
+  `preventDefault`, and `Popover`'s listener does not look at it (read in the same review, older than the change).
+- **"Remove from favourites" while a "New folder" save waits**: the line is unmarked, then the save's continuation
+  (`pick`) marks it again in the new folder (`result/view/FavouritePicker.tsx`; read in the same review, older than
+  the change, not run).
+- **`tools/ui_shots.py`'s `c-view-shared` on the iPhone places the map one of two ways** in the first pass of a fresh
+  WebKit: the share link's selected line at half with both ends higher on the map, or as in a later pass. Of 16 such
+  shots on 2026-12-06 the bundle before the `Popover` change gave the first 2 of 8 times and the bundle after it 3 of
+  8; every second pass gave the later one. A before/after comparison of that page can differ by the whole map for
+  this reason alone. Not looked into.
 - **`deploy/vps.sh check` can print "FAIL: SSH takes passwords" while SSH takes none.** The line pipes `sshd -T` into
   `grep -qx` under `set -o pipefail`: `grep -q` leaves at its match, and when `sshd -T` prints more than the pipe
   takes at once, its next write ends it with SIGPIPE and the pipe's status is sshd's. Measured on a host where

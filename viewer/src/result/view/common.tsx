@@ -84,29 +84,30 @@ export { cx };
 
 const FOCUSABLE = "button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])";
 
-/** A button that opens a panel under it; Esc, a click outside or the focus leaving closes it. The focus
- *  goes to the panel's first control when it opens (unless a key or a press has moved it into the panel since),
- *  and back to the button when it closes while the focus was in it (Esc, a choice that closes it). */
+/** A button that opens a panel under it; Esc, a click outside or the focus leaving closes it, from the panel's first
+ *  draw. The focus goes to the panel's first control when it opens (unless a key or a press has moved it into the
+ *  panel since, or the box has closed itself since), and back to the button when it closes while the focus was in it
+ *  (Esc, a choice that closes it). */
 export function Popover({button, label, align = "left", children, open: openProp, onOpen}:
                         {button: (open: boolean, toggle: () => void) => ComponentChildren; label: string;
                          align?: "left" | "right"; children: ComponentChildren | (() => ComponentChildren);
                          open?: boolean; onOpen?: (open: boolean) => void}) {
   const [own, setOwn] = useState(false);
   const open = openProp ?? own;
-  const set = (v: boolean) => { setOwn(v); onOpen?.(v); };
+  // closed by the box itself (Esc, a press outside, the focus leaving, its button) since the panel was drawn open
+  const closed = useRef(false);
+  const set = (v: boolean) => { if (!v) closed.current = true; setOwn(v); onOpen?.(v); };
   const ref = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const trigger = () => ref.current?.querySelector<HTMLElement>(FOCUSABLE);  // the button comes before the panel
   // where the focus was as the panel was drawn open (after the refs: a field that focuses itself as it is drawn)
   const opened = useRef<Element | null>(null);
-  useLayoutEffect(() => { if (open) opened.current = document.activeElement; }, [open]);
-  useEffect(() => {
+  // Esc and a press outside are heard from the panel's first draw: a layout effect runs before the paint, an effect
+  // only after the next frame (or 35 ms), and an Esc or a press in that frame went unheard
+  useLayoutEffect(() => {
     if (!open) return;
-    // Its first control, or the panel itself while its content loads (Compare's list of runs); not when the focus has
-    // moved into the panel since it was drawn: this runs only after the next frame (or 35 ms), and a key pressed
-    // meanwhile (Tab to a row's box, then Space) has moved it there, which this must not take back
-    const at = document.activeElement, moved = !!at && at !== opened.current && !!panel.current?.contains(at);
-    if (!moved) (panel.current?.querySelector<HTMLElement>(FOCUSABLE) ?? panel.current)?.focus();
+    opened.current = document.activeElement;
+    closed.current = false;
     const outside = (e: Event) => { if (ref.current && !ref.current.contains(e.target as Node)) set(false); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); set(false); trigger()?.focus(); } };
     document.addEventListener("pointerdown", outside);
@@ -114,6 +115,17 @@ export function Popover({button, label, align = "left", children, open: openProp
     return () => {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    // Its first control, or the panel itself while its content loads (Compare's list of runs); not when the focus has
+    // moved into the panel since it was drawn: this runs only after the next frame (or 35 ms), and a key pressed
+    // meanwhile (Tab to a row's box, then Space) has moved it there, which this must not take back; nor when the box
+    // closed itself meanwhile (the closing render runs this first, while the panel going away is still there)
+    const at = document.activeElement, moved = !!at && at !== opened.current && !!panel.current?.contains(at);
+    if (!moved && !closed.current) (panel.current?.querySelector<HTMLElement>(FOCUSABLE) ?? panel.current)?.focus();
+    return () => {
       // Closed with the focus inside (now gone with the panel): back to the button
       const at = document.activeElement;
       if (!at || at === document.body || (panel.current && panel.current.contains(at))) {
