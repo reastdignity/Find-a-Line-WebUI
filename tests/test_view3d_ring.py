@@ -239,7 +239,11 @@ RING_SCRIPT = _with_until("""
   const observer = new PerformanceObserver((list) => take(list.getEntries()));
   observer.observe({type: "resource", buffered: true});
   const requests = () => { take(observer.takeRecords()); return seen; };
-  const images = () => requests().filter((e) => /\\/runs\\/view3dtest\\/img\\//.test(e.name)).length;
+  const imagery = () => requests().filter((e) => /\\/runs\\/view3dtest\\/img\\//.test(e.name));
+  const images = () => imagery().length;
+  // The click on "Edges" on the entries' clock (performance.now() and a resource entry's startTime share the page's
+  // time origin)
+  let clickAt = null;
   const done = (what) => {
     const out = document.createElement("pre");
     out.id = "ring";
@@ -253,7 +257,18 @@ RING_SCRIPT = _with_until("""
   const loaded = () => root.dataset.ring === "loaded" && root.dataset.ready === "1";
   const pause = (ms, then) => until(() => false, ms, () => then());
   const record = () => {
-    if (look) Object.assign(look, {after: images(), imagery: root.dataset.imagery || null, edges: root.dataset.edges || null});
+    if (look) {
+      // An entry is written when its answer has ended, so imagery asked for before the click can come in after it
+      // (2026-12-06: one of the patch's own tiles held past the click). `late`: every image that came in after the
+      // click, with its start and end in ms from the click; `asked`: those of them started at or after the click, the
+      // only ones asked for after the switch, so "after" is "before" plus these
+      const ms = (t) => Math.round((t - clickAt) * 1000) / 1000;
+      const late = imagery().slice(look.before).map((e) => ({url: e.name.replace(/^.*\\/view3dtest\\//, ""),
+        start: ms(e.startTime), end: ms(e.responseEnd), asked: e.startTime >= clickAt}));
+      const asked = late.filter((e) => e.asked).map(({url, start}) => ({url, start}));
+      Object.assign(look, {after: look.before + asked.length, asked, late, imagery: root.dataset.imagery || null,
+                           edges: root.dataset.edges || null});
+    }
     const entries = requests()
       .map((e) => ({url: e.name.replace(/^.*\\/view3dtest\\//, ""), bytes: e.encodedBodySize, transfer: e.transferSize}));
     done({ring: root.dataset.ring, offset: root.dataset.ringOffset ? JSON.parse(root.dataset.ringOffset) : null,
@@ -267,6 +282,7 @@ RING_SCRIPT = _with_until("""
     if (!window.FINDALINE_RING_EDGES) { pause(2000, record); return; }
     const edges = [...document.querySelectorAll(".v3-toolbar [role=radio]")].find((b) => b.textContent.trim() === "Edges");
     look = {before: images(), found: !!edges};
+    clickAt = performance.now();
     if (edges) edges.click();
     pause(2500, () => until(loaded, 50000, (again) => again ? pause(2000, record) : timeout()));
   });
@@ -334,7 +350,10 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     if look == "edges":
         seen = result["look"]
         assert seen["found"] and seen["imagery"] == "edges" and seen["edges"] == "on", seen
-        assert seen["after"] == seen["before"], seen  # no overlay: no imagery asked for after the switch
+        # no overlay: no imagery asked for after the switch ("no more imagery requested"). "after" counts the imagery
+        # in by the click and that whose request started at or after it; an answer under way at the click that came
+        # in later is listed in "late" (ms from the click) and not counted: it was requested before the switch
+        assert seen["after"] == seen["before"], f"imagery asked for after the switch: {seen['asked']}; {seen}"
     shot = os.environ.get("FINDALINE_RING_SHOT")  # a look by hand: the folder for a screenshot of each level
     if shot:  # shaded (no orthophoto), as Mapterhorn's tiles would look without imagery
         (folder / "shaded.html").write_text(html.replace('<script src="ortho.js"></script>', ""), encoding="utf-8")
