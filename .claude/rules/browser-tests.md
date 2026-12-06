@@ -31,6 +31,9 @@ paths:
   - "tests/test_held_port.py"
   - "tests/browser_trace.py"
   - "tests/test_browser_trace.py"
+  - "tests/test_node_gate.py"
+  - "tests/test_store_share.py"
+  - "tests/test_thumb_store.py"
 ---
 # Tests that start a browser
 
@@ -113,3 +116,14 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   Its calls go through browser_hosts' wrappers and protocol hook, and it wraps only the three closes, only when on: a
   new way to make or close a context joins those wrappers, never a second set. A traced rate is not comparable with
   an untraced one, and Playwright's temporary folder grows while a traced browser lives.
+- **A test that reaches Node** (`tests/test_node_gate.py`, 2026-12-06, the user's strict rule): a test that starts
+  node, npm or npx, or calls `_run_node`, `_store_bundle` or a helper or fixture that does (followed through tests/
+  and tools/), skips unless node is on PATH and `viewer/node_modules/esbuild` exists, reason "needs Node and `npm
+  install` in viewer/": the module's `pytestmark`, a skipif decorator or marker, or a `pytest.skip` before the reach.
+  A condition that asks only for the folder is no gate. A case the check cannot decide goes into `NODE_REACHES_KEPT`
+  with its reason (a test of `lan_app.main` will). It does not see `os.system`, a shell, a program name built at run
+  time, helpers passed as values, `usefixtures`, or a gate whose condition only mentions node: keep those plain.
+- **`runs.js` counted in a page** (test_store_share, test_thumb_store): the `RUNS_JS_LOADS` stub, injected before the
+  page's scripts, records script elements and fetch/XHR of runs.js and reports a list only when it ran to its end.
+  Resource timing and the test server both miss a second load (memory cache). A page that loads runs.js another way
+  (`import()`, a `src` set after insertion, preload) needs the stub to follow.

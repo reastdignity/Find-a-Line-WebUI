@@ -1073,15 +1073,18 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   `test_phone_frame` (its `app.js`; the view never drawn in 30 s) and `test_desktop_header_and_map` (`/api/schema`,
   while the page's other requests answered). In the second set of runs at most 1 098 sockets were in TIME_WAIT, far
   from the end of the dynamic port range. Cause not found; run them alone before calling a failure a regression.
-- **Flaky alone too:** `test_compare_causes_page.py::test_the_keyboard_keeps_its_place_when_a_box_goes_off` failed
-  once in a full run and once of three runs alone (2026-11-27, on the tag `history/spain-zeros`, which changes nothing
-  in the viewer or the web app; main 6af7af8e merged in); `test_view3d.py::test_view3d_draws_the_line[phone]`
-  failed once in a loaded full run the same day and passed alone. Neither cause was looked for.
+- `test_view3d.py::test_view3d_draws_the_line[phone]` failed once in a loaded full run (2026-11-27) and passed alone;
+  `test_view3d_keyboard.py::test_view3d_slider_shows_the_focus[webkit]` waited out its 120 s for READY once beside a
+  heavy full pytest (2026-12-06) and passed alone. Neither cause was looked for.
 - `test_view_gaps.py::test_no_page_zoom_outside_the_map`'s double-tap step tests nothing in Chromium (its pinch step
   does).
-- `test_store_share.py` (and `test_thumb_store.py`) still check that `runs.js` is asked at most once by the browser's
-  resource-timing entries, which miss a second load of the same address in one page; `test_view_parity_pages.py`
-  counts the requests sent (`page.on("request")`) since round 6's closing fixes.
+- **`test_store_share.py` and `test_thumb_store.py` count every load of `runs.js` a page starts** (2026-12-06): before,
+  they read resource timing, which misses a second load of the same address in one page, and so does the test
+  server (memory cache), while their `--dump-dom` pages give no request events. With a stub loading runs.js a second
+  time, the share page's old check passed and the new one fails. How the count works: `.claude/rules/browser-tests.md`.
+- **The test lock's 60-minute limit does not stop a Docker container**: it kills the process tree of the command
+  (`docker run` among it), and the container runs on, unseen by the lock (2026-12-06: about 25 min on most of the
+  PC's cores until stopped by hand). Stop it with `docker stop` after such a kill.
 - **`tools/lan_app.py`** (the LAN test of gate 2): `make_clip` is tested by `test_lan_app.py::test_the_clips_run`
   since 2026-12-06 (offline, the clip fixture in place of its search). While it serves, the local app's other routes stay open on the network (an estimate, a place's lookup,
   deleting a search or a run of the scratch folder, the rigs and the admin routes).
