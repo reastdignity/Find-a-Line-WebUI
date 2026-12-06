@@ -237,33 +237,72 @@ def test_a_command_that_fails_is_not_read(monkeypatch):
     assert "the range 16384 ports, the excluded ones not read (ValueError)" in text
 
 
+def _pings(started: dict) -> list:
+    """The ping.exe children of the started commands that still run (psutil; a process that ends meanwhile is
+    skipped)."""
+    import psutil
+    found = []
+    for process in started.values():
+        with contextlib.suppress(psutil.Error, AttributeError):  # ended, or a start's error in place of its Popen
+            for child in psutil.Process(process.pid).children():
+                with contextlib.suppress(psutil.Error):
+                    if child.name().lower() == "ping.exe":
+                        found.append(child)
+    return found
+
+
 @pytest.mark.skipif(os.name != "nt", reason="cmd and ping: Windows'")
-def test_the_commands_are_bounded_also_when_a_killed_one_holds_its_pipe():
+def test_the_commands_are_bounded_also_when_a_killed_one_holds_its_pipe(monkeypatch):
     """collect(): commands not ended by their deadline are killed and waited for KILL_WAIT s more in all, not each:
     here two whose child (ping) inherits the output pipe and keeps it open after the kill, as a command's own child
-    could. Before, each killed command was waited for 2 s more; now the whole is the deadline and KILL_WAIT (plus a
-    margin for a loaded PC). The children are ended afterwards."""
+    could. The waits after the kills are read where they are asked (the `timeout` of each `communicate` after a
+    `kill`): together at most KILL_WAIT and 0.01 s per killed command (before, 2 s each). The clock checks that the
+    held pipes used the kill wait (at least the deadline and 0.9 KILL_WAIT) and, loosely, that it ended (under 4 s:
+    before, at least 4.5 s). The commands and their children are ended afterwards, also when a check failed before
+    collect() ran: a command still running is suspended first, so it starts nothing after its children are listed (a
+    killed command's children are no longer found by their parent: those are the pings found before)."""
     import psutil
     hold = ["cmd.exe", "/d", "/c", "ping -n 60 -w 1000 127.0.0.1"]
     started = socket_snapshot.start({"one": hold, "two": hold})
-    children, wait = [], time.monotonic() + 10
+    pings, kills, waits = [], [], []
+    real_kill, real_communicate = subprocess.Popen.kill, subprocess.Popen.communicate
+
+    def kill(self):
+        kills.append(self)
+        return real_kill(self)
+
+    def communicate(self, input=None, timeout=None):
+        if any(self is killed for killed in kills):
+            waits.append(timeout)
+        return real_communicate(self, input, timeout)
     try:
-        while len(children) < 2 and time.monotonic() < wait:  # each cmd's ping, once it runs (not its conhost)
-            children = [c for p in started.values() for c in psutil.Process(p.pid).children()
-                        if c.name().lower() == "ping.exe"]
+        wait = time.monotonic() + 10
+        while len(pings) < 2 and time.monotonic() < wait:  # each cmd's ping, once it runs (not its conhost)
+            pings = _pings(started)
             time.sleep(0.05)
-        assert len(children) == 2
-        begun = time.monotonic()
-        out = socket_snapshot.collect(started, begun + 0.5)
-        took = time.monotonic() - begun
+        assert ([type(p).__name__ for p in started.values()], len(pings)) == (["Popen", "Popen"], 2)
+        with monkeypatch.context() as patched:  # only collect()'s own calls are recorded
+            patched.setattr(subprocess.Popen, "kill", kill)
+            patched.setattr(subprocess.Popen, "communicate", communicate)
+            begun = time.monotonic()
+            out = socket_snapshot.collect(started, begun + 0.5)
+            took = time.monotonic() - begun
         assert _shape(out) == {"one": ("TimeoutExpired", None), "two": ("TimeoutExpired", None)}
-        assert took < 0.5 + socket_snapshot.KILL_WAIT + 1.5, took  # before: 0.5 + 2 x 2 s
+        assert (len(kills), len(waits)) == (2, 2)
+        assert sum(waits) <= socket_snapshot.KILL_WAIT + 0.01 * len(kills), waits  # before: 2 s per killed command
         assert took >= 0.5 + socket_snapshot.KILL_WAIT * 0.9, took  # the pipes were held: the kill wait was used
-    finally:
+        assert took < 4.0, took
+    finally:  # each running command suspended and its children listed; all of them killed, the commands reaped
+        children = list(pings)
+        for process in started.values():
+            with contextlib.suppress(psutil.Error, AttributeError):
+                command = psutil.Process(process.pid)
+                command.suspend()
+                children += command.children(recursive=True)
         for child in children:
             with contextlib.suppress(psutil.Error):
                 child.kill()
-        for process in started.values():  # its pipe closed with the ping: reaped, nothing left open
+        for process in started.values():
             with contextlib.suppress(Exception):
                 process.kill()
             with contextlib.suppress(Exception):
