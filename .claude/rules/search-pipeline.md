@@ -105,10 +105,9 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   path adds that grid's funnel counts up to the stop before the error goes on (as the check path does;
   `tests/test_search_findings.py`); a refused job writes only REFUSED_STEPS to `job_funnel`. The country layer's count mode never uses the rule (`count_tile` has its own sink).
   With the rule and no caller's sink the reducer and each part's end values work on a thread of their own
-  (`samelines.Behind`; never a caller's sink): nothing behind the queue may start a numba kernel, parallel or not
-  (numba's workqueue layer ends the process when two threads start parallel regions at once). A search's new kernel
-  goes into `tests/test_same_lines.py`'s `KERNELS` when Python calls it, into `INNER_KERNELS` when only kernels do.
-  A stop's funnel is the refused part's.
+  (`samelines.Behind`): nothing behind its queue may start a numba kernel, so a caller's sink never goes there. A
+  search's new kernel goes into `tests/test_same_lines.py`'s `KERNELS` when Python calls it, into `INNER_KERNELS`
+  when only kernels do. A stop's funnel is the refused part's.
 
 ## Pitfalls
 
