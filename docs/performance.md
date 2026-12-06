@@ -4289,6 +4289,17 @@ so the worker now warns at its start, and the lines that fit a slot with grids o
 refusals' and the warning's "fits"); `tools/perf_country.py`'s `lines_gb_today` counts the term too. No new
 measurement; no result changes.
 
+**4 B since the clustering in place (2026-12-06, C8 of docs/search-limits/spec.md).** `grouping.ward_linkage` holds
+the condensed distances once (below, "The sectors' memory in place"), so `WARD_SPOT_BYTES` is 4: 400 MB at the cap
+instead of 800 (the user's choice of 2026-12-06, "4, excess named"). The measured peaks lie a little above 4 B times
+the spots squared: 401.1 MB at 10 000 spots (1.1 MB above), 100.3 to 100.4 MB at 5 000 (0.3 to 0.4 MB above), 16.1
+MB at 2 000 (0.09 MB above): the linkage, its labels and SciPy's cut beside the distances. The 8 B before were
+exceeded likewise (802.2 MB at 10 000). In the example above (a slot of 4.94 GiB, grids of 64 Mpx) the lines that
+fit go from 1 450 644 to 1 895 088 and the largest public search needs about 4.61 GiB: the worker no longer warns
+(with 16 GiB free it warns and names 1 099 724). Room for about 0.44 million more lines at 900 B a line (an
+estimate: 400 MB over 900 B). Only fewer searches are refused for memory; no limit changes (`lines_max`,
+`SECTOR_WARD_SPOTS`); no result changes.
+
 ## The result view's columns (2026-11-16, tag `history/view-columns`, step 3a)
 
 `mapping.view_columns` computes a new run's `spot`, `top`, `by_spot` and the head's `sectors`, `box`, `lengths` at
@@ -4335,6 +4346,26 @@ Agreement: the share of spots in the same sector under the best one-to-one match
 | 10 000 | 1.66 s, 808 MB | 1.36 s, 800 MB |
 
 So 10 000: the goal case's 8 269 spots stay as specified.
+
+### The sectors' memory in place (2026-12-06, C8 of docs/search-limits/spec.md)
+`grouping.ward_linkage` replaces SciPy's `linkage(points, method="ward")` in `_ward_sectors`: SciPy's `pdist`, then
+a numba copy of SciPy 1.18.1's nearest-neighbour chain for Ward run in place on the condensed distances (SciPy's runs
+on a copy), SciPy's stable sort and labelling; `fcluster` stays SciPy's. The linkage is SciPy's bit for bit
+(`tests/test_view_columns.py`; 119 of 119 sets of the evaluation, on Windows and in the repository's Docker image),
+and the store's `spot`, `top`, `by_spot` and the head's `sectors` are the same bytes. Whole `_ward_sectors` on made-up
+ends (a coast of 40 km on whole metres), one process per row, three rows each, the extra peak as above (the OS's peak
+private bytes after the call less the private bytes before it; memory does not follow the lane); seconds on the
+shared lane, indicative:
+
+| Spots | SciPy's linkage: extra peak | In place: extra peak | 4 B × spots² | SciPy's: seconds | In place: seconds |
+|---:|---:|---:|---:|---|---|
+| 2 000 | 32.1 MB | 16.1 MB | 16.0 MB | 0.031-0.035 | 0.022-0.024 |
+| 5 000 | 200.5 MB | 100.3-100.4 MB | 100.0 MB | 0.24-0.25 | 0.19-0.20 |
+| 10 000 | 802.2 MB | 401.1 MB | 400.0 MB | 1.19-1.25 | 0.96-0.99 |
+
+The first call of a process with numba's cache empty compiles the kernels: 2.27 s against 1.41 s with the cache
+warm (10 000 ends; indicative). The worker's warm-up compiles them (`warmup._sectors`). The cap stays: in place, 60 000
+spots would still take about 15 GB (an estimate).
 
 ### The store's bytes and seconds (no profiles in these stores)
 | Table | Lines | `view_columns` | `write` without / with | `lines.arrow` raw without → with | gzip level 5 without → with |
