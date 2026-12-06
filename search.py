@@ -117,8 +117,9 @@ ACCESS_BLOCK_MIN_M = 500
 # the grid-wide part before the blocks (from memory on float heights and on whole metres; in files),
 # ACCESS_CONTENTION a window pixel's work with n workers at once (between the measured counts linearly, beyond the
 # last on its slope); each the safe side of the six grids. ACCESS_GAIN_MARGIN: a way side by side is taken only when
-# its predicted seconds are at most (1 - the margin) times today's way's (the worst measured over predicted was 1.15;
-# the value is the user's, O8)
+# its predicted seconds are at most (1 - the margin) times today's way's (the worst measured over predicted was 1.25:
+# the steep square's blocks of 3 837 px from memory at 4 workers, a way the rule takes, one heavy block of four;
+# no way the rule takes at any margin from 0 to 0.25 measured slower than today; the value is the user's, O8)
 ACCESS_MEMORY_AREA_BYTES = 24
 ACCESS_ONCE_WORK = 1.009
 ACCESS_PASS_WORK = {("memory", False): 0.140, ("memory", True): 0.448, ("blocks", None): 0.228}
