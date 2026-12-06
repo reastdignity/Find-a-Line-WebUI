@@ -10,7 +10,11 @@ browser.
 What a failure prints: pytest shows a failed assert's operands as well as its message (cut at 240 characters, at 2 400
 with `-v`, whole with `-vv`; a message that is a string is never cut). Of anything read from this PC (a command's
 answer, the real snapshot before its privacy check) the asserts hold only types, exit codes, lengths and counts; an
-operand may hold text the test planted (stand-in strings, forced errors, the snapshot rendered from planted data)."""
+operand may hold text the test planted (stand-in strings, forced errors, the snapshot rendered from planted data).
+pytest also prints the arguments of each function in the traceback, and with `-l` (`--showlocals`) every local of
+each, cut the same way. A snapshot's text is checked before any other assert of it (`_checked`) and one that fails is
+dropped first, so neither shows it; the commands test keeps no answer in a local. Other locals do show with `-l` where
+a test fails: planted text, and the hang test's commands with the interpreter's path (which may name the user)."""
 
 import collections
 import contextlib
@@ -110,11 +114,17 @@ def _found(text: str, planted: bool = True) -> dict:
     return found
 
 
-def _no_address(text: str) -> None:
-    """No address form, no planted text, none of the planted connections' ports as a number, no user name, no home,
-    not this PC's name (`_found`: counts only, in the assert too)."""
-    found = _found(text)
+def _checked(text: str, planted: bool = True) -> str:
+    """`text`, once it holds no address form, no user name, no home, not this PC's name and, with `planted`, none of
+    the planted texts or of the planted connections' ports as a number (`_found`: counts only, in the assert too).
+    Called on a text before any other assert of it: a text that fails is dropped before the assert, so neither this
+    frame's arguments (pytest prints them in any failure) nor `-l`'s locals show it, and it is never bound in the
+    caller's frame."""
+    found = _found(text, planted)
+    if found != dict.fromkeys(found, 0):
+        text = None
     assert found == dict.fromkeys(found, 0)
+    return text
 
 
 def _shape(out: dict) -> dict:
@@ -166,7 +176,7 @@ def test_counts_from_planted_data_and_nothing_else(monkeypatch):
     65500-65535: 96); the events grouped by provider and id, newest first, a provider not asked for as "other"; and
     none of the planted addresses, ports, names, host or paths."""
     _planted(monkeypatch)
-    text = socket_snapshot.render(socket_snapshot.read(), "a test's words", AT, 0.25)
+    text = _checked(socket_snapshot.render(socket_snapshot.read(), "a test's words", AT, 0.25))
     lines = text.splitlines()
     assert lines[0] == (f"socket snapshot at {AT.astimezone():%H:%M:%S} (a test's words), read in 0.25 s; counts only, "
                         "no address or port:")
@@ -182,7 +192,6 @@ def test_counts_from_planted_data_and_nothing_else(monkeypatch):
         f"Tcpip 4231 x2 (newest {_local('2026-12-06T11:07:15Z')}, 2 s before), "
         f"other 1 x1 (newest {_local('2026-12-06T11:06:00Z')}, 77 s before), "
         f"AFD 16001 x1 (newest {_local('2026-12-06T11:00:17Z')}, 420 s before)"]
-    _no_address(text)
 
 
 def test_a_part_that_fails_names_only_its_error_s_type(monkeypatch):
@@ -192,7 +201,7 @@ def test_a_part_that_fails_names_only_its_error_s_type(monkeypatch):
              nonpaged=OSError("203.0.113.77:61234 refused"),
              outputs={"range": FileNotFoundError(r"C:\Users\planted-user\netsh.exe"),
                       "excluded": EXCLUDED, "events": TimeoutError("planted-host:4242")})
-    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
+    text = _checked(socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0))
     assert "  TCP by owner: not read (PermissionError)" in text
     assert "  UDP sockets by owner: not read (PermissionError)" in text
     assert "  non-paged pool: not read (OSError)" in text
@@ -200,11 +209,9 @@ def test_a_part_that_fails_names_only_its_error_s_type(monkeypatch):
             "16384 ports assumed") in text
     assert "last 10 min: not read (TimeoutError)" in text
     assert "  TCP by state: ESTABLISHED 3" in text  # read
-    _no_address(text)
     _planted(monkeypatch, connections=OSError("203.0.113.77 and 2001:db8:4:5::7"))
-    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
+    text = _checked(socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0))
     assert [line.split(": ", 1)[1] for line in text.splitlines()[1:6]] == ["not read (OSError)"] * 5
-    _no_address(text)
 
 
 def test_a_command_that_fails_is_not_read(monkeypatch):
@@ -222,18 +229,17 @@ def test_a_command_that_fails_is_not_read(monkeypatch):
     assert out["good"].strip() == b"5"
     _planted(monkeypatch, outputs={"range": RANGE, "excluded": out["bad"],
                                    "events": socket_snapshot.CommandFailed(15001)})
-    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
+    text = _checked(socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0))
     assert ("  dynamic TCP ports: in use IPv4 3, IPv6 1; the range 16384 ports, the excluded ones not read "
             "(exit code 15)") in text
     assert text.endswith(f"last {socket_snapshot.EVENT_MINUTES} min: not read (exit code 15001)")
-    _no_address(text)
     _planted(monkeypatch, outputs={"range": socket_snapshot.CommandFailed(1), "excluded": EXCLUDED, "events": b""})
-    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
+    text = _checked(socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0))
     assert ("  dynamic TCP ports: in use IPv4 3, IPv6 1; the range not read (exit code 1), Windows' default of 16384 "
             "ports assumed") in text
     assert text.endswith(f"last {socket_snapshot.EVENT_MINUTES} min: none")
     _planted(monkeypatch, outputs={"range": RANGE, "excluded": b"", "events": EVENTS})
-    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
+    text = _checked(socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0))
     assert "the range 16384 ports, the excluded ones not read (ValueError)" in text
 
 
@@ -320,7 +326,7 @@ def test_it_never_raises(monkeypatch):
     monkeypatch.undo()
     _planted(monkeypatch, connections=[object()], names="not a dict", nonpaged="x",
              outputs={"range": b"no numbers", "excluded": None, "events": 5})
-    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 0.0)
+    text = _checked(socket_snapshot.render(socket_snapshot.read(), "why", AT, 0.0))
     assert (len(text.splitlines()), text.count("not read (")) == (1 + len(LABELS), len(LABELS))
     monkeypatch.setattr(socket_snapshot, "WINDOWS", True)
     monkeypatch.setattr(socket_snapshot, "_last", socket_snapshot._NOT_YET)
@@ -453,7 +459,7 @@ def test_the_commands_check_names_what_is_wrong_and_shows_no_answer(outputs, pro
     failure (its problems, as the assert's message and operand) holds nothing of an answer."""
     found = _answer_problems(outputs)
     assert found == problems
-    _no_address(repr(found))
+    _checked(repr(found))
     assert not re.search(r"(?i)Computer|EventData|<Data|<Event\b|Provider|Tcpip|planted", repr(found))
 
 
@@ -461,15 +467,14 @@ def test_the_commands_check_names_what_is_wrong_and_shows_no_answer(outputs, pro
 def test_a_real_snapshot_holds_the_counts_and_no_address(monkeypatch):
     """This PC's snapshot: a header and a line per part with its label, every part read (the pool in MB, the System
     log's line "none" or its events: never "not read"), no address form, no user name, no home, not this PC's name.
-    That is checked first and in counts only (`_found`): the later asserts show the text when they fail, and it is
-    printed only once every check has passed. The commands get a generous deadline here, so a loaded PC does not cut
-    them (the deadline is tested above)."""
+    That is checked first and in counts only (`_checked`), and a text that fails it is never bound in this frame, so
+    `-l` does not show it either; the later asserts show the text when they fail, and it is printed only once every
+    check has passed. The commands get a generous deadline here, so a loaded PC does not cut them (the deadline is
+    tested above)."""
     monkeypatch.setattr(socket_snapshot, "DEADLINE", 20.0)
     started = time.monotonic()
-    text = socket_snapshot.take("a test's own")
+    text = _checked(socket_snapshot.take("a test's own"), planted=False)
     seconds = time.monotonic() - started
-    found = _found(text, planted=False)
-    assert found == dict.fromkeys(found, 0)
     lines = text.splitlines()
     assert lines[0].startswith("socket snapshot at ") and "(a test's own), read in " in lines[0]
     assert [line.split(": ", 1)[0].strip() for line in lines[1:]] == LABELS

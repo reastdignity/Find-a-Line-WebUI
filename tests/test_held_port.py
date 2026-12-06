@@ -4,7 +4,13 @@ tools/ picks a port by binding port 0 and giving the socket or server up while t
 and none binds a number it did not get from its own bind of port 0 (`number_binds`), but the commented exceptions of
 NUMBER_BINDS_KEPT. A start or a port's bind that meets Windows' "no buffer space" (WSAENOBUFS, forced) fails as before
 and carries a snapshot of the PC's sockets as its error's note, once per test (tools/socket_snapshot.py; its own tests:
-tests/test_socket_snapshot.py). Offline, no browser."""
+tests/test_socket_snapshot.py). Offline, no browser.
+
+What a failure prints of the snapshot's tests: their asserts hold counts and yes/no only, and the nested run's
+environment and output stay in a helper's frame (`_inner_log`), out of what `-l` shows of the test's own. `-l` does
+show them when the failure is raised inside the helper (the nested run's timeout), the first start's note (the
+snapshot, printed with a real failure anyway) when a check inside the start test's loop fails, and `tmp_path`, which
+pytest prints in any failure (under the user's temp folder unless `--basetemp` says otherwise)."""
 
 import ast
 import asyncio
@@ -229,6 +235,7 @@ def test_a_start_that_meets_no_buffer_space_carries_a_snapshot(monkeypatch, snap
     else:  # the real snapshot: what the asserts show of it, counts only (its privacy: tests/test_socket_snapshot.py)
         note = notes[0][0] if len(notes[0]) == 1 else ""
         seen = (len(notes[0]), len(notes[1]), note.startswith("socket snapshot at "), "\n  TCP by state: " in note)
+        notes = note = None  # `-l` prints the frame's locals
         assert seen == (1, 0, True, True)
 
 
@@ -281,6 +288,16 @@ def test_starts():
     with HeldPort() as held, held.serve(app):
         pass
 ''', encoding="utf-8")
+    seen = _inner_log(tmp_path, ci)
+    assert seen == {"exit code": 1, "1 passed, 1 error": True, "the start's error in its block": True,
+                    "snapshots in the block": 1, "the error in the summary": True,
+                    "snapshots in the summary": 1 if ci else 0, "snapshots in all": 2 if ci else 1}
+
+
+def _inner_log(tmp_path, ci: str) -> dict:
+    """test_the_snapshot_shows_in_a_failed_run_s_log's nested run of `tmp_path`'s test_inner.py, with `CI` set to `ci`
+    or not set: what the test asserts on. The environment and the run's output stay in this frame, so a failure of the
+    test's assert (with `-l`, every local of the test's frame) shows neither."""
     env = {k: v for k, v in os.environ.items() if k not in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT",
                                                             "PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST", "CI",
                                                             "BUILD_NUMBER")}
@@ -295,14 +312,11 @@ def test_starts():
     block = out.partition("ERROR at setup of test_served")[2].split("\n===", 1)[0]  # up to the next banner
     summary = out.partition("short test summary info")[2]
     # counts and yes/no only: the run's output holds paths (its header, the tracebacks into tools/)
-    seen = {"exit code": result.returncode, "1 passed, 1 error": "1 passed, 1 error" in out,
+    return {"exit code": result.returncode, "1 passed, 1 error": "1 passed, 1 error" in out,
             "the start's error in its block": "ended before it started: its thread ended with OSError(10055" in block,
             "snapshots in the block": block.count(snapshot),
             "the error in the summary": "ERROR test_inner.py::test_served" in summary,
             "snapshots in the summary": summary.count(snapshot), "snapshots in all": out.count(snapshot)}
-    assert seen == {"exit code": 1, "1 passed, 1 error": True, "the start's error in its block": True,
-                    "snapshots in the block": 1, "the error in the summary": True,
-                    "snapshots in the summary": 1 if ci else 0, "snapshots in all": 2 if ci else 1}
 
 
 def test_a_child_whose_lines_name_no_buffer_space_carries_a_snapshot(monkeypatch):

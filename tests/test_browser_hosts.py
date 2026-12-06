@@ -11,6 +11,12 @@ pytest runs (`-p browser_hosts`): one whose tests feed a stand-in context (no br
 that ask after their test's last Playwright call. Windows' "no buffer space" (`net::ERR_NO_BUFFER_SPACE`) is forced
 the same way: stand-in contexts fail requests with it, and in a real Edge page aborted scripts stand for it (the
 error's name swapped); the socket snapshot comes once with the failed test's report, never with a passed one.
+
+What a failure of the snapshot's tests prints: their asserts hold counts and yes/no only, and a nested run's output
+stays in a helper's frame (`_snapshots_run`, `_teardown_run`; its environment in `_nested`'s), out of what `-l` shows
+of the test's own. `-l` does show them when the failure is raised inside a helper (the nested run's timeout), the real
+page's address in the real-request test, and `tmp_path`, which pytest prints in any failure (under the user's temp
+folder unless `--basetemp` says otherwise).
 """
 
 import ast
@@ -1416,11 +1422,29 @@ def test_a_failed_request_s_snapshot_comes_with_the_failure(tmp_path, workers, s
     With the real snapshot (Windows only) each section is its text, counts only, no address."""
     if snapshot == "real" and os.name != "nt":
         pytest.skip("the snapshot is Windows'")
-    result, kinds, text = _nested(tmp_path, {"test_snapshots.py": SNAPSHOTS}, workers, {"SNAPSHOT": snapshot})
+    kinds, tally, seen = _snapshots_run(tmp_path, workers, snapshot)
     assert kinds == {"test_misses_its_script": ["failure"], "test_other_failure_takes_none": ["failure"],
                      "test_passes_with_one": [], "test_handed_over_at_the_report": ["failure"],
                      "test_shared_page": ["failure"], "test_fails_at_setup": ["error"],
-                     "test_gone_at_the_report": ["failure"], "test_last_passes": []}, _tally(result)
+                     "test_gone_at_the_report": ["failure"], "test_last_passes": []}, tally
+    with_one = ("test_misses_its_script", "test_handed_over_at_the_report", "test_shared_page", "test_fails_at_setup")
+    expected = {"internal errors": 0, "the view's failure": True, "the setup's error": True,
+                "the gone browser's failure": True,
+                "snapshots by test": {"test_misses_its_script": 1, "test_other_failure_takes_none": 0,
+                                      "test_handed_over_at_the_report": 1, "test_shared_page": 1,
+                                      "test_fails_at_setup": 1, "test_gone_at_the_report": 0},
+                "snapshots in all": 4, "a script's why": True, "a document's why": True,
+                "under the section's heading": dict.fromkeys(with_one, True)}
+    if snapshot == "real":
+        expected.update(counted=dict.fromkeys(with_one, True), addresses=dict.fromkeys(with_one, 0))
+    assert seen == expected
+
+
+def _snapshots_run(tmp_path, workers: str, snapshot: str) -> tuple:
+    """test_a_failed_request_s_snapshot_comes_with_the_failure's nested run: its outcomes by test, its tally (`_tally`)
+    and what the test asserts on. The run's output and its sections stay in this frame (the environment in
+    `_nested`'s), so a failure of the test's asserts (with `-l`, every local of the test's frame) shows none of them."""
+    result, kinds, text = _nested(tmp_path, {"test_snapshots.py": SNAPSHOTS}, workers, {"SNAPSHOT": snapshot})
     sections = _sections(result.stdout)
     marker = "STAND-IN SNAPSHOT " if snapshot == "stand-in" else "socket snapshot at "
     snaps = {name: section.partition("- socket snapshot (Windows' no buffer space, WSAENOBUFS) -")[2]
@@ -1440,17 +1464,7 @@ def test_a_failed_request_s_snapshot_comes_with_the_failure(tmp_path, workers, s
     if snapshot == "real":
         seen["counted"] = {name: "\n  TCP by state: " in snap for name, snap in snaps.items()}
         seen["addresses"] = {name: len(re.findall(r"\d+\.\d+\.\d+\.\d+|::", snap)) for name, snap in snaps.items()}
-    with_one = ("test_misses_its_script", "test_handed_over_at_the_report", "test_shared_page", "test_fails_at_setup")
-    expected = {"internal errors": 0, "the view's failure": True, "the setup's error": True,
-                "the gone browser's failure": True,
-                "snapshots by test": {"test_misses_its_script": 1, "test_other_failure_takes_none": 0,
-                                      "test_handed_over_at_the_report": 1, "test_shared_page": 1,
-                                      "test_fails_at_setup": 1, "test_gone_at_the_report": 0},
-                "snapshots in all": 4, "a script's why": True, "a document's why": True,
-                "under the section's heading": dict.fromkeys(with_one, True)}
-    if snapshot == "real":
-        expected.update(counted=dict.fromkeys(with_one, True), addresses=dict.fromkeys(with_one, 0))
-    assert seen == expected
+    return kinds, _tally(result), seen
 
 
 # A page's request that fails with "no buffer space" during its test's teardown: the event comes at the guard's
@@ -1539,9 +1553,21 @@ def test_a_snapshot_at_the_teardown_is_its_test_s_own(tmp_path, workers):
     takes no second one at its teardown, and the next test, whose only such failure comes at its teardown, gets its
     own under its teardown's error. Before, both went to one key, None: a second snapshot for the first test, none for
     the next (the code review's probe, finding 3)."""
+    kinds, tally, seen = _teardown_run(tmp_path, workers)
+    a_call, a_down, b_down = (("call", "test_a_call_and_teardown"), ("teardown", "test_a_call_and_teardown"),
+                              ("teardown", "test_b_teardown_only"))
+    assert kinds == {"test_a_call_and_teardown": ["error", "failure"], "test_b_teardown_only": ["error"]}, tally
+    assert seen == {"internal errors": 0, "snapshots by block": {a_call: 1, a_down: 0, b_down: 1},
+                    "the call's own failure": True, "the guard names the host": True,
+                    "the call's snapshot is its test's": True, "the teardown's snapshot is its test's": True,
+                    "snapshots in all": 2}
+
+
+def _teardown_run(tmp_path, workers: str) -> tuple:
+    """test_a_snapshot_at_the_teardown_is_its_test_s_own's nested run: its outcomes by test, its tally (`_tally`) and
+    what the test asserts on. The run's output and its blocks stay in this frame (the environment in `_nested`'s), so a
+    failure of the test's asserts (with `-l`, every local of the test's frame) shows none of them."""
     result, kinds, _ = _nested(tmp_path, {"test_teardown_key.py": TEARDOWN_KEY}, workers)
-    assert kinds == {"test_a_call_and_teardown": ["error", "failure"], "test_b_teardown_only": ["error"]}, \
-        _tally(result)
     blocks = _blocks(result.stdout)
     a_call, a_down, b_down = (("call", "test_a_call_and_teardown"), ("teardown", "test_a_call_and_teardown"),
                               ("teardown", "test_b_teardown_only"))
@@ -1555,10 +1581,7 @@ def test_a_snapshot_at_the_teardown_is_its_test_s_own(tmp_path, workers):
             "the teardown's snapshot is its test's": "STAND-IN SNAPSHOT 2 key=test_teardown_key.py::"
                                                      "test_b_teardown_only" in blocks.get(b_down, ""),
             "snapshots in all": result.stdout.count("STAND-IN SNAPSHOT")}
-    assert seen == {"internal errors": 0, "snapshots by block": {a_call: 1, a_down: 0, b_down: 1},
-                    "the call's own failure": True, "the guard names the host": True,
-                    "the call's snapshot is its test's": True, "the teardown's snapshot is its test's": True,
-                    "snapshots in all": 2}
+    return kinds, _tally(result), seen
 
 
 def test_a_real_failed_request_reaches_the_snapshot(page_server, monkeypatch):
