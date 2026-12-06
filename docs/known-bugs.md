@@ -120,9 +120,19 @@ race happens in every run, and first asserts that the hold caught the effect: 0 
 beside a load of 8 (`tools/flaky_repeat.py`); on the old bundle 6 failed of 6, and 5 of 5 beside the load. Both are
 Playwright tests: they run on a PC with the `ui` group, not on CI.
 
-Left as they are, the same before the change: the box's Esc and outside-press listeners are added in that same
-late effect, so Esc pressed within a frame of the opening does not close it (the tests' `close_compare` waits for
-it), and the favourites' "Remove from favourites" closes the picker without ending a "New folder" naming.
+The two left then were mended on 2026-12-06. The box's Esc and outside-press listeners were added in that same late
+effect, so an Esc or a press outside within a frame of the opening did nothing. They are now added in a
+`useLayoutEffect`, from the box's first draw. The opening focus still waits for the frame, and a box that closed
+itself before that focus came (Esc, a press outside, the focus leaving, its button) gets none: Preact runs the waiting
+effect first in the closing render, which focused a control of the box going away. Two tests in
+`tests/test_compare_causes_page.py`, `test_esc_at_once_closes_compare` and
+`test_a_press_outside_at_once_closes_compare`, hold Preact's after-paint step, check that the hold caught the box's
+effects, then press Esc, or press the header's empty middle, which takes no focus: on the old bundle each failed 10
+of 10 runs, on the fix 0 of 10. The tests' `close_compare` now presses Esc at once (the user's choice): with the old
+bundle that failed 1 of 10 runs of its users, with the fix 0 of 10. The favourites' "Remove from favourites" now ends
+a "New folder" naming, as the picker's other ways out do, and the name typed stays for the next naming, as after Esc
+(the user's choice; `tests/test_view_details.py::test_remove_ends_the_naming_of_a_new_folder`, desktop and phone: 10
+of 10 failed on the old bundle, 0 of 10 on the fix). Playwright tests: on a PC with the `ui` group, not on CI.
 
 ## `test_search_panel_on_a_phone` fails under a full pytest
 
@@ -265,8 +275,12 @@ seeds 0 to 99 came out). The tests that show the app's own rule stay on the hash
 (`test_the_same_estimate_for_any_number_of_threads`, `test_the_estimate_and_its_variance_against_every_unit`), and
 one of them can still fail by the path: its parameter `[5]` asserts `variance > 0` on a sample of 12 of 619
 squares, which is 0 for 6 of 40 000 seeds tried (about one checkout path in 5 000 at the cut core; such a path
-fails every time). And `tests/test_access_search.py::test_the_access_stage_after_the_estimate[one-grid]` depends
-on a seed drawn per run (the worker's note, read only).
+fails every time). And `tests/test_access_search.py::test_the_access_stage_after_the_estimate` (both parameters)
+draws its sample with `ESTIMATE_SEED` (20) since 2026-12-06: on the hash's seed, which holds the scene's path under
+pytest's temporary folder, it failed about one run in 3 100 (counted exactly: when every anchor drawn starts no line
+the estimate is 0 and the early check refuses later; seeds 2597 and 1896 fail every time). A change of the scene, the
+anchors or numpy's permutation stream can make the seed fail in every run: pick a new one as the file's comment
+says.
 
 ## `test_quick_lane` fails at some times with "disk I/O error"
 
@@ -1026,7 +1040,8 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
 - **Flaky under a loaded parallel full run, each passing 3 of 3 alone:**
   `test_shell_c_view_map.py::test_landscape_phone_columns_fold_the_legend` (opening the page timed out once; another
   time the status against the zoom at 852 x 393), `test_view_link.py::test_sheet_moves` (the iPhone in WebKit),
-  `test_lan_app.py::test_smoke_over_https`,
+  `test_lan_app.py::test_smoke_over_https` (also 1 failed of 20 runs of its file alone, serial, beside other
+  sessions' lock jobs, 2026-12-06: one python.exe child ended just after its 30 s wait),
   `test_view_frame.py::test_measured_points_lie_under_the_numbers[412]`,
   `test_access_view.py::test_legend_lists_the_three_marks`, `test_shell_c_flows.py::test_shell_c_intros`,
   `test_keyboard_app.py::test_place_map_coverage_legend` (line volume's round 7: its 30 s wait for the search panel
@@ -1058,16 +1073,20 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   `test_phone_frame` (its `app.js`; the view never drawn in 30 s) and `test_desktop_header_and_map` (`/api/schema`,
   while the page's other requests answered). In the second set of runs at most 1 098 sockets were in TIME_WAIT, far
   from the end of the dynamic port range. Cause not found; run them alone before calling a failure a regression.
-- **Flaky alone too:** `test_compare_causes_page.py::test_the_keyboard_keeps_its_place_when_a_box_goes_off` failed
-  once in a full run and once of three runs alone (2026-11-27, on the tag `history/spain-zeros`, which changes nothing
-  in the viewer or the web app; main 6af7af8e merged in); `test_view3d.py::test_view3d_draws_the_line[phone]`
-  failed once in a loaded full run the same day and passed alone. Neither cause was looked for.
+- `test_view3d.py::test_view3d_draws_the_line[phone]` failed once in a loaded full run (2026-11-27) and passed alone;
+  `test_view3d_keyboard.py::test_view3d_slider_shows_the_focus[webkit]` waited out its 120 s for READY once beside a
+  heavy full pytest (2026-12-06) and passed alone. Neither cause was looked for.
 - `test_view_gaps.py::test_no_page_zoom_outside_the_map`'s double-tap step tests nothing in Chromium (its pinch step
   does).
-- `test_store_share.py` (and `test_thumb_store.py`) still check that `runs.js` is asked at most once by the browser's
-  resource-timing entries, which miss a second load of the same address in one page; `test_view_parity_pages.py`
-  counts the requests sent (`page.on("request")`) since round 6's closing fixes.
-- **`tools/lan_app.py`** (the LAN test of gate 2): `make_clip` has no test. While it serves, the local app's other routes stay open on the network (an estimate, a place's lookup,
+- **`test_store_share.py` and `test_thumb_store.py` count every load of `runs.js` a page starts** (2026-12-06): before,
+  they read resource timing, which misses a second load of the same address in one page, and so does the test
+  server (memory cache), while their `--dump-dom` pages give no request events. With a stub loading runs.js a second
+  time, the share page's old check passed and the new one fails. How the count works: `.claude/rules/browser-tests.md`.
+- **The test lock's 60-minute limit does not stop a Docker container**: it kills the process tree of the command
+  (`docker run` among it), and the container runs on, unseen by the lock (2026-12-06: about 25 min on most of the
+  PC's cores until stopped by hand). Stop it with `docker stop` after such a kill.
+- **`tools/lan_app.py`** (the LAN test of gate 2): `make_clip` is tested by `test_lan_app.py::test_the_clips_run`
+  since 2026-12-06 (offline, the clip fixture in place of its search). While it serves, the local app's other routes stay open on the network (an estimate, a place's lookup,
   deleting a search or a run of the scratch folder, the rigs and the admin routes).
 
 ## Line volume, round 7: known and left (2026-11-25)
@@ -1105,8 +1124,6 @@ Found in round 7's reviews and checks (renaming a run, the size on Home, the scr
   owner's own run); a name may also start or end with a joiner (U+200C, U+200D).
 - **Home's Share and Delete panels show an empty line** for a failure without words (a gateway's error with no text);
   the rename's form shows "The run was not renamed. Try again in a moment." there (the user's answer 1).
-- **`Popover` adds its Esc listener after the paint** (`common.tsx`): an Esc right after the box opens can do nothing
-  (a test saw it once in four runs: the worker's count, not re-run, `local/line-volume-7-2026-11-23/PG/report.md`).
 - **A card's menu low on a phone** (the mock-up's point 25 a): the page scrolls so that the whole menu stands above the
   bottom bar, and the point the menu's button was pressed at then lies on a menu item: a second press there (a double
   tap, or a press meant to close the menu) presses that item ("Delete…" only opens its question; "Open the result"
@@ -1813,16 +1830,41 @@ that specification closes one, it says so there.
   29 890 894 bytes in the repository's image (d117b1ad), with 150 986 lines and an equal funnel on both, the same on
   f9c4f723 and on the commit after it that removes step 1's own grids (2026-12-04); which values differ is not
   examined.
+- **An internal error behind a refusal of the square rule's check is printed nowhere** (`linesearch._sink_lines`,
+  since the reducer works on a thread of its own: docs/performance.md, "The pair search's own schedule and the
+  reducer's thread"). After the check refuses, the search's thread works through at most
+  `samelines.Behind.DEPTH` + 2 more parts before it hears of it; an error raised there in that window (a bug, or
+  memory running out) is kept only as the refusal's `__cause__`. The search ends as refused, which is right, and
+  `jobs.py` prints a traceback only for an error that is not a coded refusal. Found by the build's code review;
+  the user's choice of 2026-12-06: "Leave it; known-bugs entry": the hidden error is printed by the next build
+  that changes the pair search and measures its pairs anyway.
 - **A numba kernel with a new name that is not cached is invisible to `tests/test_public.py::test_numba_warm_up`**:
   the test looks for cache files written after the warm-up, and a kernel without `cache=True` writes none, so a
   first search compiles it unseen. The specification's C5 build closes it for its own kernels.
 - **Subscriptions added in `useEffect` that an event fired at once can miss** (the pattern of the access help's Esc
   listener, mended on 2026-12-03 with `useLayoutEffect`; `.claude/rules/browser-tests.md`). Read in `viewer/src` by
   the agent of that fix, not exercised: the Esc that closes the coverage page's selected area
-  (`coverage/page/CoveragePage.tsx`), `Popover`'s Esc, outside press and focus (`result/view/common.tsx`), the Esc
-  and the map press that close the legend's panel (`result/view/MapBar.tsx`), and, in a view's first frame only,
-  `useEscape` and `useLayersLowerTheSheet` (`result/view/SpotColumns.tsx`) and `watchUserMoves`
-  (`search/useSearch.ts`). The four `hashchange` subscriptions are named in the rule already.
+  (`coverage/page/CoveragePage.tsx`), `Popover`'s opening focus (`result/view/common.tsx`; on purpose: its Esc and
+  outside press are in a layout effect since 2026-12-06), the Esc and the map press that close the legend's panel
+  (`result/view/MapBar.tsx`), and, in a view's first frame only, `useEscape` and `useLayersLowerTheSheet`
+  (`result/view/SpotColumns.tsx`) and `watchUserMoves` (`search/useSearch.ts`). The four `hashchange` subscriptions
+  are named in the rule already.
+- **An Esc in the frame after a box opens also reaches the page's own Esc** (seen in the review of the `Popover`
+  change of 2026-12-06; left as it is, the user's choice): `useEscape` (`result/view/SpotColumns.tsx`) and `onKey`
+  (`result/view/ResultMap.ts`) listen on the document from before the box and decide by the focus, which is still on
+  the box's button in that frame. With a line selected, such an Esc after opening Compare, Share, Download, the rename
+  box or a star's favourites picker closes the box and ends the selection (or "Lines from here"); before that change
+  it ended the selection only. After the first frame the focus is in the box and Esc closes the box alone.
+- **One Esc closes both the map's legend or help and an open box**: MapBar's capturing Esc handlers call
+  `preventDefault`, and `Popover`'s listener does not look at it (read in the same review, older than the change).
+- **"Remove from favourites" while a "New folder" save waits**: the line is unmarked, then the save's continuation
+  (`pick`) marks it again in the new folder (`result/view/FavouritePicker.tsx`; read in the same review, older than
+  the change, not run).
+- **`tools/ui_shots.py`'s `c-view-shared` on the iPhone places the map one of two ways** in the first pass of a fresh
+  WebKit: the share link's selected line at half with both ends higher on the map, or as in a later pass. Of 16 such
+  shots on 2026-12-06 the bundle before the `Popover` change gave the first 2 of 8 times and the bundle after it 3 of
+  8; every second pass gave the later one. A before/after comparison of that page can differ by the whole map for
+  this reason alone. Not looked into.
 - **`deploy/vps.sh check` can print "FAIL: SSH takes passwords" while SSH takes none.** The line pipes `sshd -T` into
   `grep -qx` under `set -o pipefail`: `grep -q` leaves at its match, and when `sshd -T` prints more than the pipe
   takes at once, its next write ends it with SIGPIPE and the pipe's status is sshd's. Measured on a host where
@@ -1845,9 +1887,12 @@ that specification closes one, it says so there.
   `server.shutdown()`, which waits out a poll of 0.5 s), `test_overpass_daily_cap` and
   `test_overpass_pause_after_refusal` 5 failed of 5 each (hold 0.2 s). The handler now records before the
   answer's last byte: with the same hold after that byte the six tests of the fake server passed 5 of 5. Every
-  assertion is as it was. The worker named two other fakes that may record the same way
-  (`tests/test_gdal_connect.py`'s `Slow._answer`, `tests/test_rates.py`'s `Counting`): read only, not changed, no
-  failure of theirs is known.
+  assertion is as it was. Two other fakes that may record the same way were read again on 2026-12-06:
+  `tests/test_gdal_connect.py`'s `Slow` now records each GET before its answer's last byte (the user's choice), so
+  its test no longer depends on GDAL reading with two GETs on one connection (a read after one GET found no record 5
+  of 5 before the change and found it 5 of 5 after; GDAL's own test passed either way). `tests/test_rates.py`'s
+  `Counting` is left as it is: everything a test reads is recorded before its answer, and only `open`'s decrement
+  comes late, which could raise `most` only if a connection were replaced mid-test.
 - **A full pytest's temporary folder took about 47 GB at its largest on the development PC** (measured twice,
   2026-12-01 and 02, under the test lock's flags: 6 workers, the 3D page tests with them), and CI's hosted Windows
   runner ran out of disk in two runs of 2026-12-03 (47034800441 and 47090216466: "No space left on device" near

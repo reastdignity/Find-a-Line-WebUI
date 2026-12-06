@@ -3,7 +3,8 @@ cannot show says why after its row's words: "too large for this browser" and "ma
 box off, "could not be loaded" with its box on, a press trying again; a run that loads is shown as before. The list of
 other runs follows the page without a reload: a search that ended in the same tab offers its run, a run deleted on
 Home is gone and a run renamed there has its new name; while the list did not change, an opening keeps the rows and
-asks for no list.
+asks for no list. Compare's box (common.tsx Popover) keeps a place the keyboard took before its opening focus, and
+hears Esc and a press outside from its first draw.
 
 Playwright's Edge over the public app on a thread (test_rename_home_page's `rename_site`: the user "a" with RUN_A and
 RUN_B, both copies of the view's clip run, so each is "here" for the other), offline. Run from PowerShell
@@ -103,6 +104,17 @@ BOX_STATE = """(id) => { const box = document.querySelector(`.r-pop input[data-o
 ORDER = "() => [...document.querySelectorAll('.r-pop .r-other input')].map((i) => i.dataset.other)"  # the rows' boxes in order
 ON_COMPARE = ("() => document.activeElement.matches('.c-result-top .r-actions button') "
               "&& document.activeElement.textContent.trim() === 'Compare'")
+GONE = "(sel) => !document.querySelector(sel)"
+# The header's empty middle (the view's u-grow between the run's title and its actions, at the header's half height):
+# the point, what is drawn there (the header or its empty span), whether that element or one around it takes the focus
+# at a press (a press there moves the focus out of a box, which closes it through its focusout whatever else it does)
+# and whether it lies in a box's wrap
+SPACE = """() => { const s = document.querySelector('.c-result-top > .u-grow'), r = s.getBoundingClientRect();
+  const h = s.parentElement.getBoundingClientRect(), x = r.left + r.width / 2, y = h.top + h.height / 2;
+  const at = document.elementFromPoint(x, y);
+  return {x, y, width: r.width, at: at === s || at === s.parentElement ? 'the space' : at.tagName + '.' + at.className,
+          focusable: !!at.closest('button, a[href], input, select, textarea, [tabindex], [contenteditable]'),
+          inBox: !!at.closest('.r-popwrap')}; }"""
 
 
 def add_run(clip, data, run: str, name: str):
@@ -132,8 +144,9 @@ def open_compare(page) -> dict:
 
 
 def close_compare(page):
-    """Compare's button pressed again (Esc right after the opening can come before the box listens for it)."""
-    page.click(COMPARE)
+    """Esc, at once after the opening: the box (common.tsx Popover) hears it from its first draw, and puts the focus
+    back on Compare's button."""
+    page.keyboard.press("Escape")
     page.wait_for_selector(BOX, state="detached")
 
 
@@ -486,6 +499,62 @@ def test_the_opening_focus_held_late_keeps_a_place_the_keyboard_took(rename_site
     assert at_off == RUN_TOO, at_off
     assert (off["aria"], off["disabled"], off["checked"]) == ("true", False, False), off
     assert row["line"].endswith(" · too large for this browser"), row
+
+
+def test_esc_at_once_closes_compare(rename_site):
+    """Esc pressed as soon as Compare's box is drawn, before its after-paint step, closes it: the box (common.tsx
+    Popover) hears Esc from its first draw, while its opening focus still waits for that step. Made to happen every
+    time with Preact's after-paint step held (HOLD), as in test_the_opening_focus_held_late_keeps_a_place_the_keyboard_took.
+
+    The list of runs read once (Compare opened and closed); Compare opened with the hold: once its rows are drawn and a
+    real frame has passed, the focus is still on Compare's button (the guard: the box's effects have not run). Esc:
+    the box is gone at once, the hold still on, and the focus is on Compare's button (the opening focus, which the
+    closing render runs, gives no focus to a box going away); released, the focus stays there."""
+    site, _ = rename_site
+    with Browser(site) as browser:
+        page = open_view(browser, site, HOLD)
+        open_compare(page)
+        close_compare(page)
+        page.wait_for_function(ON_COMPARE)
+        opened_at, held = held_opening(page)
+        assert opened_at == "Compare" and held > 0, (opened_at, held)
+        page.keyboard.press("Escape")
+        gone, at_esc = page.evaluate(GONE, BOX), page.evaluate(AT)
+        assert gone, "Esc pressed at once left Compare open"
+        released = page.evaluate("() => window.__release()")
+        page.evaluate("() => window.__frame()")
+        page.evaluate("() => window.__frame()")
+        at_after = page.evaluate(AT)
+    assert at_esc == "Compare", at_esc
+    assert released > 0 and at_after == "Compare", (released, at_after)
+
+
+def test_a_press_outside_at_once_closes_compare(rename_site):
+    """A press outside Compare's box as soon as it is drawn, before its after-paint step, closes it: the box hears a
+    press outside from its first draw. The press lands on the header's empty middle, which takes no focus (a press on
+    a control would move the focus out of the box, which closes it by itself). As in the Esc test: the list read once,
+    Compare opened with the hold, the focus still on its button; the mouse moved to the spot and the guard read again;
+    the press: the box is gone at once, the hold still on; released, the focus goes back to Compare's button, as after
+    any press outside that leaves the focus to nothing."""
+    site, _ = rename_site
+    with Browser(site) as browser:
+        page = open_view(browser, site, HOLD)
+        open_compare(page)
+        close_compare(page)
+        page.wait_for_function(ON_COMPARE)
+        opened_at, held = held_opening(page)
+        spot = page.evaluate(SPACE)
+        assert spot["at"] == "the space" and not spot["focusable"] and not spot["inBox"] and spot["width"] > 0, spot
+        page.mouse.move(spot["x"], spot["y"])
+        moved_at = page.evaluate(AT)
+        assert (opened_at, moved_at) == ("Compare", "Compare") and held > 0, (opened_at, moved_at, held)
+        page.mouse.down()
+        page.mouse.up()
+        gone = page.evaluate(GONE, BOX)
+        assert gone, "a press outside at once left Compare open"
+        released = page.evaluate("() => window.__release()")
+        page.wait_for_function(ON_COMPARE)
+    assert released > 0, released
 
 
 def test_a_box_pressed_off_with_the_mouse_keeps_the_focus(rename_site, view_clip):

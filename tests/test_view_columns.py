@@ -3,7 +3,8 @@ the spots renumbered by sector, the order inside a spot (`by_spot`), at most ten
 tools/prune_study.py's higher_wins) and the head's `sectors`, `box`, `lengths`, each re-derived here by plain Python
 from the words of the specification; written into the store for every new run (linestore.write via
 search.save_run), read back, the export unchanged; a run whose view columns fail saved without a store; the same
-columns on 1 and 8 threads and for a tiled search; today's page reads such a store as before."""
+columns on 1 and 8 threads and for a tiled search; today's page reads such a store as before. Ward's linkage computed
+in place (grouping.ward_linkage) is SciPy's bit for bit, and the sectors are those of SciPy's linkage."""
 
 import json
 import math
@@ -321,6 +322,126 @@ def test_nan_after_infinities():
     spot = view["spot"].tolist()
     assert len(head["sectors"]) == 10 and spot[7] < min(spot[4:7]) and max(spot[4:8]) < min(spot[0:4])
     assert spot[4:8] == [37, 38, 39, 36] and sorted(spot[0:4]) == [40, 41, 42, 43]  # place 1's 9th, place 0's last
+
+
+# ---------------------------------------------------------------------------------------------
+# Ward's linkage in place (grouping.ward_linkage, C8 of docs/search-limits/spec.md): SciPy's, bit for bit
+
+def _tied_ends(kind: str, n: int, seed: int) -> np.ndarray:
+    """n made-up rows of spots' ends (west x, y, east x, y) with many equal distances: "metres" a coast on whole
+    metres (4 m steps; the evaluation's made-up sets, 10 to 40 km long at 10 000 spots, shrunk with fewer spots so
+    that small sets tie too), "lattice" ends on a 2 m pixel lattice of a small place, "repeated" a few spots each
+    repeated (lines of the same ends)."""
+    rng = np.random.default_rng(seed)
+    if kind == "lattice":
+        side = max(3, int(round(n ** 0.25 * 1.5)))
+        a = rng.integers(0, side, (n, 2)) * 2.0 + [553_000.0, 254_000.0]
+        return np.column_stack([a, a + rng.integers(15, 18, (n, 2)) * 2.0])
+    if kind == "repeated":
+        unique = _tied_ends("metres", max(3, n // 4), seed)
+        return unique[rng.integers(0, len(unique), n)]
+    scale = min(1.0, n / 10_000)
+    s = rng.uniform(0, rng.uniform(10_000, 40_000) * scale, n)
+    x, y = s, 3000 * scale * np.sin(s / (4000 * scale)) + rng.normal(0, 200 * scale, n)
+    angle, span = rng.uniform(0, np.pi, n), rng.uniform(20, 2000, n) * scale
+    return np.round(np.column_stack([x, y, x + span * np.cos(angle), y + span * np.sin(angle)]) / 4) * 4
+
+
+def _ward_sectors_by_scipy(ends: np.ndarray) -> np.ndarray:
+    """mapping._ward_sectors as it was before C8: scipy's linkage (with its copy of the distances), its fcluster."""
+    n = len(ends)
+    if n <= mp.SECTORS_MAX:
+        return np.arange(n, dtype=np.int64)
+    cut = lambda points: fcluster(linkage(points, method="ward"), mp.SECTORS_MAX,  # noqa: E731
+                                  criterion="maxclust").astype(np.int64) - 1
+    if n <= mp.SECTOR_WARD_SPOTS:
+        return cut(ends)
+    taken = np.unique(np.linspace(0, n - 1, mp.SECTOR_WARD_SPOTS).round().astype(np.int64))
+    label = cut(ends[taken])
+    sizes = np.bincount(label)
+    centres = np.column_stack([np.bincount(label, ends[taken, k]) for k in range(ends.shape[1])])
+    centres = centres[sizes > 0] / sizes[sizes > 0, None]
+    return mp._nearest(ends, centres)
+
+
+@pytest.mark.parametrize("kind", ["metres", "lattice", "repeated"])
+@pytest.mark.parametrize("n", [11, 12, 37, 500, 2_000, 10_000])
+def test_the_linkage_is_scipys_bit_for_bit(kind, n):
+    """grouping.ward_linkage gives scipy.cluster.hierarchy.linkage(points, method="ward") of the installed SciPy
+    bit for bit (np.array_equal: the merges, their heights, the sizes) on sets with many ties (ends on whole
+    metres, on a pixel lattice, repeated spots), from 11 spots to the cap; the ties are there (equal heights among
+    the merges). Failing after a SciPy upgrade: SciPy's routine changed, and grouping's copy follows it."""
+    import grouping
+
+    assert n <= mp.SECTOR_WARD_SPOTS
+    points = _tied_ends(kind, n, seed=n)
+    want = linkage(points, method="ward")
+    got = grouping.ward_linkage(points)
+    assert got.dtype == want.dtype and np.array_equal(got, want)
+    assert len(np.unique(want[:, 2])) < n - 1  # merges at the same height: the tie rule is exercised
+
+
+def test_the_linkage_refuses_what_scipys_refuses():
+    """Ends that are not finite: a ValueError as SciPy's linkage gives (view_columns then fails, and the run is
+    saved without its view columns as before), never a read outside the distances."""
+    import grouping
+
+    points = _tied_ends("metres", 50, seed=3)
+    points[7, 2] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        linkage(points, method="ward")
+    with pytest.raises(ValueError, match="finite"):
+        grouping.ward_linkage(points)
+
+
+def test_the_sectors_are_scipys_at_the_cap_and_above(monkeypatch):
+    """mapping._ward_sectors with the kernel against its twin with SciPy's linkage (the code before C8): the same
+    sectors below the cap, at it and above it (the sampled path), on tied ends and on a made-up run's spots; and
+    view_columns' `spot`, `top`, `by_spot` columns and head byte for byte the twin's."""
+    for kind in ("metres", "lattice", "repeated"):
+        ends = _tied_ends(kind, 3_000, seed=7)
+        for cap in (10_000, 3_000, 2_999, 1_000, 11):  # below the cap, at it, above it
+            monkeypatch.setattr(mp, "SECTOR_WARD_SPOTS", cap)
+            got, want = mp._ward_sectors(ends), _ward_sectors_by_scipy(ends)
+            assert got.dtype == want.dtype and np.array_equal(got, want), (kind, cap)
+    lines = _made_up(20_000, 1)
+    groups = mp.group_lines(lines, 20, "clearance")
+    centre = (501_500.0, 251_500.0)
+    for cap in (10_000, len(groups), len(groups) - 1, 500):
+        monkeypatch.setattr(mp, "SECTOR_WARD_SPOTS", cap)
+        view, head = mp.view_columns(lines, groups, centre)
+        with monkeypatch.context() as m:
+            m.setattr(mp, "_ward_sectors", _ward_sectors_by_scipy)
+            twin, twin_head = mp.view_columns(lines, groups, centre)
+        assert all(view[k].dtype == twin[k].dtype and view[k].tobytes() == twin[k].tobytes()
+                   for k in mp.VIEW_COLUMNS), cap
+        assert json.dumps(head) == json.dumps(twin_head), cap
+
+
+def test_the_kernel_never_changes_its_callers_points():
+    """The kernel works in place on the distances, never on the points: the ends handed to mapping._ward_sectors
+    and to grouping.ward_linkage are the same bytes after the call (a C-ordered float64 array, which pdist takes
+    as it is, and a strided view)."""
+    import grouping
+
+    ends = _tied_ends("lattice", 2_000, seed=11)
+    before = ends.copy()
+    mp._ward_sectors(ends)
+    grouping.ward_linkage(ends)
+    assert ends.tobytes() == before.tobytes()
+    wide = np.column_stack([ends, ends])
+    view = wide[:, ::2]
+    kept = wide.copy()
+    grouping.ward_linkage(view)
+    assert wide.tobytes() == kept.tobytes()
+
+
+def test_mapping_alone_imports_no_numba():
+    """The web process imports mapping (through linestore) and never numba: the kernel's module is imported only
+    inside _ward_sectors. A fresh interpreter importing mapping alone has no numba in sys.modules."""
+    code = "import sys, mapping; print(sorted(m for m in sys.modules if m.split('.')[0] in ('numba', 'grouping')))"
+    out = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"
 
 
 # ---------------------------------------------------------------------------------------------

@@ -8,7 +8,8 @@ that many pixels on coarser data (side(): 5 gives 5 m at 1 m and 10 m at 2 m; a 
 would hold too few pixels of a coarse grid to join anything). A line's key is the pair of its anchors'
 squares without order.
 
-BestPerSquarePair is the sink of step 3 (linesearch.find_valid_lines(sink=), search._pair_search): it
+BestPerSquarePair is the sink of step 3 (linesearch.find_valid_lines(sink=); search._pair_search puts it
+behind Behind, on a thread of its own, so it reduces a part while the next pairs are searched): it
 takes the evaluated parts and keeps per key the first line of a fixed order (the module's ORDER below),
 with the number of found lines the key had (COLUMN, "stands_for": the kept line among them). The
 dropped lines are never held beyond their own part. "The first of a key" and "the sum of a key" are
@@ -22,9 +23,14 @@ the longest, then the anchors' coordinates (the first anchor's x, y, then the se
 is the one with the smaller x, then y, as mapping.first_anchor). Without the no-fall zone and A-frames
 the first two steps do not exist. No two lines share both anchors, so the order is total.
 
-Plain numpy (no numba): the reducer runs between the kernels' parts, on one thread.
+Plain numpy, and no numba in this module or in the ones it imports: that is a rule, not a habit. Behind
+runs a sink on a thread of its own, beside the kernels of the search's thread (search._pair_search: the
+reducer and each part's end values, helpers.lift_values), and nothing on that thread may start a numba
+kernel (Behind's docstring; tests/test_same_lines.py holds the tests).
 """
 
+import queue
+import threading
 from typing import Callable, Dict, Optional
 
 import numpy as np
@@ -37,6 +43,90 @@ MERGE_ROWS = 1 << 20       # reduced parts are merged into the kept lines once t
 CHECK_ROWS = 1 << 16       # with a check: the rows that wait (or an eighth of the kept lines, if more) before
                            # the check is asked whether the rows held would be refused (then merged at once)
 _KEYS = ("_ka", "_kb", "_xa", "_ya", "_xb", "_yb")  # the helper columns of a part and of the kept lines
+
+
+class Behind:
+    """A sink of linesearch.find_valid_lines that runs another sink on one thread of its own (named THREAD),
+    behind a queue of DEPTH parts. The sink gets the parts in the order they were handed in, each once, so it
+    sees what it would see when called directly: the same merges, the same check at the same part. With the
+    queue full the caller waits, so at most DEPTH + 2 parts exist beyond the sink's own rows (the queue's,
+    one in the sink's hands, one in the caller's). The kernels release the GIL in their parallel regions, so
+    the sink's numpy runs while the search's thread finds the next pairs. A part belongs to the sink from
+    the moment it is handed in (the reducer changes it in place, later): the caller neither reads nor writes
+    it afterwards, nor an array one of its columns shares memory with.
+
+    **Nothing behind the queue may start a numba kernel, parallel or not; the thread wraps the square rule's
+    reducer and its end values only, never a sink handed in by a caller.** numba's workqueue layer ends the
+    process when two threads start parallel regions at once, and a serial kernel holds the GIL for its whole
+    run, which stalls the search's thread.
+
+    A sink that raises (the reducer's check stopping the search) is noticed by the caller at the next part
+    or at close(): the sink's error is raised there, on the caller's thread, at the latest by the part
+    DEPTH + 2 after the refused one. The parts handed in after the refused one never reach the sink.
+    - __call__(part): hands a part in; raises the sink's error instead if it has failed (again at every
+      later call: a part is never handed to a thread that is gone).
+    - close(), after the last part: waits until the sink has had every part, ends the thread and raises the
+      sink's error if there is one.
+    - stop(), in the caller's `finally`: the same wait, the thread ended, nothing raised. Harmless after
+      close() and when repeated. It lets the sink finish what was handed in: an error of the caller's own
+      waits for up to DEPTH + 1 more parts, and a sink that never returns makes stop() wait for ever. When
+      the sink refuses one of those parts, the search raises that refusal in place of its own error, which
+      becomes the refusal's cause (linesearch._sink_lines: the answer of the sink called directly).
+    `error` and `failed` (the number, from 1, of the part the sink refused) are None until the thread has
+    ended: the thread keeps them to itself (`_outcome`) and stop() takes them over after the join, so the two
+    threads share only the queue and the flag `refused` (a threading.Event), which the caller looks at before
+    handing in a part."""
+    DEPTH = 2
+    THREAD = "square-rule"
+
+    def __init__(self, sink: Callable[[sh.LineTable], None]):
+        self.sink = sink
+        self.parts: queue.Queue = queue.Queue(maxsize=self.DEPTH)
+        self.refused = threading.Event()  # set by the thread when its sink has raised
+        self.given = 0                    # the parts handed in: the number of the last one
+        self.error: Optional[BaseException] = None
+        self.failed: Optional[int] = None
+        self._outcome: Optional[tuple] = None  # the thread's own (error, number): read after the join only
+        self._ending = False              # the end mark is in the queue: no part may follow it
+        self.thread: Optional[threading.Thread] = threading.Thread(target=self._run, name=self.THREAD,
+                                                                   daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        while True:
+            item = self.parts.get()
+            if item is None:
+                return
+            if self._outcome is None:
+                try:
+                    self.sink(item[1])
+                except BaseException as error:  # noqa: BLE001 - raised again on the caller's thread
+                    self._outcome = (error, item[0])
+                    self.refused.set()
+            del item  # not held while waiting for the next part
+
+    def __call__(self, part: sh.LineTable):
+        if self.refused.is_set() or self._ending:
+            self.close()
+            raise RuntimeError("samelines.Behind: a part handed in after close() or stop()")
+        self.given += 1
+        self.parts.put((self.given, part))
+
+    def stop(self):
+        if self.thread is None:
+            return
+        if not self._ending:
+            self.parts.put(None)  # waits while the queue is full: the thread takes parts until this mark
+            self._ending = True
+        self.thread.join()
+        self.thread = None
+        if self._outcome is not None:
+            self.error, self.failed = self._outcome
+
+    def close(self):
+        self.stop()
+        if self.error is not None:
+            raise self.error
 
 
 def side(square: float, resolution: float) -> float:

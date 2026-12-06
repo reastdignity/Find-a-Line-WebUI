@@ -10,9 +10,11 @@ import contextlib
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -271,6 +273,76 @@ def test_the_marker_keeps_both_runs(tmp_path, monkeypatch):
     assert lan_app.make_coast(str(data), say=lambda *a: None) == "coast-id" and len(calls) == 1
 
 
+CLIP_RUNS = ("2026-12-06_100000_Clip_00000000000000c1", "2026-12-06_110000_Clip_00000000000000c2")
+CLIP_NAME = "Żabi Koń clip"  # ui_shots.clip_run's name: letters beyond ASCII
+CACHED = {"layer": "Copernicus water mask", "paths": ["copernicus30/2021/wbm/N49E019.tif"]}  # a data entry of no file
+
+
+def test_the_clips_run(tmp_path, monkeypatch, view_clip):
+    """make_clip, as prepare calls it: the clip's run in the data folder (ui_shots.clip_run's search stood in for by a
+    copy of the module's clip run left as clip_run leaves it: its name, the credits, the surface file; one data entry
+    without a file added, as a run that read the cache has), its terrain files copied into <data>/clip byte for byte
+    and named there by its run.json, nothing else of run.json changed and no file outside the data folder named; its
+    id in the marker beside prepare's mark, the run listed (prepare's ids, runs.js); the files copied from untouched
+    (their size and time as clip_run left them, before make_clip copied). A second call makes no search and writes
+    nothing; a marker whose run is gone makes a new search."""
+    import ui_shots
+    from test_shell_c import copy_clip
+    searches, left, originals = [], {}, {}
+
+    def sized(path):
+        return os.stat(path).st_size, os.stat(path).st_mtime_ns
+
+    def clip_run(folder):  # ui_shots.clip_run without its findaline.py search (.claude/rules/browser-tests.md)
+        run = CLIP_RUNS[len(searches)]
+        searches.append(folder)
+        folder = copy_clip(view_clip, Path(folder), run, CLIP_NAME)
+        ui_shots.with_credits(str(folder))
+        ui_shots.with_surface(str(folder / "run.json"))
+        meta = json.loads((folder / "run.json").read_text("utf-8"))
+        meta["data"].append(CACHED)
+        (folder / "run.json").write_text(json.dumps(meta), "utf-8")
+        left[run] = meta
+        for entry in meta["data"]:  # the files make_clip copies from, before it copies them (the first run's)
+            if entry.get("file"):
+                originals.setdefault(entry["file"], sized(entry["file"]))
+        return run
+    monkeypatch.setattr(ui_shots, "clip_run", clip_run)
+    source, data = tmp_path / "source", Path(os.path.realpath(tmp_path)) / "data"  # prepare takes the real path
+    _fake_source(source)
+    ids = lan_app.prepare(str(data), str(source), clip=True, parts=("LAYOUT",), say=lambda *a: None)
+    first = CLIP_RUNS[0]
+    assert ids == [first] and searches == [str(data)]
+    assert lan_app.read_marker(str(data)) == {"prepared": True, "clip": first}
+    assert first in (data / "runs" / "runs.js").read_text(encoding="utf-8")
+    before, meta = left[first], json.loads((data / "runs" / first / "run.json").read_text("utf-8"))
+    files = [entry["file"] for entry in before["data"] if entry.get("file")]
+    names = sorted(os.path.basename(f) for f in files)
+    assert names == ["zabi_kon_nmpt.tif", "zabi_kon_nmt.tif"]  # the terrain and the surface file of tests/data
+    assert sorted(os.listdir(data / lan_app.CLIP_DIR)) == names
+    assert {k: v for k, v in meta.items() if k != "data"} == {k: v for k, v in before.items() if k != "data"}
+    assert meta["name"] == CLIP_NAME and len(meta["data"]) == len(before["data"]) and CACHED in meta["data"]
+    for was, now in zip(before["data"], meta["data"]):
+        if not was.get("file"):
+            assert now == was
+            continue
+        copy = os.path.join(str(data), lan_app.CLIP_DIR, os.path.basename(was["file"]))
+        assert now == {**was, "file": copy}
+        with open(copy, "rb") as a, open(was["file"], "rb") as b:
+            assert a.read() == b.read()
+    assert {f: sized(f) for f in files} == originals
+    said, kept = [], _listing(data)
+    assert lan_app.make_clip(str(data), say=lambda *a: said.append(a)) == first  # the marker's run: no search
+    assert len(searches) == 1 and said == [] and _listing(data) == kept
+    shutil.rmtree(data / "runs" / first)  # the marker's run gone: searched again
+    second = lan_app.make_clip(str(data), say=lambda *a: said.append(a))
+    assert second == CLIP_RUNS[1] and len(searches) == 2 and len(said) == 1
+    assert lan_app.read_marker(str(data)) == {"prepared": True, "clip": second}
+    assert all(e["file"].startswith(str(data / lan_app.CLIP_DIR) + os.sep)
+               for e in json.loads((data / "runs" / second / "run.json").read_text("utf-8"))["data"] if e.get("file"))
+    assert {f: sized(f) for f in files} == originals  # copied from twice, untouched
+
+
 def _dist_digest() -> str:
     digest = hashlib.sha256()
     dist = os.path.join(VIEWER, "dist")
@@ -281,8 +353,9 @@ def _dist_digest() -> str:
     return digest.hexdigest()
 
 
-needs_esbuild = pytest.mark.skipif(not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
-                                   reason="esbuild missing: npm ci in viewer/")
+needs_esbuild = pytest.mark.skipif(  # node on PATH too (tests/test_node_gate.py)
+    shutil.which("node") is None or not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
+    reason="needs Node and `npm install` in viewer/")
 
 
 @pytest.fixture(scope="module")

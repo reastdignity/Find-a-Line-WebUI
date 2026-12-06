@@ -9,6 +9,7 @@ on the public site). Run the browser tests from PowerShell (.claude/rules/browse
 
 import json
 import os
+import shutil
 import sys
 
 import pytest
@@ -21,8 +22,9 @@ from test_web import EDGE, _playwright  # noqa: E402
 with open(os.path.join(VIEWER, "..", "locales", "en.json"), encoding="utf-8") as _f:
     WORDS = json.load(_f)
 
-node = pytest.mark.skipif(not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
-                          reason="needs Node and `npm install` in viewer/")
+node = pytest.mark.skipif(
+    shutil.which("node") is None or not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
+    reason="needs Node and `npm install` in viewer/")
 
 TOKEN = "AbCdEf0123456789-view3dlink_token-xyz_01"  # a share link's token (token_urlsafe's alphabet)
 

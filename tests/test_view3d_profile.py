@@ -7,6 +7,7 @@ Content-Security-Policy violation). Run the Edge test from PowerShell (headless 
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -19,8 +20,9 @@ from test_view3d import EDGE_SECONDS, VIRTUAL_BUDGET, _page, _with_until  # noqa
 from test_web import EDGE, _lines_of, _server, _violations  # noqa: E402
 from browser_hosts import edge_offline  # noqa: E402
 
-node = pytest.mark.skipif(not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
-                          reason="needs Node and `npm install` in viewer/")
+node = pytest.mark.skipif(
+    shutil.which("node") is None or not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
+    reason="needs Node and `npm install` in viewer/")
 
 
 @node

@@ -11,3 +11,8 @@ The elevation data, aerial photos and map data that Find-a-Line downloads
 are not part of this software and keep their providers' licences
 (docs/data.md). The third-party code bundled in viewer/dist is listed with
 its licences in viewer/dist/THIRD-PARTY-LICENSES.txt.
+
+grouping.py holds a routine adapted from SciPy (scipy.cluster.hierarchy:
+the nearest-neighbour chain of Ward linkage and its labelling), which is
+licensed under the BSD 3-Clause License. SciPy's copyright notice and
+licence text stand beside the routine.

@@ -67,12 +67,8 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   quick lane's reserve of `slot_memory` and the refusals of lines, and public-site.md's `GRID_MPX_MAX` row and
   `settings.Limits.grid_mpx_max`'s description name its value.
 - The memory of the lines (`search.LINE_BYTES`) is the largest per-line peak of a search's process tree with a margin,
-  counted as the processes' unique sets summed (`tools/perf_slot_memory.py`'s `peak_tree_uss_mb`; until store wave 4
-  saving's children shared hand-over files, added once: `uss_plus_handover_mb`, which records made before carry):
-  docs/performance.md "The memory constant" (2026-11-15: 440 B a line without the square rule, 649-762 B a kept line
-  with it, so 900 B, the peak then at step 5's children; without them it can only be lower: kept until measured again;
-  measured with `tools/perf_slot_memory.py --cores 7 --memory <a slot's bytes> --uss`, full searches of 0.7-3.5
-  million lines; Windows, a tiled join not measured again). A change of what steps 3-5 hold per
+  counted as the processes' unique sets summed (`tools/perf_slot_memory.py`'s `peak_tree_uss_mb`):
+  docs/performance.md "The memory constant". A change of what steps 3-5 hold per
   line (`find_valid_lines`' parts, `search.line_coordinates`, `mapping.group_lines`, the profiles, `LineTable.join`,
   the store) is measured again that way, and `tools/perf_country.py`'s copy follows the constant.
   `search._early_check` refuses only what `_check_lines` would refuse too (the same tests without the profile points:
@@ -108,6 +104,10 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   `linesearch.find_valid_lines` takes a sink or a check, not both: when the reducer's check stops a search, the sink
   path adds that grid's funnel counts up to the stop before the error goes on (as the check path does;
   `tests/test_search_findings.py`); a refused job writes only REFUSED_STEPS to `job_funnel`. The country layer's count mode never uses the rule (`count_tile` has its own sink).
+  With the rule and no caller's sink the reducer and each part's end values work on a thread of their own
+  (`samelines.Behind`): nothing behind its queue may start a numba kernel, so a caller's sink never goes there. A
+  search's new kernel goes into `tests/test_same_lines.py`'s `KERNELS` when Python calls it, into `INNER_KERNELS`
+  when only kernels do. A stop's funnel is the refused part's.
 
 ## Pitfalls
 

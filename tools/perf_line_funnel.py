@@ -293,7 +293,7 @@ def production_rings(a):
     end zone 0 and lift 0 (the references')."""
     kmax = ls.largest_need(a.min_length, a.max_length, a.res)
     return ls._free_rings(a.z, a.anchors, a.res, a.gain, a.cap, ls.ring_offsets(a.offset, a.res, kmax), kmax,
-                          ls.sector_masks())
+                          ls.sector_masks(), ls._lanes())
 
 
 def production_directions(a):

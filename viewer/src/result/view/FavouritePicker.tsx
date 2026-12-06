@@ -1,8 +1,9 @@
 // The favourite button of a line's details with its folders (as a browser's "bookmark this page"): a
 // click opens the user's folders; picking one marks the line there, or moves it there when it is a
 // favourite already; "New folder" makes one in the folder highlighted and saves the line into it;
-// "Remove" unmarks it. Today's list's star (LinesTable) adds to the last folder used without asking. The result view's
-// details (SpotActions.tsx) draw its button as the kit's star icon (`icon`) and follow its opening (`onOpen`); its list's
+// "Remove" unmarks it; every way it closes ends a "New folder" naming. Today's list's star (LinesTable) adds to the
+// last folder used without asking. The result view's details (SpotActions.tsx) draw its button as the kit's star
+// icon (`icon`) and follow its opening (`onOpen`); its list's
 // star (SpotList.tsx RowStar, the user's gate-2 answer 13 a) mounts it open at the press (`opened`) with the row's own
 // class on its button (`buttonClass`).
 
@@ -62,6 +63,7 @@ export function FavouritePicker({model, line, icon, onOpen, opened = false, butt
   };
   const remove = () => {
     setOpen(false);
+    setNaming(false);
     if (favourite) model.toggleFavourite(line);
   };
   const row = (id: number | null, label: string, depth: number) =>
