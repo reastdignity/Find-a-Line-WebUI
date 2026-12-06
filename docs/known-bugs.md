@@ -908,12 +908,27 @@ Found in the reviews and checks of store wave 4's first deploy (`main` 1b1f2f15,
   the EPYC 7763 (with the ten-frame time of the two that passed): a stall comes on either CPU, so the name does not
   decide it, and five jobs are too few to say that it weighs. The frame time tells nothing. In all three slow jobs
   `[full-None]` ran into its 1 500 s.
-  **Since 2026-12-02 the ring's job no longer decides the run's result** (ci.yml: `continue-on-error` on that
-  part, the user's choice, after the last three runs of `main` were stopped at its 60 min: CI 46654237492,
+  **Since 2026-12-02 the ring's job no longer decides the run's result** (until 2026-12-06, below; ci.yml:
+  `continue-on-error` on that part, the user's choice, after the last three runs of `main` were stopped at its 60 min: CI 46654237492,
   46836416453, 46876560395; in the last one `[full-None]` and `[phone-None]` over their 1 500 s). The job itself
   stays red in the run's list, so a red ring job is still to be read; the cause is as open as before. Its limit
   went from 60 to 85 min with it: three Edge runs at their 1 500 s and the steps before them, so a stalled job's
   pytest ends by itself and prints its failures and durations.
+  **How it ended (task ring-stall, 2026-12-05 and 06).** A survey of all 89 ring jobs since 2026-11-14 (230 Edge
+  launches with a duration) corrects the reading above: the stall is decided per Edge launch, not only per runner
+  (the same job ran one launch in 69 s and the next into the ceiling; the fixture's search and the ten-frame line were
+  as fast in stalled jobs as in green ones). 41 % of the launches ran into the 1 500 s ceiling, 37 % ended under
+  300 s; the CPU weighs and does not decide (at the ceiling: EPYC 9V45 17 %, EPYC 7763 51 %, EPYC 9V74 52 %), and
+  `main` against the `history/*` tags was 45 % against 39 %, no real difference. Probe rounds on CI showed the ring
+  loaded in seconds while the test's wait after it nearly stopped under the dump-dom harness; a smaller window, one
+  held request for the fetch loop, one shared poll loop, Playwright's command-line switches, only its
+  background-throttling switches and SwiftShader, each on the harness, did not hold. The fix goes around it: the
+  ring's three launches open the page through Playwright in the installed Edge in real time (`tests/edge_real.py`,
+  with a watchdog that ends only the launch's own processes): 48 of 48 launches on CI took 10 to 86 s, while the
+  unchanged test ended under 300 s in 28 of 66 launches of the same four runs. The cause under the harness was not
+  found. The other 3D page tests keep the harness (the `view3d` job stalls now and then too: 73 of 87 jobs green).
+  Since 2026-12-06 the ring's job decides the run again (and `vps.sh update` counts it), with a ceiling of 300 s per
+  launch and a limit of 30 min, and runs `tests/test_edge_real.py` too.
 - **Four tests failed once under round 5's loaded full runs on this PC and pass alone** (none in item 5's path; the
   first two passed 3 of 3 alone on the stack and on `main` a86b86e8): `test_web::test_basic_form_sea_cliffs_fills_the_limit`
   (twice; the limit's box and the map view's read before it differ by about 400 m north to south);
