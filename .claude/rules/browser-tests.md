@@ -132,6 +132,6 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
 - **The ring page in real time** (2026-12-06, task ring-stall): `tests/test_view3d_ring.py` opens its page through
   Playwright in the installed Edge (`tests/edge_real.py`), because its wait nearly stopped under the dump-dom harness
   on CI's runners; Edge's switches and SwiftShader on the harness did not help: do not move it back, do not try
-  switches again. CI's ring part installs `ui` and runs tests/test_edge_real.py too. The other 3D page tests still
+  switches again. CI's ring part installs `ui` and runs tests/test_edge_real.py after it. The other 3D page tests still
   use the harness. Its watchdog knows the launch's processes by
   Playwright's per-launch `--user-data-dir`, never by the process tree (slow under load, missed late processes).

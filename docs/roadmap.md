@@ -2179,6 +2179,14 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
 - **No shell anywhere**: the worker calls `run_search()` directly.
 
 ## To check
+- **The other 3D page tests under the dump-dom harness** (task ring-stall, 2026-12-06; the user: "Ring only, view3d
+  measured after"). CI's ring job stalled because its page's wait nearly stopped under headless Edge's `--dump-dom`
+  harness on the hosted runners; its three launches now go through Playwright in real time (`tests/edge_real.py`;
+  docs/known-bugs.md, "How it ended"). The `view3d` job keeps the harness and stalls now and then too (73 of 87 jobs
+  green up to 2026-12-05). Open: a probe round on CI with the `view3d` tests through Playwright beside the
+  unchanged ones (as the ring's rounds 2 and 4), then the user's decision with its numbers. The probe branch
+  `ring-stall-probe` holds the launch's timeline for that round. The cause of the stall under the harness was not
+  found.
 - **Figures of the user's docs that nobody re-measured when the README was split** (2026-11-28; the user: "Keep, and list them for a later check"). Each stands as it was written:
   1. docs/data.md, *Notes per country*: on steep rock South Tyrol's 2.5 m surface model stands metres above its terrain model, so most lines there are marked as over trees or buildings (the regression entry R30 can tell).
   2. docs/data.md, *Notes per country*: England's surveys newer than the LIDAR Composite exist only as 5 km archives.

@@ -23,9 +23,10 @@ jobs:
   # The ring's part opens its page through Playwright in real time (tests/edge_real.py, the ui group) since 2026-12-06:
   # under the dump-dom harness its wait nearly stopped on these runners (docs/known-bugs.md). Its launches took 10 to
   # 86 s in 48 launches on CI. Its limit of 30 min: a launch that hangs costs its ceiling of 300 s, the watchdog's
-  # margin of 60 s and Playwright's exit of about 33 s, three of them about 20 min, plus the steps before them and the
-  # launch's own tests (tests/test_edge_real.py), so pytest ends by itself and prints its failures and durations.
-  # From 2026-12-02 to 2026-12-06 the part did not decide the run's result (continue-on-error)
+  # margin of 60 s and Playwright's exit of about 33 s, three of them about 20 min, plus the steps before them, so
+  # pytest ends by itself and prints its failures and durations; the launch's own tests follow in a step of their own
+  # (below), which the job's limit may cut. From 2026-12-02 to 2026-12-06 the part did not decide the run's result
+  # (continue-on-error)
   tests:
     name: ${{ matrix.part }} (${{ matrix.os }})
     strategy:
@@ -53,7 +54,7 @@ jobs:
           # launches fail on CI. -rA prints each passed launch's EDGE-REAL line
           - os: windows-latest
             part: view3d ring
-            pytest: -n 0 -rA tests/test_view3d_ring.py tests/test_edge_real.py
+            pytest: -n 0 -rA tests/test_view3d_ring.py
             groups: --group tui --group ui
             edge_seconds: 300
             timeout: 30
@@ -125,13 +126,14 @@ jobs:
           npm ci
           npm run check
 
-      # What the runner is, in the 3D parts: the ring's Edge tests take 75-170 s on some hosted runners and over
-      # 1 500 s on others of the same image, with the search before them no slower (docs/known-bugs.md, the runs of
-      # 2026-11-23). The CPU, the memory, Edge's version, and what Edge draws WebGL with and how fast
-      # (.github/webgl-report.html, Edge with the tests' flags but their virtual time; twice: the first start is the
-      # cold one). It only prints, and the step's failure never fails the job. Its time counts against the job's
-      # limit, so it is bounded: an Edge that has not ended after 15 s is stopped with its processes (about 40 s at
-      # most for the step, a few seconds on a runner where Edge answers)
+      # What the runner is, in the 3D parts: under the dump-dom harness the ring's Edge tests took 75-170 s on some
+      # hosted runners and over 1 500 s on others of the same image, with the search before them no slower
+      # (docs/known-bugs.md, the runs of 2026-11-23; the ring left the harness on 2026-12-06, the view3d part uses it).
+      # The CPU, the memory, Edge's version, and what Edge draws WebGL with and how fast (.github/webgl-report.html,
+      # Edge with the tests' flags but their virtual time; twice: the first start is the cold one). It only prints,
+      # and the step's failure never fails the job. Its time counts against the job's limit, so it is bounded: an
+      # Edge that has not ended after 15 s is stopped with its processes (about 40 s at most for the step, a few
+      # seconds on a runner where Edge answers)
       - name: Runner and Edge
         if: startsWith(matrix.part, 'view3d')
         continue-on-error: true
@@ -186,6 +188,14 @@ jobs:
           GDAL_NUM_THREADS: "2"
           FINDALINE_EDGE_SECONDS: ${{ matrix.edge_seconds || '900' }}
         run: uv run --frozen pytest -q --durations=25 ${{ matrix.pytest }}
+
+      # The ring's part: the launch's own tests (tests/edge_real.py's ceiling and watchdog against the runner's Edge:
+      # the watchdog depends on how that Edge names its processes), in a step of their own after the ring's and also
+      # after a failed ring, so a hang in them cannot cost the ring's lines (68 to 76 s in 8 jobs on CI, 2026-12-06)
+      - name: The launch's own tests
+        if: ${{ !cancelled() && matrix.part == 'view3d ring' }}
+        timeout-minutes: 15
+        run: uv run --frozen pytest -q --durations=10 -n 0 -rA tests/test_edge_real.py
 
       - name: Disk space after the tests
         if: always() && matrix.part == 'tests'
