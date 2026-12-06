@@ -1237,11 +1237,28 @@ def _pinch(page, x: float, y: float, scale: float = 2.0):
     page.evaluate("() => T.frames()")
 
 
+def _double_tap(page, x: float, y: float, dbl: int):
+    """A double tap that Chromium takes as one at (x, y), viewport px: Playwright's two taps (and CDP's touch events)
+    reach the page as two taps (two clicks and a dblclick), never as the browser's double-tap gesture, and zoom no page,
+    not even one that allows it; DevTools' touch emulation makes the mouse a finger with the browser's own gesture
+    detector, and a tap gesture of two taps through it is a double tap (a page that allows the zoom zooms). Awaited
+    until the page took it, as a double click (window.DBL, the page's count of them, above `dbl`) or as a zoom. No
+    Playwright mouse or touch action between the emulation's on and off (one did not return there: the N5a code
+    review)."""
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Emulation.setEmitTouchEventsForMouse", {"enabled": True, "configuration": "mobile"})
+    cdp.send("Input.synthesizeTapGesture", {"x": x, "y": y, "tapCount": 2, "gestureSourceType": "mouse"})
+    page.wait_for_function(f"() => window.DBL > {dbl} || window.visualViewport.scale !== 1", timeout=WAIT)
+    cdp.send("Emulation.setEmitTouchEventsForMouse", {"enabled": False})
+    cdp.detach()
+
+
 @pytest.mark.parametrize("device", [SMALL_PHONE, PIXEL], ids=["390", "412"])
 def test_no_page_zoom_outside_the_map(site, device):
     """6 b: on a phone a pinch on the sheet (its body at half) does not zoom the page (the visual viewport's scale stays
     1), nor does a double tap there; a pinch on the map zooms the map, not the page. The frame takes panning only
-    (touch-action), and a gesturestart outside the map (iOS Safari's pinch) is stopped, on the map not."""
+    (touch-action), and a gesturestart outside the map (iOS Safari's pinch) is stopped, on the map not. The double tap
+    is checked to be one: on the same page with the frame's touch-action auto, the same gesture zooms the page."""
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="msedge", headless=True)
@@ -1253,18 +1270,10 @@ def test_no_page_zoom_outside_the_map(site, device):
             body = page.evaluate("() => { const r = document.querySelector('.u-sheet-body').getBoundingClientRect(); return [(r.left + r.right) / 2, r.top + 60]; }")
             _pinch(page, *body)
             pinched = page.evaluate(ZOOMS)
-            # a double tap that Chromium takes as one: Playwright's two taps (and CDP's touch events) reach the page as two
-            # taps (two clicks and a dblclick), never as the browser's double-tap gesture, and zoom no page, not even one
-            # that allows it; DevTools' touch emulation makes the mouse a finger with the browser's own gesture detector,
-            # and a tap gesture of two taps through it is a double tap (a page that allows the zoom zooms). Awaited until
-            # the page took it, as a double click (the frame takes panning only: no zoom) or as a zoom; then the page drawn
+            # a double tap (_double_tap), taken as a double click (the frame takes panning only: no zoom) or as a zoom;
+            # then the page drawn
             page.evaluate("() => { window.DBL = 0; document.addEventListener('dblclick', () => { window.DBL++; }, true); }")
-            cdp = page.context.new_cdp_session(page)
-            cdp.send("Emulation.setEmitTouchEventsForMouse", {"enabled": True, "configuration": "mobile"})
-            cdp.send("Input.synthesizeTapGesture", {"x": body[0], "y": body[1], "tapCount": 2, "gestureSourceType": "mouse"})
-            page.wait_for_function("() => window.DBL > 0 || window.visualViewport.scale !== 1", timeout=WAIT)
-            cdp.send("Emulation.setEmitTouchEventsForMouse", {"enabled": False})
-            cdp.detach()
+            _double_tap(page, *body, 0)
             page.evaluate("() => T.frames()")
             page.wait_for_function(STILL, timeout=WAIT)
             tapped = page.evaluate(ZOOMS)
@@ -1276,13 +1285,25 @@ def test_no_page_zoom_outside_the_map(site, device):
             gestures = page.evaluate("""() => ['.u-sheet-body', '.leaflet-container'].map((sel) => { const e = new Event('gesturestart', {bubbles: true, cancelable: true});
               document.querySelector(sel).dispatchEvent(e); return e.defaultPrevented; })""")
             action = page.evaluate("() => getComputedStyle(document.querySelector('.c-result-phone')).touchAction")
+            # the double tap's positive control (the N5a code review's F1: the step tests only while the browser makes a
+            # double tap of the emulated gesture, and nothing else would notice if it stopped): the same gesture at the
+            # same point of this page with the frame's touch-action auto (by the CSSOM; every element from the point up
+            # then auto, the page at scale 1) zooms the page
+            control = page.evaluate("""([x, y]) => { document.querySelector('.c-result-phone').style.setProperty('touch-action', 'auto', 'important');
+              const chain = []; for (let e = document.elementFromPoint(x, y); e; e = e.parentElement) chain.push(getComputedStyle(e).touchAction);
+              return {chain, scale: window.visualViewport.scale, dbl: window.DBL}; }""", body)
+            _double_tap(page, *body, control["dbl"])
+            control["zoomed"] = page.evaluate("() => window.visualViewport.scale")
             assert page.errors == []
         finally:
             browser.close()
-    print("page zoom:", device.get("viewport"), {"start": start, "pinched": pinched, "tapped": tapped, "map": mapped, "gestures": gestures, "action": action})
+    print("page zoom:", device.get("viewport"), {"start": start, "pinched": pinched, "tapped": tapped, "map": mapped, "gestures": gestures, "action": action,
+                                                 "control": control})
     assert pinched[0] == 1 and tapped[0] == 1, (pinched, tapped)
     assert mapped[0] == 1 and mapped[1] > start[1], (start, mapped)  # the map's own pinch
     assert gestures == [True, False] and action == "pan-x pan-y", (gestures, action)
+    assert all(a == "auto" for a in control["chain"]) and control["scale"] == 1, control  # (the control's page allows the zoom)
+    assert control["zoomed"] > 1, control  # (the step's gesture is a double tap: it zooms a page that allows it)
 
 
 # --- gate 2's fix round (the code review's round 4, the design review's gate 2 changes) ---
