@@ -27,7 +27,7 @@ from test_shell_c import (C_STUBS, HELPERS, RUN_DATA, _edge, big_clip, copy_clip
 from test_public import (RUN_A, RUN_B, account_settings, clip_run, providers, run_people,  # noqa: E402,F401
                          settings)
 from test_web import EDGE, _server  # noqa: E402
-from test_store_share import RUNS_JS_LOADS  # noqa: E402 (each load of a list of runs counted)
+from test_store_share import RUNS_JS_LISTS, RUNS_JS_LOADS  # noqa: E402 (each load of a list of runs counted)
 
 
 def run_id(name: str) -> str:
@@ -90,7 +90,7 @@ run({
                    icon: !!t.querySelector(".c-thumb-empty svg"), files: filesOf(id)}];
     }));
     result.notFetched = window.NOT_FETCHED_ASKED;
-    result.lists = Array.isArray(window.RUNS_JS_LOADS) ? RUNS_JS_LOADS.slice() : ["the stub RUNS_JS_LOADS did not run"];
+    result.lists = """ + RUNS_JS_LISTS + """;
     result.outside = asked().filter((p) => /^\\/runs\\/[^/]+\\/[^/]+$/.test(p) && !p.startsWith("/runs/_viewer/")
                                        && !p.startsWith("/runs/cthumb/") && !RUN_FILES.includes(p.split("/").pop()));
     next();

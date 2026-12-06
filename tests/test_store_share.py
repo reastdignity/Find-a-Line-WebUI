@@ -164,8 +164,13 @@ window.RUNS_JS_LOADS = [];
     note(url);
     return openBefore.call(this, method, url, ...rest);
   };
+  window.RUNS_JS_RECORDING = true;  // last: a recorder that stopped on its way counts nothing (RUNS_JS_LISTS)
 })();
 """
+# The loads counted, read in a page: a list only when the recorder ran to its end; otherwise a text, which fails every
+# count check (an equality with a list, `len(...) <= 1` after its isinstance)
+RUNS_JS_LISTS = ('window.RUNS_JS_RECORDING === true ? RUNS_JS_LOADS.slice()'
+                 ' : "the stub RUNS_JS_LOADS did not run to its end"')
 
 # The files the page asked for (resource timing: 404s too) of the run's folder, and the loads of lists of runs it
 # started (RUNS_JS_LOADS in its stubs) up to now
@@ -173,9 +178,9 @@ FILES_JS = """
 const asked = () => performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname);
 const filesOf = (folder) => asked().filter((p) => p.startsWith(folder)).map((p) => p.split("/").pop())
   .filter((f) => %(run_data)s.includes(f));
-const lists = () => Array.isArray(window.RUNS_JS_LOADS) ? RUNS_JS_LOADS.slice() : ["the stub RUNS_JS_LOADS did not run"];
+const lists = () => %(lists)s;
 const model = () => window.FINDALINE_RESULT && window.FINDALINE_RESULT.model;
-""" % {"run_data": json.dumps(list(RUN_DATA))}
+""" % {"run_data": json.dumps(list(RUN_DATA)), "lists": RUNS_JS_LISTS}
 
 MAP_SCRIPT = FILES_JS + """
 run({
@@ -248,7 +253,7 @@ def test_unlisted_runs_read_the_store_in_edge(data, tmp_path):
     assert old["map"]["error"] == words and old["map"]["lines"] is None, old
     assert old["map"]["lists"] == ["/runs/runs.js"], old
     assert sorted(app["app"]["files"]) == ["lines.arrow", "profiles.arrow"], app
-    assert len(app["app"]["lists"]) <= 1, app
+    assert isinstance(app["app"]["lists"], list) and len(app["app"]["lists"]) <= 1, app  # a list: the recorder ran
     assert own["map"]["lines"] == app["app"]["lines"] == SMALL_LINES and own["map"]["error"] == "", own
 
 
