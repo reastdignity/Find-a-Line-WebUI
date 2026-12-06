@@ -606,6 +606,10 @@ asked again once the storage question (direct I/O) is settled ("Set them after d
 **In beside the builds** (the user, 2026-12-05): the worker's `GLIBC_TUNABLES: glibc.malloc.hugetlb=1` in
 compose.yaml, transparent huge pages for the memory glibc hands out (docs/performance.md, "Huge pages for the
 worker's own memory").
+**Open check** (the user, 2026-12-06): the memory a line takes (`search.LINE_BYTES`, 900 B) was read once above
+the constant, 1 104 B a kept line on a 1.5 km circle with 885 851 kept lines (docs/performance.md, "The pair
+search's own schedule and the reducer's thread"); the constant is measured with its own tool
+(`tools/perf_slot_memory.py`) on several shapes before `lines_max` is asked again.
 **Kept for later, the user's choices of 2026-12-03** (the specification's sections 8 and 9 have the reasons): a
 search handing back the memory of the files it has written as it goes ("Keep for later": looked at only after
 the build that removes step 1's own files is measured on the server); `box_mpx_max` and the budget's two values
