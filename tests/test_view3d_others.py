@@ -28,10 +28,7 @@ from test_view3d import EDGE_SECONDS, VIRTUAL_BUDGET, _with_until  # noqa: E402 
 from test_web import CSP_STUB, EDGE, LOCAL, TOKEN, _lines_of, _server, _violations, web  # noqa: E402
 from browser_hosts import edge_offline  # noqa: E402
 
-node = pytest.mark.skipif(not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
-                          reason="needs Node and `npm install` in viewer/")
-# Node on PATH too, for a test that starts node itself (`node` above looks at the esbuild folder only)
-needs_node = pytest.mark.skipif(
+node = pytest.mark.skipif(
     shutil.which("node") is None or not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
     reason="needs Node and `npm install` in viewer/")
 
@@ -409,7 +406,7 @@ def _key_of(row) -> str:
     return ",".join(str(v) for v in row[:4])  # keys.ts lineCoords
 
 
-@needs_node  # _others_page bundles the page in Node (esbuild)
+@node  # _others_page bundles the page in Node (esbuild)
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
 @pytest.mark.parametrize("level", ["full", "phone"])
 def test_view3d_several_lines(clip_data, tmp_path, monkeypatch, level):

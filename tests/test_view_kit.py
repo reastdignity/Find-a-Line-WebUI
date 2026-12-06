@@ -5,6 +5,7 @@ the map's own ring inside its box; the layers named in tokens.css at their numbe
 
 import os
 import re
+import shutil
 import sys
 
 import pytest
@@ -67,7 +68,8 @@ SAMPLES = {"d": [0, 10, 20], "z": [300, None, 301], "s": [None, None, 305], "w":
            "min": [0, 0], "water_m": 10, "filled_m": 5}
 
 
-@pytest.mark.skipif(not os.path.isdir(os.path.join(REPO, "viewer", "node_modules")), reason="needs npm install in viewer/")
+@pytest.mark.skipif(shutil.which("node") is None or not os.path.isdir(os.path.join(REPO, "viewer", "node_modules")),
+                    reason="needs Node and `npm install` in viewer/")
 def test_readout_marks_water_and_gaps_without_terrain(tmp_path):
     """The profile's readout (Profile.tsx readText) writes "(water)" and "(filled gap)" where the terrain has no value
     too, after the distance (as before G6: the code review's finding 2), and after the terrain's part where it has one;

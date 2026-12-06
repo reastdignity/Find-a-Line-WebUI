@@ -281,8 +281,10 @@ def _dist_digest() -> str:
     return digest.hexdigest()
 
 
-needs_esbuild = pytest.mark.skipif(not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
-                                   reason="esbuild missing: npm ci in viewer/")
+import shutil  # noqa: E402 (the skip below: node on PATH too, tests/test_node_gate.py)
+needs_esbuild = pytest.mark.skipif(
+    shutil.which("node") is None or not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
+    reason="needs Node and `npm install` in viewer/")
 
 
 @pytest.fixture(scope="module")

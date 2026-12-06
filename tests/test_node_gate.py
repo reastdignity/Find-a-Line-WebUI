@@ -14,8 +14,9 @@ it, or of tests/conftest.py, and the module's and conftest's autouse fixtures) i
 fixtures too. Not followed: calls through an object (`self.f()`, `page.f()`), functions passed as values, a child
 Python process (`findaline.py`, a tool started by its path), the code of the app.
 
-The Node skip ("a condition that tests Node": a `which("node"|"npm"|"npx")` call, a path with "node_modules" in it,
-or a call of a function whose body has either: `_node_ready`, `_browser_ready`): a `pytest.mark.skipif` with such a
+The Node skip ("a condition that tests Node": node on PATH, a `which("node")` call, or a call of a function whose body
+has one: `_node_ready`, `_browser_ready`; a path with "node_modules" in it alone is none, nor a `which` of npm or npx:
+the user's strict rule of 2026-12-06, node itself must be there): a `pytest.mark.skipif` with such a
 condition as the module's `pytestmark` (or in its list) or as a decorator of the test, written there or as a name
 bound to it at module level (`node = pytest.mark.skipif(...)`, also imported from another module); or a
 `pytest.skip` inside an `if` with such a condition, reached before the first line that reaches Node, in the test or
@@ -86,10 +87,10 @@ def _autouse(node) -> bool:
                for d in node.decorator_list)
 
 
-def _which_node(node) -> bool:
-    """`which("node")` (shutil.which, __import__("shutil").which, ...) of a Node program."""
+def _which_node(node, programs=NODE_PROGRAMS) -> bool:
+    """`which("node")` (shutil.which, __import__("shutil").which, ...) of a Node program (of `programs`)."""
     return (isinstance(node, ast.Call) and _callee(node) == "which" and bool(node.args)
-            and isinstance(node.args[0], ast.Constant) and node.args[0].value in NODE_PROGRAMS)
+            and isinstance(node.args[0], ast.Constant) and node.args[0].value in programs)
 
 
 def _skip_call(node) -> bool:
@@ -177,9 +178,9 @@ class Sources:
     # -- conditions -------------------------------------------------------------------------------------------------
 
     def mentions_node(self, module: str, node, depth: int = 0) -> bool:
-        """A function's body (or an expression) holds a `which` of a Node program or a "node_modules" path, itself,
-        in a function it calls (a predicate: `_node_ready`, `_browser_ready`) or in a name's module-level value
-        (`HAS_NODE = shutil.which("node") is not None`)."""
+        """A function's body (or an expression) asks for node on PATH (`which("node")`), itself, in a function it
+        calls (a predicate: `_node_ready`, `_browser_ready`) or in a name's module-level value (`HAS_NODE =
+        shutil.which("node") is not None`); a "node_modules" path or a `which` of npm or npx alone is none."""
         key = (module, id(node))
         if key in self._mentions:
             return self._mentions[key]
@@ -187,7 +188,7 @@ class Sources:
         local = self.local(node)
         found = False
         for n in [node, *self.under(node)]:
-            if _which_node(n) or (isinstance(n, ast.Constant) and isinstance(n.value, str) and "node_modules" in n.value):
+            if _which_node(n, ("node",)):
                 found = True
                 break
             if isinstance(n, ast.Call) and depth < 4:
@@ -473,8 +474,12 @@ SAMPLES = {
                                            "def test_run_ts_without_its_modules_mark(tmp_path):",
                                            "    run_ts(tmp_path, 'm', 's')"),
         "test_other_mark.py": _sample(HEAD, "pytestmark = pytest.mark.skipif(not os.path.exists(EDGE), reason='Edge')",
-                                      "def test_edge_module():", "    subprocess.run(['node', 'x.js'])")},
-        {"test_helper_without_its_modules_mark", "test_run_ts_without_its_modules_mark", "test_edge_module"}),
+                                      "def test_edge_module():", "    subprocess.run(['node', 'x.js'])"),
+        "test_folder_mark.py": _sample(HEAD, "pytestmark = pytest.mark.skipif(",
+                                       "    not os.path.isdir(os.path.join(VIEWER, 'node_modules')), reason='npm ci')",
+                                       "def test_folder_module():", "    subprocess.run(['node', 'x.js'])")},
+        {"test_helper_without_its_modules_mark", "test_run_ts_without_its_modules_mark", "test_edge_module",
+         "test_folder_module"}),
     "decorators": ({
         "test_a.py": _sample(
             HEAD, "from test_b import needs_node",
@@ -498,9 +503,13 @@ SAMPLES = {
             "@pytest.mark.skipif(sys.platform == 'win32', reason='not on Windows')", "def test_other_condition():",
             "    subprocess.run(['node', 'x.js'])",
             "@pytest.mark.skipif(not os.path.exists(EDGE) or not _playwright(), reason='Edge, Playwright')",
-            "def test_browser_only():", "    subprocess.run(['node', 'x.js'])"),
-        "test_b.py": _sample(HEAD, "needs_node = pytest.mark.skipif(shutil.which('npm') is None, reason='needs Node')")},
-        {"test_edge_only", "test_other_condition", "test_browser_only"}),
+            "def test_browser_only():", "    subprocess.run(['node', 'x.js'])",
+            "@pytest.mark.skipif(shutil.which('npm') is None, reason='needs npm')", "def test_npm_on_path_only():",
+            "    subprocess.run(['node', 'x.js'])"),
+        "test_b.py": _sample(HEAD, "needs_node = pytest.mark.skipif(shutil.which('node') is None, reason='needs Node')")},
+        # strict (the user's rule of 2026-12-06): node on PATH, with node_modules or alone; the folder alone is none
+        {"test_node_modules_condition", "test_edge_only", "test_other_condition", "test_browser_only",
+         "test_npm_on_path_only"}),
     "skips in the body": ({
         "test_a.py": _sample(
             HEAD, "def _needs_node():", f"    if {NODE_COND}:", "        pytest.skip('needs Node')",
@@ -521,10 +530,13 @@ SAMPLES = {
             "def test_skip_of_another_kind(tmp_path):", "    if not os.path.exists(EDGE):", "        pytest.skip('Edge')",
             "    subprocess.run(['node', 'x.js'])",
             "def test_no_skip_under_the_condition(tmp_path):", "    if shutil.which('node') is None:",
-            "        print('no Node')", "    subprocess.run(['node', 'x.js'])"),
+            "        print('no Node')", "    subprocess.run(['node', 'x.js'])",
+            "def test_folder_only_skip(tmp_path):",
+            "    if not os.path.isdir(os.path.join(VIEWER, 'node_modules', 'esbuild')):",
+            "        pytest.skip('npm ci')", "    subprocess.run(['node', 'x.js'])"),
         "test_viewer.py": _sample(HEAD, "def run_ts(tmp_path, module, script):", "    subprocess.run(['node', 'x.js'])")},
         {"test_skip_too_late", "test_skip_helper_too_late", "test_helper_that_skips_late", "test_skip_of_another_kind",
-         "test_no_skip_under_the_condition"}),
+         "test_no_skip_under_the_condition", "test_folder_only_skip"}),
     # The check reads lines: a reach on the skip's own line (in its condition, after it) counts as after the skip
     "a reach on the gate's line": ({
         "test_a.py": _sample(
@@ -540,14 +552,17 @@ SAMPLES = {
         set()),
     "fixtures that skip": ({
         "test_a.py": _sample(
-            HEAD, "@pytest.fixture(scope='module')", "def bundles(tmp_path_factory):",
+            HEAD, "@pytest.fixture(scope='module')", "def bundles(tmp_path_factory):", f"    if {NODE_COND}:",
+            "        pytest.skip('needs Node')", "    subprocess.run(['node', '-e', 'build'])",
+            "@pytest.fixture(scope='module')", "def folder_only(tmp_path_factory):",
             "    if not os.path.isdir(os.path.join(VIEWER, 'node_modules', 'esbuild')):",
             "        pytest.skip('esbuild missing')", "    subprocess.run(['node', '-e', 'build'])",
             "@pytest.fixture", "def built():", "    subprocess.run(['node', 'build.mjs'])",
             "def test_fixture_skips_first(bundles):", "    assert bundles",
             "def test_fixture_covers_the_body(bundles, tmp_path):", "    subprocess.run(['node', 'x.js'])",
-            "def test_another_fixture_reaches(bundles, built):", "    assert built")},
-        {"test_another_fixture_reaches"}),
+            "def test_another_fixture_reaches(bundles, built):", "    assert built",
+            "def test_fixture_skips_on_the_folder_only(folder_only):", "    assert folder_only")},
+        {"test_another_fixture_reaches", "test_fixture_skips_on_the_folder_only"}),
     "cycles and plain tests": ({
         "test_a.py": _sample(
             HEAD, "def walk(n):", "    return walk(n - 1) if n else 0",
@@ -563,11 +578,12 @@ def test_the_source_check_on_samples(sample):
     """The check names a test that reaches Node (a node, npm or npx process in every written form, `_run_node` or
     `_store_bundle` by name, a helper, class or fixture of another module, an autouse fixture of the module or of
     conftest, a fixture's fixture named in the test's module before its own and conftest, a module's `pytestmark`
-    not carried by its imported helper) without the Node skip (an Edge or other skip is none, nor a skip after the
-    reach or a fixture that reaches before a body's skip), and no test that has it (the module's own or imported
-    `pytestmark`, a decorator written out, a marker name of the module or imported, a "node_modules" or predicate
-    condition, a `pytest.skip` or a skipping helper before the reach or on its line, a helper or fixture that skips
-    before its own reach) or reaches nothing (no process of a Node program, a string, a call of another tool)."""
+    not carried by its imported helper) without the Node skip (an Edge or other skip is none, nor one that looks at a
+    node_modules folder or npm only, a skip after the reach or a fixture that reaches before a body's skip), and no
+    test that has it (node on PATH, with the folder or alone: the module's own or imported `pytestmark`, a decorator
+    written out, a marker name of the module or imported, a predicate or module value, a `pytest.skip` or a skipping
+    helper before the reach or on its line, a helper or fixture that skips before its own reach) or reaches nothing
+    (no process of a Node program, a string, a call of another tool)."""
     files, flagged = SAMPLES[sample]
     sources = sources_of(files)
     tests = [name for name in sources.files if name.startswith("test_")]

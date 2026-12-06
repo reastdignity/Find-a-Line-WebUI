@@ -10,6 +10,7 @@ lines.arrow to the run's owner only."""
 
 import json
 import os
+import shutil
 import sys
 
 import pytest
@@ -223,7 +224,8 @@ console.log(JSON.stringify(drawn.map((l) => [l.a[0], l.a[1], l.b[0], l.b[1], l.o
 """
 
 
-@pytest.mark.skipif(not os.path.isdir(os.path.join(REPO, "viewer", "node_modules", "esbuild")),
+@pytest.mark.skipif(shutil.which("node") is None
+                    or not os.path.isdir(os.path.join(REPO, "viewer", "node_modules", "esbuild")),
                     reason="needs Node and `npm install` in viewer/")
 def test_thumb_lines_are_the_stores_anchors(tmp_path, big_clip):
     """Thumb.tsx thumbLines on the page's reading of a store (result/load.ts readStore) gives every line, in the
