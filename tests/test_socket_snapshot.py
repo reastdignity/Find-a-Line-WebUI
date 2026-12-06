@@ -288,8 +288,9 @@ def test_the_commands_are_bounded_also_when_a_killed_one_holds_its_pipe(monkeypa
             out = socket_snapshot.collect(started, begun + 0.5)
             took = time.monotonic() - begun
         assert _shape(out) == {"one": ("TimeoutExpired", None), "two": ("TimeoutExpired", None)}
-        assert (len(kills), len(waits)) == (2, 2)
-        assert sum(waits) <= socket_snapshot.KILL_WAIT + 0.01 * len(kills), waits  # before: 2 s per killed command
+        killed = len(kills)  # a count in the asserts (pytest prints a call's argument: Popen's repr holds its command)
+        assert (killed, len(waits)) == (2, 2)
+        assert sum(waits) <= socket_snapshot.KILL_WAIT + 0.01 * killed, waits  # before: 2 s per killed command
         assert took >= 0.5 + socket_snapshot.KILL_WAIT * 0.9, took  # the pipes were held: the kill wait was used
         assert took < 4.0, took
     finally:  # each running command suspended and its children listed; all of them killed, the commands reaped
