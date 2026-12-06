@@ -61,8 +61,8 @@ def bound_socket(host: str = "127.0.0.1") -> socket.socket:
 def no_buffer_space_note(error: BaseException, cause, text: str, where: str) -> None:
     """When `cause` (an exception) or `text` is Windows' "no buffer space" (WSAENOBUFS, 10055: socket_snapshot.met), a
     snapshot of the PC's sockets (counts only; at most one per test; Windows only) is added to `error` as a note,
-    which pytest prints under the error. Never raises, and adds nothing when this module's folder is not where
-    socket_snapshot is found."""
+    which pytest prints under the error. Never raises; adds nothing when socket_snapshot cannot be imported (this
+    module imported in another way than from tools/ on the path)."""
     try:
         import socket_snapshot  # tools/, beside this module
     except ImportError:

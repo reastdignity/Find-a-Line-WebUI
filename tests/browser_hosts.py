@@ -72,7 +72,8 @@ Not covered:
   the guard's message is a note on the skip that the report does not show).
 - The socket snapshot where no listener is: headless Edge's command lines, Playwright's own HTTP client, the event
   loop `sync_playwright()` makes (its self-pipe is a loopback connection too), a test's own HTTP client, and a
-  failure event that comes after the test's last report (its snapshot is dropped with the test).
+  failure event that comes after the test's last report (its snapshot is dropped with the test); and WebKit's
+  failures, whose text is not Chromium's (none seen: the four failures were Edge's and Python's).
 
 Without Playwright (CI's jobs without the `ui` group, the Linux container) `install()` imports nothing and does
 nothing.
