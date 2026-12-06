@@ -213,7 +213,8 @@ def test_remove_ends_the_naming_of_a_new_folder(site, device):
     """The line a favourite (the star in the line's head, a folder chosen); the star's picker again, "New folder", a
     name typed: the name field open. "Remove from favourites" unmarks the line and closes the picker, and ends the
     naming, as a folder chosen, Esc or a press outside do (FavouritePicker): opened again, the picker shows its "New
-    folder" button, no name field."""
+    folder" button, no name field. "New folder" pressed again opens the field with the name typed before (kept, the
+    user's choice of 2026-12-06)."""
     from playwright.sync_api import sync_playwright
     new = WORDS["ui.picker.new"]
     with sync_playwright() as p:
@@ -239,12 +240,16 @@ def test_remove_ends_the_naming_of_a_new_folder(site, device):
             page.click(".r-fav")
             page.wait_for_selector(".r-picker .r-folder", timeout=WAIT)
             again = page.evaluate(NAMING % new)
+            page.locator(".r-picker button", has_text=new).click()
+            page.wait_for_selector(".r-picker .r-newfolder input", timeout=WAIT)
+            kept = page.evaluate(NAMING % new)
             assert page.evaluate("() => window.CSP_VIOLATIONS") == [] and page.errors == []
         finally:
             browser.close()
     assert new == "New folder"
     assert naming == {"field": "Trip", "button": False}, naming
     assert again == {"field": None, "button": True}, again
+    assert kept == {"field": "Trip", "button": False}, kept
 
 
 def _store_keys(run, spot: int, row: int) -> list:
