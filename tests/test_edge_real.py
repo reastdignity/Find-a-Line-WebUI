@@ -50,11 +50,17 @@ def _edge_lines(capsys, label: str) -> list:
     return [x for x in out.splitlines() if x.startswith(f"EDGE-REAL {label}: ")]
 
 
-def _record_kills(monkeypatch) -> list:
-    """edge_real._kill_own wrapped: each call's keys of `own` recorded (one list per call), then the real kill."""
-    calls, real = [], edge_real._kill_own
+def _record_kills(monkeypatch, at_kill=None) -> list:
+    """edge_real._kill_own wrapped: each call's keys of `own` recorded (one list per call), then the real kill; with
+    `at_kill`, what it returns at that moment is recorded first (`at_kill` attribute of the list)."""
+    class Calls(list):
+        at_kill: list
+    calls, real = Calls(), edge_real._kill_own
+    calls.at_kill = []
 
     def kill(own):
+        if at_kill is not None:
+            calls.at_kill.append(at_kill())
         calls.append(list(own))
         real(own)
     monkeypatch.setattr(edge_real, "_kill_own", kill)
@@ -154,11 +160,13 @@ def test_the_watchdog(capsys, monkeypatch, tmp_path):
     the evaluate (which has no timeout of its own) hangs until the watchdog kills the launch's processes. A headless
     Edge of this test's own (the decoy, as a browser another test of this process holds open) stays alive."""
     pytest.importorskip("playwright")
-    kills = _record_kills(monkeypatch)
     spin = 'Object.defineProperty(window, "CSP_VIOLATIONS", {get() { for (;;) {} }});'
-    decoy = subprocess.Popen([EDGE, "--headless", f"--user-data-dir={tmp_path / 'decoy'}", "--no-first-run",
-                              *edge_offline(), "--remote-debugging-port=0", "about:blank"],
+    decoy = subprocess.Popen([EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'decoy'}",
+                              "--no-first-run", *edge_offline(), "--remote-debugging-port=0", "about:blank"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # At the kill: the decoy's whole tree as it is then (it starts processes during the launch), and every msedge
+    # under this process
+    kills = _record_kills(monkeypatch, lambda: (_tree(psutil.Process(decoy.pid)), edge_real._edges_below()))
     seen = {}
     try:
         deadline = time.monotonic() + 30
@@ -197,6 +205,11 @@ def test_the_watchdog(capsys, monkeypatch, tmp_path):
         assert len(kills) == 1 and killed, kills
         assert not set(killed) & set(before), "killed a process that was under this process before the launch"
         assert not set(killed) & set(seen), "killed a process of the decoy"
+        decoy_then, below_then = kills.at_kill[0]
+        assert not set(killed) & set(decoy_then), "killed a process the decoy started during the launch"
+        launch_tree = set(below_then) - set(before) - set(decoy_then)  # the launch's own processes at the kill
+        print(f"killed {len(killed)} processes; the launch's tree at the kill: {len(launch_tree)}")
+        assert launch_tree <= set(killed), launch_tree - set(killed)
         assert all(_alive(key) for key in seen),[key for key in seen if not _alive(key)]
     finally:  # the decoy's own tree only: the children listed, and those it has now
         listed = dict(seen)

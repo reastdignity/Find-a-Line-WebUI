@@ -40,33 +40,54 @@ def need_playwright() -> None:
     pytest.skip("needs Playwright: `uv sync --group ui`")
 
 
-def _edges_below() -> Dict[tuple, psutil.Process]:
-    """The msedge processes among this process's descendants: (pid, create time) -> process."""
+def _walk() -> Dict[tuple, tuple]:
+    """The msedge processes among this process's descendants: (pid, create time) -> (process, the key of its nearest
+    msedge ancestor on the way down from this process, or None)."""
     # Level by level: children(recursive=True) compares each process's create time with this process's, so an orphan
     # whose dead parent's pid went to one of our processes would count; children() compares it with its own parent's
     out = {}
-    stack = [psutil.Process()]
+    stack = [(psutil.Process(), None)]
     while stack:
+        parent, edge = stack.pop()
         try:
-            children = stack.pop().children()
+            children = parent.children()
         except _PS_ERRORS:
             continue
         for process in children:
-            stack.append(process)
             try:
+                key = (process.pid, process.create_time())
                 if process.name().lower() in BROWSER_NAMES:
-                    out[(process.pid, process.create_time())] = process
+                    out[key] = (process, edge)
+                    stack.append((process, key))
+                else:
+                    stack.append((process, edge))
             except _PS_ERRORS:
                 pass
     return out
 
 
+def _edges_below() -> Dict[tuple, psutil.Process]:
+    """The msedge processes among this process's descendants: (pid, create time) -> process."""
+    return {key: process for key, (process, _) in _walk().items()}
+
+
 def _own_edges(before: Dict[tuple, psutil.Process], own: Dict[tuple, psutil.Process]) -> None:
-    """Adds to `own` the msedge processes among this process's descendants that were not in `before` (by pid and
-    create time): this launch's, the browser's children that came since included."""
-    for key, process in _edges_below().items():
-        if key not in before:
-            own.setdefault(key, process)
+    """Adds to `own` this launch's msedge processes among those new under this process since `before` (by pid and
+    create time): its root (no msedge on the way down from this process: its parent is Playwright's driver) and every
+    process whose nearest msedge ancestor is already in `own` or a root of this call. What another browser of this
+    pytest process starts meanwhile (a renderer, its GPU process) is not taken, nor a process the walk down from this
+    process does not reach (its ancestry unread): never a kill on doubt. A process once taken stays, also when its
+    parent has died since. The ancestry comes from the walk itself: psutil's parents() read the whole process table
+    once per level and made a launch seconds slower."""
+    found = {key: item for key, item in _walk().items() if key not in before and key not in own}
+    added = True
+    while added:  # a parent taken in one pass lets its children in on the next
+        added = False
+        for key, (process, edge) in list(found.items()):
+            if edge is None or edge in own:
+                own[key] = process
+                del found[key]
+                added = True
 
 
 def _kill_own(own: Dict[tuple, psutil.Process]) -> None:
