@@ -1065,8 +1065,9 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   its base), `test_view3d_touch.py::test_view3d_touch_targets` (line volume's round 7: its 120 s wait for the 3D
   page's first frame ran out once in a full run, 2026-11-25; 3 of 3 alone; the 3D page unchanged by the round),
   `test_keyboard_app.py::test_webkit_fields_whole_at_the_column_foot[more-1400]` (its page's load in WebKit ran into
-  Playwright's 30 s once in a full run on 8 workers, 2026-12-06; passed alone). Run
-  them alone before calling a failure a regression. On 2026-12-05 (the flaky-tests task's item 6) each of them, and
+  Playwright's 30 s once in a full run on 8 workers, 2026-12-06; passed once alone, not three times, and is not
+  among the tests of the check of 2026-12-05 told next). Run them alone before calling a failure a regression. On
+  2026-12-05 (the flaky-tests task's item 6) each of them, and
   `test_view3d.py::test_view3d_draws_the_line[phone]`, `test_view_parity.py::test_details_and_profile`, test_web.py's
   `test_search_panel_on_a_phone`, `test_search_panel_estimate_rate`, `test_basic_form_sea_cliffs_fills_the_limit` and
   `test_basic_form_on_a_phone`, and `test_shell_c_download.py::test_ready_file_is_saved[iphone]`, passed 10 of 10 runs
