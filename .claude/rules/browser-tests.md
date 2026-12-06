@@ -29,6 +29,8 @@ paths:
   - "tests/test_browser_hosts.py"
   - "tools/held_port.py"
   - "tests/test_held_port.py"
+  - "tests/browser_trace.py"
+  - "tests/test_browser_trace.py"
 ---
 # Tests that start a browser
 
@@ -103,3 +105,11 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   line (read with `held_port.ChildLines`), a closed port from `test_gdal_connect.refusing_port`; never a port picked by
   binding 0 and closing the socket (`tests/test_held_port.py`'s source check fails it; a deliberate rebind goes into
   its `NUMBER_BINDS_KEPT` with the reason).
+- **Traces of failed tests** (`tests/browser_trace.py`, 2026-12-06, tag `history/flaky-trace`): `FINDALINE_TEST_TRACE=1`
+  (`tools/flaky_repeat.py --env`) traces every Playwright context browser_hosts reaches; a failed test keeps
+  `<basetemp>/traces/<node id>-<n>.zip` (`python -m playwright show-trace`), a passed one nothing; "", "0", "off",
+  "false" and "no" mean off. It stays off while a key the app puts into its pages is set (`KEYS`, kept in step with
+  `settings.WebKeys` by a test) or `FINDALINE_3D_RING_URL` holds a query string: a trace keeps the pages' DOM and URLs.
+  Its calls go through browser_hosts' wrappers and protocol hook, and it wraps only the three closes, only when on: a
+  new way to make or close a context joins those wrappers, never a second set. A traced rate is not comparable with
+  an untraced one, and Playwright's temporary folder grows while a traced browser lives.
