@@ -283,11 +283,15 @@ def test_the_clips_run(tmp_path, monkeypatch, view_clip):
     copy of the module's clip run left as clip_run leaves it: its name, the credits, the surface file; one data entry
     without a file added, as a run that read the cache has), its terrain files copied into <data>/clip byte for byte
     and named there by its run.json, nothing else of run.json changed and no file outside the data folder named; its
-    id in the marker beside prepare's mark, the run listed (prepare's ids, runs.js); the files copied from untouched.
-    A second call makes no search and writes nothing; a marker whose run is gone makes a new search."""
+    id in the marker beside prepare's mark, the run listed (prepare's ids, runs.js); the files copied from untouched
+    (their size and time as clip_run left them, before make_clip copied). A second call makes no search and writes
+    nothing; a marker whose run is gone makes a new search."""
     import ui_shots
     from test_shell_c import copy_clip
-    searches, left = [], {}
+    searches, left, originals = [], {}, {}
+
+    def sized(path):
+        return os.stat(path).st_size, os.stat(path).st_mtime_ns
 
     def clip_run(folder):  # ui_shots.clip_run without its findaline.py search (.claude/rules/browser-tests.md)
         run = CLIP_RUNS[len(searches)]
@@ -299,6 +303,9 @@ def test_the_clips_run(tmp_path, monkeypatch, view_clip):
         meta["data"].append(CACHED)
         (folder / "run.json").write_text(json.dumps(meta), "utf-8")
         left[run] = meta
+        for entry in meta["data"]:  # the files make_clip copies from, before it copies them (the first run's)
+            if entry.get("file"):
+                originals.setdefault(entry["file"], sized(entry["file"]))
         return run
     monkeypatch.setattr(ui_shots, "clip_run", clip_run)
     source, data = tmp_path / "source", Path(os.path.realpath(tmp_path)) / "data"  # prepare takes the real path
@@ -312,7 +319,6 @@ def test_the_clips_run(tmp_path, monkeypatch, view_clip):
     files = [entry["file"] for entry in before["data"] if entry.get("file")]
     names = sorted(os.path.basename(f) for f in files)
     assert names == ["zabi_kon_nmpt.tif", "zabi_kon_nmt.tif"]  # the terrain and the surface file of tests/data
-    originals = {f: (os.stat(f).st_size, os.stat(f).st_mtime_ns) for f in files}
     assert sorted(os.listdir(data / lan_app.CLIP_DIR)) == names
     assert {k: v for k, v in meta.items() if k != "data"} == {k: v for k, v in before.items() if k != "data"}
     assert meta["name"] == CLIP_NAME and len(meta["data"]) == len(before["data"]) and CACHED in meta["data"]
@@ -324,7 +330,7 @@ def test_the_clips_run(tmp_path, monkeypatch, view_clip):
         assert now == {**was, "file": copy}
         with open(copy, "rb") as a, open(was["file"], "rb") as b:
             assert a.read() == b.read()
-    assert {f: (os.stat(f).st_size, os.stat(f).st_mtime_ns) for f in files} == originals
+    assert {f: sized(f) for f in files} == originals
     said, kept = [], _listing(data)
     assert lan_app.make_clip(str(data), say=lambda *a: said.append(a)) == first  # the marker's run: no search
     assert len(searches) == 1 and said == [] and _listing(data) == kept
@@ -334,6 +340,7 @@ def test_the_clips_run(tmp_path, monkeypatch, view_clip):
     assert lan_app.read_marker(str(data)) == {"prepared": True, "clip": second}
     assert all(e["file"].startswith(str(data / lan_app.CLIP_DIR) + os.sep)
                for e in json.loads((data / "runs" / second / "run.json").read_text("utf-8"))["data"] if e.get("file"))
+    assert {f: sized(f) for f in files} == originals  # copied from twice, untouched
 
 
 def _dist_digest() -> str:
