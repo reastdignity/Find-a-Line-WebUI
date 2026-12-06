@@ -403,11 +403,27 @@ uvicorn's lines; `bound_socket(host)` alone for a tool that runs uvicorn in its 
 failing as soon as the child ends without it, with its exit code and last lines; `stop()` ends the child and its
 descendants, those it remembered while the child ran too (a child that ended first leaves them running), a process
 already gone skipped (the `--port 0` child-process tests, `tests/regression.py`'s check_browser). Used by `tests/test_web.py`'s `_server` and `held` fixture and every other in-process test server,
-`ui_shots.py`, `view_numbers.py` and `perf_run_load.py`. `tests/test_held_port.py` tests it and holds the source check:
-no file of tests/ or tools/ picks a port and gives it up (a socket's `getsockname()`, a server's `server_address` or
-`server_port`; what it does not cover is in `port_picks`' docstring), none binds a number it did not bind as port 0
-itself but the commented exceptions of `NUMBER_BINDS_KEPT` (`test_window_groups.py`'s second server on the first one's
-port, the tools that serve the port their user gives).
+`ui_shots.py`, `view_numbers.py` and `perf_run_load.py`. A start, a ChildLines wait or a `bound_socket` that fails with
+Windows' "no buffer space" (WSAENOBUFS, 10055) carries a snapshot of the PC's sockets as a note of its error
+(`no_buffer_space_note`, `socket_snapshot.py` below; no retry). `tests/test_held_port.py` tests it and holds the source
+check: no file of tests/ or tools/ picks a port and gives it up (a socket's `getsockname()`, a server's
+`server_address` or `server_port`; what it does not cover is in `port_picks`' docstring), none binds a number it did
+not bind as port 0 itself but the commented exceptions of `NUMBER_BINDS_KEPT` (`test_window_groups.py`'s second server
+on the first one's port, the tools that serve the port their user gives).
+
+## `tools/socket_snapshot.py`
+
+A snapshot of this PC's sockets in counts only, for a test that meets Windows' "no buffer space" (WSAENOBUFS, 10055;
+Edge's `net::ERR_NO_BUFFER_SPACE`; docs/known-bugs.md, flaky-tests item 4). `once(why, test=...)` (at most one per
+test, keyed by PYTEST_CURRENT_TEST or the caller's key; None off Windows) and `take(why)`: TCP by state and by owner
+kind (edge, python, system, none, other), loopback and its TIME_WAIT, the dynamic range's ports in use, size and
+excluded ports (netsh), UDP by owner kind, the non-paged pool, the System log's Tcpip/AFD/resource-exhaustion events of
+the last 10 minutes by id and time. Never an address, a connection's port, a process name, a user or a path; a part
+not read says so with its error's type or a command's exit code (never as an empty answer; stderr never read); never
+raises. The commands are killed 1.2 s after their start and waited for 0.5 s more in all; 0.08-0.13 s measured
+(2026-12-06, beside another session's tests). `met(error, text)` tells the error (the object's 10055, or a text naming
+it, never a bare 10055). Called by `held_port.py` (a note of the error) and `tests/browser_hosts.py` (a section of a
+failed test's report); `python tools/socket_snapshot.py` prints one; `tests/test_socket_snapshot.py`
 
 ## `tools/android_lists.py`
 
@@ -1090,7 +1106,10 @@ The browser tests' pytest plugin (registered by `tests/conftest.py`; `-p browser
 `browser-tests`. `browser_hosts`: the tests' browsers ask no outside host (`install()` wraps Playwright's `launch`
 and `launch_persistent_context`: Chromium's resolver rules, WebKit's refusing proxy; headless Edge's command lines
 carry `edge_offline()`), and a test whose page asks a host off the allowed list fails at its teardown, naming it (the
-guard: a `request` listener on every context, `flush()`, `begin`/`end` in `pytest_runtest_protocol`).
+guard: a `request` listener on every context, `flush()`, `begin`/`end` in `pytest_runtest_protocol`). A request that
+fails with Edge's `net::ERR_NO_BUFFER_SPACE` (the `requestfailed` listener in `watch()`) takes a snapshot of the PC's
+sockets (`tools/socket_snapshot.py`, keyed by the module's own test), which a failed report of that test carries as a
+section (`pytest_runtest_makereport`, after a `flush()`): in the log, not in a JUnit file; no retry.
 `browser_trace`, called from its wrappers and hooks: `FINDALINE_TEST_TRACE=1` traces every context the plugin
 reaches, and a failed test keeps `<basetemp>/traces/<node id>-<n>.zip` (`playwright show-trace`), a passed one
 nothing; kept off while a page key (`KEYS`: `settings.WebKeys`) is set or the 3D ring's URL holds a query
