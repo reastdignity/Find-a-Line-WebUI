@@ -137,12 +137,43 @@ def test_share_links_and_unlisted_runs_read_the_store(tmp_path, store_cases):
                                                           "/runs/nosurface/profiles.arrow"], "scripts": []}
 
 
-# The files the page asked for (resource timing: 404s too), of the run's folder and the lists of runs
+# In a page's stubs (before the page's own scripts): every load of a list of runs the page starts, each one counted
+# (RUNS_JS_LOADS: the paths, in their order): a script element whose address ends in /runs.js as it is put into the
+# document (parsed or added), a fetch or an XMLHttpRequest of one. Not the page's resource timing, nor the server's
+# requests: a second load of the same script in one page may be taken from the browser's memory cache, with no entry
+# and no request of its own (2026-12-06, a stub loading runs.js a second time: on a share link's page, /s/runs.js,
+# resource timing saw one load in 6 of 6 pages and the server in 4 of 4, on the local map page in 1 of 4 and 1 of 2;
+# this saw every second load; test_view_parity_pages counts the requests sent, `_lists`, for the same reason)
+RUNS_JS_LOADS = r"""
+window.RUNS_JS_LOADS = [];
+(() => {
+  const scripts = new WeakSet(), path = (url) => new URL(String(url), location.href).pathname;
+  const note = (url) => { if (path(url).endsWith("/runs.js")) RUNS_JS_LOADS.push(path(url)); };
+  const script = (e) => { if (e.tagName === "SCRIPT" && e.src && !scripts.has(e)) { scripts.add(e); note(e.src); } };
+  new MutationObserver((records) => records.forEach((r) => r.addedNodes.forEach((n) => {
+    if (n.nodeType !== 1) return;
+    script(n);
+    n.querySelectorAll("script").forEach(script);
+  }))).observe(document, {childList: true, subtree: true});
+  const fetchBefore = window.fetch, openBefore = XMLHttpRequest.prototype.open;
+  window.fetch = function (input, init) {
+    note(input instanceof Request ? input.url : input);
+    return fetchBefore.call(this, input, init);
+  };
+  XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+    note(url);
+    return openBefore.call(this, method, url, ...rest);
+  };
+})();
+"""
+
+# The files the page asked for (resource timing: 404s too) of the run's folder, and the loads of lists of runs it
+# started (RUNS_JS_LOADS in its stubs) up to now
 FILES_JS = """
 const asked = () => performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname);
 const filesOf = (folder) => asked().filter((p) => p.startsWith(folder)).map((p) => p.split("/").pop())
   .filter((f) => %(run_data)s.includes(f));
-const lists = () => asked().filter((p) => p.endsWith("/runs.js"));
+const lists = () => Array.isArray(window.RUNS_JS_LOADS) ? RUNS_JS_LOADS.slice() : ["the stub RUNS_JS_LOADS did not run"];
 const model = () => window.FINDALINE_RESULT && window.FINDALINE_RESULT.model;
 """ % {"run_data": json.dumps(list(RUN_DATA))}
 
@@ -181,7 +212,7 @@ def _test_map(data_dir, run_id: str, name: str):
     sys.path.insert(0, os.path.join(REPO, "tools"))
     import today_page  # today's page pinned
     folder = data_dir / "runs" / run_id
-    (folder / "map_stubs.js").write_text(today_page.SCRIPT + C_STUBS, encoding="utf-8")
+    (folder / "map_stubs.js").write_text(today_page.SCRIPT + C_STUBS + RUNS_JS_LOADS, encoding="utf-8")
     (folder / "map_test.js").write_text(HELPERS + MAP_SCRIPT % {"folder": f"/runs/{run_id}/"}, encoding="utf-8")
     page = (folder / "map.html").read_text(encoding="utf-8")
     (folder / name).write_text(page.replace("<head>", '<head><script src="map_stubs.js"></script>')
@@ -192,15 +223,15 @@ def _test_map(data_dir, run_id: str, name: str):
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
 def test_unlisted_runs_read_the_store_in_edge(data, tmp_path):
     """The local app over http with runs.js lacking two runs: the run with a store, in its own map.html and in the app,
-    is read from lines.arrow and profiles.arrow (no data.js), with runs.js asked for once at most; the run without a
-    store (its files deleted, its block gone) shows ui.result.store_failed's words after the two 404s and asks for
-    nothing else; no CSP violation."""
+    is read from lines.arrow and profiles.arrow (no data.js), with runs.js asked for once at most (each load the page
+    started counted: RUNS_JS_LOADS); the run without a store (its files deleted, its block gone) shows
+    ui.result.store_failed's words after the two 404s and asks for nothing else; no CSP violation."""
     small_copy(data, BIG, small=OLD)
     drop_store(data, OLD)  # its files and its block
     import mapping
     mapping.install_viewer(str(data / "runs"))
     _unlist(data, SMALL, OLD)
-    page = stub_page(data, "capp", APP_SCRIPT % {"run": SMALL}, today=True)
+    page = stub_page(data, "capp", APP_SCRIPT % {"run": SMALL}, stubs=C_STUBS + RUNS_JS_LOADS, today=True)
     with _server(data) as port:
         own = _edge(port, _test_map(data, SMALL, "probe.html"), tmp_path / "edge-map")
         old = _edge(port, _test_map(data, OLD, "probe.html"), tmp_path / "edge-old")
@@ -256,7 +287,7 @@ waitFor(() => (model() && document.querySelector(".r-rows .r-row") && document.q
 def test_share_links_read_the_store_in_edge(tmp_path, clip_run, account_settings, monkeypatch, held):
     """The public site: a share link's map of a run with a store reads lines.arrow and profiles.arrow, never data.js,
     and of a run without a store says its data could not be loaded after the two 404s (store wave 4's item 5: no
-    data.js); the only list asked for is /s/runs.js, which lists no
+    data.js); the only list asked for is /s/runs.js, once (each load counted: RUNS_JS_LOADS), which lists no
     runs (FINDALINE_RUNS undefined), and nothing of another run or of /runs/ is asked for: the visitor learns no other
     run's name, id or size; no CSP violation."""
     import accounts as ac
@@ -270,7 +301,8 @@ def test_share_links_read_the_store_in_edge(tmp_path, clip_run, account_settings
     site = f"http://localhost:{port}"
     stubs = tmp_path / "stubs"
     stubs.mkdir()
-    (stubs / "csp_stub.js").write_text(today_page.SCRIPT + CSP_STUB, encoding="utf-8")  # today's page pinned
+    (stubs / "csp_stub.js").write_text(today_page.SCRIPT + CSP_STUB + RUNS_JS_LOADS,  # today's page pinned
+                                       encoding="utf-8")
     (stubs / "share_test.js").write_text(SHARE_SCRIPT, encoding="utf-8")
     data = tmp_path / "data"
     data.mkdir()

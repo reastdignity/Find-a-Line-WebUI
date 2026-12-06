@@ -27,6 +27,7 @@ from test_shell_c import (C_STUBS, HELPERS, RUN_DATA, _edge, big_clip, copy_clip
 from test_public import (RUN_A, RUN_B, account_settings, clip_run, providers, run_people,  # noqa: E402,F401
                          settings)
 from test_web import EDGE, _server  # noqa: E402
+from test_store_share import RUNS_JS_LOADS  # noqa: E402 (each load of a list of runs counted)
 
 
 def run_id(name: str) -> str:
@@ -51,8 +52,8 @@ NOT_FETCHED = (FAILING, UNLISTED_FAIL)
 MAX_LINES = 3000  # viewer/src/app/c/Thumb.tsx
 
 # Before the app: the runs of HIDDEN left out of runs.js's list, and every download of NOT_FETCHED's files a network
-# error (the requests recorded)
-THUMB_STUBS = C_STUBS + """
+# error (the requests recorded); each load of a list of runs counted (RUNS_JS_LOADS)
+THUMB_STUBS = C_STUBS + RUNS_JS_LOADS + """
 const HIDDEN = %(hidden)s, NOT_FETCHED = %(not_fetched)s;
 let listed;
 Object.defineProperty(window, "FINDALINE_RUNS", {configurable: true, get: () => listed,
@@ -89,7 +90,7 @@ run({
                    icon: !!t.querySelector(".c-thumb-empty svg"), files: filesOf(id)}];
     }));
     result.notFetched = window.NOT_FETCHED_ASKED;
-    result.lists = asked().filter((p) => p.endsWith("/runs.js"));
+    result.lists = Array.isArray(window.RUNS_JS_LOADS) ? RUNS_JS_LOADS.slice() : ["the stub RUNS_JS_LOADS did not run"];
     result.outside = asked().filter((p) => /^\\/runs\\/[^/]+\\/[^/]+$/.test(p) && !p.startsWith("/runs/_viewer/")
                                        && !p.startsWith("/runs/cthumb/") && !RUN_FILES.includes(p.split("/").pop()));
     next();
