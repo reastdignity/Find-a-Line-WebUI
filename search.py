@@ -1702,7 +1702,10 @@ def _pair_search(plan: Plan, data: Data, found: Anchors, core: Optional[tuple], 
     (Plan.square; not with a sink, the count mode) the evaluated parts go to a reducer that keeps one
     line per pair of anchor squares (samelines.BestPerSquarePair: the lines of this grid's core only), so
     the found lines are never held; `check` then gets the kept lines so far, and the table returned
-    has the column samelines.COLUMN (the found lines each line stands for). With Data.partner
+    has the column samelines.COLUMN (the found lines each line stands for). The reducer and each part's
+    end values work on a thread of their own behind a queue of two parts (samelines.Behind), while the
+    next pairs are searched: nothing there may start a numba kernel, so a caller's sink never goes
+    behind it, and `check` is called on that thread. With Data.partner
     (the count mode across a border) the pairs also start from the partner anchors (the first-anchor
     mask: the core's anchors and the partners), and find_valid_lines' partner marks the partners and
     the country's anchors outside the core: a partner pairs only with the country's anchors in the
@@ -1758,10 +1761,20 @@ def _pair_search(plan: Plan, data: Data, found: Anchors, core: Optional[tuple], 
         end_values(part)
         sink(part)
 
-    reducer = None
+    reducer = behind = None
     if plan.square and sink is None:
         reducer = samelines.BestPerSquarePair(plan.square, grid, core, check)
-        sink, check = reducer, None  # find_valid_lines takes a sink or a check: the reducer asks the check
+        check = None  # find_valid_lines takes a sink or a check: the reducer asks the check
+
+        def reduce_part(part: sh.LineTable):
+            if ends:
+                end_values(part)
+            reducer(part)
+
+        # The end values and the reducer of each part on a thread of their own, while the next pairs are searched.
+        # Nothing behind this queue may start a numba kernel, parallel or not (samelines.Behind): the square
+        # rule's reducer and its end values only, never a sink handed in by a caller
+        sink = behind = samelines.Behind(reduce_part)
     try:
         lines = ls.find_valid_lines(data.elevation, data.surface, anchors, plan.resolution,
                                     p.min_length, p.max_length, plan.nmpt, line_threads(p),
@@ -1769,13 +1782,17 @@ def _pair_search(plan: Plan, data: Data, found: Anchors, core: Optional[tuple], 
                                     p.high_above, sh.LineLimits(p.min_height, p.min_mean_height,
                                                                 p.min_high_share, p.max_wall_angle),
                                     values, found.strong, stats=plan.funnel, check=check,
-                                    sink=ended if ends and sink is not None else sink,
+                                    sink=ended if ends and sink is not None and behind is None else sink,
                                     end_zone=plan.end_zone, lift=plan.lift, zones=zones, partner=marked,
                                     directions=directions)
     except SearchError:
         if reducer is not None:  # the reducer's check stopped the search: the bar of the pairs is still open
+            behind.stop()  # the reducer is read only when its thread has ended
             progress.compute.finish(f"{reducer.counts()['kept']} kept, stopped")
         raise
+    finally:
+        if behind is not None:
+            behind.stop()  # whatever ended the search, no thread is left
     if reducer is not None:
         counts = reducer.counts()
         lines = reducer.table()

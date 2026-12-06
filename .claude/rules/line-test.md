@@ -121,7 +121,11 @@ What each module holds: docs/code-map/search.md (the tools: docs/code-map/tools.
   an array inside `parallel=True` code; each iteration writes at its own index (count first, then offsets, as
   `_pairs`). `tests/test_units.py::test_kernels_independent_of_threads` keeps that. A new kernel, or new argument
   types of one (an optional array, a dtype, a view): a search of `warmup.SEARCHES` that gives them, or the public
-  worker's first job after a start compiles it (`test_numba_warm_up` fails).
+  worker's first job after a start compiles it (`test_numba_warm_up` fails). The pair search's three parallel kernels
+  (`_free_rings`, `_pairs`, `_evaluate`) deal their indices from one counter (`linesearch._fetch_add`: a kernel uses
+  only the value it returns) and get their lanes as their last argument (`_lanes`): a kernel never asks
+  `numba.get_num_threads()` itself. A numba upgrade runs
+  `tests/test_units.py -k "schedule or fetch_add or threads or reference"` at 1, 2, 3 and 7 threads.
 - **Open findings of the truth check** (2026-11-08, not fixed; listed in docs/known-bugs.md): `findaline.py` on
   Windows cannot delete its work folder after a search that stops without lines ("Could not delete the work folder":
   the memory-mapped grids are still referenced by the exception in flight; seen on the Żabi Koń clip too;

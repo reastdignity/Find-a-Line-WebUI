@@ -1813,6 +1813,14 @@ that specification closes one, it says so there.
   29 890 894 bytes in the repository's image (d117b1ad), with 150 986 lines and an equal funnel on both, the same on
   f9c4f723 and on the commit after it that removes step 1's own grids (2026-12-04); which values differ is not
   examined.
+- **An internal error behind a refusal of the square rule's check is printed nowhere** (`linesearch._sink_lines`,
+  since the reducer works on a thread of its own: docs/performance.md, "The pair search's own schedule and the
+  reducer's thread"). After the check refuses, the search's thread works through at most
+  `samelines.Behind.DEPTH` + 2 more parts before it hears of it; an error raised there in that window (a bug, or
+  memory running out) is kept only as the refusal's `__cause__`. The search ends as refused, which is right, and
+  `jobs.py` prints a traceback only for an error that is not a coded refusal. Found by the build's code review;
+  the user's choice of 2026-12-06: "Leave it; known-bugs entry": the hidden error is printed by the next build
+  that changes the pair search and measures its pairs anyway.
 - **A numba kernel with a new name that is not cached is invisible to `tests/test_public.py::test_numba_warm_up`**:
   the test looks for cache files written after the warm-up, and a kernel without `cache=True` writes none, so a
   first search compiles it unseen. The specification's C5 build closes it for its own kernels.

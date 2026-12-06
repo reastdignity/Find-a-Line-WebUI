@@ -680,8 +680,9 @@ kernel waits for its heaviest thread. Two changes, both without any change of a 
   evaluated part goes through a queue of two parts to one thread that computes the part's end values
   (`helpers.lift_values`) and reduces it (`samelines.BestPerSquarePair`), in the order the parts were handed in.
   The kernels release the GIL in their parallel regions, so the reducer's numpy runs while the next pairs are
-  searched. When the reducer's check refuses, the search notices at the next part or at the end, and the funnel
-  gets the counts as they stood at the refused part.
+  searched. When the reducer's check refuses, the search notices at a later part, at most `Behind.DEPTH` + 2
+  parts on, or at the end (corrected 2026-12-06, as built; it said "at the next part"), and the funnel gets the
+  counts as they stood at the refused part.
 
 The invariant of the schedule: every iteration writes at its own index only (`rings[a, s]`; `counts[q]`,
 `buf[q, ...]`; `out[offsets[q] + ...]`; `out[k]`, `margins[k]`, `margins_s[k]`, `zone_kz[k]`). The one value
@@ -759,9 +760,14 @@ the tests of heading 7, docs/performance.md, docs/code-map/search.md. The pairs:
   set of cached kernel names with the files of numba's cache; a kernel that cannot be cached and whose name is
   not in the set is invisible to it (the prototype's twins were). The build keeps the three names, so the set
   catches them, and the test gains two checks: no warning "Cannot cache compiled function" while the warm-up
-  runs, and a second process after the warm-up writes no new cache file for a square-rule search.
+  runs, and a second process after the warm-up writes no new cache file for a square-rule search. (Corrected
+  2026-12-06, as built: a kernel that cannot be cached writes no file, so that check alone proves nothing for
+  it; the test also reads numba's own count of cache misses of every kernel in that process, none, and that
+  the three parallel kernels are loaded from the cache.)
 - `test_the_schedule_gives_every_index_once` (`tests/test_units.py`): the three kernels at 1, 2, 3 and 7
   threads, with fewer indices than lanes, exactly a grain, and none: the outputs equal the frozen references'.
+  (Corrected 2026-12-06, as built: `_evaluate` has no frozen reference; the test compares it with
+  `helpers.evaluate_line`.)
 - **The reducer thread's first test** (`tests/test_same_lines.py`): `test_no_kernel_runs_behind_the_queue`,
   deterministic. Every numba kernel a search can call (the kernels of `linesearch`, `lineprofiles`, `terrain` and
   `grouping` that `test_numba_warm_up`'s set names, and `access.py`'s) is wrapped so that a call on a thread
@@ -801,6 +807,7 @@ Windows and Linux on `main`'s own code (section 10).
 | its step 3, workqueue | 116.6 and 117.0 s | 91.7 s | | measured |
 | the schedule alone, workqueue | | 142.3 s | −11.7 % | measured |
 | the reducer's thread alone, workqueue | | 155.8 s | −3.3 % | measured |
+| the reducer's thread alone, the default layer (row added 2026-12-06: the build's own pairs, against the schedule alone) | 127.92 s; 129.36 s | 132.47 s; 129.37 s | +3.6 %; +0.0 % | measured in the build, two batches: three pairs whose runs with the thread had slow untouched steps too, then four pairs with the rule for a disturbed run written first (under workqueue the build's pairs: 129.57 → 124.23 s, −4.1 %) |
 | the coast | 89.5, 86.3 s | 84.1, 82.5 s | −6.0 %, −4.5 % | measured: inside the spread |
 | the circle | 10.21, 10.08 s | 9.76, 9.82 s | −4.4 %, −2.6 % | measured |
 | the steep square in a Linux container, 7 / 4 / 2 threads | 187.9 / 233.2 / 354.2 s | 157.9 / 208.1 / 343.7 s | −16 % / −11 % / −3 % | indicative (a disturbed evening; one pair each at 4 and 2) |

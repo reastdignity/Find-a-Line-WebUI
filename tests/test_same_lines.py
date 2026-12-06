@@ -6,6 +6,7 @@ of the parts, a tile's core, the join of tiles, its check), then searches of the
 option off the files of before, with it on one grid's lines from tiles and from any number of threads,
 the kept lines of the full table's pairs, the limits counted on kept lines, and what a run stores."""
 
+import ast
 import csv
 import gc
 import glob
@@ -13,7 +14,12 @@ import hashlib
 import io
 import json
 import os
+import re
+import subprocess
 import sys
+import threading
+import time
+import weakref
 
 import numpy as np
 import pytest
@@ -225,6 +231,657 @@ def test_reducer_asks_its_check_about_kept_lines(monkeypatch):
     reducer, asked = samelines.BestPerSquarePair(side, grid), []
     reducer(table)
     assert reducer.peak_rows == pairs  # without a check: merged by MERGE_ROWS alone
+
+
+# --- the reducer on a thread of its own (samelines.Behind) ---
+
+WAIT = 60  # seconds a test waits for the other thread before it fails (never reached by a working Behind)
+
+
+def _reducer_threads() -> list:
+    """The living threads named for the reducer (Behind.THREAD)."""
+    return [thread for thread in threading.enumerate() if thread.name == samelines.Behind.THREAD]
+
+
+def _aside(call) -> threading.Thread:
+    """`call` on a thread of the test's own, started: for a call that may have to wait (a hand-in at a full
+    queue), so a test can see that it waits, and a broken Behind fails a test instead of hanging it."""
+    thread = threading.Thread(target=call, name="test-caller", daemon=True)
+    thread.start()
+    return thread
+
+
+def _until(condition) -> bool:
+    """Whether condition() came true within WAIT seconds."""
+    deadline = time.monotonic() + WAIT
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.002)
+    return bool(condition())
+
+
+class _Part:
+    """A part for a sink that does not look into it: with a number, and one a weakref can watch."""
+
+    def __init__(self, number: int):
+        self.number = number
+
+
+def test_behind_hands_the_parts_on_in_their_order():
+    """Behind runs its sink on one thread of its own, named Behind.THREAD and never the caller's, with the parts
+    in the order they were handed in, each once, whether the sink or the caller is the slower one; close()
+    comes back when the sink has had them all, and no thread is left."""
+    assert not _reducer_threads()
+    for slow in ("sink", "caller", "neither"):
+        seen, threads = [], set()
+
+        def sink(part):
+            threads.add(threading.current_thread())
+            if slow == "sink" and part % 5 == 0:
+                time.sleep(0.003)
+            seen.append(part)
+
+        behind = samelines.Behind(sink)
+        try:
+            assert [thread.name for thread in _reducer_threads()] == [samelines.Behind.THREAD]
+            for part in range(150):
+                behind(part)
+                if slow == "caller" and part % 5 == 0:
+                    time.sleep(0.003)
+            behind.close()
+        finally:
+            behind.stop()
+        assert seen == list(range(150)) and behind.given == 150, slow
+        assert len(threads) == 1 and threading.current_thread() not in threads, slow
+        assert threads.pop().name == samelines.Behind.THREAD
+        assert behind.error is None and behind.failed is None and not behind.refused.is_set()
+        assert not _reducer_threads()
+        behind.close()  # again, and stop() after it: nothing left to wait for, nothing raised
+        behind.stop()
+    # never given a part: the thread ends all the same
+    for end in ("close", "stop"):
+        behind = samelines.Behind(lambda part: None)
+        getattr(behind, end)()
+        assert not _reducer_threads() and behind.given == 0
+
+
+def test_a_full_queue_makes_the_caller_wait():
+    """With the sink busy, DEPTH parts wait in the queue and the caller's next one waits in the caller's hands
+    until the sink takes a part: at most DEPTH + 2 parts beyond the sink's own rows (search.LINE_BYTES counts
+    on it). The thread holds no part once the sink is done with it, also while it waits for the next."""
+    depth = samelines.Behind.DEPTH
+    assert depth == 2  # the specification's; LINE_BYTES was measured with it
+    gate, entered, seen, handed, alive = threading.Event(), threading.Event(), [], [], []
+
+    def sink(part):
+        entered.set()
+        assert gate.wait(WAIT)
+        seen.append(part.number)
+
+    behind = samelines.Behind(sink)
+
+    def hand(numbers):
+        for number in numbers:
+            part = _Part(number)
+            alive.append(weakref.ref(part))
+            behind(part)
+            del part
+            handed.append(number)
+
+    try:
+        hand([1])
+        assert entered.wait(WAIT)  # part 1 is in the sink's hands
+        caller = _aside(lambda: hand(range(2, depth + 5)))
+        assert _until(lambda: len(handed) >= depth + 1)  # the queue takes DEPTH parts without waiting
+        assert _until(lambda: behind.given >= depth + 2)  # the caller is at its next hand-in
+        time.sleep(0.3)
+        assert handed == list(range(1, depth + 2)) and caller.is_alive()  # the next one waits with the caller
+        assert seen == [] and behind.given == depth + 2  # numbered, not yet in the queue
+        assert len(alive) == depth + 2 and all(ref() is not None for ref in alive)
+        gate.set()
+        caller.join(WAIT)
+        assert not caller.is_alive() and handed == list(range(1, depth + 5))
+        assert _until(lambda: len(seen) == depth + 4)  # the sink has had them all; the thread waits for more
+        assert _until(lambda: gc.collect() >= 0 and not any(ref() is not None for ref in alive))
+        assert [thread.is_alive() for thread in _reducer_threads()] == [True]
+        behind.close()
+        assert seen == list(range(1, depth + 5))
+    finally:
+        gate.set()
+        behind.stop()
+    assert not _reducer_threads()
+
+
+class _Refused(Exception):
+    """A sink's error of these tests (as the check's SearchError: an Exception)."""
+
+
+def _refusing(bad: int, seen: list, entered: threading.Event = None, gate: threading.Event = None):
+    """A sink that notes every part it gets in `seen` and refuses part `bad`; with a gate, it sets `entered`
+    when it has the refused part and waits for the gate before it raises."""
+    def sink(part):
+        seen.append(part)
+        if part == bad:
+            if gate is not None:
+                entered.set()
+                assert gate.wait(WAIT)
+            raise _Refused(part)
+    return sink
+
+
+def test_an_error_behind_surfaces_at_the_next_part():
+    """A sink that raises behind the queue: the next part handed in raises the sink's own error on the caller's
+    thread, `failed` is the number of the refused part, the parts handed in between never reach the sink and no
+    thread is left. Every later hand-in raises it again at once (it never waits for a thread that is gone);
+    stop() raises nothing."""
+    seen, entered, gate = [], threading.Event(), threading.Event()
+    behind = samelines.Behind(_refusing(3, seen, entered, gate))
+    try:
+        for part in (1, 2, 3):
+            behind(part)
+        assert entered.wait(WAIT)  # the sink has part 3
+        behind(4)                  # not refused yet: taken
+        gate.set()
+        assert behind.refused.wait(WAIT)
+        # the flag is all the caller's thread sees of it before the thread has ended (the join orders the two)
+        assert behind.failed is None and behind.error is None and behind.thread.is_alive()
+        with pytest.raises(_Refused) as error:
+            behind(5)
+        assert error.value.args == (3,) and behind.error is error.value
+        assert behind.failed == 3 and behind.given == 4 and seen == [1, 2, 3]
+        assert not _reducer_threads() and behind.thread is None
+        for part in (6, 7, 8, 9):  # more than the queue holds
+            with pytest.raises(_Refused) as again:
+                behind(part)
+            assert again.value is error.value and behind.given == 4
+        behind.stop()
+        with pytest.raises(_Refused):
+            behind.close()
+    finally:
+        gate.set()
+        behind.stop()
+    assert seen == [1, 2, 3] and not _reducer_threads()
+
+
+@pytest.mark.parametrize("bad", [1, 4])
+def test_an_error_behind_surfaces_within_the_queues_reach(bad):
+    """Without anyone waiting for the flag: the caller hands parts in as fast as it can, the sink refuses part
+    `bad` after a while, and the caller gets the error at the latest at the part DEPTH + 2 after it (the queue's
+    DEPTH, one the sink had in its hands, one the caller waited with): linesearch's record of the last parts'
+    counts must reach that far back."""
+    depth, seen = samelines.Behind.DEPTH, []
+
+    def sink(part):
+        seen.append(part)
+        time.sleep(0.02)
+        if part == bad:
+            raise _Refused(part)
+
+    behind, raised = samelines.Behind(sink), []
+
+    def caller():
+        try:
+            for part in range(1, bad + depth + 10):
+                behind(part)
+        except _Refused as error:
+            raised.append((part, error))
+
+    try:
+        thread = _aside(caller)
+        thread.join(WAIT)
+        assert not thread.is_alive() and len(raised) == 1
+        part, error = raised[0]
+        assert bad < part <= bad + depth + 2 and error.args == (bad,)
+        assert behind.failed == bad and behind.given == part - 1 and seen == list(range(1, bad + 1))
+    finally:
+        behind.stop()
+    assert not _reducer_threads()
+
+
+@pytest.mark.parametrize("end", ["close", "stop"])
+def test_an_error_behind_surfaces_at_close(end):
+    """A sink that refuses the last part (or one the caller did not hear of before its last): close() raises
+    the sink's error on the caller's thread and leaves no thread; stop() in its place only waits, with the
+    error and the part's number kept for a close() after it."""
+    for bad, parts in ((5, 5), (4, 5), (1, 1)):
+        seen, entered, gate = [], threading.Event(), threading.Event()
+        behind = samelines.Behind(_refusing(bad, seen, entered, gate))
+        try:
+            for part in range(1, parts + 1):
+                behind(part)  # none raises: the sink waits with the refused part
+            assert entered.wait(WAIT)
+            gate.set()
+            if end == "stop":
+                behind.stop()
+                assert isinstance(behind.error, _Refused) and behind.failed == bad
+            with pytest.raises(_Refused) as error:
+                behind.close()
+            assert error.value.args == (bad,) and behind.error is error.value and behind.failed == bad
+            assert seen == list(range(1, bad + 1)) and behind.given == parts
+            assert not _reducer_threads()
+            with pytest.raises(_Refused):  # and never a part to a thread that is gone
+                behind(parts + 1)
+        finally:
+            gate.set()
+            behind.stop()
+
+
+def test_a_failing_sink_surfaces_whatever_it_raises():
+    """Not only the check's error: whatever the sink raises (a bug's TypeError, a BaseException that is no
+    Exception) comes to the caller as the same object, with the frames of the sink's thread in its traceback."""
+    import traceback
+
+    class Other(BaseException):
+        pass
+
+    def broken(part):
+        return part + None  # a TypeError
+
+    def other(part):
+        raise Other(part)
+
+    for sink, kind in ((broken, TypeError), (other, Other)):
+        behind = samelines.Behind(sink)
+        try:
+            behind(1)
+            with pytest.raises(kind) as error:
+                behind.close()
+        finally:
+            behind.stop()
+        assert behind.failed == 1 and behind.error is error.value and not _reducer_threads()
+        assert sink.__name__ in [frame.name for frame in traceback.extract_tb(error.value.__traceback__)]
+
+
+def test_stop_only_waits_and_leaves_no_thread():
+    """stop() in the caller's `finally`, after an error of the caller's own: it waits until the sink has had
+    what was handed in, ends the thread, raises nothing; then the Behind is closed: a part handed in raises
+    instead of waiting for a thread that is gone."""
+    seen = []
+
+    def sink(part):
+        time.sleep(0.005)
+        seen.append(part)
+
+    behind = samelines.Behind(sink)
+    with pytest.raises(KeyError):
+        try:
+            for part in range(6):
+                behind(part)
+            raise KeyError("the search's own error")
+        finally:
+            behind.stop()
+    assert seen == list(range(6)) and not _reducer_threads()
+    assert behind.error is None and behind.failed is None and behind.thread is None
+    behind.stop()
+    behind.close()
+    for _ in range(samelines.Behind.DEPTH + 2):
+        with pytest.raises(RuntimeError, match="after close"):
+            behind(6)
+    assert seen == list(range(6)) and behind.given == 6
+
+
+@pytest.mark.parametrize("ends", [True, False])
+def test_the_reducer_behind_the_queue_as_called_directly(ends, monkeypatch):
+    """The square rule's reducer behind the queue, its thread held back so that it starts a part only when the
+    caller has handed in the next one: the same kept lines in the same order, column by column, and the same
+    counts as the reducer called directly; a check that refuses is asked the same questions, refuses with the
+    same number of kept lines at the same part (`failed`: the part at which the direct call raises), after later
+    parts were handed in, and leaves the reducer as the direct call does."""
+    grid, side = _grid(), 5.0
+    table = _table(6000, 4, ends)
+    pairs = len(_reference(_ends(grid, table.columns["a1"], table.columns["a2"]), _rows(table), side))
+    monkeypatch.setattr(samelines, "CHECK_ROWS", 1)
+    monkeypatch.setattr(samelines, "MERGE_ROWS", 700)
+    indices = np.array_split(np.random.default_rng(7).permutation(len(table)), 60)
+
+    class Stop(Exception):
+        pass
+
+    def run(limit, behind: bool):
+        """(the reducer, the questions its check was asked, the Stop or None, the part refused, the sink)."""
+        asked, got, sinks = [], [0], []
+
+        def check(count):
+            asked.append(count)
+            if limit is not None and count > limit:
+                raise Stop(count)
+
+        reducer = samelines.BestPerSquarePair(side, grid, check=check)
+
+        def held_back(part):  # `given` moves when a hand-in is past its look at the flag
+            got[0] += 1
+            assert _until(lambda: sinks and (sinks[0].given > got[0] or sinks[0].given == len(indices)))
+            reducer(part)
+
+        sink = samelines.Behind(held_back) if behind else reducer
+        sinks.append(sink)
+        error = refused = None
+        try:
+            for number, index in enumerate(indices, 1):
+                sink(table.take(index))
+            if behind:
+                sink.close()
+        except Stop as stop:
+            error, refused = stop, sink.failed if behind else number
+        finally:
+            if behind:
+                sink.stop()
+        return reducer, asked, error, refused, sink
+
+    direct, asked, error, refused, _ = run(None, False)
+    behind, asked_behind, error_behind, refused_behind, sink = run(None, True)
+    assert error is None and error_behind is None and asked_behind == asked and len(asked) > 10
+    assert sink.given == len(indices) and sink.failed is None
+    assert behind.counts() == direct.counts() and direct.counts()["kept"] == pairs
+    kept, kept_behind = direct.table(), behind.table()
+    assert list(kept_behind.columns) == list(kept.columns) and len(kept) == pairs
+    for name in kept.columns:
+        assert np.array_equal(kept_behind.columns[name], kept.columns[name]), name
+    # the check refuses midway
+    direct, asked, error, refused, _ = run(pairs // 2, False)
+    behind, asked_behind, error_behind, refused_behind, sink = run(pairs // 2, True)
+    assert error is not None and 1 < refused < len(indices) - samelines.Behind.DEPTH - 2
+    assert error_behind.args == error.args and refused_behind == refused and asked_behind == asked
+    assert refused < sink.given <= refused + samelines.Behind.DEPTH + 1  # noticed after later parts were handed in
+    assert behind.found == direct.found and behind.counts() == direct.counts()
+    assert not _reducer_threads()
+
+
+def test_the_reducers_modules_never_import_numba():
+    """What runs behind the queue is plain numpy: samelines, helpers (LineTable's module) and grid, imported in
+    a process of their own, leave numba out of it. (A module with a kernel imports numba at its top, so a
+    kernel written into one of the three fails here.)"""
+    code = (f"import json, sys; sys.path.insert(0, {REPO!r}); import samelines, helpers, grid\n"
+            "assert samelines.Behind and helpers.LineTable and helpers.lift_values and grid.Grid\n"
+            "print(json.dumps(sorted(m for m in sys.modules if m.split('.')[0] in "
+            "('numba', 'llvmlite', 'linesearch', 'terrain', 'lineprofiles', 'grouping', 'access', 'search'))))")
+    result = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, encoding="utf-8",
+                            timeout=300)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout.strip().splitlines()[-1]) == []
+
+
+# The numba kernels a search starts from Python, as "module.name": ONE tuple, the kernels the guard wraps
+# (guarded_kernels). A build that gives a search another kernel adds its name here if plain Python calls it, and
+# to INNER_KERNELS if only other kernels do: test_every_kernel_of_a_search_is_guarded fails until it is in one
+# of the two, and in the right one.
+KERNELS = ("linesearch._sector_masks", "linesearch._free_rings", "linesearch._open_masks", "linesearch._cell_open",
+           "linesearch._pairs", "linesearch._copy_buffered", "linesearch._evaluate", "linesearch._covered_pixels",
+           "lineprofiles._profiles", "lineprofiles._compact", "terrain._prominence", "terrain._window",
+           "terrain._min_rows", "terrain._min_cols_at", "grouping.greedy", "grouping.gather",
+           "access._walk", "access._stands_near")
+# The kernels that only other kernels call: ONE tuple. The guard cannot wrap them (a kernel that calls a wrapped
+# one would not compile) and need not: they start inside a kernel of KERNELS, on its thread.
+INNER_KERNELS = (
+    "linesearch._index", "linesearch._margin_at",        # _line_ok's pixel and its margin
+    "linesearch._zone_steps",                            # _line_ok, _evaluate and lineprofiles._profiles: the zone
+    "linesearch._line_ok", "linesearch._sector", "linesearch._isqrt", "linesearch._cell_sectors",  # _pairs' own
+    "linesearch._arc",                                   # _cell_sectors'
+    "linesearch._interp",                                # _evaluate and lineprofiles._profiles: np.interp
+    "linesearch._interp_forward",                        # _evaluate's
+    "lineprofiles._first_min",                           # _profiles'
+    "terrain._find",                                     # _prominence's union-find
+    "grouping._close",                                   # greedy's distance test
+    "access._sift_up",                                   # _walk's heap
+)
+# Modules with kernels that no search calls: countkernels counts the country layer's cube, started by
+# countcube.TileCounter from the count mode's sink, which is a caller's sink and never goes behind the queue
+NOT_A_SEARCHS = ("countkernels",)
+# The decorators that make compiled code of a function, whatever they are imported as: numba's njit and jit, and
+# vectorize, guvectorize, cfunc and stencil, whose objects are no dispatchers (_kernel_home knows them)
+_KERNEL_DECORATOR = re.compile(r"(?:\w+\.)*(?:n?jit|generated_jit|vectorize|guvectorize|cfunc|stencil)\b")
+
+
+def _is_kernel(node) -> bool:
+    """Whether a statement defines a numba kernel: a function under one of _KERNEL_DECORATOR's decorators."""
+    return isinstance(node, ast.FunctionDef) and any(_KERNEL_DECORATOR.match(ast.unparse(decorator))
+                                                     for decorator in node.decorator_list)
+
+
+def _kernel_home(value):
+    """The module that defines the function behind a numba kernel object (a dispatcher of njit or jit, a ufunc of
+    vectorize or guvectorize, a cfunc, a stencil), read from numba's own attributes; None for anything else (an
+    intrinsic too: it runs only inside a kernel)."""
+    import numba
+    from numba.core.ccallback import CFunc
+    from numba.np.ufunc.dufunc import DUFunc
+    from numba.np.ufunc.gufunc import GUFunc
+    from numba.stencils.stencil import StencilFunc
+    if isinstance(value, numba.core.dispatcher.Dispatcher):
+        return value.py_func.__module__
+    if isinstance(value, (DUFunc, GUFunc)):
+        return value._dispatcher.py_func.__module__
+    if isinstance(value, CFunc):
+        return value._pyfunc.__module__
+    if isinstance(value, StencilFunc):
+        return value.kernel_ir.func_id.func.__module__
+    return None
+
+
+def _repository_modules() -> dict:
+    """{module: its syntax tree} of the repository's own code: the top folder and sources/ (not tests/, tools/)."""
+    trees = {}
+    for path in (glob.glob(os.path.join(REPO, "*.py"))
+                 + glob.glob(os.path.join(REPO, "sources", "**", "*.py"), recursive=True)):
+        with open(path, encoding="utf-8") as f:
+            trees[os.path.relpath(path, REPO)[:-3].replace(os.sep, ".")] = ast.parse(f.read())
+    return trees
+
+
+def _kernel_uses(trees: dict) -> dict:
+    """{"module.name" of every kernel of the modules: [its mentions inside kernels, its mentions in plain Python]},
+    read from the source of all of them. A mention: the bare name in the kernel's own module or after
+    `from module import name`, or `alias.name` where the alias is an import of the kernel's module."""
+    kernels = {f"{module}.{node.name}" for module, tree in trees.items() for node in tree.body if _is_kernel(node)}
+    homes = {name.rpartition(".")[0] for name in kernels}
+    uses = {name: [0, 0] for name in kernels}
+    for module, tree in trees.items():
+        bare = {name.rpartition(".")[2]: name for name in kernels if name.rpartition(".")[0] == module}
+        aliases = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                aliases.update({a.asname or a.name: a.name for a in node.names if a.name in homes})
+            elif isinstance(node, ast.ImportFrom) and node.module in homes:
+                bare.update({a.asname or a.name: f"{node.module}.{a.name}" for a in node.names})
+
+        def mentions(root) -> list:
+            found = []
+            for node in ast.walk(root):
+                if isinstance(node, ast.Name) and bare.get(node.id) in kernels:
+                    found.append(bare[node.id])
+                elif (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                      and f"{aliases.get(node.value.id)}.{node.attr}" in kernels):
+                    found.append(f"{aliases[node.value.id]}.{node.attr}")
+            return found
+
+        inside = [name for node in tree.body if _is_kernel(node) for name in mentions(node)]
+        for name in mentions(tree):
+            uses[name][1] += 1
+        for name in inside:
+            uses[name][0] += 1
+            uses[name][1] -= 1
+    return uses
+
+
+def _kernel_second_names(trees: dict, kernels: set) -> list:
+    """Where a kernel gets a name the guard does not wrap (guarded_kernels replaces a kernel in its own module
+    only, so only a name looked up there when the call is made finds the wrapper): `from <its module> import
+    <kernel>` anywhere, and any mention of a kernel in code that runs when a module is imported (an alias, a
+    table of kernels, a default argument, a class body) instead of when a function is called. As "module:line:
+    what"."""
+    homes = {name.rpartition(".")[0] for name in kernels}
+    seen = []
+    for module, tree in trees.items():
+        bare = {name.rpartition(".")[2]: name for name in kernels if name.rpartition(".")[0] == module}
+        aliases = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                aliases.update({a.asname or a.name: a.name for a in node.names if a.name in homes})
+            elif isinstance(node, ast.ImportFrom) and node.module in homes:
+                seen += [f"{module}:{node.lineno}: from {node.module} import {a.name}" for a in node.names
+                         if a.name == "*" or f"{node.module}.{a.name}" in kernels]
+
+        def at_import(body: list):
+            for statement in body:
+                if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):  # its body runs at a call
+                    args = statement.args
+                    parts = statement.decorator_list + args.defaults + [d for d in args.kw_defaults if d is not None]
+                elif isinstance(statement, ast.ClassDef):
+                    parts = statement.decorator_list + statement.bases + [k.value for k in statement.keywords]
+                    at_import(statement.body)
+                else:
+                    parts = [statement]
+                for part in parts:
+                    for node in ast.walk(part):
+                        if isinstance(node, ast.Name) and node.id in bare:
+                            seen.append(f"{module}:{node.lineno}: {bare[node.id]} named when the module is imported")
+                        elif (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                              and f"{aliases.get(node.value.id)}.{node.attr}" in kernels):
+                            seen.append(f"{module}:{node.lineno}: {aliases[node.value.id]}.{node.attr} named when "
+                                        f"the module is imported")
+
+        at_import(tree.body)
+    return sorted(seen)
+
+
+def test_every_kernel_of_a_search_is_guarded():
+    """No kernel a search can start is left out of the guard of test_no_kernel_runs_behind_the_queue. The kernels
+    are found, not listed: every numba kernel object among the attributes of the repository's modules that define
+    a kernel (all of them but NOT_A_SEARCHS; the modules found by reading the source; a dispatcher, and what
+    vectorize, guvectorize, cfunc and stencil make) is in KERNELS or in INNER_KERNELS, and in the right one by
+    the source: a kernel of KERNELS is called from plain Python and by no kernel (the guard can wrap it), one of
+    INNER_KERNELS by kernels only (it needs no guard of its own). And no kernel has a second name that the guard
+    would not wrap (_kernel_second_names): no module takes one by `from ... import`, none names one when it is
+    imported."""
+    import importlib
+    trees = _repository_modules()
+    uses = _kernel_uses(trees)
+    homes = {name.rpartition(".")[0] for name in uses}
+    assert set(NOT_A_SEARCHS) <= homes and {"linesearch", "lineprofiles", "terrain", "grouping", "access"} <= homes
+    for module in homes:  # a kernel defined inside a function or a class has no name the guard could wrap
+        assert sum(map(_is_kernel, ast.walk(trees[module]))) == sum(map(_is_kernel, trees[module].body)), module
+    second = _kernel_second_names(trees, set(uses))
+    assert not second, "a kernel under a name the guard does not wrap:\n" + "\n".join(second)
+    modules = sorted(homes - set(NOT_A_SEARCHS))
+    read = {name for name in uses if name.rpartition(".")[0] in modules}
+    found = set()
+    for module in modules:
+        for attribute, value in vars(importlib.import_module(module)).items():
+            home = _kernel_home(value)
+            if home is not None:
+                assert home in modules, (module, attribute)  # a kernel of a module not read
+                if home == module:
+                    found.add(f"{module}.{attribute}")
+    assert found == read, sorted(found ^ read)  # the attributes and the source name the same kernels
+    assert len(set(KERNELS)) == len(KERNELS) and len(set(INNER_KERNELS)) == len(INNER_KERNELS)
+    listed = set(KERNELS) | set(INNER_KERNELS)
+    assert not set(KERNELS) & set(INNER_KERNELS) and found == listed, (
+        f"a kernel in neither KERNELS nor INNER_KERNELS: {sorted(found - listed)}; "
+        f"a name there that is no kernel of {modules}: {sorted(listed - found)}")
+    for name in KERNELS:
+        inside, plain = uses[name]
+        assert plain and not inside, (f"{name} is in KERNELS: plain Python must call it ({plain} mentions) and no "
+                                      f"kernel may ({inside}): a kernel calling a wrapped one does not compile")
+    for name in INNER_KERNELS:
+        inside, plain = uses[name]
+        assert inside and not plain, (f"{name} is in INNER_KERNELS: only kernels may call it ({inside} mentions "
+                                      f"in kernels, {plain} in plain Python); one that Python calls goes to KERNELS")
+
+
+class _NotBehind:
+    """A kernel under the guard (guarded_kernels): a call on any thread that is not the search's own raises and
+    is noted in `breaches` (docs/search-limits/spec.md 5.3, heading 7: a kernel runs on no thread other than
+    the search's): the reducer's thread (Behind.THREAD), a thread of a pool opened behind the queue, whatever
+    its name, and any other thread. The search's thread is the one the fixture was set up on, the test's: a
+    test under the guard runs its searches there. On it the call is the kernel's, counted in `calls`.
+    Everything else is the kernel's."""
+
+    def __init__(self, name: str, kernel, breaches: list, own: threading.Thread):
+        self.name, self.kernel, self.breaches, self.own, self.calls = name, kernel, breaches, own, 0
+
+    def __call__(self, *args, **kwargs):
+        here = threading.current_thread()
+        if here is not self.own:
+            self.breaches.append((self.name, here.name))
+            raise AssertionError(f"{self.name} was called on the thread {here.name!r}, not the search's "
+                                 f"({self.own.name!r}): nothing behind samelines.Behind's queue, and no other "
+                                 f"thread, may start a numba kernel")
+        self.calls += 1
+        return self.kernel(*args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self.kernel, name)
+
+
+@pytest.fixture
+def guarded_kernels(monkeypatch):
+    """Every kernel of KERNELS wrapped so that a call on any thread but this one, the search's, raises
+    (_NotBehind): {"module.name": its wrapper}, with the calls refused under "breaches" (also when something
+    caught the error)."""
+    import importlib
+    breaches, wrapped, own = [], {}, threading.current_thread()
+    for name in KERNELS:
+        module, _, attribute = name.partition(".")
+        module = importlib.import_module(module)
+        kernel = getattr(module, attribute)
+        assert _kernel_home(kernel) == module.__name__, name  # a kernel, and not wrapped twice
+        wrapped[name] = _NotBehind(name, kernel, breaches, own)
+        monkeypatch.setattr(module, attribute, wrapped[name])
+    wrapped["breaches"] = breaches
+    return wrapped
+
+
+def test_the_kernel_guard_refuses_a_kernel_behind_the_queue(guarded_kernels):
+    """The guard of test_no_kernel_runs_behind_the_queue has teeth: a sink that starts a kernel (here
+    linesearch.covered_pixels, as the count mode's sink does: a caller's sink, which never goes behind the
+    queue) passes on the search's thread only. It is refused on a thread of someone else's, behind the queue
+    (heard at close() on the search's thread), and on a thread of a pool that a sink behind the queue opens,
+    whose name is not the reducer's."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import linesearch
+    a1, a2, mask = np.array([[0, 0]]), np.array([[0, 5]]), np.ones((1, 6), dtype=bool)
+    counts, kernel, errors = [], guarded_kernels["linesearch._covered_pixels"], []
+
+    def sink(part):
+        counts.append(linesearch.covered_pixels(a1, a2, mask).tolist())
+
+    def caught(part):
+        try:
+            sink(part)
+        except AssertionError as error:
+            errors.append(str(error))
+
+    sink(None)  # the search's thread
+    assert counts == [[4]] and kernel.calls == 1
+    other = threading.Thread(target=caught, args=(None,), name="some-pool_0")  # a thread of someone else's
+    other.start()
+    other.join(WAIT)
+    assert not other.is_alive() and len(errors) == 1 and "on the thread 'some-pool_0', not the search's" in errors[0]
+    assert guarded_kernels["breaches"] == [("linesearch._covered_pixels", "some-pool_0")]
+    behind = samelines.Behind(sink)
+    try:
+        behind(None)
+        with pytest.raises(AssertionError, match="linesearch._covered_pixels was called on the thread 'square-rule'"):
+            behind.close()
+    finally:
+        behind.stop()
+    assert behind.failed == 1 and not _reducer_threads()
+    assert guarded_kernels["breaches"][1:] == [("linesearch._covered_pixels", samelines.Behind.THREAD)]
+
+    def pooled(part):  # a sink that opens a pool of its own behind the queue: the kernel on the pool's thread
+        with ThreadPoolExecutor(1, thread_name_prefix="a-pool-behind") as pool:
+            pool.submit(sink, part).result()
+
+    behind = samelines.Behind(pooled)
+    try:
+        behind(None)
+        with pytest.raises(AssertionError, match="was called on the thread 'a-pool-behind_0', not the search's"):
+            behind.close()
+    finally:
+        behind.stop()
+    assert behind.failed == 1 and not _reducer_threads()
+    assert guarded_kernels["breaches"][2:] == [("linesearch._covered_pixels", "a-pool-behind_0")]
+    assert counts == [[4]] and kernel.calls == 1  # the kernel itself started on the search's thread only
 
 
 def test_option_and_its_bounds():
@@ -443,6 +1100,451 @@ def test_limits_count_kept_lines(tmp_path, monkeypatch):
                     early_stop=early, same_line_square=5, **point)
         assert error.value.code == code and error.value.params["max"] == pairs - 1, error.value
         gc.collect()
+
+
+# --- the reducer's thread in a search ---
+
+@pytest.fixture
+def small_parts(monkeypatch):
+    """A search in many small parts (the sizes of tests/test_search_findings.py's fixture), so that many of them
+    pass the reducer."""
+    import linesearch
+    monkeypatch.setattr(linesearch, "SINK_CHUNK", 32)
+    monkeypatch.setattr(linesearch, "EVAL_PART", 50)
+    monkeypatch.setattr(samelines, "CHECK_ROWS", 1)
+
+
+# The CSV export of the two clip searches with the square rule of 5 m, as main wrote it at cb0b820c, before the
+# reducer could run on a thread of its own: the parts' sizes, the thread and the queue change no byte of it
+ON_SHA256 = {"formula": "a3913d06d38425c31aca03425973de86f1b60bdf55de833966477bd333b8e40f",
+             "sag": "6d6c22a7bf34db23f6b3bb125918fcc1b4a070c12a8f2fe260db9f28ed344385"}
+
+
+@pytest.mark.parametrize("setting", list(SETTINGS))
+def test_no_kernel_runs_behind_the_queue(tmp_path, setting, small_parts, guarded_kernels, monkeypatch):
+    """The reducer thread's invariant: nothing behind samelines.Behind's queue starts a numba kernel, and no
+    other thread than the search's does. Every kernel a search starts from Python (KERNELS:
+    test_every_kernel_of_a_search_is_guarded) raises when it is called on any thread but the search's (the
+    reducer's, a pool's that something behind the queue opened, any other); a square-rule search of the clip in
+    small parts ends normally all the same, with the pinned lines, after its parts went through the queue, and
+    leaves no thread. Whatever the threading layer and the timing: under numba's workqueue layer a kernel
+    started beside the search's would end the process, under the others it would pass."""
+    parts, hand_in = [], samelines.Behind.__call__
+    monkeypatch.setattr(samelines.Behind, "__call__",
+                        lambda self, part: (parts.append(len(part)), hand_in(self, part))[1])
+    run, kept, plan = _search(tmp_path, "guarded", same_line_square=5, **SETTINGS[setting])
+    assert guarded_kernels["breaches"] == [] and not _reducer_threads()
+    digest = hashlib.sha256(_export(run)).hexdigest()
+    assert digest == ON_SHA256[setting] and COLUMN in kept.columns
+    # the guard stood where the search calls its kernels (a kernel reached by another name would pass unseen)
+    calls = {name: guarded_kernels[name].calls for name in KERNELS}
+    for name in ("linesearch._free_rings", "linesearch._pairs", "linesearch._evaluate", "terrain._window",
+                 "terrain._min_rows", "lineprofiles._profiles", "grouping.greedy"):
+        assert calls[name], (name, calls)
+    assert calls["linesearch._pairs"] > 10 and calls["linesearch._evaluate"] > 3, calls
+    assert len(parts) > 3 and sum(parts) == plan.funnel["valid"]  # every evaluated part went through the queue
+
+
+WORKQUEUE_SEARCH = """
+import hashlib, json, os, sys
+sys.path.insert(0, {repo!r})
+sys.path.insert(0, os.path.join({repo!r}, "tests"))
+import numba
+import linesearch, samelines, search
+from params import SearchParams
+import clip_runs
+linesearch.SINK_CHUNK, linesearch.EVAL_PART, samelines.CHECK_ROWS = 32, 50, 1  # the fixture small_parts
+parts, hand_in = [], samelines.Behind.__call__
+samelines.Behind.__call__ = lambda self, part: (parts.append(len(part)), hand_in(self, part))[1]
+out = {{}}
+for setting, values in json.loads(sys.argv[2]).items():
+    folder = os.path.join(sys.argv[1], setting)
+    params = SearchParams(elevation_file={clip!r}, max_length=150, water="off", fill_gaps="off", ortho="never",
+                          area=sys.argv[3], same_line_square=5, threads=4, **values)
+    paths = search.Paths(folder, os.path.join(folder, "work"))
+    os.makedirs(paths.work, exist_ok=True)
+    plan = search.plan_search(params, paths, lambda kind, text: None)
+    lines, run = search.search_lines(plan)
+    result = search.save_run(plan, lines, run)
+    out[setting] = hashlib.sha256(clip_runs.export_text(result.run["path"], "csv")).hexdigest()
+print(json.dumps({{"sha256": out, "layer": numba.threading_layer(), "threads": numba.get_num_threads(),
+                  "parts": len(parts)}}))
+"""
+
+
+def test_a_square_rule_search_under_workqueue(tmp_path):
+    """The reducer thread's invariant under the threading layer that punishes a breach: numba's workqueue layer
+    (the one of the repository's Docker image) ends the process when two threads start parallel regions at once
+    (exit code 134 on Linux, 3 on Windows), where the other layers would pass. The square-rule searches of the
+    clip in small parts, in a process of its own with that layer forced and four threads (whatever the machine
+    has): exit code 0, the pinned lines, the layer really workqueue, and the parts went through the queue."""
+    area = tmp_path / "square.geojson"
+    area.write_text(json.dumps({"type": "Feature", "properties": {}, "geometry": SQUARE}))
+    script = WORKQUEUE_SEARCH.format(repo=REPO, clip=os.path.join(DATA, "zabi_kon_nmt.tif"))
+    env = {**os.environ, "NUMBA_THREADING_LAYER": "workqueue", "NUMBA_NUM_THREADS": "4", "PYTHONIOENCODING": "utf-8",
+           "HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": "",
+           "FINDALINE_PROGRESS": "text"}
+    done = subprocess.run([sys.executable, "-c", script, str(tmp_path), json.dumps(SETTINGS), str(area)],
+                          capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(tmp_path), timeout=600)
+    assert done.returncode == 0, (done.returncode, done.stdout[-2000:], done.stderr[-4000:])
+    said = json.loads(done.stdout.strip().splitlines()[-1])
+    assert said["layer"] == "workqueue" and said["threads"] == 4, said  # with one thread nothing could collide
+    assert said["sha256"] == ON_SHA256 and said["parts"] > 6, said
+
+
+def _plan_of(tmp_path, name: str, limits=None, **values):
+    """The plan of a search of the clip's circle (tests/test_search_findings.py's), not run."""
+    import search
+    from params import SearchParams
+    params = SearchParams(elevation_file=os.path.join(DATA, "zabi_kon_nmt.tif"), max_length=150, water="off",
+                          fill_gaps="off", ortho="never", northing=254608, easting=553966, radius=150, **values)
+    paths = search.Paths(str(tmp_path / name), str(tmp_path / name / "work"))
+    os.makedirs(paths.work, exist_ok=True)
+    return search.plan_search(params, paths, lambda kind, text: None, limits=limits)
+
+
+def _stopped(tmp_path, name: str, limits=None, **values):
+    """A search of the clip's circle in this process: (Plan.funnel without "estimate", which follows the clip's
+    path, the error that ended it or None)."""
+    import search
+    plan = _plan_of(tmp_path, name, limits, **values)
+    error = None
+    try:
+        lines, _ = search.search_lines(plan)
+        del lines
+    except Exception as e:  # noqa: BLE001 - the test looks at it
+        error = e
+    gc.collect()  # the memory-mapped grids closed before the next search writes its own (Windows)
+    return {k: v for k, v in plan.funnel.items() if k != "estimate"}, error
+
+
+class _Direct:
+    """samelines.Behind's stand-in that calls the sink at once, on the search's thread: the search as it was
+    before the reducer had a thread (find_valid_lines sees a sink that raises when called, without `failed`)."""
+    DEPTH, THREAD = samelines.Behind.DEPTH, samelines.Behind.THREAD  # no thread of that name is ever made
+
+    def __init__(self, sink):
+        self.sink = sink
+
+    def __call__(self, part):
+        self.sink(part)
+
+    def stop(self):
+        pass
+
+
+@pytest.fixture
+def tiny_parts(monkeypatch):
+    """A search in still smaller parts than small_parts': the clip's circle then hands its reducer twenty."""
+    import linesearch
+    monkeypatch.setattr(linesearch, "SINK_CHUNK", 8)
+    monkeypatch.setattr(linesearch, "EVAL_PART", 10)
+    monkeypatch.setattr(samelines, "CHECK_ROWS", 1)
+
+
+@pytest.fixture
+def behinds(monkeypatch):
+    """Every samelines.Behind a search makes, in a list, each noting whether the search's thread is at close()
+    (`closing`) and where its sink's error was raised there (`heard`: "call", at a part handed in; "close", at
+    close(), after the last part)."""
+    made = []
+
+    class Recorded(samelines.Behind):
+        def __init__(self, sink):
+            self.heard, self.calling, self.closing = None, False, False
+            made.append(self)
+            super().__init__(sink)
+
+        def __call__(self, part):
+            self.calling = True
+            try:
+                super().__call__(part)
+            finally:
+                self.calling = False
+
+        def close(self):
+            self.closing = not self.calling
+            try:
+                super().close()
+            except BaseException:
+                self.heard = self.heard or ("call" if self.calling else "close")
+                raise
+
+    monkeypatch.setattr(samelines, "Behind", Recorded)
+    return made
+
+
+@pytest.fixture
+def reducer_held_back(monkeypatch, behinds):
+    """The reducer's thread as slow as it can be: before each part the reducer waits until the search's thread
+    has handed in every part the queue lets it (the part in the reducer's hands, DEPTH in the queue, one more
+    its caller waits to put) or stands at close(). Returns the parts the reducer was given (their rows)."""
+    seen, real = [], samelines.BestPerSquarePair.__call__
+
+    def held(self, part):
+        seen.append(len(part))
+        if behinds:
+            behind, number = behinds[-1], len(seen)
+            assert _until(lambda: behind.given >= number + behind.DEPTH + 1 or behind.closing)
+        return real(self, part)
+
+    monkeypatch.setattr(samelines.BestPerSquarePair, "__call__", held)
+    return seen
+
+
+@pytest.mark.parametrize("heard, lines_max", [("call", 40), ("close", 113)])
+def test_a_stop_behind_the_queue_counts_the_refused_part(tmp_path, tiny_parts, guarded_kernels, behinds,
+                                                         reducer_held_back, monkeypatch, heard, lines_max):
+    """A search the reducer's check refuses gives the refusal and the funnel counts of the same search with the
+    reducer called directly, although the search's thread is then up to DEPTH + 1 parts further (the reducer's
+    thread held back as far as the queue allows): the counts are those of the refused part. Both ways the
+    refusal is heard: at a later part handed in (the limit passed midway), and at close(), after the last part
+    (the limit passed by the last lines). The check's own code runs behind the queue, under the kernel guard."""
+    import search
+    from settings import Limits
+    monkeypatch.setattr(search, "REFUSE_FACTOR", float("inf"))  # the search's own check decides, not the estimate
+    values = {"same_line_square": 5}
+    funnel, error = _stopped(tmp_path, "behind", Limits(lines_max=lines_max), **values)
+    behind, = behinds
+    given, refused_at = behind.given, behind.failed
+    assert isinstance(error, search.SearchError) and error.code == "too_many_lines_early", error
+    assert behind.heard == heard and behind.error is error and not _reducer_threads()
+    assert len(reducer_held_back) == refused_at  # the parts after the refused one never reached the reducer
+    if heard == "call":
+        assert given == refused_at + behind.DEPTH + 1  # the search was as far ahead as it can be
+    else:
+        assert refused_at < given <= refused_at + behind.DEPTH + 1  # ahead, and at its end
+    assert guarded_kernels["breaches"] == []
+    del reducer_held_back[:], behinds[:]
+    monkeypatch.setattr(samelines, "Behind", _Direct)
+    direct, direct_error = _stopped(tmp_path, "direct", Limits(lines_max=lines_max), **values)
+    assert isinstance(direct_error, search.SearchError), repr(direct_error)
+    assert funnel == direct and len(reducer_held_back) == refused_at
+    assert (error.code, error.params, str(error)) == (direct_error.code, direct_error.params, str(direct_error))
+    # ... and not those of the search's thread when it heard of it: later parts had more
+    whole, none = _stopped(tmp_path, "whole", **values)
+    assert none is None and funnel["valid"] < whole["valid"] and funnel["candidates"] < whole["candidates"]
+
+
+class _Broken(Exception):
+    """Not a refusal: a sink, or the search itself, that fails."""
+
+
+@pytest.mark.parametrize("where", ["reducer", "reducer at its last part", "search"])
+def test_a_failing_sink_surfaces_and_leaves_no_thread(tmp_path, tiny_parts, behinds, monkeypatch, where):
+    """An error that is not the check's refusal ends the search with that very error, raised on the search's
+    thread, and no thread of the reducer is left: when the reducer fails at a part midway, when it fails at
+    the last part (heard at close()), and when the search's own thread fails while the reducer works."""
+    import linesearch
+    whole, none = _stopped(tmp_path, "whole", same_line_square=5)
+    parts = behinds[0].given
+    assert none is None and parts > 8 and not _reducer_threads()
+    del behinds[:]
+    broken, seen = _Broken(where), []
+    if where == "search":
+        real = linesearch.evaluate_lines
+
+        def evaluate(*args, **kwargs):
+            seen.append(threading.current_thread().name)
+            if len(seen) == 5:
+                raise broken
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(linesearch, "evaluate_lines", evaluate)
+    else:
+        real = samelines.BestPerSquarePair.__call__
+        bad = 3 if where == "reducer" else parts
+
+        def reduce(self, part):
+            seen.append(threading.current_thread().name)
+            if len(seen) == bad:
+                raise broken
+            return real(self, part)
+
+        monkeypatch.setattr(samelines.BestPerSquarePair, "__call__", reduce)
+    funnel, error = _stopped(tmp_path, "broken", same_line_square=5)
+    behind, = behinds
+    assert error is broken and not _reducer_threads() and behind.thread is None
+    if where == "search":
+        assert behind.failed is None and behind.given == 4 and set(seen) == {threading.current_thread().name}
+    else:
+        assert behind.failed == bad == len(seen) and set(seen) == {samelines.Behind.THREAD}
+        assert behind.heard == ("call" if where == "reducer" else "close")
+        assert 0 < funnel["valid"] <= whole["valid"] and (funnel["valid"] < whole["valid"]) == (where == "reducer")
+
+
+def _a_failure_after_a_refusal(tmp_path, monkeypatch, behinds, error: BaseException, after: int, first: str):
+    """Sets up a search of the clip's circle whose reducer refuses a part (a line limit of 40) and whose own
+    thread then raises `error` while it builds the part `after` parts later, before it could hear of the
+    refusal. first "the refusal": the reducer has refused when the search's thread fails (it waits for the flag
+    in linesearch.evaluate_lines, where nothing looks at the queue); "the failure": the reducer holds the part
+    until the search's thread has failed, and refuses it while Behind.stop() waits. Returns the answer of the
+    same search with the reducer called directly (its funnel, its error, the number of the refused part), the
+    threads that reduced a part since, and the limits and values of the search to run."""
+    import linesearch
+    import search
+    from settings import Limits
+    monkeypatch.setattr(search, "REFUSE_FACTOR", float("inf"))  # the search's own check decides, not the estimate
+    limits, values = Limits(lines_max=40), {"same_line_square": 5}
+    reduced, hold, failing = [], [], threading.Event()
+    real_reduce, real_evaluate = samelines.BestPerSquarePair.__call__, linesearch.evaluate_lines
+
+    def reduce(self, part):
+        reduced.append(threading.current_thread().name)
+        if hold and len(reduced) == refused_at:
+            assert hold[0]()
+        return real_reduce(self, part)
+
+    monkeypatch.setattr(samelines.BestPerSquarePair, "__call__", reduce)
+    with monkeypatch.context() as patch:
+        patch.setattr(samelines, "Behind", _Direct)
+        direct, direct_error = _stopped(tmp_path, "direct", limits, **values)
+    refused_at = len(reduced)
+    assert isinstance(direct_error, search.SearchError) and direct_error.code == "too_many_lines_early"
+    assert refused_at > 1 and behinds == []
+    del reduced[:]
+
+    def evaluate(*args, **kwargs):
+        if behinds and behinds[-1].given == refused_at + after - 1:  # the part `after` the refused one is built
+            if first == "the refusal":
+                assert behinds[-1].refused.wait(WAIT)
+            failing.set()
+            raise error
+        return real_evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(linesearch, "evaluate_lines", evaluate)
+    hold.append((lambda: _until(lambda: behinds[-1].given >= refused_at + after - 1)) if first == "the refusal"
+                else (lambda: failing.wait(WAIT)))
+    return direct, direct_error, refused_at, reduced, limits, values
+
+
+@pytest.mark.parametrize("first", ["the refusal", "the failure"])
+@pytest.mark.parametrize("after", [1, 2])
+def test_a_refusal_behind_the_queue_outlives_a_later_failure(tmp_path, tiny_parts, guarded_kernels, behinds,
+                                                             monkeypatch, after, first):
+    """A refusal the reducer raised behind the queue is not replaced by another error of the search's thread in
+    the parts after it. The reducer refuses a part; the search's thread fails while it builds the next part, or
+    the one after, before it hears of the refusal (and, the other way round, before the reducer has reached the
+    part). The search ends with the refusal, as it would with the reducer called directly: the same error, the
+    funnel of the refused part, the other error kept as its cause, and no thread left."""
+    import search
+    broken = _Broken("the search's own")
+    direct, direct_error, refused_at, reduced, limits, values = _a_failure_after_a_refusal(
+        tmp_path, monkeypatch, behinds, broken, after, first)
+    funnel, error = _stopped(tmp_path, "behind", limits, **values)
+    behind, = behinds
+    assert isinstance(error, search.SearchError) and error is behind.error, repr(error)
+    assert error.__cause__ is broken
+    assert behind.failed == refused_at == len(reduced) and set(reduced) == {samelines.Behind.THREAD}
+    # the search's thread never heard of the refusal at the queue: it was as far as its own failure
+    assert behind.given == refused_at + after - 1 and behind.heard is None
+    assert not _reducer_threads() and behind.thread is None and guarded_kernels["breaches"] == []
+    assert funnel == direct
+    assert (error.code, error.params, str(error)) == (direct_error.code, direct_error.params, str(direct_error))
+
+
+@pytest.mark.parametrize("kind", [KeyboardInterrupt, SystemExit])
+def test_an_interrupt_is_never_replaced_by_a_refusal(tmp_path, tiny_parts, behinds, monkeypatch, kind):
+    """A KeyboardInterrupt or a SystemExit of the search's thread ends the search as itself, also when the
+    reducer has refused a part behind the queue just before; the thread is ended all the same."""
+    import search
+    interrupt = kind("the search's own")
+    _, _, refused_at, reduced, limits, values = _a_failure_after_a_refusal(
+        tmp_path, monkeypatch, behinds, interrupt, 1, "the refusal")
+    plan = _plan_of(tmp_path, "interrupted", limits, **values)
+    with pytest.raises(kind) as raised:
+        search.search_lines(plan)
+    assert raised.value is interrupt and raised.value.__cause__ is None
+    behind, = behinds
+    assert isinstance(behind.error, search.SearchError) and behind.failed == refused_at == len(reduced)
+    assert not _reducer_threads() and behind.thread is None and behind.heard is None
+    del raised, plan
+    gc.collect()
+
+
+class _Closable:
+    """A caller's sink that happens to have what samelines.Behind has, a close() and a `failed` (as
+    countcube.TileCounter has a close()): the rows of its parts, how often it was closed; with `bad` it fails
+    at that part."""
+    failed = 1
+
+    def __init__(self, bad=None):
+        self.rows, self.closed, self.bad = [], 0, bad
+
+    def __call__(self, part):
+        self.rows.append(len(part))
+        if len(self.rows) == self.bad:
+            raise _Broken("the sink's own")
+
+    def close(self):
+        self.closed += 1
+
+
+def test_a_sink_of_a_caller_is_never_closed(tmp_path, tiny_parts, behinds):
+    """find_valid_lines closes a samelines.Behind and reads its `failed`, and no other sink's, whatever the
+    object has: a caller's sink with a close() of its own is not closed after the last part, and when it fails
+    at its third part the funnel is that part's (the counts as they stand, as for a plain function), not the
+    one its `failed` names."""
+    import search
+
+    def run(name: str, sink):
+        plan = _plan_of(tmp_path, name)
+        data = search.prepare_data(plan)
+        found = search._anchors(plan, data, quiet=True, deferred=True)
+        error = None
+        try:
+            search._pair_search(plan, data, found, None, None, sink=sink)
+        except _Broken as e:
+            error = e
+        del data, found
+        gc.collect()
+        return dict(plan.funnel), error
+
+    whole = _Closable()
+    funnel, error = run("whole", whole)
+    assert error is None and whole.closed == 0 and len(whole.rows) > 5 and sum(whole.rows) == funnel["valid"]
+    failing, seen = _Closable(bad=3), []
+
+    def plain(part):
+        seen.append(len(part))
+        if len(seen) == 3:
+            raise _Broken("the sink's own")
+
+    stopped, error = run("stopped", failing)
+    as_plain, plain_error = run("plain", plain)
+    assert isinstance(error, _Broken) and isinstance(plain_error, _Broken) and failing.closed == 0
+    assert failing.rows == seen == whole.rows[:3] and stopped == as_plain
+    assert stopped["valid"] == sum(seen) > seen[0]  # the third part's counts, not the first's
+    assert behinds == [] and not _reducer_threads()
+
+
+def test_the_count_mode_has_no_reducer_thread(tmp_path, small_parts, guarded_kernels, behinds):
+    """The count mode (search.count_tile, the country layer) never puts its sink behind the queue, also when
+    the plan has the square rule set: its sink starts a parallel kernel (linesearch.covered_pixels) and its
+    anchor values terrain's. No samelines.Behind is made, the sink runs on the search's thread, the kernel
+    guard sees no breach; and the sample of the estimate before the pairs (its own sink) makes none either."""
+    import search
+    plan = _plan_of(tmp_path, "count", same_line_square=5)
+    assert plan.square == 5
+    threads, rows = set(), []
+
+    def sink(part):
+        threads.add(threading.current_thread().name)
+        rows.append(len(part))
+        assert "water_px" in part.columns
+
+    funnel = search.count_tile(plan, search.prepare_data(plan), None, sink)
+    assert behinds == [] and not _reducer_threads() and guarded_kernels["breaches"] == []
+    assert threads == {threading.current_thread().name} and len(rows) > 3 and sum(rows) == funnel["valid"] > 100
+    assert guarded_kernels["terrain._window"].calls > 0  # the lines' anchor values, asked for by a part
+    gc.collect()
+
+
+def test_the_counts_kept_reach_past_the_queue():
+    """linesearch keeps the funnel's counts of more parts than a refusal behind the queue can lie back (the
+    refused part, DEPTH in the queue, one in the search's hands, one it could not hand in)."""
+    import linesearch
+    assert linesearch.SINK_COUNTS >= samelines.Behind.DEPTH + 3
 
 
 # --- the web app: the Advanced form's field ---

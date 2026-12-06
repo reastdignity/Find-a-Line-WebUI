@@ -4497,11 +4497,45 @@ def test_scheduler_warms_numba_up(tmp_path, monkeypatch):
     assert not old.exists()
 
 
+# test_numba_warm_up's second process: a square-rule search of the clip (the public page's Basic rig: the sag
+# model, the no-fall zone, the square rule), then what numba did for every kernel of the search's modules
+SQUARE_RULE_SEARCH = """
+import json, os, sys
+sys.path.insert(0, {repo!r})
+import search
+from params import SearchParams
+folder = sys.argv[1]
+params = SearchParams(elevation_file={nmt!r}, surface_file={nmpt!r}, northing=254608, easting=553966, radius=290,
+                      water="off", fill_gaps="off", ortho="never", model="sag", end_zone=5, same_line_square=5)
+paths = search.Paths(folder, os.path.join(folder, "work"))
+os.makedirs(paths.work, exist_ok=True)
+plan = search.plan_search(params, paths, lambda kind, text: None)
+lines, run = search.search_lines(plan)
+kept = len(lines.results)
+search.save_run(plan, lines, run)
+from numba.core.dispatcher import Dispatcher
+kernels = {{}}
+for module in ("linesearch", "lineprofiles", "terrain", "grouping", "access"):
+    for name, value in vars(sys.modules[module]).items() if module in sys.modules else ():
+        if isinstance(value, Dispatcher):
+            stats = value.stats
+            kernels[module + "." + name] = [sum(stats.cache_hits.values()), sum(stats.cache_misses.values())]
+print("KERNELS " + json.dumps({{"kernels": kernels, "kept": kept, "square": plan.square}}))
+"""
+
+
 def test_numba_warm_up(tmp_path):
     """warmup.warm_up compiles every kernel of a search: afterwards a search (the Żabi Koń clip with its
     surface model, a circle) compiles nothing (no new file in numba's cache, NUMBA_CACHE_DIR: as on the
     public site, an empty folder before the warm-up). It writes nothing in the data folder but its own
-    temporary folder under work/, removed afterwards."""
+    temporary folder under work/, removed afterwards.
+
+    A kernel numba cannot cache at all is compiled by every process and leaves no file to miss (one that
+    asks numba.get_num_threads() itself is such a kernel: the lanes are an argument for that). So also: the
+    warm-up never hears numba say "Cannot cache compiled function"; and a square-rule search in a process of
+    its own afterwards writes no cache file, compiles no kernel (numba's own count of cache misses, of every
+    kernel of the search's modules) and loads the three parallel kernels of the pair search from the cache.
+    Every failed check is named at the end, not only the first."""
     import glob
     import subprocess
     numba_dir, data = tmp_path / "numba", tmp_path / "data"
@@ -4512,16 +4546,22 @@ def test_numba_warm_up(tmp_path):
                             capture_output=True, text=True, encoding="utf-8", timeout=900, env=env)
     assert result.returncode == 0 and "warm-up failed" not in result.stderr, result.stdout + result.stderr
     assert result.stdout == ""
+    problems = []
+    not_cached = "Cannot cache compiled function"  # numba's warning, on stderr
+    if not_cached in result.stderr:
+        problems.append("the warm-up: " + "; ".join(line for line in result.stderr.splitlines() if not_cached in line))
     files = lambda pattern: {os.path.basename(p) for p in glob.glob(str(numba_dir / "**" / pattern),  # noqa: E731
                                                                   recursive=True)}
     kernels = {name.split("-")[0] for name in files("*.nbi")}
-    assert {"linesearch._free_rings", "linesearch._pairs", "linesearch._copy_buffered", "linesearch._evaluate",
-            "linesearch._covered_pixels", "lineprofiles._profiles", "lineprofiles._compact", "terrain._prominence",
-            "terrain._window", "terrain._min_rows", "terrain._min_cols_at", "grouping.greedy",
-            "grouping.gather"} <= kernels, kernels
+    missing = {"linesearch._free_rings", "linesearch._pairs", "linesearch._copy_buffered", "linesearch._evaluate",
+               "linesearch._covered_pixels", "lineprofiles._profiles", "lineprofiles._compact", "terrain._prominence",
+               "terrain._window", "terrain._min_rows", "terrain._min_cols_at", "grouping.greedy",
+               "grouping.gather"} - kernels
+    if missing:
+        problems.append(f"not in numba's cache after the warm-up: {sorted(missing)} (cached: {sorted(kernels)})")
     assert os.listdir(data) == ["work"] and os.listdir(data / "work") == ["warmup"]
     assert os.listdir(data / "work" / "warmup") == []
-    compiled = files("*.nbc")
+    cached = files("*.nbc") | files("*.nbi")
     result = subprocess.run(
         [sys.executable, "findaline.py", "--elevation-file", os.path.join(DATA, "zabi_kon_nmt.tif"),
          "--surface-file", os.path.join(DATA, "zabi_kon_nmpt.tif"), "--northing", "254608", "--easting", "553966",
@@ -4529,7 +4569,30 @@ def test_numba_warm_up(tmp_path):
          "--data-dir", str(tmp_path / "clip")],
         cwd=REPO, capture_output=True, text=True, encoding="utf-8", timeout=600, env=env)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert files("*.nbc") == compiled
+    if files("*.nbc") | files("*.nbi") != cached:
+        problems.append(f"a search after the warm-up wrote {sorted((files('*.nbc') | files('*.nbi')) - cached)}")
+    if not_cached in result.stderr:
+        problems.append("a search after the warm-up: numba could not cache a kernel")
+    script = SQUARE_RULE_SEARCH.format(repo=REPO, nmt=os.path.join(DATA, "zabi_kon_nmt.tif"),
+                                       nmpt=os.path.join(DATA, "zabi_kon_nmpt.tif"))
+    result = subprocess.run([sys.executable, "-c", script, str(tmp_path / "square")], cwd=str(tmp_path),
+                            capture_output=True, text=True, encoding="utf-8", timeout=600, env=env)
+    assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-4000:]
+    said = json.loads([line for line in result.stdout.splitlines() if line.startswith("KERNELS ")][-1][8:])
+    assert said["square"] == 5 and said["kept"] > 100, said
+    if files("*.nbc") | files("*.nbi") != cached:
+        problems.append("a square-rule search after the warm-up wrote "
+                        f"{sorted((files('*.nbc') | files('*.nbi')) - cached)}")
+    if not_cached in result.stderr:
+        problems.append("a square-rule search after the warm-up: numba could not cache a kernel")
+    compiled = {name: misses for name, (hits, misses) in said["kernels"].items() if misses}
+    if compiled:
+        problems.append(f"a square-rule search after the warm-up compiled {compiled} (a kernel: its signatures)")
+    unloaded = [name for name in ("linesearch._free_rings", "linesearch._pairs", "linesearch._evaluate")
+                if not said["kernels"][name][0]]
+    if unloaded:
+        problems.append(f"a square-rule search after the warm-up did not load {unloaded} from numba's cache")
+    assert not problems, "\n".join(problems)
 
 
 def test_usage(tmp_path, settings, account_settings, providers, monkeypatch):
