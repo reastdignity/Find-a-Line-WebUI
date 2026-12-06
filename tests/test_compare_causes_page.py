@@ -144,8 +144,9 @@ def open_compare(page) -> dict:
 
 
 def close_compare(page):
-    """Compare's button pressed again (Esc right after the opening can come before the box listens for it)."""
-    page.click(COMPARE)
+    """Esc, at once after the opening: the box (common.tsx Popover) hears it from its first draw, and puts the focus
+    back on Compare's button."""
+    page.keyboard.press("Escape")
     page.wait_for_selector(BOX, state="detached")
 
 
