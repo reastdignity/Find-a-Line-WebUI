@@ -12,6 +12,7 @@ Bash)."""
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from urllib.parse import quote
@@ -29,6 +30,10 @@ from browser_hosts import edge_offline  # noqa: E402
 
 node = pytest.mark.skipif(not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
                           reason="needs Node and `npm install` in viewer/")
+# Node on PATH too, for a test that starts node itself (`node` above looks at the esbuild folder only)
+needs_node = pytest.mark.skipif(
+    shutil.which("node") is None or not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
+    reason="needs Node and `npm install` in viewer/")
 
 FOUND = "50.1559508,19.7562722,50.1561234,19.757123"
 
@@ -404,7 +409,7 @@ def _key_of(row) -> str:
     return ",".join(str(v) for v in row[:4])  # keys.ts lineCoords
 
 
-@node  # _others_page bundles the page in Node (esbuild)
+@needs_node  # _others_page bundles the page in Node (esbuild)
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
 @pytest.mark.parametrize("level", ["full", "phone"])
 def test_view3d_several_lines(clip_data, tmp_path, monkeypatch, level):
