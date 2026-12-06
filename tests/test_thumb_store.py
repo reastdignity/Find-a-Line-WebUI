@@ -10,6 +10,7 @@ lines.arrow to the run's owner only."""
 
 import json
 import os
+import shutil
 import sys
 
 import pytest
@@ -27,6 +28,7 @@ from test_shell_c import (C_STUBS, HELPERS, RUN_DATA, _edge, big_clip, copy_clip
 from test_public import (RUN_A, RUN_B, account_settings, clip_run, providers, run_people,  # noqa: E402,F401
                          settings)
 from test_web import EDGE, _server  # noqa: E402
+from test_store_share import RUNS_JS_LISTS, RUNS_JS_LOADS  # noqa: E402 (each load of a list of runs counted)
 
 
 def run_id(name: str) -> str:
@@ -51,8 +53,8 @@ NOT_FETCHED = (FAILING, UNLISTED_FAIL)
 MAX_LINES = 3000  # viewer/src/app/c/Thumb.tsx
 
 # Before the app: the runs of HIDDEN left out of runs.js's list, and every download of NOT_FETCHED's files a network
-# error (the requests recorded)
-THUMB_STUBS = C_STUBS + """
+# error (the requests recorded); each load of a list of runs counted (RUNS_JS_LOADS)
+THUMB_STUBS = C_STUBS + RUNS_JS_LOADS + """
 const HIDDEN = %(hidden)s, NOT_FETCHED = %(not_fetched)s;
 let listed;
 Object.defineProperty(window, "FINDALINE_RUNS", {configurable: true, get: () => listed,
@@ -89,7 +91,7 @@ run({
                    icon: !!t.querySelector(".c-thumb-empty svg"), files: filesOf(id)}];
     }));
     result.notFetched = window.NOT_FETCHED_ASKED;
-    result.lists = asked().filter((p) => p.endsWith("/runs.js"));
+    result.lists = """ + RUNS_JS_LISTS + """;
     result.outside = asked().filter((p) => /^\\/runs\\/[^/]+\\/[^/]+$/.test(p) && !p.startsWith("/runs/_viewer/")
                                        && !p.startsWith("/runs/cthumb/") && !RUN_FILES.includes(p.split("/").pop()));
     next();
@@ -222,7 +224,8 @@ console.log(JSON.stringify(drawn.map((l) => [l.a[0], l.a[1], l.b[0], l.b[1], l.o
 """
 
 
-@pytest.mark.skipif(not os.path.isdir(os.path.join(REPO, "viewer", "node_modules", "esbuild")),
+@pytest.mark.skipif(shutil.which("node") is None
+                    or not os.path.isdir(os.path.join(REPO, "viewer", "node_modules", "esbuild")),
                     reason="needs Node and `npm install` in viewer/")
 def test_thumb_lines_are_the_stores_anchors(tmp_path, big_clip):
     """Thumb.tsx thumbLines on the page's reading of a store (result/load.ts readStore) gives every line, in the

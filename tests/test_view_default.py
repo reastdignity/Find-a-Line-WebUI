@@ -16,6 +16,7 @@ PowerShell (.claude/rules/browser-tests.md)."""
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -69,8 +70,8 @@ esbuild.build({entryPoints: {app: "src/app/app.tsx", viewer: "src/map/main.tsx"}
 @pytest.fixture(scope="module")
 def bundles(tmp_path_factory):
     """{default: its scratch folder with app.js and viewer.js} for both settings of the constant."""
-    if not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")):
-        pytest.skip("esbuild missing: npm ci in viewer/")
+    if shutil.which("node") is None or not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")):
+        pytest.skip("needs Node and `npm install` in viewer/")
     built = {}
     for value in (False, True):
         out = tmp_path_factory.mktemp(f"default-{str(value).lower()}")
