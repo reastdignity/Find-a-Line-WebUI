@@ -1,6 +1,7 @@
 """Step 3c of the result view's details and list (viewer/src/result/view/SpotActions.tsx, SpotDetails.tsx, SpotList.tsx,
 ViewFilters.tsx; FavouritePicker.tsx's `icon` and `onOpen`): today's features in the accepted mock-up's places (the
-user's gate 1 of 2026-11-20: "11 a", "4 d", "10 a"). The star in the line's head with today's folder picker; the line's
+user's gate 1 of 2026-11-20: "11 a", "4 d", "10 a"). The star in the line's head with today's folder picker (its
+"Remove from favourites" ends a "New folder" naming); the line's
 actions under "Stands for" (3D view with the spot's passing lines as `&also=`, Copy link and its field, Profile after
 the profile was closed; no "Zoom"); "Report this line" below the facts; a phone's profile dock under the four values;
 the list's stars (the row button's sibling, the arrows' column, today's names and rule); the list's two help buttons;
@@ -200,6 +201,50 @@ def test_star_in_the_head_opens_the_picker(site, device):
             assert page.evaluate("() => window.CSP_VIOLATIONS") == [] and page.errors == []
         finally:
             browser.close()
+
+
+# The picker's last part: the new folder's name field (open, with its value) or the "New folder" button
+NAMING = """() => { const p = document.querySelector('.r-picker'), f = p && p.querySelector('.r-newfolder input');
+  return {field: f ? f.value : null, button: !!p && [...p.querySelectorAll('button')].some((b) => b.textContent.trim().startsWith(%r))}; }"""
+
+
+@pytest.mark.parametrize("device", DEVICES, ids=IDS)
+def test_remove_ends_the_naming_of_a_new_folder(site, device):
+    """The line a favourite (the star in the line's head, a folder chosen); the star's picker again, "New folder", a
+    name typed: the name field open. "Remove from favourites" unmarks the line and closes the picker, and ends the
+    naming, as a folder chosen, Esc or a press outside do (FavouritePicker): opened again, the picker shows its "New
+    folder" button, no name field."""
+    from playwright.sync_api import sync_playwright
+    new = WORDS["ui.picker.new"]
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            page = _open(browser, f"{site}#run={BIG}", device, script=SCRIPT)
+            _view(page)
+            _select(page)
+            page.click(".r-fav")
+            page.wait_for_selector(".r-picker .r-folder", timeout=WAIT)
+            page.click(".r-picker .r-folder")
+            page.wait_for_function("() => D.star().filled", timeout=WAIT)
+            page.wait_for_selector(".r-picker", state="detached", timeout=WAIT)
+            page.click(".r-fav")
+            page.wait_for_selector(".r-picker .r-unfav", timeout=WAIT)
+            page.locator(".r-picker button", has_text=new).click()
+            page.wait_for_selector(".r-picker .r-newfolder input", timeout=WAIT)
+            page.fill(".r-picker .r-newfolder input", "Trip")
+            naming = page.evaluate(NAMING % new)
+            page.click(".r-picker .r-unfav")
+            page.wait_for_function("() => !D.star().filled && D.star().name === 'Add to favourites'", timeout=WAIT)
+            page.wait_for_selector(".r-picker", state="detached", timeout=WAIT)
+            page.click(".r-fav")
+            page.wait_for_selector(".r-picker .r-folder", timeout=WAIT)
+            again = page.evaluate(NAMING % new)
+            assert page.evaluate("() => window.CSP_VIOLATIONS") == [] and page.errors == []
+        finally:
+            browser.close()
+    assert new == "New folder"
+    assert naming == {"field": "Trip", "button": False}, naming
+    assert again == {"field": None, "button": True}, again
 
 
 def _store_keys(run, spot: int, row: int) -> list:
