@@ -4339,7 +4339,10 @@ records of `perf_access.py ways`, the chosen way's run with the highest peak):
   is the same (two runs of the build 103.2 and 103.8 s, the third 94.8 s, the base's 93.2 to 96.0 s; every kernel
   of step 3 slower alike in the two: read as other sessions' tests beside, the exclusive lane to settle it); at 2
   threads (at once, as before) 286.89 -> 280.11 s. The CSV export of the build's run of each case (and the steep
-  square's at 2 threads) has the base's sha256.
+  square's at 2 threads) has the base's sha256, and so has the build's at 1, 2 and 4 threads on the circles and the
+  coast and at 1 and 4 on the steep square (2026-12-06; the rule's way at each: at once up to 2 threads on the
+  circles and the steep square, blocks from memory on 4 workers from 4 threads; the coast in blocks of 8 907, 4 849,
+  3 637 and 2 425 px on 1, 2, 4 and 7 threads).
 
 ## The memory constant (2026-11-15, tag `history/memory-constant`)
 
