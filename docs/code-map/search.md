@@ -398,7 +398,9 @@ the row; NaN last), `top` (`top_level`: K-17 'Higher wins on a face', `tools/pru
 ends, SciPy's linkage computed in place by `grouping.ward_linkage`, cut by SciPy's `fcluster` into at most
 `SECTORS_MAX`; above `SECTOR_WARD_SPOTS` spots (10 000, memory by their square) Ward's of
 that many taken evenly in group order, every spot then to the nearest cluster's mean, `_nearest`; a word of
-`SECTOR_WORDS` or "centre"), `box`, `lengths`; NaN after every number in each order (`_highest_first`)
+`SECTOR_WORDS` or "centre"), `box`, `lengths`; NaN after every number in each order (`_highest_first`).
+`top` (`mapping.top_level` = `tools/prune_study.py`'s `higher_wins`, `STACK_CELL`/`STACK_STEP`) and the text of
+"Top level only"'s count (the lines whose `top` is 0), still to be built: a change of the rule changes its meaning.
 
 ## `grouping.py`
 

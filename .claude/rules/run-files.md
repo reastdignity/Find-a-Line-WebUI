@@ -94,9 +94,10 @@ What each module holds: docs/code-map/search.md and docs/code-map/viewer.md. Rel
   sides together (`tests/test_view_columns.py`, `tests/test_view_units.py`). The gate opens today's page for a
   store whose head disagrees with its columns (the sectors' spots not adding up, an anchor outside `box` by more
   than 1e-6 m: `box` is of the unrounded anchors, as the columns are). The spots are `group_lines`' members,
-  renumbered by sector; the result view does not regroup them (D-12 a).
-- `top` (`mapping.top_level` = `tools/prune_study.py`'s `higher_wins`, `STACK_CELL`/`STACK_STEP`) and the text of
-  "Top level only"'s count (the lines whose `top` is 0), still to be built: a change of the rule changes its meaning.
+  renumbered by sector; the result view does not regroup them (D-12 a). The sectors' linkage
+  (`grouping.ward_linkage`) is SciPy's `linkage(method="ward")` bit for bit
+  (`test_the_linkage_is_scipys_bit_for_bit`): a SciPy upgrade that fails that test means the copy follows
+  SciPy's routine.
 - A row of the tests' `data.js` ends with the profile (`row[-1]`); new columns go before it (`viewer/test/rows.ts`
   `toLine`, `lineColumns`; `types.ts` `ROW_FIELDS` or `EXTRA_FIELDS`, `lineAt` and `LineCursor`); the head's
   `ends` names the values before the profile of a run with the no-fall zone or the A-frames (`runs.END_FIELDS` =
