@@ -313,12 +313,14 @@ def _stands_near_one(reached, walk, z, odr, odc, below, above):
 
 
 _WORKER = threading.local()  # .serial: set by a worker thread's start (_serial_worker): its _reaches take _stands_near_one
+BLOCK_THREAD = "access-block"  # the names of the blocks' worker threads (their prefix)
 
 
-def _serial_worker():
+def _serial_worker(opener: int):
     """The start of a worker thread of the blocks side by side (the pool's initialiser): its walks' standing ground
-    by the one-thread kernel."""
+    by the one-thread kernel; `opener` the ident of the thread that opened the pool."""
     _WORKER.serial = True
+    _WORKER.opener = opener  # read by the tests' kernel guard (tests/test_same_lines.py): the search's own pool only
 
 
 def _offsets(res: float):
@@ -410,7 +412,7 @@ def access_grid(z: np.ndarray, water, res: float, filled=None, alpine: bool = Tr
     def compute(block):
         r0, r1, c0, c1 = block
         a, b, c, d = max(0, r0 - margin), min(h, r1 + margin), max(0, c0 - margin), min(w, c1 + margin)
-        zz = np.ascontiguousarray(z[a:b, c:d])  # a copy, as block_grid's window (the kernels' C layout)
+        zz = np.array(z[a:b, c:d], np.float32)  # a copy, as block_grid's window: the kernels' types always the same
         answers = _answers(zz, water[a:b, c:d], data[a:b, c:d], res, wm, og[a:b, c:d], alpine,
                            og2=og2[a:b, c:d] if og2 is not None else None)
         out[r0:r1, c0:c1] = answers[r0 - a:r1 - a, c0 - c:c1 - c]
@@ -495,7 +497,8 @@ def _side_by_side(blocks, compute, workers: int) -> list:
     the same way."""
     if workers <= 1 or len(blocks) <= 1:
         return [compute(b) for b in blocks]
-    pool = ThreadPoolExecutor(min(workers, len(blocks)), initializer=_serial_worker)
+    pool = ThreadPoolExecutor(min(workers, len(blocks)), thread_name_prefix=BLOCK_THREAD, initializer=_serial_worker,
+                              initargs=(threading.get_ident(),))
     try:
         futures = [pool.submit(compute, b) for b in blocks]
         wait(futures, return_when=FIRST_EXCEPTION)
