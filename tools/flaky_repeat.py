@@ -85,6 +85,15 @@ when a run could not be run or started, the tool was interrupted, or the argumen
 `--junitxml` or `--junit-xml` among the pytest arguments too: the tool gives each run its own). `--until-fail` stops
 at the first failed run (to catch one, with its evidence) and says how many ran.
 
+Traces of the pages (tests/browser_trace.py): `--env FINDALINE_TEST_TRACE=1` switches Playwright's tracing on in
+the runs ("0", "off", "false", "no" or empty: off). A failed test then leaves a trace per browser context in its
+run's kept basetemp, `ROOT-<i>/traces/` (`ROOT-<i>/popen-gwN/traces/` under `-n`), opened by
+`python -m playwright show-trace <file>`; a passed run's go with its basetemp. A trace holds the pages' DOM and URLs,
+so the switch stays off (one line on stderr) while a key the app puts into its pages is set: this tool removes
+ESRI_API_KEY, and `--env ESRI_API_KEY=...` would keep the runs untraced. A traced rate is not comparable with an
+untraced one: tracing takes screenshots and DOM snapshots at every step and so changes the timing (its costs: that
+module's docstring). Measure the rate untraced, then catch a failure traced (`--until-fail`).
+
 It does not go through the test lock itself: wrap it, with `--heavy` (see above). A browser test from PowerShell
 (headless Edge prints an empty page when started from Git Bash), in the worktree:
 

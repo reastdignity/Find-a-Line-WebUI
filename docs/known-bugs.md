@@ -1026,14 +1026,38 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
 - **Flaky under a loaded parallel full run, each passing 3 of 3 alone:**
   `test_shell_c_view_map.py::test_landscape_phone_columns_fold_the_legend` (opening the page timed out once; another
   time the status against the zoom at 852 x 393), `test_view_link.py::test_sheet_moves` (the iPhone in WebKit),
-  `test_shell_c_view_map.py::test_phone_controls_apart`, `test_lan_app.py::test_smoke_over_https`,
+  `test_lan_app.py::test_smoke_over_https`,
   `test_view_frame.py::test_measured_points_lie_under_the_numbers[412]`,
   `test_access_view.py::test_legend_lists_the_three_marks`, `test_shell_c_flows.py::test_shell_c_intros`,
   `test_keyboard_app.py::test_place_map_coverage_legend` (line volume's round 7: its 30 s wait for the search panel
   timed out once in a full run while another full run shared the PC, 2026-11-25; 3 of 3 alone on the branch and on
   its base), `test_view3d_touch.py::test_view3d_touch_targets` (line volume's round 7: its 120 s wait for the 3D
   page's first frame ran out once in a full run, 2026-11-25; 3 of 3 alone; the 3D page unchanged by the round). Run
-  them alone before calling a failure a regression.
+  them alone before calling a failure a regression. On 2026-12-05 (the flaky-tests task's item 6) each of them, and
+  `test_view3d.py::test_view3d_draws_the_line[phone]`, `test_view_parity.py::test_details_and_profile`, test_web.py's
+  `test_search_panel_on_a_phone`, `test_search_panel_estimate_rate`, `test_basic_form_sea_cliffs_fills_the_limit` and
+  `test_basic_form_on_a_phone`, and `test_shell_c_download.py::test_ready_file_is_saved[iphone]`, passed 10 of 10 runs
+  alone beside a CPU load of 8 (`tools/flaky_repeat.py --load 8`); their 12 files run together (`-n 6 --dist
+  loadfile`, 10 runs, traced) failed none of them. Ten runs say little for a test seen failing about once in several
+  full runs: the entries stay. `test_view_gaps.py::test_press_during_the_rise_gets_its_check[390]` failed once in a
+  full pytest on 2026-12-05 (one end of a line opened by its link at half still under a control); 0 of 6 alone and 0
+  of 12 beside a load of 6 on the same tree.
+- **`test_shell_c_view_map.py::test_phone_controls_apart` read the opened layers list while the sheet dropped**
+  (mended 2026-12-05, flaky-tests item 6). Since gate 2's answer 9 a (2026-11-23), a press that opens the layers menu
+  at half drops the sheet to its low stop (`useLayersLowerTheSheet`), and the test, written before, read the list
+  during that drop: before the drop is drawn the 190 px list crosses the status line, at rest at the low stop it ends
+  14 px above it and reaches none of the foot's boxes. It failed 2 of 10 runs of its 12 browser files together (both
+  while another full pytest shared the PC); a copy that waits for the drop to rest before the read failed 3 of 3. The
+  test now waits for the drop, raises the sheet to half with the list open and reads it there, and each wait after a
+  sheet move waits for the stop and its exact rest (the stops are whole pixels): 0 of 10 runs of the same 12 files
+  after. Its one failure at the next step ("no square of the map is free for a tap", in a serial run of 16 tests)
+  did not recur in 8 probes and its cause was not found; that step now runs at half at rest, where one square is free
+  with 15 px to spare.
+- **`net::ERR_NO_BUFFER_SPACE` on a request to the test's own server** (127.0.0.1, Windows' WSAENOBUFS): twice in 20
+  runs of 12 browser files together (`-n 6 --dist loadfile`, 2026-12-05), both in test_view_parity.py:
+  `test_phone_frame` (its `app.js`; the view never drawn in 30 s) and `test_desktop_header_and_map` (`/api/schema`,
+  while the page's other requests answered). In the second set of runs at most 1 098 sockets were in TIME_WAIT, far
+  from the end of the dynamic port range. Cause not found; run them alone before calling a failure a regression.
 - **Flaky alone too:** `test_compare_causes_page.py::test_the_keyboard_keeps_its_place_when_a_box_goes_off` failed
   once in a full run and once of three runs alone (2026-11-27, on the tag `history/spain-zeros`, which changes nothing
   in the viewer or the web app; main 6af7af8e merged in); `test_view3d.py::test_view3d_draws_the_line[phone]`
