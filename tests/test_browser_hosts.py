@@ -1360,6 +1360,18 @@ def test_fails_at_setup(broken):
     pass
 
 
+class Gone(Context):
+    def cookies(self):
+        raise RuntimeError("Target page, context or browser has been closed")
+
+
+def test_gone_at_the_report():
+    page = Gone()
+    browser_hosts.watch(page)
+    page.queue.append((NO_BUFFER_SPACE, "script"))
+    assert False, "the browser was gone"
+
+
 def test_last_passes():
     pass
 '''
@@ -1389,23 +1401,26 @@ def test_a_failed_request_s_snapshot_comes_with_the_failure(tmp_path, workers, s
     second such failure takes none), also when the event is handed over only by the fetch before the report (a test
     that failed before its next Playwright call), for a module's shared context and for a fixture that fails at the
     setup. Every test fails or passes as it would have: its own error is the failure; another failure text takes
-    none; a test that passes shows nothing. With the real snapshot (Windows only) each section is its text, counts
-    only, no address."""
+    none; a test that passes shows nothing; a context whose browser is gone when the report fetches its events (the
+    usual state after a crash) leaves the test's failure as it is, without a snapshot and without an internal error.
+    With the real snapshot (Windows only) each section is its text, counts only, no address."""
     if snapshot == "real" and os.name != "nt":
         pytest.skip("the snapshot is Windows'")
     result, kinds, text = _nested(tmp_path, {"test_snapshots.py": SNAPSHOTS}, workers, {"SNAPSHOT": snapshot})
     assert kinds == {"test_misses_its_script": ["failure"], "test_other_failure_takes_none": ["failure"],
                      "test_passes_with_one": [], "test_handed_over_at_the_report": ["failure"],
-                     "test_shared_page": ["failure"], "test_fails_at_setup": ["error"], "test_last_passes": []}, \
-        result.stdout + result.stderr
+                     "test_shared_page": ["failure"], "test_fails_at_setup": ["error"],
+                     "test_gone_at_the_report": ["failure"], "test_last_passes": []}, result.stdout + result.stderr
+    assert "INTERNALERROR" not in result.stdout + result.stderr
     assert "the view never drew" in text["test_misses_its_script"]
     assert "the page never loaded" in text["test_fails_at_setup"]
+    assert "the browser was gone" in text["test_gone_at_the_report"]
     sections = _sections(result.stdout)
     marker = "STAND-IN SNAPSHOT " if snapshot == "stand-in" else "socket snapshot at "
     counts = {name: section.count(marker) for name, section in sections.items()}
     assert counts == {"test_misses_its_script": 1, "test_other_failure_takes_none": 0,
-                      "test_handed_over_at_the_report": 1, "test_shared_page": 1, "test_fails_at_setup": 1}, \
-        result.stdout
+                      "test_handed_over_at_the_report": 1, "test_shared_page": 1, "test_fails_at_setup": 1,
+                      "test_gone_at_the_report": 0}, result.stdout
     assert result.stdout.count(marker) == 4, result.stdout
     assert "ERR_NO_BUFFER_SPACE on a request of a page, a script" in sections["test_misses_its_script"]
     assert "ERR_NO_BUFFER_SPACE on a request of a page, a document" in sections["test_fails_at_setup"]

@@ -2,8 +2,8 @@
 reader of a child process's lines (ChildLines), and the source check that keeps the race out: no file of tests/ or
 tools/ picks a port by binding port 0 and giving the socket or server up while the number lives on (`port_picks`),
 and none binds a number it did not get from its own bind of port 0 (`number_binds`), but the commented exceptions of
-NUMBER_BINDS_KEPT. A start that meets Windows' "no buffer space" (WSAENOBUFS, forced) fails as before and carries a
-snapshot of the PC's sockets as its error's note, once per test (tools/socket_snapshot.py; its own tests:
+NUMBER_BINDS_KEPT. A start or a port's bind that meets Windows' "no buffer space" (WSAENOBUFS, forced) fails as before
+and carries a snapshot of the PC's sockets as its error's note, once per test (tools/socket_snapshot.py; its own tests:
 tests/test_socket_snapshot.py). Offline, no browser."""
 
 import ast
@@ -305,6 +305,27 @@ def test_a_child_whose_lines_name_no_buffer_space_carries_a_snapshot(monkeypatch
         assert getattr(failed.value, "__notes__", []) == note
         lines.stop()
     assert taken == ["a child server's start met Windows' WSAENOBUFS, 10055"]
+
+
+def test_a_bind_that_meets_no_buffer_space_carries_a_snapshot(monkeypatch):
+    """bound_socket (HeldPort's port; tools/lan_app.py's `--port 0`): a bind refused with Windows' "no buffer space"
+    (forced, in this thread only) raises the same OSError, its socket closed, with the snapshot as its note; a bind
+    refused otherwise (10048, the address in use) carries none."""
+    taken = _stand_in_snapshot(monkeypatch)
+    real, here, made = socket.socket.bind, threading.current_thread(), []
+    for code, note in ((10048, []), (10055, ["STAND-IN SNAPSHOT 1"])):
+        def bind(self, address, code=code):
+            if threading.current_thread() is not here:
+                return real(self, address)
+            made.append(self)
+            raise OSError(code, "refused (forced by the test)", None, code)
+        monkeypatch.setattr(socket.socket, "bind", bind)
+        with pytest.raises(OSError) as failed:
+            HeldPort()
+        assert failed.value.args[:2] == (code, "refused (forced by the test)"), failed.value
+        assert getattr(failed.value, "__notes__", []) == note
+        assert made[-1].fileno() == -1
+    assert taken == ["a server's port bind met Windows' WSAENOBUFS, 10055"]
 
 
 def _child(code: str):

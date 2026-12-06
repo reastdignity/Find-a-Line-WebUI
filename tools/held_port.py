@@ -29,7 +29,8 @@ Windows' "no buffer space" (WSAENOBUFS, 10055; docs/known-bugs.md, flaky-tests i
 the server's thread ended with it (asyncio's self-pipe, `socket.socketpair()`, is a loopback connection on Windows),
 or whose uvicorn lines or child's last lines name it, carries a snapshot of the PC's sockets, counts only, as a note of
 its RuntimeError, taken at the failure (tools/socket_snapshot.py, at most one per test; nothing elsewhere than on
-Windows). The error's own text stays as it was, and so does the failure: no retry."""
+Windows); so does the OSError of a held port's own socket or bind (`bound_socket`). The error's own text stays as it
+was, and so does the failure: no retry."""
 
 import contextlib
 import logging
@@ -46,14 +47,18 @@ LAST_LINES = 20  # a failure names this many of the child's last lines
 
 
 def bound_socket(host: str = "127.0.0.1") -> socket.socket:
-    """A TCP socket bound on `host` port 0 (a free port the system picks), not listening; the caller closes it."""
-    sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM)
+    """A TCP socket bound on `host` port 0 (a free port the system picks), not listening; the caller closes it. A
+    socket or bind refused with Windows' "no buffer space" carries a snapshot as its note (no_buffer_space_note)."""
+    sock = None
     try:
+        sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM)
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: no second bind of the port, SO_REUSEADDR or not
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         sock.bind((host, 0))
-    except BaseException:
-        sock.close()
+    except BaseException as error:
+        if sock is not None:
+            sock.close()
+        no_buffer_space_note(error, error, "", "a server's port bind")
         raise
     return sock
 
