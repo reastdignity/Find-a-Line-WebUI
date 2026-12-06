@@ -380,6 +380,7 @@ SAMPLES = {
         "def test_npm():", "    subprocess.check_call(['npm', 'ci'], cwd='viewer')",
         "def test_npx_tuple():", "    subprocess.Popen(('npx', 'tsc'))",
         "def test_keyword():", "    subprocess.run(args=['node.exe', 'x.js'])",
+        "def test_cmd_suffix():", "    subprocess.run(['npm.cmd', 'ci'], cwd='viewer')",
         "def test_which():", "    subprocess.run([shutil.which('node'), 'x.js'])",
         "def test_name_of_which():", "    node = shutil.which('node')", "    subprocess.run([node, 'build.mjs'])",
         "def test_command_string():", "    subprocess.run('npm run build', shell=True)",
@@ -388,8 +389,8 @@ SAMPLES = {
         "def test_not_processes():", "    assert tl.command_kind(['npm', 'run', 'build']) == 'npm'",
         "    assert 'node' in text and shutil.which('node')", "    subprocess.run(['python', 'node.py'])",
         "    subprocess.run([EDGE, '--headless'])", "    page.evaluate('run([\"node\"])')")},
-        {"test_literal", "test_npm", "test_npx_tuple", "test_keyword", "test_which", "test_name_of_which",
-         "test_command_string", "test_async", "test_in_a_lambda"}),
+        {"test_literal", "test_npm", "test_npx_tuple", "test_keyword", "test_cmd_suffix", "test_which",
+         "test_name_of_which", "test_command_string", "test_async", "test_in_a_lambda"}),
     "helpers by name": ({"test_a.py": _sample(
         HEAD, "from test_viewer import _run_node, _store_bundle", "import test_viewer",
         "def test_run_node(tmp_path):", "    _run_node(tmp_path, bundle, 'script')",
@@ -435,6 +436,26 @@ SAMPLES = {
             HEAD, "@pytest.fixture(autouse=True)", "def build_first():", "    subprocess.run(['node', 'build.mjs'])",
             "def test_any():", "    assert True")},
         {"test_any"}),
+    "autouse in conftest": ({
+        "test_a.py": _sample(HEAD, "def test_any_module():", "    assert True"),
+        "conftest.py": _sample(HEAD, "@pytest.fixture(autouse=True)", "def build_for_all():",
+                               "    subprocess.run(['node', 'build.mjs'])")},
+        {"test_any_module"}),
+    # A fixture's own fixtures are named in the test's module first (pytest's override), then in the fixture's own
+    # module, then in conftest: here each first one reaches Node, the later ones of the same name do not
+    "fixture lookup order": ({
+        "test_a.py": _sample(
+            HEAD, "from shared import outer, outer_too",
+            "@pytest.fixture", "def inner():", "    subprocess.run(['node', 'build.mjs'])",
+            "def test_override_in_the_test_module(outer):", "    assert outer",
+            "def test_own_module_before_conftest(outer_too):", "    assert outer_too"),
+        "shared.py": _sample(
+            HEAD, "@pytest.fixture", "def outer(inner):", "    return inner",
+            "@pytest.fixture", "def inner():", "    return 'no Node here'",
+            "@pytest.fixture", "def outer_too(deep):", "    return deep",
+            "@pytest.fixture", "def deep():", "    subprocess.run(['npx', 'x'])"),
+        "conftest.py": _sample(HEAD, "@pytest.fixture", "def deep():", "    return 'no Node here'")},
+        {"test_override_in_the_test_module", "test_own_module_before_conftest"}),
     "module marks": ({
         "test_mark.py": _sample(HEAD, f"pytestmark = pytest.mark.skipif({NODE_COND}, reason='needs Node')",
                                 "def test_gated():", "    subprocess.run(['node', 'x.js'])"),
@@ -504,6 +525,19 @@ SAMPLES = {
         "test_viewer.py": _sample(HEAD, "def run_ts(tmp_path, module, script):", "    subprocess.run(['node', 'x.js'])")},
         {"test_skip_too_late", "test_skip_helper_too_late", "test_helper_that_skips_late", "test_skip_of_another_kind",
          "test_no_skip_under_the_condition"}),
+    # The check reads lines: a reach on the skip's own line (in its condition, after it) counts as after the skip
+    "a reach on the gate's line": ({
+        "test_a.py": _sample(
+            HEAD, "def _needs_node():", f"    if {NODE_COND}:", "        pytest.skip('needs Node')",
+            "def checked(tmp_path):",
+            "    if shutil.which('node') is None or subprocess.run(['node', '-v']).returncode: pytest.skip('no Node')",
+            "    subprocess.run(['node', 'x.js'])",
+            "def test_reach_in_the_condition(tmp_path):",
+            "    if shutil.which('node') is None or subprocess.run(['node', '-v']).returncode: pytest.skip('no Node')",
+            "    subprocess.run(['node', 'x.js'])",
+            "def test_skip_then_reach_on_one_line(tmp_path):", "    _needs_node(); subprocess.run(['node', 'x.js'])",
+            "def test_helper_with_its_reach_in_the_condition(tmp_path):", "    checked(tmp_path)")},
+        set()),
     "fixtures that skip": ({
         "test_a.py": _sample(
             HEAD, "@pytest.fixture(scope='module')", "def bundles(tmp_path_factory):",
@@ -527,12 +561,13 @@ SAMPLES = {
 @pytest.mark.parametrize("sample", sorted(SAMPLES))
 def test_the_source_check_on_samples(sample):
     """The check names a test that reaches Node (a node, npm or npx process in every written form, `_run_node` or
-    `_store_bundle` by name, a helper, class or fixture of another module, an autouse fixture, a module's `pytestmark`
+    `_store_bundle` by name, a helper, class or fixture of another module, an autouse fixture of the module or of
+    conftest, a fixture's fixture named in the test's module before its own and conftest, a module's `pytestmark`
     not carried by its imported helper) without the Node skip (an Edge or other skip is none, nor a skip after the
     reach or a fixture that reaches before a body's skip), and no test that has it (the module's own or imported
     `pytestmark`, a decorator written out, a marker name of the module or imported, a "node_modules" or predicate
-    condition, a `pytest.skip` or a skipping helper before the reach, a helper or fixture that skips before its own
-    reach) or reaches nothing (no process of a Node program, a string, a call of another tool)."""
+    condition, a `pytest.skip` or a skipping helper before the reach or on its line, a helper or fixture that skips
+    before its own reach) or reaches nothing (no process of a Node program, a string, a call of another tool)."""
     files, flagged = SAMPLES[sample]
     sources = sources_of(files)
     tests = [name for name in sources.files if name.startswith("test_")]
