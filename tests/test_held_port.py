@@ -231,10 +231,13 @@ def test_a_start_that_meets_no_buffer_space_carries_a_snapshot(monkeypatch, snap
         assert notes[0][0].startswith("socket snapshot at ") and "\n  TCP by state: " in notes[0][0], notes
 
 
-def test_the_snapshot_shows_in_a_failed_run_s_log(tmp_path):
+@pytest.mark.parametrize("ci", ["", "true"], ids=["local", "CI"])
+def test_the_snapshot_shows_in_a_failed_run_s_log(tmp_path, ci):
     """In a nested run (`-rfE`): a fixture whose server start meets Windows' "no buffer space" (forced) still errors
     the test at its setup with the start's message, and the log shows the snapshot (a stand-in: on every system)
-    once, under the error; a test whose server starts passes."""
+    once under the error, in the ERRORS block; a test whose server starts passes. The short summary's line of the
+    error holds it too only on CI (`CI` set, as GitHub Actions does: pytest prints the whole crash message, notes
+    included, there), never elsewhere: both are run here whatever the outer run's environment."""
     (tmp_path / "test_inner.py").write_text('''
 import socket
 import threading
@@ -278,16 +281,24 @@ def test_starts():
         pass
 ''', encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k not in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT",
-                                                            "PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST")}
+                                                            "PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST", "CI",
+                                                            "BUILD_NUMBER")}
     env["PYTHONPATH"] = os.pathsep.join([str(TOOLS), str(tmp_path)])
+    if ci:
+        env["CI"] = ci
     result = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-rfE", "-n", "0",
                              f"--basetemp={tmp_path / 'inner'}", "test_inner.py"], cwd=tmp_path, env=env,
                             capture_output=True, text=True, encoding="utf-8", timeout=300)
     out = result.stdout
     assert "1 passed, 1 error" in out, out + result.stderr
-    assert "ERROR at setup of test_served" in out and "ended before it started: its thread ended with OSError(10055" \
-        in out, out
-    assert out.count("STAND-IN SNAPSHOT: a test server's start met Windows' WSAENOBUFS, 10055") == 1, out
+    snapshot = "STAND-IN SNAPSHOT: a test server's start met Windows' WSAENOBUFS, 10055"
+    block = out.split("ERROR at setup of test_served", 1)[1].split("\n===", 1)[0]  # up to the next banner
+    assert "ended before it started: its thread ended with OSError(10055" in block, out
+    assert block.count(snapshot) == 1, out
+    summary = out.split("short test summary info", 1)[1]
+    assert "ERROR test_inner.py::test_served" in summary, out
+    assert summary.count(snapshot) == (1 if ci else 0), out
+    assert out.count(snapshot) == (2 if ci else 1), out
 
 
 def test_a_child_whose_lines_name_no_buffer_space_carries_a_snapshot(monkeypatch):

@@ -30,7 +30,9 @@ the server's thread ended with it (asyncio's self-pipe, `socket.socketpair()`, i
 or whose uvicorn lines or child's last lines name it, carries a snapshot of the PC's sockets, counts only, as a note of
 its RuntimeError, taken at the failure (tools/socket_snapshot.py, at most one per test; nothing elsewhere than on
 Windows); so does the OSError of a held port's own socket or bind (`bound_socket`). The error's own text stays as it
-was, and so does the failure: no retry."""
+was, and so does the failure: no retry. A note travels with the error: pytest prints it under the error, a JUnit file
+holds it in the failure's text, and on CI (`CI` or `BUILD_NUMBER` set) the `-rfE` summary line shows it too (pytest
+prints the whole crash message there; elsewhere that line is cut to its first line)."""
 
 import contextlib
 import logging
