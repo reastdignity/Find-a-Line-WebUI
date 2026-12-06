@@ -75,10 +75,10 @@ def test_lines_fitting_inverts_memory_needed(monkeypatch, line_bytes):
 
 
 def test_lines_fitting_corrects_the_closed_form():
-    """Cases where the closed form alone is one line off (the code review's, fix round 1): the correction against
-    memory_needed itself gives the property."""
-    for budget, pixels, per_line, expected in ((8_561_392_000, 90_000, 19.6, 2_712_199),
-                                               (7_870_420_050, 93_817_472, 15.194184663250367, 983_520)):
+    """Cases where the closed form alone is one line off (the code review's, fix round 1; found again for the term
+    at 4 B, C8: above the cap and below it): the correction against memory_needed itself gives the property."""
+    for budget, pixels, per_line, expected in ((933_288_100, 90_000, 15.194184663250367, 218_560),
+                                               (2400340721.1207643, 44_996_568, 39.305613526554566, 5_560)):
         assert _assert_inverts(budget, pixels, per_line) == expected
 
 
