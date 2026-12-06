@@ -197,7 +197,9 @@ def _imagery_tiles(folder, lon, lat, radius, zooms):
 # its click on "Edges" among them). The page asks for imagery in two ways (viewer/src/view3d): imagery.ts' Loader
 # sets an <img>'s src, ring.ts' overlays (3d-tiles-renderer's ImageOverlayPlugin) call fetch; an <img>'s src
 # attribute and an XMLHttpRequest are noted too. A new way goes in here: RING_SCRIPT fails on an img/ entry of the
-# page's resource timing whose file no ask here names ("an ask the stub did not see")
+# page's resource timing past the asks noted here for its file ("an ask the stub did not see"). It cannot see an ask
+# by a way not hooked here that makes no entry (answered from the browser's cache), nor one whose file the hooked
+# ways asked for more often than it has entries (the Loader asks a tile several times)
 ASKS_STUB = """
 (function () {
   const asks = window.FINDALINE_ASKS = [];
@@ -311,9 +313,15 @@ RING_SCRIPT = _with_until("""
       Object.assign(look, {after: asks.length, asked: asks.slice(look.before).map((a) => ({url: path(a.url), how: a.how,
         at: ms(a.at)})), late, imagery: root.dataset.imagery || null, edges: root.dataset.edges || null});
     }
-    // Every imagery entry asked for through ASKS_STUB's hooks (its file among the asks)
-    const named = new Set(asks.map((a) => a.url));
-    const unseen = imagery().filter((e) => !named.has(e.name)).map((e) => path(e.name));
+    // Every imagery entry asked for through ASKS_STUB's hooks: per file no more entries than asks (an ask the
+    // browser answers from its cache makes none); `unseen`, the entries past their file's asks
+    const budget = new Map();
+    for (const a of asks) budget.set(a.url, (budget.get(a.url) || 0) + 1);
+    const unseen = [];
+    for (const e of imagery()) {
+      const left = budget.get(e.name) || 0;
+      if (left) budget.set(e.name, left - 1); else unseen.push(path(e.name));
+    }
     const entries = requests()
       .map((e) => ({url: e.name.replace(/^.*\\/view3dtest\\//, ""), bytes: e.encodedBodySize, transfer: e.transferSize}));
     done({ring: root.dataset.ring, offset: root.dataset.ringOffset ? JSON.parse(root.dataset.ringOffset) : null,
@@ -387,7 +395,8 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     assert terrain and all(e["url"].startswith(f"ring/{zoom}/") for e in terrain), terrain
     assert len(terrain) <= (9 if level == "full" else 4)
     assert imagery, "the ring's overlay"
-    # every imagery file the page asked for went through ASKS_STUB's hooks, so the "Edges" count misses no way of asking
+    # every imagery entry has an ask noted by ASKS_STUB's hooks (per file, no more entries than asks): an ask by a way
+    # it does not hook shows here, unless it makes no entry or hides among spare asks of its file (ASKS_STUB)
     assert result["unseen"] == [], f"an ask the stub did not see: {result['unseen']}"
     assert total <= BUDGET[level], total
     assert "mapterhorn.com/attribution" in result["credits"]
