@@ -4228,7 +4228,11 @@ stage's start):
   and the steep square only to an unmeasured way.
 - Whole searches (`profile_job.py`, 3666dd6b against the build, three pairs in both orders, heavy lane): the 1 km
   circle 9.99 -> 9.51 s, the 2 km circle 21.78 -> 20.34 s, the Gozo coast at 1 m 82.66 -> 64.15 s (step 2 39.8 ->
-  21.4 s); the steep square's step 2 22.20 -> 19.02 s.
+  21.4 s); the steep square's step 2 22.20 -> 19.02 s, its whole search 133.70 -> 141.52 s, by step 3, whose code
+  is the same (two runs of the build 103.2 and 103.8 s, the third 94.8 s, the base's 93.2 to 96.0 s; every kernel
+  of step 3 slower alike in the two: read as other sessions' tests beside, the exclusive lane to settle it); at 2
+  threads (at once, as before) 286.89 -> 280.11 s. The CSV export of the build's run of each case (and the steep
+  square's at 2 threads) has the base's sha256.
 
 ## The memory constant (2026-11-15, tag `history/memory-constant`)
 
