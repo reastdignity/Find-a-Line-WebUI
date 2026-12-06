@@ -198,8 +198,9 @@ def _imagery_tiles(folder, lon, lat, radius, zooms):
 # sets an <img>'s src, ring.ts' overlays (3d-tiles-renderer's ImageOverlayPlugin) call fetch; an <img>'s src
 # attribute and an XMLHttpRequest are noted too. A new way goes in here: RING_SCRIPT fails on an img/ entry of the
 # page's resource timing past the asks noted here for its file ("an ask the stub did not see"). It cannot see an ask
-# by a way not hooked here that makes no entry (answered from the browser's cache), nor one whose file the hooked
-# ways asked for more often than it has entries (the Loader asks a tile several times)
+# by a way not hooked here that makes no entry in the page's timeline (answered from the browser's cache, or made in
+# a worker), nor one whose file the hooked ways asked for more often than it has entries (the Loader asks a tile
+# several times)
 ASKS_STUB = """
 (function () {
   const asks = window.FINDALINE_ASKS = [];
@@ -301,10 +302,11 @@ RING_SCRIPT = _with_until("""
       // "before": the asks up to the click's mark; "after": all asks by now; `asked`: those past the mark, the asks
       // made after the switch (those of the click's own handler among them). By their order, not by time: an
       // entry is written when its answer has ended, so a file asked for before the click can come in after it
-      // (2026-12-06: a tile held past the click on the real-time launch), and under the dump-dom harness's virtual
-      // time an ask just before the click can share its instant (the same day: the code review's run 13). For
-      // diagnosis only: `at`, an ask's ms from the click (0 for most under virtual time), and `late`, the entries
-      // written after the click, each with whether its file was first asked before it
+      // (shown 2026-12-06 by the test server holding one of the patch's tiles past the click, on the real-time
+      // launch), and under the dump-dom harness's virtual time an ask just before the click can share its instant
+      // (shown the same day with the code review's run-13 probe). For diagnosis only: `at`, an ask's ms from the
+      // click (0 for most under virtual time), and `late`, the entries written after the click, each with whether
+      // its file was first asked before it
       const ms = (t) => Math.round((t - clickAt) * 1000) / 1000;
       const first = new Map();
       asks.forEach((a, k) => { if (!first.has(a.url)) first.set(a.url, k); });
@@ -396,7 +398,8 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     assert len(terrain) <= (9 if level == "full" else 4)
     assert imagery, "the ring's overlay"
     # every imagery entry has an ask noted by ASKS_STUB's hooks (per file, no more entries than asks): an ask by a way
-    # it does not hook shows here, unless it makes no entry or hides among spare asks of its file (ASKS_STUB)
+    # it does not hook shows here, unless it makes no entry in the page's timeline (answered from the browser's cache,
+    # or made in a worker) or hides among spare asks of its file (ASKS_STUB)
     assert result["unseen"] == [], f"an ask the stub did not see: {result['unseen']}"
     assert total <= BUDGET[level], total
     assert "mapterhorn.com/attribution" in result["credits"]
