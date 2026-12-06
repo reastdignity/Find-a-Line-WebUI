@@ -421,9 +421,10 @@ excluded ports (netsh), UDP by owner kind, the non-paged pool, the System log's 
 the last 10 minutes by id and time. Never an address, a connection's port, a process name, a user or a path; a part
 not read says so with its error's type or a command's exit code (never as an empty answer; stderr never read); never
 raises. The commands are killed 1.2 s after their start and waited for 0.5 s more in all; 0.08-0.13 s measured
-(2026-12-06, beside another session's tests and beside a load of 6). `met(error, text)` tells the error (the object's 10055, or a text naming
-it, never a bare 10055). Called by `held_port.py` (a note of the error) and `tests/browser_hosts.py` (a section of a
-failed test's report); `python tools/socket_snapshot.py` prints one; `tests/test_socket_snapshot.py`
+(2026-12-06, beside another session's tests and beside a load of 6). `met(error, text)` tells the error (the object's
+10055, or a text naming it, never a bare 10055). Called by `held_port.py` (a note of the error) and
+`tests/browser_hosts.py` (a section of a failed test's report); `python tools/socket_snapshot.py` prints one;
+`tests/test_socket_snapshot.py`
 
 ## `tools/android_lists.py`
 
