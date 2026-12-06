@@ -6,11 +6,12 @@ NUMBER_BINDS_KEPT. A start or a port's bind that meets Windows' "no buffer space
 and carries a snapshot of the PC's sockets as its error's note, once per test (tools/socket_snapshot.py; its own tests:
 tests/test_socket_snapshot.py). Offline, no browser.
 
-What a failure prints of the snapshot's tests: their asserts hold counts and yes/no only, and the nested run's
-environment and output stay in a helper's frame (`_inner_log`), out of what `-l` shows of the test's own. `-l` does
-show them when the failure is raised inside the helper (the nested run's timeout), the first start's note (the
-snapshot, printed with a real failure anyway) when a check inside the start test's loop fails, and `tmp_path`, which
-pytest prints in any failure (under the user's temp folder unless `--basetemp` says otherwise)."""
+What a failure prints of the snapshot's tests: of a real snapshot and of a nested run's output, their asserts hold
+counts and yes/no only, and the nested run's environment and output stay in a helper's frame (`_inner_log`), out of
+what `-l` shows of the test's own. `-l` does show them when the failure is raised inside the helper (the nested run's
+timeout), the first start's note (the snapshot, printed with a real failure anyway) when a check inside the start
+test's loop fails, and `tmp_path`, which pytest prints in any failure (under the user's temp folder unless
+`--basetemp` says otherwise)."""
 
 import ast
 import asyncio

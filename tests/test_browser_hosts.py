@@ -12,11 +12,11 @@ that ask after their test's last Playwright call. Windows' "no buffer space" (`n
 the same way: stand-in contexts fail requests with it, and in a real Edge page aborted scripts stand for it (the
 error's name swapped); the socket snapshot comes once with the failed test's report, never with a passed one.
 
-What a failure of the snapshot's tests prints: their asserts hold counts and yes/no only, and a nested run's output
-stays in a helper's frame (`_snapshots_run`, `_teardown_run`; its environment in `_nested`'s), out of what `-l` shows
-of the test's own. `-l` does show them when the failure is raised inside a helper (the nested run's timeout), the real
-page's address in the real-request test, and `tmp_path`, which pytest prints in any failure (under the user's temp
-folder unless `--basetemp` says otherwise).
+What a failure of the snapshot's tests prints: of a nested run's output, their asserts hold counts and yes/no only,
+and that output stays in a helper's frame (`_snapshots_run`, `_teardown_run`; its environment in `_nested`'s), out of
+what `-l` shows of the test's own. `-l` does show them when the failure is raised inside a helper (the nested run's
+timeout), the real page's address in the real-request test, and `tmp_path`, which pytest prints in any failure (under
+the user's temp folder unless `--basetemp` says otherwise).
 """
 
 import ast
