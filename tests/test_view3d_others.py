@@ -404,6 +404,7 @@ def _key_of(row) -> str:
     return ",".join(str(v) for v in row[:4])  # keys.ts lineCoords
 
 
+@node  # _others_page bundles the page in Node (esbuild)
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
 @pytest.mark.parametrize("level", ["full", "phone"])
 def test_view3d_several_lines(clip_data, tmp_path, monkeypatch, level):

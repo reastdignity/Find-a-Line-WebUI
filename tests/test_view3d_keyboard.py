@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_patch import _offline_env, clip_data  # noqa: E402,F401 (the fixture of the 3D page's tests)
 from test_view3d import _script_page  # noqa: E402
 from test_view3d_layout import FRAMES, STAGE, _open, _phone, _site  # noqa: E402
-from test_view3d_others import _key_of  # noqa: E402
+from test_view3d_others import _key_of, node  # noqa: E402 (node: the skip without Node and esbuild)
 from test_web import EDGE, WAIT, _lines_of, _playwright, _server  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not os.path.exists(EDGE) or not _playwright(), reason="needs Microsoft Edge and Playwright")
@@ -93,6 +93,7 @@ def test_view3d_keyboard(clip_data, monkeypatch):
             browser.close()
 
 
+@node  # chrome.ts bundled in Node (esbuild)
 def test_view3d_tool_strip_in_order(tmp_path):
     """Row 84: the tool strip's buttons stand in the DOM in their order (chrome.ts createTools), so the Tab order is
     the order on screen; a tool of the same order comes after those added before it, and no button carries a CSS
