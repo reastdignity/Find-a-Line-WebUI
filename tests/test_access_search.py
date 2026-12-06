@@ -827,16 +827,35 @@ def test_a_tiled_search_in_blocks(tmp_path, offline, monkeypatch):
         assert len(v) > 20 and np.array_equal(v, tables["blocks"][k]), k
 
 
+# The seed of the 2 % sample (search.sample_estimate) in test_the_access_stage_after_the_estimate. The app's default,
+# the first 8 hex digits of the search's hash, holds the scene's path in pytest's temporary folder, so the sample
+# changed from run to run. A sample whose every anchor starts no line estimates 0: the estimate refuses nothing, the
+# search computes the access grid and is refused later (too_many_lines_early), and the test fails. Counted exactly
+# (2026-12-06, from the lines each open anchor starts): one grid draws 11 of 560 anchors, 272 of which start no line,
+# so about 1 run in 3 100 failed (C(272, 11) / C(560, 11) = 3.2e-4); the tiles draw from tiles 1, 4 and 7 only (4 of
+# 198, 5 of 228, 2 of 122; 99, 106 and 61 start no line), all three counting 0 in about 1 run in 3 200 (3.1e-4).
+# Seeds 2597 (one grid) and 1896 (tiles) are such seeds: each failed 5 runs of 5 in a scratch copy. Seeds 0-199 all
+# pass both (one grid's estimates 5 142 to 54 524; the search finds 31 774 lines, the tiles 30 952). Seed 20: 9 of
+# one grid's 11 anchors start lines (estimate 49 331), and of the tiles' 4, 3 and 1 (tile 1 alone passes the limit,
+# so the tiled estimate stops with 7 tiles left). A change of the scene, of the anchors or of numpy's permutation
+# stream draws other anchors: the seed then fails with about the same chance, and if it does, in every run.
+ESTIMATE_SEED = 20
+
+
 @pytest.mark.parametrize("tiled", [False, True], ids=["one-grid", "tiles"])
 def test_the_access_stage_after_the_estimate(tmp_path, offline, monkeypatch, tiled):
     """The access grid is made after the cheap refusals: a search the 2 % estimate refuses (the line limit) never
     computes it, as one grid and as tiles. The codes differ: one grid's sample is one part, so its estimate ends
     whole (too_many_lines_estimate); the tiled estimate passes the limit with tiles still left, so it stops there
-    (too_many_lines_estimate_stopped; the user, 2026-12-04: "Test expects stopped code")."""
+    (too_many_lines_estimate_stopped; the user, 2026-12-04: "Test expects stopped code"). The sample is drawn with
+    ESTIMATE_SEED, the same in every run."""
     import settings
     calls = []
     real = search._access_grid
     monkeypatch.setattr(search, "_access_grid", lambda *a, **k: calls.append(1) or real(*a, **k))
+    estimate = search.sample_estimate
+    monkeypatch.setattr(search, "sample_estimate",  # ESTIMATE_SEED where its caller passes none
+                        lambda *a, seed=None, **k: estimate(*a, seed=ESTIMATE_SEED if seed is None else seed, **k))
     z = scene()
     write_raster(tmp_path / "est.tif", z, LEFT, TOP)
     values = dict(elevation_file=str(tmp_path / "est.tif"), resolution=1, nmpt="off", water="off", fill_gaps="off",
