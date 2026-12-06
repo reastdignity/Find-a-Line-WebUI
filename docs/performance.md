@@ -4364,8 +4364,12 @@ shared lane, indicative:
 | 10 000 | 802.2 MB | 401.1 MB | 400.0 MB | 1.19-1.25 | 0.96-0.99 |
 
 The first call of a process with numba's cache empty compiles the kernels: 2.27 s against 1.41 s with the cache
-warm (10 000 ends; indicative). The worker's warm-up compiles them (`warmup._sectors`). The cap stays: in place, 60 000
-spots would still take about 15 GB (an estimate).
+warm (10 000 ends; indicative). The worker's warm-up compiles them (`warmup._sectors`). The seconds above leave out
+a process's first call (a call on 200 ends before each row): with the cache warm it loads the kernels from it, 0.30
+to 0.34 s against SciPy's 0.17 to 0.20 s at 71 spots and 0.32 to 0.37 s against 0.21 to 0.24 s at 2 000 (three
+processes each, `grouping` imported first as a search has it; shared lane, indicative). A run's saving calls it once,
+so a small run's may take about 0.1 s longer; the circle's whole `view_columns` on the heavy lane, 0.08 s against
+0.03 to 0.04 s (indicative). The cap stays: in place, 60 000 spots would still take about 15 GB (an estimate).
 
 ### The store's bytes and seconds (no profiles in these stores)
 | Table | Lines | `view_columns` | `write` without / with | `lines.arrow` raw without → with | gzip level 5 without → with |
