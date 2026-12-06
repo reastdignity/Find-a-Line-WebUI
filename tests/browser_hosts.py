@@ -332,8 +332,9 @@ def _socket_snapshot():
 
 def no_buffer_space(request) -> None:
     """A watched context's request failed: on `net::ERR_NO_BUFFER_SPACE` a snapshot of the PC's sockets is taken at
-    once (tools/socket_snapshot.py: counts only, at most one per test, Windows only) and kept for the test's failed
-    report (pytest_runtest_makereport); one taken while no test runs goes to stderr. The request's URL is not named
+    once (tools/socket_snapshot.py: counts only, at most one per test, keyed by `_current`, which stays the test's
+    through its teardown; Windows only) and kept for the test's failed report (pytest_runtest_makereport); one taken
+    while no test runs goes to stderr. The request's URL is not named
     (it holds the server's address and port), only its kind. Never raises: a listener's error would reach the
     Playwright call that handed the event over."""
     try:
@@ -342,9 +343,10 @@ def no_buffer_space(request) -> None:
         what = getattr(request, "resource_type", "")
     except Exception:  # noqa: BLE001 - not a failure this listener can read: not its business
         return
-    try:
+    try:  # keyed by this module's own test (pytest has removed PYTEST_CURRENT_TEST by the teardown's flush)
         text = _socket_snapshot().once("Edge's ERR_NO_BUFFER_SPACE on a request of a page"
-                                       + (f", a {what}" if isinstance(what, str) and what.isalpha() else ""))
+                                       + (f", a {what}" if isinstance(what, str) and what.isalpha() else ""),
+                                       test=_current)
     except Exception as error:  # noqa: BLE001
         text = f"socket snapshot: not taken ({type(error).__name__})"
     if not text:

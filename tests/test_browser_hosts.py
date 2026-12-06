@@ -1433,6 +1433,109 @@ def test_a_failed_request_s_snapshot_comes_with_the_failure(tmp_path, workers, s
                 assert not re.search(r"\d+\.\d+\.\d+\.\d+|::", snap), snap  # no IPv4, no IPv6 address
 
 
+# A page's request that fails with "no buffer space" during its test's teardown: the event comes at the guard's
+# teardown flush, after pytest removed PYTEST_CURRENT_TEST; the fixture's page also asks an outside host then, so the
+# guard fails the teardown and its report is printed. The stand-in snapshot names the key once() took.
+TEARDOWN_KEY = '''
+import itertools
+
+import pytest
+
+import browser_hosts
+
+socket_snapshot = browser_hosts._socket_snapshot()
+socket_snapshot.WINDOWS = True
+_taken = itertools.count(1)
+socket_snapshot.take = lambda why: f"STAND-IN SNAPSHOT {next(_taken)} key={socket_snapshot._last}"
+NO_BUFFER_SPACE = "net::ERR_NO_BUFFER_SPACE"
+
+
+class Request:
+    def __init__(self, url, failure=None):
+        self.url, self.failure, self.resource_type = url, failure, "fetch"
+
+
+class Context:
+    browser = None
+
+    def __init__(self):
+        self.listeners, self.queue = {}, []
+
+    def on(self, event, listener):
+        self.listeners.setdefault(event, []).append(listener)
+
+    def cookies(self):
+        queue, self.queue = self.queue, []
+        for event, value in queue:
+            for listener in self.listeners.get(event, []):
+                listener(value)
+        return []
+
+    def fail_now(self, url):
+        for listener in self.listeners.get("requestfailed", []):
+            listener(Request(url, NO_BUFFER_SPACE))
+
+
+@pytest.fixture
+def page():
+    context = Context()
+    browser_hosts.watch(context)
+    yield context
+    context.queue.append(("request", Request("https://outside.example.org/x")))
+    context.queue.append(("requestfailed", Request("http://127.0.0.1:9/late.js", NO_BUFFER_SPACE)))
+
+
+def test_a_call_and_teardown(page):
+    page.fail_now("http://127.0.0.1:9/a.js")
+    assert False, "the view never drew"
+
+
+def test_b_teardown_only(page):
+    pass
+'''
+
+BLOCK_HEADER = re.compile(r"^_{2,} (?:ERROR at (setup|teardown) of )?(test_\w+) _{2,}$")
+
+
+def _blocks(stdout: str) -> dict:
+    """{(phase, test name): text} of a run's ERRORS and FAILURES blocks (the phase "call" for a failure)."""
+    found, key = {}, None
+    for line in stdout.splitlines():
+        header = BLOCK_HEADER.match(line)
+        if header:
+            key = (header.group(1) or "call", header.group(2))
+            found[key] = ""
+        elif line.startswith("==="):
+            key = None
+        elif key:
+            found[key] += line + "\n"
+    return found
+
+
+@pytest.mark.parametrize("workers", ["0", "2"])
+def test_a_snapshot_at_the_teardown_is_its_test_s_own(tmp_path, workers):
+    """A failed request handed over by the guard's teardown flush, when pytest has already removed
+    PYTEST_CURRENT_TEST, is keyed by its own test (browser_hosts' `_current`): a test that had its snapshot in its call
+    takes no second one at its teardown, and the next test, whose only such failure comes at its teardown, gets its
+    own under its teardown's error. Before, both went to one key, None: a second snapshot for the first test, none for
+    the next (the code review's probe, finding 3)."""
+    result, kinds, _ = _nested(tmp_path, {"test_teardown_key.py": TEARDOWN_KEY}, workers)
+    out = result.stdout + result.stderr
+    assert "INTERNALERROR" not in out, out
+    assert kinds == {"test_a_call_and_teardown": ["error", "failure"], "test_b_teardown_only": ["error"]}, out
+    blocks = _blocks(result.stdout)
+    a_call, a_down, b_down = (("call", "test_a_call_and_teardown"), ("teardown", "test_a_call_and_teardown"),
+                              ("teardown", "test_b_teardown_only"))
+    assert set(blocks) == {a_call, a_down, b_down}, out
+    assert "the view never drew" in blocks[a_call] and "outside.example.org" in blocks[b_down], out
+    assert blocks[a_call].count("STAND-IN SNAPSHOT") == 1, out
+    assert "STAND-IN SNAPSHOT 1 key=test_teardown_key.py::test_a_call_and_teardown" in blocks[a_call], out
+    assert "STAND-IN SNAPSHOT" not in blocks[a_down], out
+    assert blocks[b_down].count("STAND-IN SNAPSHOT") == 1, out
+    assert "STAND-IN SNAPSHOT 2 key=test_teardown_key.py::test_b_teardown_only" in blocks[b_down], out
+    assert result.stdout.count("STAND-IN SNAPSHOT") == 2, out
+
+
 def test_a_real_failed_request_reaches_the_snapshot(page_server, monkeypatch):
     """A real page's failed requests reach the listener (Chromium's own event, through the launch's wrapper and the
     context's listener). Playwright's abort codes give no ERR_NO_BUFFER_SPACE, so the page's two scripts are aborted

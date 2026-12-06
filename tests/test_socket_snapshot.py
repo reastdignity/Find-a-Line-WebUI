@@ -235,7 +235,8 @@ def test_it_never_raises(monkeypatch):
 
 def test_once_per_test_and_only_on_windows(monkeypatch):
     """once(): the first call of a test takes a snapshot, a second in the same test (any phase) none, another test's
-    first one again; outside pytest the first call too; elsewhere than on Windows nothing is taken."""
+    first one again; outside pytest the first call too; a caller's own key for the test counts as the test, also
+    without PYTEST_CURRENT_TEST; elsewhere than on Windows nothing is taken."""
     taken = []
     monkeypatch.setattr(socket_snapshot, "take", lambda why: taken.append(why) or f"snapshot {len(taken)}")
     monkeypatch.setattr(socket_snapshot, "_last", socket_snapshot._NOT_YET)
@@ -250,9 +251,17 @@ def test_once_per_test_and_only_on_windows(monkeypatch):
         calls.append(socket_snapshot.once(f"why {len(calls)}"))
     assert calls == ["snapshot 1", None, "snapshot 2", None, "snapshot 3", None]
     assert taken == ["why 0", "why 2", "why 4"]
+    # the caller's own key (browser_hosts' node id) holds also where PYTEST_CURRENT_TEST is gone (a teardown's flush)
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "tests/test_a.py::test_four (call)")
+    assert socket_snapshot.once("why 6") == "snapshot 4"
+    monkeypatch.delenv("PYTEST_CURRENT_TEST")
+    assert socket_snapshot.once("why 7", test="tests/test_a.py::test_four") is None  # the same test's teardown
+    assert socket_snapshot.once("why 8", test="tests/test_a.py::test_five") == "snapshot 5"  # the next test's own
+    assert socket_snapshot.once("why 9", test=None) == "snapshot 6"  # between two tests
+    assert taken[3:] == ["why 6", "why 8", "why 9"]
     monkeypatch.setattr(socket_snapshot, "WINDOWS", False)
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "tests/test_a.py::test_three (call)")
-    assert socket_snapshot.once("why") is None and len(taken) == 3
+    assert socket_snapshot.once("why") is None and len(taken) == 6
 
 
 @pytest.mark.parametrize("error, text, expected", [

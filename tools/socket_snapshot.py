@@ -47,8 +47,11 @@ elsewhere `once()` returns None and nothing is read. Never raises: a snapshot th
 readings, 2026-12-06; local/flaky-tests-2026-12-04/S, forced-sample-r1.txt).
 
 At most one per test (`once()`): per process (an xdist worker is one), keyed by the test pytest names in
-PYTEST_CURRENT_TEST; a later call in the same test returns None. Outside pytest the first call is taken and later ones
-return None until another test's.
+PYTEST_CURRENT_TEST, or by the caller's own key for it: tests/browser_hosts.py passes its node id, because pytest
+removes PYTEST_CURRENT_TEST at the end of its own teardown, before browser_hosts' teardown fetches the pages' last
+events (held_port's callers fail in a setup, a call or a finalizer, while the variable is set). A later call in the
+same test returns None. Outside pytest (and between two tests) the key is None: the first call is taken and later
+ones return None until another test's.
 
 Not seen: sockets bound but neither listening nor connected (psutil's table has none; PowerShell's
 `Get-NetTCPConnection -State Bound` took 1-2 s under load), anything that came and went before the snapshot (a burst
@@ -76,6 +79,7 @@ NOBUFS_TEXT = re.compile(r"ERR_NO_BUFFER_SPACE|WSAENOBUFS|\[WinError 10055\]|\[E
 DEFAULT_RANGE = (49152, 16384)  # Windows' default dynamic range (start, size), when netsh cannot be read
 KINDS = ("edge", "python", "system", "none", "other")
 _NOT_YET = object()
+_FROM_ENV = object()  # once()'s default key: the test PYTEST_CURRENT_TEST names
 _last = _NOT_YET  # the test (node id, None outside pytest) of this process's last snapshot
 
 
@@ -96,14 +100,15 @@ def current_test():
     return value.rsplit(" (", 1)[0] if value else None
 
 
-def once(why: str):
+def once(why: str, test=_FROM_ENV):
     """The snapshot's text (`take(why)`), or None: off Windows, and for a second call in the same test (see the
-    module's docstring). Never raises."""
+    module's docstring). `test` is the caller's key for the test running (tests/browser_hosts.py's node id, kept
+    through the test's teardown); by default `current_test()`. Never raises."""
     global _last
     if not WINDOWS:
         return None
     try:
-        test = current_test()
+        test = current_test() if test is _FROM_ENV else test
         if test == _last:
             return None
         _last = test
