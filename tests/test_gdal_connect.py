@@ -333,7 +333,11 @@ def test_a_busy_host_trips_nothing(short, http_server, tmp_path, monkeypatch):
 @pytest.fixture
 def slow_server(tmp_path):
     """A server of one small GeoTIFF (two tiles of 256 px) on 127.0.0.1 that sends each answer's body in two
-    halves PAUSE_S apart; `answers` holds how long each GET took, headers to last byte."""
+    halves PAUSE_S apart; `answers` holds how long each GET took, from its start until only its answer's last
+    byte was left to send. A GET is recorded before that byte is sent, so the client never has a whole answer
+    whose record is missing (recorded after the answer, in the handler's thread, a record could still be missing
+    when the test read `answers`; the test passed only because GDAL reads with two GETs on one connection, the
+    first recorded before the second is read)."""
     path = tmp_path / "S_SLOW2023.TIF"
     rows, cols = np.mgrid[0:256, 0:512]
     with rio.open(path, "w", driver="GTiff", width=512, height=256, count=1, dtype="float32", crs=CRS,
@@ -372,9 +376,11 @@ def slow_server(tmp_path):
             self.wfile.write(part[:len(part) // 2])
             self.wfile.flush()
             time.sleep(PAUSE_S)
-            self.wfile.write(part[len(part) // 2:])
+            self.wfile.write(part[len(part) // 2:-1])
             self.wfile.flush()
             answers.append(time.monotonic() - start)
+            self.wfile.write(part[-1:])
+            self.wfile.flush()
 
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
     httpd.daemon_threads = True

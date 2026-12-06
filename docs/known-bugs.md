@@ -275,8 +275,12 @@ seeds 0 to 99 came out). The tests that show the app's own rule stay on the hash
 (`test_the_same_estimate_for_any_number_of_threads`, `test_the_estimate_and_its_variance_against_every_unit`), and
 one of them can still fail by the path: its parameter `[5]` asserts `variance > 0` on a sample of 12 of 619
 squares, which is 0 for 6 of 40 000 seeds tried (about one checkout path in 5 000 at the cut core; such a path
-fails every time). And `tests/test_access_search.py::test_the_access_stage_after_the_estimate[one-grid]` depends
-on a seed drawn per run (the worker's note, read only).
+fails every time). And `tests/test_access_search.py::test_the_access_stage_after_the_estimate` (both parameters)
+draws its sample with `ESTIMATE_SEED` (20) since 2026-12-06: on the hash's seed, which holds the scene's path under
+pytest's temporary folder, it failed about one run in 3 100 (counted exactly: when every anchor drawn starts no line
+the estimate is 0 and the early check refuses later; seeds 2597 and 1896 fail every time). A change of the scene, the
+anchors or numpy's permutation stream can make the seed fail in every run: pick a new one as the file's comment
+says.
 
 ## `test_quick_lane` fails at some times with "disk I/O error"
 
@@ -1036,7 +1040,8 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
 - **Flaky under a loaded parallel full run, each passing 3 of 3 alone:**
   `test_shell_c_view_map.py::test_landscape_phone_columns_fold_the_legend` (opening the page timed out once; another
   time the status against the zoom at 852 x 393), `test_view_link.py::test_sheet_moves` (the iPhone in WebKit),
-  `test_lan_app.py::test_smoke_over_https`,
+  `test_lan_app.py::test_smoke_over_https` (also 1 failed of 20 runs of its file alone, serial, beside other
+  sessions' lock jobs, 2026-12-06: one python.exe child ended just after its 30 s wait),
   `test_view_frame.py::test_measured_points_lie_under_the_numbers[412]`,
   `test_access_view.py::test_legend_lists_the_three_marks`, `test_shell_c_flows.py::test_shell_c_intros`,
   `test_keyboard_app.py::test_place_map_coverage_legend` (line volume's round 7: its 30 s wait for the search panel
@@ -1077,7 +1082,8 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
 - `test_store_share.py` (and `test_thumb_store.py`) still check that `runs.js` is asked at most once by the browser's
   resource-timing entries, which miss a second load of the same address in one page; `test_view_parity_pages.py`
   counts the requests sent (`page.on("request")`) since round 6's closing fixes.
-- **`tools/lan_app.py`** (the LAN test of gate 2): `make_clip` has no test. While it serves, the local app's other routes stay open on the network (an estimate, a place's lookup,
+- **`tools/lan_app.py`** (the LAN test of gate 2): `make_clip` is tested by `test_lan_app.py::test_the_clips_run`
+  since 2026-12-06 (offline, the clip fixture in place of its search). While it serves, the local app's other routes stay open on the network (an estimate, a place's lookup,
   deleting a search or a run of the scratch folder, the rigs and the admin routes).
 
 ## Line volume, round 7: known and left (2026-11-25)
@@ -1878,9 +1884,12 @@ that specification closes one, it says so there.
   `server.shutdown()`, which waits out a poll of 0.5 s), `test_overpass_daily_cap` and
   `test_overpass_pause_after_refusal` 5 failed of 5 each (hold 0.2 s). The handler now records before the
   answer's last byte: with the same hold after that byte the six tests of the fake server passed 5 of 5. Every
-  assertion is as it was. The worker named two other fakes that may record the same way
-  (`tests/test_gdal_connect.py`'s `Slow._answer`, `tests/test_rates.py`'s `Counting`): read only, not changed, no
-  failure of theirs is known.
+  assertion is as it was. Two other fakes that may record the same way were read again on 2026-12-06:
+  `tests/test_gdal_connect.py`'s `Slow` now records each GET before its answer's last byte (the user's choice), so
+  its test no longer depends on GDAL reading with two GETs on one connection (a read after one GET found no record 5
+  of 5 before the change and found it 5 of 5 after; GDAL's own test passed either way). `tests/test_rates.py`'s
+  `Counting` is left as it is: everything a test reads is recorded before its answer, and only `open`'s decrement
+  comes late, which could raise `most` only if a connection were replaced mid-test.
 - **A full pytest's temporary folder took about 47 GB at its largest on the development PC** (measured twice,
   2026-12-01 and 02, under the test lock's flags: 6 workers, the 3D page tests with them), and CI's hosted Windows
   runner ran out of disk in two runs of 2026-12-03 (47034800441 and 47090216466: "No space left on device" near
