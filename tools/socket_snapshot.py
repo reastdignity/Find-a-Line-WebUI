@@ -43,8 +43,9 @@ the commands are killed DEADLINE s after their start, and the killed ones are wa
 at most 0.05 s per command once DEADLINE has passed): about 1.9 s at most; this process's own reads have no limit of
 their own (in-process calls: psutil's table took 11 ms for 2 597 sockets, measured 2026-12-06). Windows only:
 elsewhere `once()` returns None and nothing is read. Never raises: a snapshot that fails as a whole is one line,
-"socket snapshot: not taken (<the error's type>)". Time: 0.08-0.13 s on this PC beside another session's tests (20
-readings, 2026-12-06; local/flaky-tests-2026-12-04/S, forced-sample-r1.txt).
+"socket snapshot: not taken (<the error's type>)". Time: 0.08-0.13 s on this PC in 40 readings of 2026-12-06, 20
+beside another session's tests and 20 beside a load of 6 (local/flaky-tests-2026-12-04/S: forced-sample-r1.txt,
+timing-load6/run-1.log).
 
 At most one per test (`once()`): per process (an xdist worker is one), keyed by the test pytest names in
 PYTEST_CURRENT_TEST, or by the caller's own key for it: tests/browser_hosts.py passes its node id, because pytest
