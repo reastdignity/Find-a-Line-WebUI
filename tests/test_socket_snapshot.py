@@ -389,21 +389,28 @@ def test_a_command_that_hangs_is_cut_at_the_deadline():
     """run_all(): the commands run side by side; one that has not ended by the deadline is killed and its part is the
     timeout, the others' output kept, all within a margin that only catches a hang. The deadline is 5 s, so the quick
     one (a Python start: 0.05-0.08 s here) is read also on a saturated runner; the sleeper's 120 s are cut either
-    way."""
+    way. The sleeper is not left running: no process of it among this one's descendants within 10 s (a killed
+    process is listed a little longer, as Windows ends it after the kill returned). The commands run on the base
+    interpreter, which starts no process of its own (a venv's python.exe on Windows is a launcher that runs the
+    interpreter as its child: killed, the launcher leaves that child to end later, out of this process's tree)."""
     import psutil
-    slow = [sys.executable, "-c", "import time; time.sleep(120)  # planted-sleeper"]
-    quick = [sys.executable, "-c", "print(5)"]
+    python = getattr(sys, "_base_executable", None) or sys.executable
+    slow = [python, "-c", "import time; time.sleep(120)  # planted-sleeper"]
+    quick = [python, "-c", "print(5)"]
     started = time.monotonic()
     out = socket_snapshot.run_all({"slow": slow, "quick": quick}, 5.0)
     assert time.monotonic() - started < 30
     assert {name: kind for name, (kind, _) in _shape(out).items()} == {"slow": "TimeoutExpired", "quick": "bytes"}
     assert out["quick"].strip() == b"5"
-    left = []
-    for child in psutil.Process().children(recursive=True):
-        try:
-            left += [child.pid] if "planted-sleeper" in " ".join(child.cmdline()) else []
-        except psutil.Error:  # ended meanwhile
-            pass
+    end = time.monotonic() + 10
+    while True:
+        left = []
+        for child in psutil.Process().children(recursive=True):
+            with contextlib.suppress(psutil.Error):  # ended meanwhile
+                left += [child.pid] if "planted-sleeper" in " ".join(child.cmdline()) else []
+        if not left or time.monotonic() >= end:
+            break
+        time.sleep(0.05)
     assert not left
 
 
