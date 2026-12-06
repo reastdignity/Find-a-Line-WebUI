@@ -1153,11 +1153,18 @@ def test_no_page_zoom_outside_the_map(site, device):
             body = page.evaluate("() => { const r = document.querySelector('.u-sheet-body').getBoundingClientRect(); return [(r.left + r.right) / 2, r.top + 60]; }")
             _pinch(page, *body)
             pinched = page.evaluate(ZOOMS)
-            # a double tap: the second tap's click awaited (a counter of the page's clicks), then the page drawn
-            page.evaluate("() => { window.CLICKS = 0; document.addEventListener('click', () => { window.CLICKS++; }, true); }")
-            page.touchscreen.tap(*body)
-            page.touchscreen.tap(*body)
-            page.wait_for_function("() => window.CLICKS >= 2", timeout=WAIT)
+            # a double tap that Chromium takes as one: Playwright's two taps (and CDP's touch events) reach the page as two
+            # taps (two clicks and a dblclick), never as the browser's double-tap gesture, and zoom no page, not even one
+            # that allows it; DevTools' touch emulation makes the mouse a finger with the browser's own gesture detector,
+            # and a tap gesture of two taps through it is a double tap (a page that allows the zoom zooms). Awaited until
+            # the page took it, as a double click (the frame takes panning only: no zoom) or as a zoom; then the page drawn
+            page.evaluate("() => { window.DBL = 0; document.addEventListener('dblclick', () => { window.DBL++; }, true); }")
+            cdp = page.context.new_cdp_session(page)
+            cdp.send("Emulation.setEmitTouchEventsForMouse", {"enabled": True, "configuration": "mobile"})
+            cdp.send("Input.synthesizeTapGesture", {"x": body[0], "y": body[1], "tapCount": 2, "gestureSourceType": "mouse"})
+            page.wait_for_function("() => window.DBL > 0 || window.visualViewport.scale !== 1", timeout=WAIT)
+            cdp.send("Emulation.setEmitTouchEventsForMouse", {"enabled": False})
+            cdp.detach()
             page.evaluate("() => T.frames()")
             page.wait_for_function(STILL, timeout=WAIT)
             tapped = page.evaluate(ZOOMS)
