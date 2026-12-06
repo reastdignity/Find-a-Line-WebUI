@@ -691,7 +691,8 @@ of threads or on which thread ran which index, and the order of the found pairs 
 
 The invariant of the reducer's thread, in the words the reviews settled: **nothing behind the queue may start a
 numba kernel, parallel or not; the thread wraps the square rule's reducer and its end values only, never a sink
-handed in by a caller.** numba's workqueue layer, the one in the repository's Docker image (recorded in an image
+handed in by a caller.** No other thread starts a kernel, except the access mark's block workers, and only their
+two serial kernels (5.5). numba's workqueue layer, the one in the repository's Docker image (recorded in an image
 built from the Dockerfile on the development PC: no libgomp, no TBB), ends the process when two threads start
 parallel regions at once (exit 134 there, 3 on Windows; shown by a run). The count mode's sink calls a parallel
 kernel (`linesearch.covered_pixels`) and its lazy anchor values run terrain's: it stays on the search's thread.
@@ -771,7 +772,9 @@ the tests of heading 7, docs/performance.md, docs/code-map/search.md. The pairs:
 - **The reducer thread's first test** (`tests/test_same_lines.py`): `test_no_kernel_runs_behind_the_queue`,
   deterministic. Every numba kernel a search can call (the kernels of `linesearch`, `lineprofiles`, `terrain` and
   `grouping` that `test_numba_warm_up`'s set names, and `access.py`'s) is wrapped so that a call on a thread
-  other than the search's raises; a square-rule search of the clip in small parts ends normally with the pinned
+  other than the search's raises, with one exception: the access mark's block workers (5.5), threads named
+  `access.BLOCK_THREAD` of a pool that `access.py` opened on the search's thread, may call `access._walk` and
+  `access._stands_near_one`, and no other kernel; a square-rule search of the clip in small parts ends normally with the pinned
   lines. It fails at the first kernel call behind the queue, on any layer.
 - **The reducer thread's second test**: `test_a_square_rule_search_under_workqueue`, a subprocess with
   `NUMBA_THREADING_LAYER=workqueue`, the same search in small parts: exit code 0 and the pinned lines. On Windows
@@ -1064,9 +1067,11 @@ window copy (`_tile_data`), and anchors lie in the area: nothing a run stores or
 pixel. The set of blocks left out follows the workers; the answers do not.
 
 The invariants for every later change of `access.py`: blocks write disjoint cores; a block's answers depend on
-its window and on the grid-wide judgements made before the blocks start, never on the blocks or the threads; no
-worker thread starts a numba parallel region (the one parallel kernel, `_stands_near`, gets a one-thread twin
-that a worker thread calls); a file handle shared by workers (`_Mask`) seeks and reads under a lock; a new step
+its window and on the grid-wide judgements made before the blocks start, never on the blocks or the threads; a
+worker thread is a thread of `access.py`'s own pool (named `access.BLOCK_THREAD`, opened on the search's thread)
+and starts no numba parallel region: it calls only `_walk` and the one-thread twin `_stands_near_one`, never
+`_stands_near`. The guard of `tests/test_same_lines.py` lets those two through on such a thread and nothing else; a
+file handle shared by workers (`_Mask`) seeks and reads under a lock; a new step
 per window must release the GIL or it does not scale.
 
 **3. Data.** Stored data: none. `access.npy` is a file of the work folder; no run file holds the grid.
