@@ -35,8 +35,8 @@ monitoring of the VPS and the app (phases 1 to 4 built: `deploy/monitoring/`, `m
   test differs or `--keep`). `tests/test_viewer.py` is skipped without Node and `npm install` in `viewer/`,
   `tests/test_area_download_tui.py` without the group `tui` (`uv sync --group tui`; CI has it), the tests that drive a
   browser through Playwright without the group `ui` (the ring's three launches and tests/test_edge_real.py's
-  browser tests among them; the ring's launches fail instead where `CI` is set). Failures that are known and not a regression (five float-exact kernel and warp tests on macOS):
-  [docs/known-bugs.md](docs/known-bugs.md).
+  browser tests among them; the ring's launches fail instead where `CI` is set). Failures that are known and not a
+  regression (five float-exact kernel and warp tests on macOS): [docs/known-bugs.md](docs/known-bugs.md).
 - The suite in parallel processes (pytest-xdist, a dev dependency): `pytest -n 8 --dist loadfile` runs each test file
   whole on one worker, in its order, so module fixtures are built once per file as in one process. Under the test lock
   (`tools/test_lock.py run -- <venv python> -m pytest`) a full run gets this by itself: 6 workers in shared mode

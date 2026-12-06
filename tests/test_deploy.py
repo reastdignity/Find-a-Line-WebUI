@@ -414,7 +414,7 @@ def test_cache_migrate_step():
 def test_ci_check_every_job_decides():
     """vps.sh update counts every check run of the commit: so no job of ci.yml has continue-on-error, which would let
     a run pass with that job red while the update's check stopped on it. A job that is to stop deciding the run
-    comes with a change of ci_passed (as 140de884 did, from 2026-12-02 to 2026-12-06). A step's continue-on-error
+    comes with a change of ci_passed (as 140de884 did, from 2026-12-03 to 2026-12-06). A step's continue-on-error
     (the "Runner and Edge" step) is not meant."""
     import yaml
     with open(os.path.join(ROOT, ".github", "workflows", "ci.yml"), encoding="utf-8") as f:
