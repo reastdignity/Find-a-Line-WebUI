@@ -883,7 +883,8 @@ function shiftInto(a0: number, a1: number, r0: number, r1: number, m: number): n
  *  sight. A line in sight before and not moved by the person then gets one end clear of the controls where none is
  *  (oneEndInView: the user's G-E a). The map column's `data-sheet-checks` counts the checks made, each once its move
  *  ended (tests wait for it). A selection made at full, or while the sheet still rises to it (P3: `drop`, the sheet on
- *  its way to half), counts as in sight until that rest (a move's end meanwhile measures nothing: `note`), is checked
+ *  its way to half), counts as in sight until that rest (meanwhile only the end of a move of the person's is measured:
+ *  `note`), is checked
  *  at the next rest also where the sheet was already checked at half (it rose and dropped before resting),
  *  and there the person's moves are the drop's own count (since the line selected last; a selection's fit is not one):
  *  `atRest` (its fit's check) is called first at that rest, before the bring-back and the one-end step. */
@@ -925,10 +926,13 @@ function useSheetKeeps(view: SpotView, map: L.Map | null, snap: Snap, col: {curr
   const roomy = (): boolean => { const r = room(); return r.bottom - r.top > 0; };
   useEffect(() => {
     if (!map) return;
-    // (nothing measured while P3's drop is pending: a selection made at full, or while the sheet still rises to full,
-    // counts as in sight until the drop's rest; its fit ends with the sheet where the press found it, high in a rise,
-    // and that would hide a line fitted for half: flaky-tests item 3)
-    const note = () => { if (roomy() && !latest.current.drop?.()) seen.current = inSight(); };
+    // (while P3's drop is pending only a move of the person's is measured (`person`): a selection made at full, or while
+    // the sheet still rises to full, counts as in sight until the drop's rest, since its fit ends with the sheet where
+    // the press found it, high in a rise, and measured there a line fitted for half would count as out of sight, so the
+    // rest's one-end step would be skipped (flaky-tests item 3); a pan or pinch of the person's is measured as before,
+    // since a drop that ends at another stop (the handle, Measure, the layers menu, a star) takes its own count of the
+    // person's moves with it (the code review's F1))
+    const note = () => { const d = latest.current.drop?.(); if (roomy() && (!d || d.person)) seen.current = inSight(); };
     let row = view.selected?.row;
     const selected = () => {
       if (view.selected?.row === row) return;
