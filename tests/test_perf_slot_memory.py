@@ -143,4 +143,4 @@ def test_perf_country_copies_the_constant():
     for lines in (0, 1, 4_000, 10_000, 20_000, 1_500_000):  # lines_gb_today's bytes: memory_needed's, the cap's term
         assert perf_country.lines_bytes_today(lines) == search.memory_needed(0, lines), lines
     term = lambda lines: perf_country.lines_bytes_today(lines) - lines * perf_country.LINE_BYTES  # noqa: E731
-    assert term(20_000) == term(10_000) == 800_000_000 > term(9_999)
+    assert term(20_000) == term(10_000) == 400_000_000 > term(9_999)

@@ -128,12 +128,15 @@ ACCESS_DISK_BYTES = 2
 # step 5 writes no text files and starts no children (saving.py is gone): the peak can only be lower, so the
 # constant stays (it may refuse a little early, never too late) until it is measured again
 LINE_BYTES = 900
-# The sectors of a run's spots at saving (mapping.view_columns): Ward's clustering (scipy's linkage) holds the
-# condensed distances of every pair of at most mapping.SECTOR_WARD_SPOTS spots and a copy, about this many bytes times
-# the spots squared (16 B a pair, n²/2 pairs). Measured 2026-11-16 (docs/performance.md, "The result view's
-# columns"): an extra peak of 800 MB at 10 000 spots. memory_needed counts it by the lines (a run has at most as many
-# spots as lines): WARD_SPOT_BYTES x min(lines, SECTOR_WARD_SPOTS)², at most 0.75 GiB
-WARD_SPOT_BYTES = 8
+# The sectors of a run's spots at saving (mapping.view_columns): Ward's clustering (grouping.ward_linkage, SciPy's
+# linkage computed in place) holds the condensed distances of every pair of at most mapping.SECTOR_WARD_SPOTS spots,
+# about this many bytes times the spots squared (8 B a pair, n²/2 pairs). Measured 2026-12-03 (docs/performance.md,
+# "The sectors' term"): an extra peak of 401.1 MB at 10 000 spots, 100.3-100.4 MB at 5 000 and 16.1 MB at 2 000,
+# each a little above 4 B times the spots squared (400, 100 and 16 MB: the linkage and the labels beside the
+# distances); counted as 4, the user's choice of 2026-12-06 (SciPy's linkage with its copy of the distances: 8, its
+# measured 802.2 MB likewise a little above). memory_needed counts it by the lines (a run has at most as many spots as
+# lines): WARD_SPOT_BYTES x min(lines, SECTOR_WARD_SPOTS)², at most 0.37 GiB
+WARD_SPOT_BYTES = 4
 # A profile takes up to PROFILE_POINTS points (its max_points, the anchors and the smallest
 # clearances): as lists of Python floats (helpers.line_profile) 64-100 B per point; as arrays
 # (lineprofiles.line_profiles, wave 3) 51-77 B per point at the peak of computing them, 21-30 B
