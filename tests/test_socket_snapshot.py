@@ -386,12 +386,14 @@ def test_met_knows_the_error_and_not_a_port(error, text, expected):
 
 def test_a_command_that_hangs_is_cut_at_the_deadline():
     """run_all(): the commands run side by side; one that has not ended by the deadline is killed and its part is the
-    timeout, the others' output kept, all within the deadline (and a margin that only catches a hang)."""
+    timeout, the others' output kept, all within a margin that only catches a hang. The deadline is 5 s, so the quick
+    one (a Python start: 0.05-0.08 s here) is read also on a saturated runner; the sleeper's 120 s are cut either
+    way."""
     import psutil
     slow = [sys.executable, "-c", "import time; time.sleep(120)  # planted-sleeper"]
     quick = [sys.executable, "-c", "print(5)"]
     started = time.monotonic()
-    out = socket_snapshot.run_all({"slow": slow, "quick": quick}, 1.0)
+    out = socket_snapshot.run_all({"slow": slow, "quick": quick}, 5.0)
     assert time.monotonic() - started < 30
     assert {name: kind for name, (kind, _) in _shape(out).items()} == {"slow": "TimeoutExpired", "quick": "bytes"}
     assert out["quick"].strip() == b"5"
