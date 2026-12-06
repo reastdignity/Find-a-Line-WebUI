@@ -29,6 +29,8 @@ paths:
   - "tests/test_browser_hosts.py"
   - "tools/held_port.py"
   - "tests/test_held_port.py"
+  - "tests/edge_real.py"
+  - "tests/test_edge_real.py"
 ---
 # Tests that start a browser
 
@@ -103,3 +105,7 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   line (read with `held_port.ChildLines`), a closed port from `test_gdal_connect.refusing_port`; never a port picked by
   binding 0 and closing the socket (`tests/test_held_port.py`'s source check fails it; a deliberate rebind goes into
   its `NUMBER_BINDS_KEPT` with the reason).
+- **The ring page in real time** (2026-12-06, task ring-stall): `tests/test_view3d_ring.py` opens its page through
+  Playwright in the installed Edge (`tests/edge_real.py`), because its wait nearly stopped under the dump-dom harness
+  on CI's runners; Edge's switches and SwiftShader on the harness did not help: do not move it back, do not try
+  switches again. The other 3D page tests still use the harness.
