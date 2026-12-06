@@ -1,0 +1,253 @@
+"""tools/socket_snapshot.py, the snapshot of the PC's sockets in counts only that a test meeting Windows' "no buffer
+space" (WSAENOBUFS, 10055; flaky-tests item 4) carries: what it counts from planted data, that no address, port of a
+connection, process name, user name or path gets into it (the text goes into test output that CI's logs publish), that
+a part that cannot be read says so with its error's type only, that it never raises, is cut at its deadline, is taken
+once per test and only on Windows. The hooks' tests: tests/test_held_port.py (a test server's start) and
+tests/test_browser_hosts.py (a page's failed request). Offline, no browser."""
+
+import collections
+import getpass
+import os
+import re
+import socket
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "tools"))
+import socket_snapshot  # noqa: E402
+
+# Address forms: IPv4, IPv6 (three or more groups, or a "::"; a time HH:MM:SS has two colons)
+IPV4 = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])")
+IPV6 = re.compile(r"(?i)(?<![0-9a-f:])(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}(?![0-9a-f:])|::")
+LABELS = [label for label, _ in socket_snapshot.PARTS]
+
+Conn = collections.namedtuple("Conn", "fd family type laddr raddr status pid")
+Addr = collections.namedtuple("Addr", "ip port")
+TCP, UDP, V4, V6 = socket.SOCK_STREAM, socket.SOCK_DGRAM, socket.AF_INET, socket.AF_INET6
+
+# Planted: what must never come out
+PLANTED_PORTS = (61234, 59999, 50123, 49000, 52001, 1234, 4242, 443, 5353)
+PLANTED_TEXTS = ("203.0.113.77", "198.51.100.9", "2001:db8:4:5::7", "planted-secret-tool", "planted-user",
+                 "planted-host", "Planted-Provider", "C:\\Users", "4343")
+ROWS = [
+    Conn(-1, V4, TCP, Addr("127.0.0.1", 61234), Addr("127.0.0.1", 50123), "ESTABLISHED", 101),  # Edge to a server
+    Conn(-1, V4, TCP, Addr("127.0.0.1", 50123), Addr("127.0.0.1", 61234), "ESTABLISHED", 202),  # the server's side
+    Conn(-1, V4, TCP, Addr("127.0.0.1", 50123), (), "LISTEN", 202),
+    Conn(-1, V4, TCP, Addr("127.0.0.1", 59999), Addr("127.0.0.1", 50123), "TIME_WAIT", 0),
+    Conn(-1, V4, TCP, Addr("127.0.0.1", 49000), Addr("127.0.0.1", 50123), "TIME_WAIT", 0),
+    Conn(-1, V4, TCP, Addr("203.0.113.77", 1234), Addr("198.51.100.9", 443), "CLOSE_WAIT", 4343),
+    Conn(-1, V6, TCP, Addr("2001:db8:4:5::7", 52001), Addr("2001:db8:4:5::8", 443), "ESTABLISHED", 4343),
+    Conn(-1, V4, TCP, Addr("0.0.0.0", 4242), (), "LISTEN", 4),
+    Conn(-1, V4, UDP, Addr("0.0.0.0", 5353), (), "NONE", 4343),
+    Conn(-1, V6, UDP, Addr("::", 5353), (), "NONE", 101),
+]
+NAMES = {101: "msedge.exe", 202: "python.exe", 4343: "planted-secret-tool.exe", 4: "system"}
+RANGE = b"\r\nProtocol tcp Dynamic Port Range\r\n---------------------------------\r\nStart Port      : 49152\r\n" \
+        b"Number of Ports : 16384\r\n"
+EXCLUDED = (b"\r\nProtocol tcp Port Exclusion Ranges\r\n\r\nStart Port    End Port\r\n----------    --------\r\n"
+            b"      1462        1462\r\n     50000       50059     *\r\n     65500       65600\r\n\r\n* - Administered "
+            b"port exclusions.\r\n")
+
+
+def _event(provider: str, number: int, stamp: str) -> str:
+    return (f"<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='{provider}' "
+            f"Guid='{{2f07e2ee-15db-40f1-90ef-9d7ba282188a}}'/><EventID Qualifiers='16384'>{number}</EventID>"
+            f"<TimeCreated SystemTime='{stamp}'/><Computer>planted-host</Computer></System><EventData>"
+            "<Data>203.0.113.77</Data><Data>C:\\Users\\planted-user\\x</Data></EventData></Event>")
+
+
+EVENTS = (_event("Tcpip", 4231, "2026-12-06T11:07:15.1234567Z") + _event("Planted-Provider", 1, "2026-12-06T11:06:00Z")
+          + _event("Tcpip", 4231, "2026-12-06T11:05:00.0Z") + _event("AFD", 16001, "2026-12-06T11:00:17.0Z")
+          ).encode("utf-8")  # as wevtutil gives them (/rd:true): the newest first
+AT = datetime(2026, 12, 6, 11, 7, 17, tzinfo=timezone.utc)
+
+
+def _planted(monkeypatch, **parts):
+    """The readers replaced by the planted data (or by what `parts` gives: a value, or an error to raise)."""
+    given = {"connections": ROWS, "names": NAMES, "nonpaged": 4321.4,
+             "outputs": {"range": RANGE, "excluded": EXCLUDED, "events": EVENTS}, **parts}
+
+    def reader(name):
+        def read(*args):
+            if isinstance(given[name], Exception):
+                raise given[name]
+            return given[name]
+        return read
+    monkeypatch.setattr(socket_snapshot, "connections", reader("connections"))
+    monkeypatch.setattr(socket_snapshot, "process_names", reader("names"))
+    monkeypatch.setattr(socket_snapshot, "nonpaged_mb", reader("nonpaged"))
+    monkeypatch.setattr(socket_snapshot, "run_all", reader("outputs"))
+
+
+def _no_address(text: str) -> None:
+    """No address form, no planted text, none of the planted connections' ports as a number, no user name, no home."""
+    assert not IPV4.search(text) and not IPV6.search(text), text
+    assert not any(planted in text for planted in PLANTED_TEXTS), text
+    numbers = set(re.findall(r"\d+", text))
+    assert not numbers & {str(p) for p in PLANTED_PORTS}, (numbers & {str(p) for p in PLANTED_PORTS}, text)
+    user = getpass.getuser()
+    if len(user) >= 3:
+        assert user.lower() not in text.lower(), text
+    assert str(Path.home()).lower() not in text.lower() and "\\users\\" not in text.lower(), text
+
+
+def _local(stamp: str) -> str:
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone().strftime("%H:%M:%S")
+
+
+def test_counts_from_planted_data_and_nothing_else(monkeypatch):
+    """Every part counted from planted rows and outputs, each with its label; owners in kinds (a planted process name
+    is "other", process 0 "none", process 4 "system"); the dynamic range's ports in use (IPv4 and IPv6 apart, the
+    listening one counted, ports below the range not), the range's size and its excluded ports (50000-50059 and
+    65500-65535: 96); the events grouped by provider and id, newest first, a provider not asked for as "other"; and
+    none of the planted addresses, ports, names, host or paths."""
+    _planted(monkeypatch)
+    text = socket_snapshot.render(socket_snapshot.read(), "a test's words", AT, 0.25)
+    lines = text.splitlines()
+    assert lines[0] == (f"socket snapshot at {AT.astimezone():%H:%M:%S} (a test's words), read in 0.25 s; counts only, "
+                        "no address or port:")
+    assert lines[1:] == [
+        "  TCP by state: ESTABLISHED 3, LISTEN 2, TIME_WAIT 2, CLOSE_WAIT 1; all 8",
+        "  TCP by owner: python 2 (ESTABLISHED 1, LISTEN 1), none 2 (TIME_WAIT 2), "
+        "other 2 (CLOSE_WAIT 1, ESTABLISHED 1), edge 1 (ESTABLISHED 1), system 1 (LISTEN 1)",
+        "  TCP loopback: 4, of them TIME_WAIT 2",
+        "  dynamic TCP ports: in use IPv4 3, IPv6 1; the range 16384 ports, 96 of them excluded",
+        "  UDP sockets by owner: edge 1, other 1; all 2",
+        "  non-paged pool: 4321 MB",
+        f"  System log, Tcpip/AFD/resource exhaustion, last {socket_snapshot.EVENT_MINUTES} min: "
+        f"Tcpip 4231 x2 (newest {_local('2026-12-06T11:07:15Z')}, 2 s before), "
+        f"other 1 x1 (newest {_local('2026-12-06T11:06:00Z')}, 77 s before), "
+        f"AFD 16001 x1 (newest {_local('2026-12-06T11:00:17Z')}, 420 s before)"], text
+    _no_address(text)
+
+
+def test_a_part_that_fails_names_only_its_error_s_type(monkeypatch):
+    """Readers that fail with an address or a path in their message: each part says "not read (<type>)" and goes on;
+    the dynamic ports fall back to Windows' default range, said so; no message gets out."""
+    _planted(monkeypatch, names=PermissionError(r"C:\Users\planted-user\denied"),
+             nonpaged=OSError("203.0.113.77:61234 refused"),
+             outputs={"range": FileNotFoundError(r"C:\Users\planted-user\netsh.exe"),
+                      "excluded": EXCLUDED, "events": TimeoutError("planted-host:4242")})
+    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
+    assert "  TCP by owner: not read (PermissionError)" in text
+    assert "  UDP sockets by owner: not read (PermissionError)" in text
+    assert "  non-paged pool: not read (OSError)" in text
+    assert ("  dynamic TCP ports: in use IPv4 3, IPv6 1; the range not read (FileNotFoundError), Windows' default of "
+            "16384 ports assumed") in text
+    assert "last 10 min: not read (TimeoutError)" in text
+    assert "  TCP by state: ESTABLISHED 3" in text  # read
+    _no_address(text)
+    _planted(monkeypatch, connections=OSError("203.0.113.77 and 2001:db8:4:5::7"))
+    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 1.0)
+    assert [line.split(": ", 1)[1] for line in text.splitlines()[1:6]] == ["not read (OSError)"] * 5, text
+    _no_address(text)
+
+
+def test_it_never_raises(monkeypatch):
+    """A snapshot that fails as a whole is one line naming the error's type; rows of the wrong shape make their parts
+    say "not read"; once() never raises either."""
+    def broken():
+        raise RuntimeError("203.0.113.77 planted")
+    monkeypatch.setattr(socket_snapshot, "read", broken)
+    assert socket_snapshot.take("why") == "socket snapshot: not taken (RuntimeError)"
+    monkeypatch.undo()
+    _planted(monkeypatch, connections=[object()], names="not a dict", nonpaged="x",
+             outputs={"range": b"no numbers", "excluded": None, "events": 5})
+    text = socket_snapshot.render(socket_snapshot.read(), "why", AT, 0.0)
+    assert len(text.splitlines()) == 1 + len(LABELS) and text.count("not read (") == len(LABELS), text
+    monkeypatch.setattr(socket_snapshot, "WINDOWS", True)
+    monkeypatch.setattr(socket_snapshot, "_last", socket_snapshot._NOT_YET)
+    monkeypatch.setattr(socket_snapshot, "current_test", lambda: 1 / 0)
+    assert socket_snapshot.once("why") == "socket snapshot: not taken (ZeroDivisionError)"
+
+
+def test_once_per_test_and_only_on_windows(monkeypatch):
+    """once(): the first call of a test takes a snapshot, a second in the same test (any phase) none, another test's
+    first one again; outside pytest the first call too; elsewhere than on Windows nothing is taken."""
+    taken = []
+    monkeypatch.setattr(socket_snapshot, "take", lambda why: taken.append(why) or f"snapshot {len(taken)}")
+    monkeypatch.setattr(socket_snapshot, "_last", socket_snapshot._NOT_YET)
+    monkeypatch.setattr(socket_snapshot, "WINDOWS", True)
+    calls = []
+    for current in ("tests/test_a.py::test_one[x] (setup)", "tests/test_a.py::test_one[x] (call)",
+                    "tests/test_a.py::test_two (call)", "tests/test_a.py::test_two (teardown)", None, None):
+        if current is None:
+            monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+        else:
+            monkeypatch.setenv("PYTEST_CURRENT_TEST", current)
+        calls.append(socket_snapshot.once(f"why {len(calls)}"))
+    assert calls == ["snapshot 1", None, "snapshot 2", None, "snapshot 3", None]
+    assert taken == ["why 0", "why 2", "why 4"]
+    monkeypatch.setattr(socket_snapshot, "WINDOWS", False)
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "tests/test_a.py::test_three (call)")
+    assert socket_snapshot.once("why") is None and len(taken) == 3
+
+
+@pytest.mark.parametrize("error, text, expected", [
+    (OSError(10055, "no buffer space", None, 10055), "", True),
+    (OSError(10054, "reset", None, 10054), "", False),
+    (RuntimeError("wrapped"), "", False),
+    (None, "its thread ended with OSError(10055, 'Nie można przeprowadzić operacji', None, 10055, None)", True),
+    (None, "OSError: [WinError 10055] An operation on a socket could not be performed", True),
+    (None, "Page.goto: net::ERR_NO_BUFFER_SPACE at http://127.0.0.1:52598/", True),
+    (None, "WSAENOBUFS", True),
+    (None, "the server on port 10055 ended before it started", False),
+    (None, "OSError(100550, 'other')", False),
+])
+def test_met_knows_the_error_and_not_a_port(error, text, expected):
+    """met(): the error object (winerror or errno 10055, also as the cause of another error) or a text naming it in
+    one of its forms; a bare 10055 (a port) is not it."""
+    assert socket_snapshot.met(error, text) is expected
+    if error is not None:
+        try:
+            try:
+                raise error
+            except Exception as inner:
+                raise RuntimeError("the start failed") from inner
+        except RuntimeError as outer:
+            assert socket_snapshot.met(outer) is expected
+
+
+def test_a_command_that_hangs_is_cut_at_the_deadline():
+    """run_all(): the commands run side by side; one that has not ended by the deadline is killed and its part is the
+    timeout, the others' output kept, all within the deadline (and a margin that only catches a hang)."""
+    import psutil
+    slow = [sys.executable, "-c", "import time; time.sleep(120)  # planted-sleeper"]
+    quick = [sys.executable, "-c", "print(5)"]
+    started = time.monotonic()
+    out = socket_snapshot.run_all({"slow": slow, "quick": quick}, 1.0)
+    assert time.monotonic() - started < 30
+    assert isinstance(out["slow"], Exception) and out["quick"].strip() == b"5", out
+    left = []
+    for child in psutil.Process().children(recursive=True):
+        try:
+            left += [child.pid] if "planted-sleeper" in " ".join(child.cmdline()) else []
+        except psutil.Error:  # ended meanwhile
+            pass
+    assert not left
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the snapshot is Windows'")
+def test_a_real_snapshot_holds_the_counts_and_no_address():
+    """This PC's snapshot: a header and a line per part with its label, no address form, no user name, no home; on
+    this PC every part is read (CI's Windows runner may lack a log, so only the connections' parts are asked there)."""
+    started = time.monotonic()
+    text = socket_snapshot.take("a test's own")
+    seconds = time.monotonic() - started
+    print(f"{seconds:.2f} s\n{text}")
+    lines = text.splitlines()
+    assert lines[0].startswith("socket snapshot at ") and "(a test's own), read in " in lines[0], text
+    assert [line.split(": ", 1)[0].strip() for line in lines[1:]] == LABELS, text
+    for label in ("TCP by state", "TCP by owner", "TCP loopback", "dynamic TCP ports", "UDP sockets by owner"):
+        assert "not read" not in next(line for line in lines if line.strip().startswith(label)), text
+    assert "TIME_WAIT" in text or "ESTABLISHED" in text, text
+    assert not IPV4.search(text) and not IPV6.search(text), text
+    user = getpass.getuser()
+    if len(user) >= 3:
+        assert user.lower() not in text.lower(), text
+    assert str(Path.home()).lower() not in text.lower() and "\\users\\" not in text.lower(), text

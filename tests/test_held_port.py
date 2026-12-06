@@ -2,10 +2,14 @@
 reader of a child process's lines (ChildLines), and the source check that keeps the race out: no file of tests/ or
 tools/ picks a port by binding port 0 and giving the socket or server up while the number lives on (`port_picks`),
 and none binds a number it did not get from its own bind of port 0 (`number_binds`), but the commented exceptions of
-NUMBER_BINDS_KEPT. Offline, no browser."""
+NUMBER_BINDS_KEPT. A start that meets Windows' "no buffer space" (WSAENOBUFS, forced) fails as before and carries a
+snapshot of the PC's sockets as its error's note, once per test (tools/socket_snapshot.py; its own tests:
+tests/test_socket_snapshot.py). Offline, no browser."""
 
 import ast
 import asyncio
+import gc
+import os
 import socket
 import subprocess
 import sys
@@ -115,6 +119,7 @@ def test_a_server_that_ends_fails_at_once_with_its_reason():
                            "SystemExit(3)"), text
     assert "uvicorn: RuntimeError('the database is gone')" in text and "Application startup failed" in text, text
     assert held.sock.fileno() == -1 and not held.thread.is_alive()
+    assert not getattr(failed.value, "__notes__", None)  # not Windows' "no buffer space": no socket snapshot
 
 
 def test_a_server_that_does_not_start_fails_at_the_deadline():
@@ -155,6 +160,151 @@ def test_a_server_thread_that_fails_is_named_and_raised(tmp_path, monkeypatch):
                            "FileNotFoundError("), text
     assert [type(e) for e in raised] == [FileNotFoundError], raised
     assert held.sock.fileno() == -1 and not held.thread.is_alive()
+    assert not getattr(failed.value, "__notes__", None)
+
+
+def _no_buffer_space_in_servers(monkeypatch):
+    """socket.socketpair fails with Windows' "no buffer space" (WSAENOBUFS, 10055) in a server's thread (`uvicorn-`)
+    only: asyncio's self-pipe there, as at run 15 of 2026-12-06 (local/flaky-tests-2026-12-04/V); every other caller
+    gets the real one. The thread raises the error again: threading.excepthook keeps it."""
+    real = socket.socketpair
+
+    def socketpair(*args, **kwargs):
+        if threading.current_thread().name.startswith("uvicorn-"):
+            raise OSError(10055, "no buffer space (forced by the test)", None, 10055)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(socket, "socketpair", socketpair)
+    raised = []
+    monkeypatch.setattr(threading, "excepthook", lambda args: raised.append(args.exc_value))
+    return raised
+
+
+def _stand_in_snapshot(monkeypatch):
+    """tools/socket_snapshot.py's take() as a stand-in that counts its calls, on every system (the hooks' logic; the
+    real snapshot is tests/test_socket_snapshot.py's); its memory of the last test cleared."""
+    import socket_snapshot
+    taken = []
+    monkeypatch.setattr(socket_snapshot, "WINDOWS", True)
+    monkeypatch.setattr(socket_snapshot, "_last", socket_snapshot._NOT_YET)
+    monkeypatch.setattr(socket_snapshot, "take", lambda why: taken.append(why) or f"STAND-IN SNAPSHOT {len(taken)}")
+    return taken
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.filterwarnings("ignore:coroutine 'Server.serve' was never awaited:RuntimeWarning")
+@pytest.mark.parametrize("snapshot", ["stand-in", "real"])
+def test_a_start_that_meets_no_buffer_space_carries_a_snapshot(monkeypatch, snapshot):
+    """Windows' "no buffer space" at a test server's start (the self-pipe in the server's thread, forced): the start
+    fails as before, at once, with the same text (the thread's error named, the socket closed, the error raised in the
+    thread), and its error carries one note, a snapshot of the PC's sockets taken at the failure; a second start that
+    meets it in the same test carries none (one per test). With the real snapshot (Windows only) the note is its text,
+    counts only. The half-made event loop and uvicorn's unawaited coroutine that such a start leaves (as the real
+    failure did) are collected here, so their warnings do not land on a later test."""
+    if snapshot == "real" and os.name != "nt":
+        pytest.skip("the snapshot is Windows'")
+    import socket_snapshot
+    raised = _no_buffer_space_in_servers(monkeypatch)
+    taken = _stand_in_snapshot(monkeypatch) if snapshot == "stand-in" else None
+    monkeypatch.setattr(socket_snapshot, "_last", socket_snapshot._NOT_YET)
+    notes = []
+    for _ in range(2):
+        held = HeldPort()
+        started = time.monotonic()
+        with pytest.raises(RuntimeError) as failed:
+            held.start(_app(held.port), wait=60)
+        assert time.monotonic() - started < 30
+        text = str(failed.value)
+        assert text.startswith(f"the server on port {held.port} ended before it started: its thread ended with "
+                               "OSError(10055, 'no buffer space (forced by the test)'"), text
+        assert "socket snapshot" not in text and "STAND-IN" not in text  # the error's own text is as it was
+        assert held.sock.fileno() == -1 and not held.thread.is_alive()
+        notes.append(getattr(failed.value, "__notes__", []))
+    assert [type(e) for e in raised] == [OSError, OSError], raised
+    raised.clear()
+    held = failed = None  # their tracebacks hold the half-made loops
+    gc.collect()
+    if taken is not None:
+        assert notes == [["STAND-IN SNAPSHOT 1"], []]
+        assert taken == ["a test server's start met Windows' WSAENOBUFS, 10055"]
+    else:
+        assert len(notes[0]) == 1 and notes[1] == [], notes
+        assert notes[0][0].startswith("socket snapshot at ") and "\n  TCP by state: " in notes[0][0], notes
+
+
+def test_the_snapshot_shows_in_a_failed_run_s_log(tmp_path):
+    """In a nested run (`-rfE`): a fixture whose server start meets Windows' "no buffer space" (forced) still errors
+    the test at its setup with the start's message, and the log shows the snapshot (a stand-in: on every system)
+    once, under the error; a test whose server starts passes."""
+    (tmp_path / "test_inner.py").write_text('''
+import socket
+import threading
+
+import pytest
+
+import socket_snapshot
+from held_port import HeldPort
+
+socket_snapshot.WINDOWS = True
+socket_snapshot.take = lambda why: "STAND-IN SNAPSHOT: " + why
+
+
+async def app(scope, receive, send):
+    if scope["type"] == "lifespan":
+        while (await receive())["type"] != "lifespan.shutdown":
+            await send({"type": "lifespan.startup.complete"})
+        await send({"type": "lifespan.shutdown.complete"})
+
+
+@pytest.fixture
+def site(monkeypatch):
+    real = socket.socketpair
+
+    def socketpair(*args, **kwargs):
+        if threading.current_thread().name.startswith("uvicorn-"):
+            raise OSError(10055, "no buffer space (forced)", None, 10055)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(socket, "socketpair", socketpair)
+    monkeypatch.setattr(threading, "excepthook", lambda args: None)
+    with HeldPort() as held, held.serve(app):
+        yield held.port
+
+
+def test_served(site):
+    pass
+
+
+def test_starts():
+    with HeldPort() as held, held.serve(app):
+        pass
+''', encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT",
+                                                            "PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST")}
+    env["PYTHONPATH"] = os.pathsep.join([str(TOOLS), str(tmp_path)])
+    result = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-rfE", "-n", "0",
+                             f"--basetemp={tmp_path / 'inner'}", "test_inner.py"], cwd=tmp_path, env=env,
+                            capture_output=True, text=True, encoding="utf-8", timeout=300)
+    out = result.stdout
+    assert "1 passed, 1 error" in out, out + result.stderr
+    assert "ERROR at setup of test_served" in out and "ended before it started: its thread ended with OSError(10055" \
+        in out, out
+    assert out.count("STAND-IN SNAPSHOT: a test server's start met Windows' WSAENOBUFS, 10055") == 1, out
+
+
+def test_a_child_whose_lines_name_no_buffer_space_carries_a_snapshot(monkeypatch):
+    """ChildLines: a child server that prints Windows' "no buffer space" (its traceback's last line) and ends fails the
+    wait as before, with the snapshot as the error's note; a child that ends otherwise carries none."""
+    taken = _stand_in_snapshot(monkeypatch)
+    for code, note in (("print('OSError: [WinError 10055] An operation on a socket could not be performed', "
+                        "flush=True); import sys; sys.exit(1)", ["STAND-IN SNAPSHOT 1"]),
+                       ("print('OSError: [WinError 10048] address in use', flush=True); import sys; sys.exit(1)", [])):
+        lines = held_port.ChildLines(_child(code))
+        with pytest.raises(RuntimeError) as failed:
+            lines.line(1, wait=60)
+        assert str(failed.value).startswith("the process ended with exit code 1 before its line 2; its last lines: "
+                                            "['OSError: [WinError 100"), failed.value
+        assert getattr(failed.value, "__notes__", []) == note
+        lines.stop()
+    assert taken == ["a child server's start met Windows' WSAENOBUFS, 10055"]
 
 
 def _child(code: str):
