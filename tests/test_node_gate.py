@@ -287,13 +287,14 @@ class Sources:
         return self._gate[key]
 
     def fixtures(self, module: str, node, test_module: str) -> list:
-        """(module, node) of the fixtures a function takes by its parameters (named in the test's module, then in
-        the function's own module, then in tests/conftest.py) and, for a test, the autouse fixtures of its module
+        """(module, node) of the fixtures a function takes by its parameters, as pytest finds them: named in the
+        test's module (its own or imported there), else in tests/conftest.py, never in the fixture's own module
+        (a fixture of shared.py sees only what the test sees) and, for a test, the autouse fixtures of its module
         and of conftest."""
         names = [a.arg for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs]
         found = []
         for name in names:
-            for where in (test_module, module, "conftest"):
+            for where in (test_module, "conftest"):  # pytest's order (the code review's R1)
                 d = self.definition(where, name)
                 if d and _is_fixture(d[1]):
                     found.append(d)
@@ -315,8 +316,9 @@ class Sources:
                         if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)))
         else:
             gate = self.gate_line(module, node)
-            setup = node.lineno if _is_fixture(node) and any(
-                self.reaches_ungated(*f) for f in self.fixtures(module, node, test_module or module)) else None
+            setup = node.lineno if _is_fixture(node) and any(  # a fixture's fixtures: named for the same test
+                self.reaches_ungated(*f, test_module=test_module or module)
+                for f in self.fixtures(module, node, test_module or module)) else None
             found = setup is not None or any(line < gate for line, _ in self.reaches(module, node))
         self._reach[key] = found
         return found
@@ -442,21 +444,29 @@ SAMPLES = {
         "conftest.py": _sample(HEAD, "@pytest.fixture(autouse=True)", "def build_for_all():",
                                "    subprocess.run(['node', 'build.mjs'])")},
         {"test_any_module"}),
-    # A fixture's own fixtures are named in the test's module first (pytest's override), then in the fixture's own
-    # module, then in conftest: here each first one reaches Node, the later ones of the same name do not
+    # A fixture's own fixtures are named as pytest names them: in the test's module (its own or imported there), else
+    # in conftest, never in the fixture's own module (the code review's R1, run for real: shared.py's `deep` unused,
+    # conftest's taken; without conftest's, "fixture 'deep' not found"), at every depth
     "fixture lookup order": ({
         "test_a.py": _sample(
-            HEAD, "from shared import outer, outer_too",
+            HEAD, "from shared import outer, outer_too, outer_three, two_deep, middle",
             "@pytest.fixture", "def inner():", "    subprocess.run(['node', 'build.mjs'])",
             "def test_override_in_the_test_module(outer):", "    assert outer",
-            "def test_own_module_before_conftest(outer_too):", "    assert outer_too"),
+            "def test_conftest_not_the_fixtures_module(outer_too):", "    assert outer_too",
+            "def test_conftest_that_reaches(outer_three):", "    assert outer_three",
+            "def test_override_two_fixtures_deep(two_deep):", "    assert two_deep"),
         "shared.py": _sample(
             HEAD, "@pytest.fixture", "def outer(inner):", "    return inner",
             "@pytest.fixture", "def inner():", "    return 'no Node here'",
             "@pytest.fixture", "def outer_too(deep):", "    return deep",
-            "@pytest.fixture", "def deep():", "    subprocess.run(['npx', 'x'])"),
-        "conftest.py": _sample(HEAD, "@pytest.fixture", "def deep():", "    return 'no Node here'")},
-        {"test_override_in_the_test_module", "test_own_module_before_conftest"}),
+            "@pytest.fixture", "def deep():", "    subprocess.run(['npx', 'x'])",
+            "@pytest.fixture", "def outer_three(deeper):", "    return deeper",
+            "@pytest.fixture", "def deeper():", "    return 'no Node here'",
+            "@pytest.fixture", "def two_deep(middle):", "    return middle",
+            "@pytest.fixture", "def middle(inner):", "    return inner"),
+        "conftest.py": _sample(HEAD, "@pytest.fixture", "def deep():", "    return 'no Node here'",
+                               "@pytest.fixture", "def deeper():", "    subprocess.run(['node', 'x.js'])")},
+        {"test_override_in_the_test_module", "test_conftest_that_reaches", "test_override_two_fixtures_deep"}),
     "module marks": ({
         "test_mark.py": _sample(HEAD, f"pytestmark = pytest.mark.skipif({NODE_COND}, reason='needs Node')",
                                 "def test_gated():", "    subprocess.run(['node', 'x.js'])"),
