@@ -36,8 +36,9 @@ be read says "not read (<the error's type>)", never the error's message (it may 
 How: psutil's connection table (one call for TCP and UDP), the process names from one Toolhelp32 snapshot (psutil
 asks each process: 68 of them took 0.27 s, measured 2026-12-06), netsh twice and wevtutil once, side by side, each
 cut at DEADLINE s. Windows only: elsewhere `once()` returns None and nothing is read. Never raises: a snapshot that
-fails as a whole is one line, "socket snapshot: not taken (<the error's type>)". Time: 0.3-0.5 s on this PC, idle and
-under a load of 6, measured 2026-12-06 (local/flaky-tests-2026-12-04/S).
+fails as a whole is one line, "socket snapshot: not taken (<the error's type>)". Time: 0.13-0.34 s on this PC, idle
+and beside other parallel test runs (a full pytest of 8 workers among them), measured 2026-12-06
+(local/flaky-tests-2026-12-04/S).
 
 At most one per test (`once()`): per process (an xdist worker is one), keyed by the test pytest names in
 PYTEST_CURRENT_TEST; a later call in the same test returns None. Outside pytest the first call is taken and later ones

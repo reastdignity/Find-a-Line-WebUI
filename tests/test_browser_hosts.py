@@ -8,7 +8,9 @@ own event (the fetch's rejection or answer writes the title, or a request reache
 The source checks read tests/*.py and need neither Edge nor Playwright (each is also shown on small sample sources:
 what it flags and what it lets pass); the browser tests skip without them; the guard's hooks are tested in nested
 pytest runs (`-p browser_hosts`): one whose tests feed a stand-in context (no browser needed), one with real pages
-that ask after their test's last Playwright call.
+that ask after their test's last Playwright call. Windows' "no buffer space" (`net::ERR_NO_BUFFER_SPACE`) is forced
+the same way: stand-in contexts fail requests with it, and in a real Edge page aborted scripts stand for it (the
+error's name swapped); the socket snapshot comes once with the failed test's report, never with a passed one.
 """
 
 import ast
