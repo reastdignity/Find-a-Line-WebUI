@@ -927,7 +927,7 @@ Found in the reviews and checks of store wave 4's first deploy (`main` 1b1f2f15,
   with a watchdog that ends only the launch's own processes): 48 of 48 launches on CI took 10 to 86 s (two probe
   rounds), while the unchanged test ended under 300 s in 28 of 66 launches of the four rounds' runs. The cause
   under the harness was not found. The other 3D page tests keep the harness (the `view3d` job stalls now and then
-  too: 73 of 87 jobs green). Since 2026-12-06 the ring's job decides the run again (and `vps.sh update` counts it),
+  too: 73 of 87 jobs green). Since 2026-12-07 the ring's job decides the run again (and `vps.sh update` counts it),
   with a ceiling of 300 s per launch and a limit of 30 min, and runs `tests/test_edge_real.py` after it, in a step
   of its own.
 - **Four tests failed once under round 5's loaded full runs on this PC and pass alone** (none in item 5's path; the
