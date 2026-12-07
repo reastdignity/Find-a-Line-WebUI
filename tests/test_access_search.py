@@ -977,7 +977,7 @@ def test_the_one_thread_kernel_answers_as_the_parallel_one():
 
 
 # The rule of the blocks side by side (search.access_way) on the grids it was measured on (rows, columns, metres a
-# pixel, whole metres) with a compute slot's budget, at the margin search.ACCESS_GAIN_MARGIN holds (0.15): (way,
+# pixel, whole metres) with a compute slot's budget, at the margin search.ACCESS_GAIN_MARGIN holds (0.20): (way,
 # side, workers) at 1, 2, 4 and 7 workers. A change of a constant of the rule changes this table (and the
 # measurement behind it: docs/performance.md, "Blocks side by side"); the rule's own picks at the constants of the
 # day are printed by `python tests/test_access_search.py` (rule_table below), to be checked against the measured
@@ -995,7 +995,7 @@ RULE_CASES = {
     "the coast": ((8665, 14547, 1.0, True), {1: ("blocks", 8907, 1), 2: ("blocks", 4849, 2),
                                              4: ("blocks", 3637, 4), 7: ("blocks", 2425, 7)}),
     "Gozo 2 m": ((4390, 8010, 2.0, True), {1: ("once", None, 1), 2: ("once", None, 1),
-                                           4: ("once", None, 1), 7: ("memory", 2670, 6)}),
+                                           4: ("once", None, 1), 7: ("once", None, 1)}),
 }
 
 
@@ -1082,7 +1082,6 @@ MEASURED_PEAKS = {
     ("the coast", "blocks", 3637, 4): (3_043_909_632, "2026-12-06"),
     ("the coast", "blocks", 2425, 7): (2_840_686_592, "2026-12-06"),
     ("Gozo 2 m", "once", None, 1): (1_481_097_216, "2026-12-03"),
-    ("Gozo 2 m", "memory", 2670, 6): (1_436_209_152, "2026-12-06"),
 }
 # The grid-wide part of blocks from memory, its private bytes a pixel of the grid at their highest (2026-12-03: the
 # Gozo 1 m square, whole metres; 19.1 on float heights), and the grid-wide pass's own memory in blocks (2026-11-26,
@@ -1207,6 +1206,23 @@ def test_a_search_with_access_blocks_under_workqueue(tmp_path, offline):
     lines, _ = search.search_lines(plan)
     pinned = _saved_export(plan, lines, tmp_path / "one" / "runs" / "wide")
     assert pinned.count(b"\n") > 20 and (tmp_path / "lines.csv").read_bytes() == pinned
+
+
+def test_the_rule_is_asked_inside_step_2(tmp_path, offline, monkeypatch):
+    """_access_grid sets its step ("Step 2/...: access to anchors") before it asks search.access_way, so the rule's
+    own passes over the grid (_whole_metres_rows) are booked to step 2 (jobs.StepClock), not to the step before."""
+    events, real_way, real_step = [], search.access_way, search.progress.set_step
+    monkeypatch.setattr(search, "access_way", lambda plan, *a, **k: events.append("access_way") or real_way(plan, *a,
+                                                                                                          **k))
+    monkeypatch.setattr(search.progress, "set_step", lambda text: events.append(text) or real_step(text))
+    paths = search.Paths(str(tmp_path / "run"), str(tmp_path / "run" / "work"))
+    os.makedirs(paths.work)
+    plan = dataclasses.replace(search.plan_search(_wide_params(tmp_path, threads=1, tile_size=20000), paths,
+                                                  lambda kind, text: None), index_runs=False)
+    assert not plan.tiles
+    search.search_lines(plan)
+    at = events.index("access_way")
+    assert at > 0 and events[at - 1].endswith("access to anchors"), events
 
 
 def test_warm_up_compiles_the_side_by_side_kernel(tmp_path, monkeypatch):

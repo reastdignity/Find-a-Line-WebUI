@@ -113,18 +113,19 @@ ACCESS_BLOCK_MIN_M = 500
 # access grid's memory"), measured 2026-12-03 with tools/perf_access.py `ways` on six grids of 6.8 to 126 Mpx at 1,
 # 2, 4 and 7 workers. ACCESS_MEMORY_AREA_BYTES: blocks from memory hold the grid-wide judgements in memory, at most
 # 22.2 B a pixel of the grid measured (whole metres; 19.1 on float heights). The work, in units of one window
-# pixel's walk on one worker: ACCESS_ONCE_WORK a pixel of the grid at once, ACCESS_PASS_WORK a pixel of the grid in
-# the grid-wide part before the blocks (from memory on float heights and on whole metres; in files),
-# ACCESS_CONTENTION a window pixel's work with n workers at once (between the measured counts linearly, beyond the
-# last on its slope); each the safe side of the six grids. ACCESS_GAIN_MARGIN: a way side by side is taken only when
-# its predicted seconds are at most (1 - the margin) times today's way's (the worst measured over predicted was 1.25:
-# the steep square's blocks of 3 837 px from memory at 4 workers, a way the rule takes, one heavy block of four;
-# no way the rule takes at any margin from 0 to 0.25 measured slower than today; the value is the user's, O8)
+# pixel's walk on one worker: ACCESS_ONCE_WORK a pixel of the grid at once (the smallest of the grids' medians),
+# ACCESS_PASS_WORK a pixel of the grid in the grid-wide part before the blocks (from memory on float heights and on
+# whole metres; in files: the largest of the grids' medians of each kind), ACCESS_CONTENTION a window pixel's work
+# with n workers at once (the median over the blocks of all grids together: 1.48 at 7 workers, single grids'
+# medians up to 1.68; between the measured counts linearly, beyond the last on its slope). ACCESS_GAIN_MARGIN: a way
+# side by side is taken only when its predicted seconds are at most (1 - the margin) times today's way's; at 0.20
+# a pick as wrong as the worst measured over predicted (1.25: the steep square's blocks of 3 837 px from memory at
+# 4 workers, one heavy block of four) is still not slower than today, 0.80 x 1.25 = 1.00 (the user's, 2026-12-07)
 ACCESS_MEMORY_AREA_BYTES = 24
 ACCESS_ONCE_WORK = 1.009
 ACCESS_PASS_WORK = {("memory", False): 0.140, ("memory", True): 0.448, ("blocks", None): 0.228}
 ACCESS_CONTENTION = ((1, 1.0), (2, 1.11), (4, 1.26), (7, 1.48))
-ACCESS_GAIN_MARGIN = 0.15
+ACCESS_GAIN_MARGIN = 0.20
 # Disk per pixel of the whole grid in the work folder while the access grid is made in blocks: the mark's files at
 # most, access.npy (uint8) and the masks' bits (in the pass the bits and the regions' tables): 1.38 B measured, 1.83
 # in a made-up worst case of the pass
@@ -2726,13 +2727,13 @@ def _access_grid(plan: Plan, data: Data, path: Optional[str] = None) -> np.ndarr
     pair search, with no samelines.Behind open) is what lets its workers run: no other thread can start a numba
     parallel region while the blocks run (docs/search-limits/spec.md 5.5)."""
     import access  # numba: only where a search computes (see _lines)
+    # a step text of its own (after the estimate's: the job page's phase and jobs.StepClock book it to step 2, the
+    # anchors'), set before the rule is asked, so its own passes over the grid are step 2's too
+    progress.set_step(f"{plan.tile_label}Step 2/{STEPS}: access to anchors")
+    progress.compute.start("access to anchors", 1, unit="step")
     way = access_way(plan, whole_metres=lambda: access._whole_metres_rows(data.elevation, data.water,
                                                                          data.filled_pixels()))
     block = way.block_px
-    # a step text of its own (after the estimate's: the job page's phase and jobs.StepClock book it to step 2, the
-    # anchors')
-    progress.set_step(f"{plan.tile_label}Step 2/{STEPS}: access to anchors")
-    progress.compute.start("access to anchors", 1, unit="step")
     needed = data.mask if data.partner is None else None
     side_by_side = f" on {way.workers} threads" if way.workers > 1 else ""
     if way.way == "once":
