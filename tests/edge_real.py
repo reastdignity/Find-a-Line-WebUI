@@ -6,8 +6,8 @@ Why: on CI's job `view3d ring (windows-latest)` the ring loaded in seconds and t
 stopped under the harness (41 % of the launches since 2026-11-14 ran into the 1 500 s ceiling); a smaller window, one
 held request, one shared poll loop, Playwright's command-line switches and SwiftShader on the harness did not hold,
 while the same page with the same scripts driven through Playwright in real time passed in 8 of 8 jobs, 24 of 24
-launches in 11 to 64 s (the probe rounds of 2026-12-05 and 2026-12-06). The other 3D page tests keep
-tests/test_view3d.py's harness.
+launches in 11 to 64 s (the probe rounds of 2026-12-05 and 2026-12-06). The other 3D page tests open their pages
+through it too (tests/test_view3d.py `real_dom`): the `view3d` job showed the same stall.
 
 `page_html` opens the page in the installed Edge (Playwright's `msedge` channel: no browser download), waits for the
 page's own result elements and returns its HTML, closing the browser in every case. No outside host: the launch and
@@ -101,7 +101,7 @@ def _end_profile(argument: str, seconds: float = 10.0, scans: int = 10) -> None:
 
 
 def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 800), label: str = "",
-              margin: float = 60.0) -> str:
+              margin: float = 60.0, reduced_motion: Optional[str] = None) -> str:
     """The page's HTML once each element of `selectors` (ids, in this order) is attached. `seconds` is one ceiling
     from the call's start for the page's load and all the selectors; at it the browser is closed and TimeoutError
     raised, saying which element was missing. A watchdog bounds the calls that have no timeout of their own (the
@@ -113,7 +113,9 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
     runs on this PC); a launch whose Edge cannot be identified runs without the watchdog's bound (a hung call then
     lasts until the job's limit) and its line says so. One line `EDGE-REAL <label>: ...` (seconds from the call's
     start; no URL) in every case. Its own sync Playwright: no call from a test holding one open in the same thread
-    (Playwright refuses; 2026-12-06)."""
+    (Playwright refuses; 2026-12-06). `reduced_motion` ("reduce" or "no-preference") is the page's
+    prefers-reduced-motion, Playwright's own setting in place of Edge's --force-prefers-(no-)reduced-motion; None
+    passes nothing (Playwright's default, which its docs give as no-preference)."""
     start, since = time.monotonic(), time.time()
     stamps: Dict[str, Optional[float]] = {}
     profile = None
@@ -151,7 +153,8 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
                         watchdog = threading.Timer(max(0.0, left_s() + margin), fire)
                         watchdog.daemon = True
                         watchdog.start()
-                    page = browser.new_page(viewport={"width": window[0], "height": window[1]})
+                    motion = {} if reduced_motion is None else {"reduced_motion": reduced_motion}
+                    page = browser.new_page(viewport={"width": window[0], "height": window[1]}, **motion)
                     try:
                         page.goto(url, wait_until="domcontentloaded", timeout=remaining())
                         for name in selectors:

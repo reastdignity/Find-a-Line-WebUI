@@ -1,6 +1,6 @@
 """tests/edge_real.py: need_playwright's skip and CI's failure, the module without Playwright, how a launch's
 processes are known (by the whole `--user-data-dir=` argument; the launched browser among this process's
-grandchildren), and with Edge and Playwright here a page's HTML, the ceiling (nothing killed) and the watchdog (the
+grandchildren), and with Edge and Playwright here a page's HTML, its prefers-reduced-motion, the ceiling (nothing killed) and the watchdog (the
 launch's own processes killed, none of a browser this test holds open), each leaving none of the launch's
 processes. These assert on what was killed, never on seconds or on a foreign process being alive: both failed under
 load without a defect. The small pages are data: URLs (no host: tests/browser_hosts.py's wrappers let them through
@@ -145,6 +145,28 @@ def test_a_page_s_html_comes_back(capsys, monkeypatch, identified):
     assert "after - s" not in line[0], line
     assert line[0].endswith(", 0 of its processes left" if identified else
                             ", - of its processes left (its Edge not identified: no watchdog)"), line
+
+
+# Writes into <pre id="motion"> whether the page matches prefers-reduced-motion: reduce
+MOTION = """
+const e = document.createElement("pre");
+e.id = "motion";
+e.textContent = String(matchMedia("(prefers-reduced-motion: reduce)").matches);
+document.body.appendChild(e);
+"""
+
+
+@needs_edge
+@pytest.mark.parametrize("reduced_motion, reduce", [("reduce", True), ("no-preference", False), (None, False)])
+def test_the_page_s_reduced_motion(capsys, reduced_motion, reduce):
+    """`reduced_motion` reaches the page's matchMedia; not given, nothing is passed and the page reads Playwright's
+    default (no-preference in its docs)."""
+    pytest.importorskip("playwright")
+    dom = edge_real.page_html(_page(MOTION), 60, ("motion",), label=f"motion-{reduced_motion}", margin=600,
+                              reduced_motion=reduced_motion)
+    assert f'<pre id="motion">{str(reduce).lower()}</pre>' in dom, dom[-500:]
+    line = _edge_lines(capsys, f"motion-{reduced_motion}")
+    assert len(line) == 1 and "#motion after " in line[0], line
 
 
 def _spy_end(monkeypatch) -> list:
