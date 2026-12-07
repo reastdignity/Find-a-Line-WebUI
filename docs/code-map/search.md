@@ -196,7 +196,13 @@ tiled search: in `search_lines` after `_estimate_tiles`): at once (`access.acces
 blocks (`access.block_grid`, `_access_block_px`: the largest square block whose window fits what
 `ACCESS_AREA_BYTES` per pixel of the grid and `ACCESS_FIXED_BYTES` (the grid-wide pass's own) leave, at least
 `ACCESS_BLOCK_MIN_M`, under 2^31 pixels; the same answers; `needed=Data.mask`, so only the blocks with a pixel of the
-search area are computed, without it with `Data.partner`), `ACCESS_FILE` (`access.npy`) in the work folder for blocks
+search area are computed, without it with `Data.partner`); the way is `access_way`'s (`AccessWay`: the way, the
+side, the workers), which keeps that way unless blocks side by side (from memory where the grid fits at once, in
+files where it is made in blocks; the workers from `line_threads`) are predicted `ACCESS_GAIN_MARGIN` (0.20, the user's) faster by
+`ACCESS_ONCE_WORK`, `ACCESS_PASS_WORK` and `ACCESS_CONTENTION` and their count (`ACCESS_MEMORY_AREA_BYTES` or
+`ACCESS_AREA_BYTES`, `ACCESS_FIXED_BYTES`, a window a worker) fits `_access_budget` (docs/search-limits/spec.md
+5.5); the step's text and bar are set before the rule is asked, so its own passes over the grid (whether the heights
+are whole metres) are step 2's time (`test_the_rule_is_asked_inside_step_2`); `ACCESS_FILE` (`access.npy`) in the work folder for blocks
 and for a tiled search (removed with step 1's grids), each tile's window copied by `_tile_data` (a tile reads one
 grid's answers); `_check_access` (from `plan_search`, against `_access_budget`) leaves the mark out of a search whose
 `access_memory` (the grid at once, or in blocks the two terms and the smallest block's window) does not fit:
@@ -478,7 +484,8 @@ the module's docstring has the whole measure): `access_grid(z, water, res, fille
 pixel, `CAN` 2 ("easy access"), `UNSURE` 1 ("cannot tell"), `CANNOT` 0 ("hard access"); a filled pixel or a shore face
 gets the answer of the data around it (its standing ground), as in the study; `at(grid, pixels)` refuses pixels
 outside the grid; `access_grid` and the blocks share `_answers` (the local part, the grid-wide judgements given);
-`block_grid(z, water, res, filled, path, work, block_px, needed=None)`: the grid-wide judgements once on the whole
+`access_grid(..., block_px=, workers=, needed=)`: blocks from memory (the grid-wide judgements in memory, then the
+blocks); `block_grid(z, water, res, filled, path, work, block_px, needed=None, workers=1)`: the grid-wide judgements once on the whole
 grid in strips (`_whole_metres_rows`; `_flat_lakes_rows` on float heights, with exact percentiles of a large region
 by selection; `_open_ground_rows` on the heights and on whole metres the smoothed heights, each strip cropped to its
 own-data land and `HALO`); their regions by `_Regions` (a strip's int32 labels joined across the seams, the pieces'
@@ -487,8 +494,11 @@ files of `work`, read and written through one handle, never mapped; removed afte
 failure, the result grid too); then every block from its window of `margin_px(res)` (`MARGIN_M` + 6 pixels): the
 whole grid's answers; with `needed` (the search area) only the blocks whose core holds a pixel of it (`_blocks_needed`),
 the others `NOT_COMPUTED` (255), which `at` refuses; a grid or window of 2^31 pixels refused (`_check_size`: the
-walk's int32 indices). numba kernels (`_walk`, an indexed Dijkstra; `_stands_near`,
-parallel, each pixel its own answer: the answers never depend on the threads), compiled by `warmup`; never imported
+walk's int32 indices). The blocks side by side (`workers` > 1, `_side_by_side`): a `ThreadPoolExecutor` of
+threads named `BLOCK_THREAD`, each started by `_serial_worker` (the pool's opener recorded for the tests' guard),
+the first failure cancels the rest; a worker's walks take `_stands_near_one` (`_WORKER`), never the parallel kernel.
+numba kernels (`_walk`, an indexed Dijkstra, and `_sift_up`, both nogil; `_stands_near`, parallel, each pixel its own
+answer: the answers never depend on the threads; `_stands_near_one`, its one-thread nogil twin), compiled by `warmup`; never imported
 by the web process (`tests/test_access_search.py`). Tests: `tests/test_access.py` (made-up terrain),
 `tests/test_access_search.py` (through the search, the files, tiles)
 

@@ -47,9 +47,24 @@ coast, 126 Mpx). The search's tiles read their windows of that one grid.
 
 Results never depend on the number of threads: the walk is serial, and the parallel kernel writes each pixel's own
 answer. The study's numbers: about 0.3 s per megapixel (indicative).
+
+Blocks side by side (the search-limits task's C6, docs/search-limits/spec.md 5.5): the walk runs on one core and can
+be split only in space, which the blocks do; `block_grid(workers=)` and `access_grid(block_px=, workers=)` (blocks from
+memory: the grid-wide judgements held in memory) compute several blocks at once in threads (_side_by_side). What keeps
+their answers the grid's, for every later change of this module:
+- blocks write disjoint cores (out[r0:r1, c0:c1] of their own block);
+- a block's answers depend on its window and on the grid-wide judgements made before the blocks start, never on the
+  other blocks or the threads (the set of blocks left out follows the block side; the answers do not);
+- no worker thread starts a numba parallel region: the one parallel kernel, _stands_near, has a one-thread twin,
+  _stands_near_one, which _reaches takes in a worker thread (set by the pool's initialiser, _serial_worker);
+- a file handle shared by the workers (_Mask) seeks and reads or writes under a lock;
+- a new step per window must release the GIL (numba nogil, numpy, scipy.ndimage) or the blocks do not scale: _walk,
+  _sift_up and _stands_near_one are nogil.
 """
 import math
 import os
+import threading
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 
 import numpy as np
 from numba import njit, prange
@@ -149,7 +164,7 @@ def _open_ground(slope: np.ndarray, water: np.ndarray, data: np.ndarray, res: fl
     return big[labels]
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _sift_up(heap, pos, dist, j):
     node = heap[j]
     d = dist[node]
@@ -164,7 +179,7 @@ def _sift_up(heap, pos, dist, j):
     pos[node] = j
 
 
-@njit(cache=True)
+@njit(cache=True, nogil=True)
 def _walk(walk, source, res, limit):
     """Whether the shortest path over walkable pixels from a source pixel (walkable too) is at most `limit` metres
     long (8 neighbours, steps of res and res * sqrt(2), summed in float64 from the source as the study's walk).
@@ -273,6 +288,41 @@ def _stands_near(reached, walk, z, odr, odc, below, above):
     return out
 
 
+@njit(cache=True, nogil=True)
+def _stands_near_one(reached, walk, z, odr, odc, below, above):
+    """_stands_near on one thread with the GIL released: a worker thread's (blocks side by side), so that no worker
+    thread starts a numba parallel region (numba's workqueue layer ends the process when two threads start one at
+    once). The same answer per pixel: each pixel's own, in the same order of offsets."""
+    h, w = z.shape
+    out = np.zeros((h, w), np.bool_)
+    for r in range(h):
+        for c in range(w):
+            zp = z[r, c]
+            for k in range(odr.size):
+                rr = r + odr[k]
+                cc = c + odc[k]
+                if rr < 0 or rr >= h or cc < 0 or cc >= w:
+                    continue
+                if not (walk[rr, cc] and reached[rr, cc]):
+                    continue
+                dz = z[rr, cc] - zp
+                if dz >= -below and dz <= above:
+                    out[r, c] = True
+                    break
+    return out
+
+
+_WORKER = threading.local()  # .serial: set by a worker thread's start (_serial_worker): its _reaches take _stands_near_one
+BLOCK_THREAD = "access-block"  # the names of the blocks' worker threads (their prefix)
+
+
+def _serial_worker(opener: int):
+    """The start of a worker thread of the blocks side by side (the pool's initialiser): its walks' standing ground
+    by the one-thread kernel; `opener` the ident of the thread that opened the pool."""
+    _WORKER.serial = True
+    _WORKER.opener = opener  # read by the tests' kernel guard (tests/test_same_lines.py): the search's own pool only
+
+
 def _offsets(res: float):
     """The offsets (rows, columns) within STAND_M of a pixel."""
     m = int(np.floor(STAND_M / res))
@@ -286,10 +336,12 @@ def _offsets(res: float):
 
 
 def _reaches(walk: np.ndarray, source: np.ndarray, z: np.ndarray, res: float, offsets) -> np.ndarray:
-    """Per pixel: the walk from `source` over `walk` of at most REACH_M reaches its standing ground."""
+    """Per pixel: the walk from `source` over `walk` of at most REACH_M reaches its standing ground (in a worker
+    thread of the blocks side by side by the one-thread kernel: the same answers)."""
     walk = np.ascontiguousarray(walk)
     reached = _walk(walk, np.ascontiguousarray(source), float(res), float(REACH_M))
-    return _stands_near(reached, walk, z, offsets[0], offsets[1], STAND_BELOW_M, STAND_ABOVE_M)
+    near = _stands_near_one if getattr(_WORKER, "serial", False) else _stands_near
+    return near(reached, walk, z, offsets[0], offsets[1], STAND_BELOW_M, STAND_ABOVE_M)
 
 
 def _smoothed(z: np.ndarray, data: np.ndarray) -> np.ndarray:
@@ -310,13 +362,24 @@ def _check_size(pixels: int):
         raise ValueError("grid too large for the access measure's walk")
 
 
-def access_grid(z: np.ndarray, water, res: float, filled=None, alpine: bool = True) -> np.ndarray:
+def access_grid(z: np.ndarray, water, res: float, filled=None, alpine: bool = True, block_px=None, workers: int = 1,
+                needed=None, on_part=lambda name: None) -> np.ndarray:
     """The answer for every pixel of the grid (uint8: CANNOT 0, UNSURE 1, CAN 2), the grid in memory at once.
 
     z: the filled terrain (float32, NaN without data); water: bool or None; res: metres per pixel; filled: the
-    pixels filled from a coarser model (bool or None); alpine: the alpine variant (the user's choice: on)."""
+    pixels filled from a coarser model (bool or None); alpine: the alpine variant (the user's choice: on).
+
+    Blocks from memory (block_px given): the grid-wide judgements of the whole grid held in memory (the whole-metre
+    test, the water with the flat lakes, the open ground and, on whole metres, the open ground on the smoothed
+    heights: what _answers makes of a whole grid), then every block of block_px from its window of margin_px(res) by
+    _answers with them, `workers` blocks side by side in threads (_side_by_side): access_grid's answers, whatever the
+    blocks and the workers (block_grid's way without its files). needed (bool, the grid's shape; the search area): a
+    block whose core holds none of its pixels is not computed, its pixels get NOT_COMPUTED (at refuses them), as in
+    block_grid. on_part(name): "grid-wide", then "blocks" (a measurement's parts)."""
     z = np.ascontiguousarray(z, np.float32)
     _check_size(z.size)
+    if block_px is not None:
+        on_part("grid-wide")
     water = np.zeros(z.shape, bool) if water is None else np.asarray(water, bool)
     data = np.isfinite(z)
     if filled is not None:
@@ -327,7 +390,37 @@ def access_grid(z: np.ndarray, water, res: float, filled=None, alpine: bool = Tr
         water = water | flat_water(z, s, res)
     s = np.where(data, s, 90.0)
     og = _open_ground(s, water, data, res)
-    return _answers(z, water, data, res, wm, og, alpine, s=s)
+    if block_px is None:
+        return _answers(z, water, data, res, wm, og, alpine, s=s)
+    del s
+    og2 = None
+    if wm:  # the open ground on the smoothed heights of the whole grid, as _answers makes it on a whole grid
+        zs = _smoothed(z, data)
+        ss = np.where(data, slope_deg(zs, res), 90.0)
+        del zs
+        og2 = _open_ground(ss, water, data, res)
+        del ss
+    h, w = z.shape
+    margin = margin_px(res)
+    block_px = max(1, int(block_px))
+    todo, left = _grid_blocks(h, w, block_px, _blocks_needed(needed, h, w, block_px) if needed is not None else None)
+    out = np.empty((h, w), np.uint8)
+    for r0, r1, c0, c1 in left:
+        out[r0:r1, c0:c1] = NOT_COMPUTED
+    on_part("blocks")
+
+    def compute(block):
+        r0, r1, c0, c1 = block
+        a, b, c, d = max(0, r0 - margin), min(h, r1 + margin), max(0, c0 - margin), min(w, c1 + margin)
+        zz = np.array(z[a:b, c:d], np.float32)  # a copy, as block_grid's window: the kernels' types always the same
+        answers = _answers(zz, water[a:b, c:d], data[a:b, c:d], res, wm, og[a:b, c:d], alpine,
+                           og2=og2[a:b, c:d] if og2 is not None else None)
+        out[r0:r1, c0:c1] = answers[r0 - a:r1 - a, c0 - c:c1 - c]
+        del zz, answers
+        return (b - a) * (d - c)
+
+    _side_by_side(todo, compute, workers)
+    return out
 
 
 def _answers(z: np.ndarray, water: np.ndarray, data: np.ndarray, res: float, wm: bool, og: np.ndarray, alpine: bool,
@@ -379,6 +472,42 @@ def _answers(z: np.ndarray, water: np.ndarray, data: np.ndarray, res: float, wm:
 
 
 NOT_COMPUTED = 255  # a pixel of a block the grid in blocks left out (no pixel of the search area in its core)
+
+
+def _grid_blocks(h: int, w: int, block_px: int, wanted=None):
+    """The blocks (r0, r1, c0, c1) of a grid in rows of blocks, each row from the west, and those left out (wanted:
+    the blocks' table of _blocks_needed, False: left out; None: none left out)."""
+    todo, left = [], []
+    for r0 in range(0, h, block_px):
+        for c0 in range(0, w, block_px):
+            block = (r0, min(h, r0 + block_px), c0, min(w, c0 + block_px))
+            (left if wanted is not None and not wanted[r0 // block_px, c0 // block_px] else todo).append(block)
+    return todo, left
+
+
+def _side_by_side(blocks, compute, workers: int) -> list:
+    """compute(block) of every block, the results in the blocks' order. workers 1 (or a single block): one after the
+    other in the caller's thread, as before. More: `workers` threads of the standard library (a process pool cannot
+    start in the worker's daemonic process), each started by _serial_worker (its walks' standing ground on one
+    thread: no worker thread starts a numba parallel region); the GIL is released by the walk and that kernel, by
+    most of numpy's and scipy.ndimage's work. Each block writes only its own core and reads only what was made before
+    the blocks start, so the order the blocks finish in changes no answer. A failed block surfaces: the blocks not
+    started are dropped, those running finish (they read the masks and write the grid, which the caller lets go only
+    afterwards), then the first failure in the blocks' order is raised; an interrupt drops the blocks not started
+    the same way."""
+    if workers <= 1 or len(blocks) <= 1:
+        return [compute(b) for b in blocks]
+    pool = ThreadPoolExecutor(min(workers, len(blocks)), thread_name_prefix=BLOCK_THREAD, initializer=_serial_worker,
+                              initargs=(threading.get_ident(),))
+    try:
+        futures = [pool.submit(compute, b) for b in blocks]
+        wait(futures, return_when=FIRST_EXCEPTION)
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+    for f in futures:
+        if not f.cancelled() and f.exception() is not None:
+            raise f.exception()
+    return [f.result() for f in futures]
 
 
 def at(grid: np.ndarray, pixels) -> np.ndarray:
@@ -455,7 +584,8 @@ class _Mask:
     and written by plain file calls through one handle, never mapped: none of its pages stays in the process's
     working set, and nothing of the grid's size is held in its memory (a call's rows or window only). Rows and
     windows go in and come out as bool arrays. 1/8 B per pixel on disk and its header. `close` lets the handle go
-    (the next read opens the file again); `remove` closes it and removes the file."""
+    (the next read opens the file again); `remove` closes it and removes the file. The handle is shared by the blocks
+    side by side: its seek and read (or write) are one step under a lock."""
 
     def __init__(self, path: str, shape):
         self.path, self.shape = path, (int(shape[0]), int(shape[1]))
@@ -469,6 +599,7 @@ class _Mask:
                 f.seek(self._at + size - 1)
                 f.write(b"\0")
         self._f = None
+        self._lock = threading.Lock()  # the handle's seek and its read or write are one step for blocks side by side
 
     def _file(self):
         if self._f is None:
@@ -478,17 +609,21 @@ class _Mask:
     def _bytes(self, r0: int, r1: int) -> np.ndarray:
         """Rows r0..r1 as their packed bytes (uint8, (r1 - r0, ceil(w / 8)))."""
         out = np.empty((r1 - r0, self._row), np.uint8)
-        f = self._file()
-        f.seek(self._at + r0 * self._row)
-        if f.readinto(memoryview(out).cast("B")) != out.nbytes:
+        with self._lock:
+            f = self._file()
+            f.seek(self._at + r0 * self._row)
+            got = f.readinto(memoryview(out).cast("B"))
+        if got != out.nbytes:
             raise OSError(f"{self.path}: rows {r0}-{r1} cut short")
         return out
 
     def write(self, r0: int, r1: int, rows) -> None:
         rows = np.broadcast_to(np.asarray(rows, bool), (r1 - r0, self.shape[1]))
-        f = self._file()
-        f.seek(self._at + r0 * self._row)
-        f.write(np.packbits(rows, axis=1).tobytes())
+        packed = np.packbits(rows, axis=1).tobytes()
+        with self._lock:
+            f = self._file()
+            f.seek(self._at + r0 * self._row)
+            f.write(packed)
 
     def rows(self, r0: int, r1: int) -> np.ndarray:
         return np.unpackbits(self._bytes(r0, r1), axis=1, count=self.shape[1]).view(bool)
@@ -499,13 +634,15 @@ class _Mask:
         return bits[:, c0 - 8 * b0:].view(bool)  # a view of the unpacked bytes, no copy (its callers copy or read)
 
     def flush(self) -> None:
-        if self._f is not None:
-            self._f.flush()
+        with self._lock:
+            if self._f is not None:
+                self._f.flush()
 
     def close(self) -> None:
-        if self._f is not None:
-            self._f.close()
-            self._f = None
+        with self._lock:
+            if self._f is not None:
+                self._f.close()
+                self._f = None
 
     def remove(self) -> None:
         """The handle closed and the file removed."""
@@ -1153,7 +1290,7 @@ def _blocks_needed(needed, h: int, w: int, block_px: int) -> np.ndarray:
 
 
 def block_grid(z, water, res: float, filled, path: str, work: str, block_px: int, alpine: bool = True,
-               on_part=lambda name: None, needed=None) -> dict:
+               on_part=lambda name: None, needed=None, workers: int = 1) -> dict:
     """The answers of access_grid for every pixel of a grid too large to hold at once, written into the uint8 grid
     `path` (memory-mapped): the grid-wide judgements once on the whole grid, strip by strip, their masks as bits
     in files of `work` (_Mask: the whole-metre sample, the flat lakes on float heights, the open ground on the
@@ -1163,8 +1300,9 @@ def block_grid(z, water, res: float, filled, path: str, work: str, block_px: int
     bounded by MARGIN_M, so each block's answers are the whole grid's, whatever the blocks' size
     (tests/test_access_search.py). on_part(name): "grid-wide", then "blocks" (a progress bar's parts). needed (bool,
     the grid's shape; the search area): a block whose core holds none of its pixels is not computed, its pixels get
-    NOT_COMPUTED (at refuses them); None: every block. Returns the blocks computed ("blocks"), those left out
-    ("left_out") and the largest window computed (pixels)."""
+    NOT_COMPUTED (at refuses them); None: every block. workers: blocks computed side by side in threads
+    (_side_by_side; 1: one after the other in the caller's thread), each writing only its own core: the same answers.
+    Returns the blocks computed ("blocks"), those left out ("left_out") and the largest window computed (pixels)."""
     h, w = z.shape
     margin = margin_px(res)
     block_px = max(1, int(block_px))
@@ -1184,26 +1322,26 @@ def block_grid(z, water, res: float, filled, path: str, work: str, block_px: int
         og2 = _open_ground_rows(z, water, filled, wet, res, work, "og2", smoothed=True) if wm else None
         out = _new(path, (h, w), np.uint8)
         on_part("blocks")
-        blocks = largest = left_out = 0
-        for r0 in range(0, h, block_px):
-            for c0 in range(0, w, block_px):
-                r1, c1 = min(h, r0 + block_px), min(w, c0 + block_px)
-                if wanted is not None and not wanted[r0 // block_px, c0 // block_px]:
-                    out[r0:r1, c0:c1] = NOT_COMPUTED
-                    left_out += 1
-                    continue
-                a, b, c, d = max(0, r0 - margin), min(h, r1 + margin), max(0, c0 - margin), min(w, c1 + margin)
-                zz = np.array(z[a:b, c:d], np.float32)
-                data = np.isfinite(zz)
-                if filled is not None:
-                    dry = np.asarray(water[a:b, c:d], bool) if water is not None else np.zeros(zz.shape, bool)
-                    data &= ~(np.asarray(filled[a:b, c:d], bool) & ~dry)
-                answers = _answers(zz, wet.window(a, b, c, d), data, res, wm, og.window(a, b, c, d), alpine,
-                                   og2=og2.window(a, b, c, d) if og2 is not None else None)
-                out[r0:r1, c0:c1] = answers[r0 - a:r1 - a, c0 - c:c1 - c]
-                del zz, data, answers
-                blocks += 1
-                largest = max(largest, (b - a) * (d - c))
+        todo, left = _grid_blocks(h, w, block_px, wanted)
+        for r0, r1, c0, c1 in left:
+            out[r0:r1, c0:c1] = NOT_COMPUTED
+
+        def compute(block):
+            r0, r1, c0, c1 = block
+            a, b, c, d = max(0, r0 - margin), min(h, r1 + margin), max(0, c0 - margin), min(w, c1 + margin)
+            zz = np.array(z[a:b, c:d], np.float32)
+            data = np.isfinite(zz)
+            if filled is not None:
+                dry = np.asarray(water[a:b, c:d], bool) if water is not None else np.zeros(zz.shape, bool)
+                data &= ~(np.asarray(filled[a:b, c:d], bool) & ~dry)
+            answers = _answers(zz, wet.window(a, b, c, d), data, res, wm, og.window(a, b, c, d), alpine,
+                               og2=og2.window(a, b, c, d) if og2 is not None else None)
+            out[r0:r1, c0:c1] = answers[r0 - a:r1 - a, c0 - c:c1 - c]
+            del zz, data, answers
+            return (b - a) * (d - c)
+
+        largest = max(_side_by_side(todo, compute, workers), default=0)
+        blocks, left_out = len(todo), len(left)
         out.flush()
         del out
         for mask in (wet, og, og2):

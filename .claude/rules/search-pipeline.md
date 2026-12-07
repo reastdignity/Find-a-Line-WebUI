@@ -59,10 +59,8 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   `prepare_data`) or step 2 per pixel or per anchor (`helpers.find_significant_slopes`, `terrain.py`) is measured
   again with it. Since 2026-11-04 step 1 of a tiled search runs once on the whole grid in strips
   (`prepare_data(strips=True)`): its memory no longer follows the tile but the area, about 23 B per pixel of the area
-  of RSS on Windows (the Gozo coast, 126 Mpx: 2 850 MB at the surface pair's medians of the gap filling), of which 4 B
-  the int32 labels in memory and the rest the resident pages of the memory-mapped grids (file-backed, reclaimable; a
-  tile's copies are read through mappings of their own, `_tile_data`, so steps 2-4 of a tile stay at the tile's own
-  grids); a change of what the strips hold (`filling.STRIP_PX`) or of the full-grid arrays of step 1 is measured again
+  of RSS on Windows (docs/performance.md, "Step 1's memory per area, as the search's rule had it"); a change of
+  what the strips hold (`filling.STRIP_PX`) or of the full-grid arrays of step 1 is measured again
   with `tools/perf_profile.py`; it sizes the tiles (`tile_core_size` with `TILE_MEMORY_SHARE` and `TILE_PX_MAX`), the
   quick lane's reserve of `slot_memory` and the refusals of lines, and public-site.md's `GRID_MPX_MAX` row and
   `settings.Limits.grid_mpx_max`'s description name its value.
@@ -81,7 +79,10 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   window; `_check_access` counts `ACCESS_AREA_BYTES`, `ACCESS_FIXED_BYTES`, `ACCESS_WINDOW_BYTES` before step 1
   and leaves the mark out of a search they cannot fit (`Plan.access_skipped`; never a refusal; the hash stays,
   progress.json keeps the choice); a change of `access.py`'s arrays or files is measured again with
-  `tools/perf_access.py` (docs/performance.md, "The access grid's memory").
+  `tools/perf_access.py` (docs/performance.md, "The access grid's memory"). Blocks side by side (`access_way`):
+  disjoint cores; a block's answers from its window and the judgements made before; a worker (`BLOCK_THREAD`) calls
+  only `_walk`, `_stands_near_one`; `_Mask` under its lock; a new per-window step releases the GIL; the rule's
+  constants from `perf_access.py ways`; no other thread starts a kernel meanwhile.
 - The estimate before the pairs (`sample_estimate`, `_estimate_check`; docs/line-volume/spec-search.md 2) runs only
   where `_early_check` checks (`_samples`: never the command line, so the regression's files and seconds stay) and
   refuses on a prediction, not a lower bound: an estimate over `REFUSE_FACTOR` times a limit may be a search under it

@@ -1355,6 +1355,13 @@ that file with a `<dynamic>` module name (every later import fails with "No modu
   mapped pages, 4b (the tiles in parallel, next round), the `bytes` plan of the contract (the
   one-grid path is covered by the checksums and swiss-long's four files byte for byte).
 
+#### Step 1's memory per area, as the search's rule had it (moved here 2026-12-06)
+The words `.claude/rules/search-pipeline.md` gave after "about 23 B per pixel of the area of RSS on Windows", word
+for word: "(the Gozo coast, 126 Mpx: 2 850 MB at the surface pair's medians of the gap filling), of which 4 B the
+int32 labels in memory and the rest the resident pages of the memory-mapped grids (file-backed, reclaimable; a
+tile's copies are read through mappings of their own, `_tile_data`, so steps 2-4 of a tile stay at the tile's own
+grids)".
+
 ## Round 4 (2026-11-04): the country layer
 
 The runs of Slovakia's pilot (`countries/slovakia`: 3435 tiles of the bands S, M, L and M2, counted
@@ -4164,6 +4171,256 @@ line fixed before the runs holds. Measured unless marked.
   most 1.38 B/px (the Gozo coast at 1 m and the box), 1.25 on the Gozo coast at 2 m and the Tatras. Linux squeezed
   to the run's largest anonymous memory (3.58 GB) and 0.4 GB: finished, not killed, 39.20 s against 37.64 s. The
   tool's test passed ten runs of ten.
+
+### Blocks side by side (2026-12-03 to 06, the search-limits task's C6)
+docs/search-limits/spec.md 5.5. The access grid's blocks are computed on several threads at once
+(`access.access_grid(block_px=, workers=)` from memory, `access.block_grid(workers=)` in files): a pool of
+`access.py`'s own (`BLOCK_THREAD`) whose threads call only the serial kernels `_walk` and `_stands_near_one`; a block's
+answers come from its window and the judgements made before it, so the grid is the same at any number of threads. The
+rule `search.access_way` decides the way, the block's side and the workers, before the stage, from the plan alone
+(and, on whole metres, whether the heights are whole, asked once where it decides): blocks from memory only where
+today's rule makes the grid at once, in files only where it makes it in blocks; each way within the search's budget
+and taken only when its predicted seconds are at most (1 - `ACCESS_GAIN_MARGIN`) times today's. `_access_block_px`
+still gives today's way, on one thread. Development PC only (Windows, 7 workers), heavy lane (indicative: other
+sessions' tests ran beside); every grid side by side compared with today's grid pixel for pixel: 0 differ on every
+run below.
+
+**The measurement** (`tools/perf_access.py ways`, the stage alone after step 1, one way a child process): six grids,
+the 1 km and 2 km circles (2 601², 4 601² px, float), the Gozo 1 m square (3 601², whole metres), the steep square
+(7 673 x 7 674, float), the Gozo coast at 1 m (8 665 x 14 547, whole metres, in blocks today) and at 2 m (4 390 x 8 010,
+whole metres); 1, 2, 4 and 7 workers, three sides each. The four small grids' rows are of 2026-12-03 (r1), confirmed on
+the rebased code on 2026-12-06 (r2: each re-run row's ratio within max(0.05, twice r1's spread of today's runs) of r1's,
+the largest difference +0.037; the same grid sha256); the steep square's and the coast's rows of 2026-12-06 (r2).
+
+**The model** (search.py's constants, each the safe side of the six grids), in units of a window pixel's walk on one
+worker: today at once `ACCESS_ONCE_WORK` 1.009 a pixel of the grid; side by side `ACCESS_PASS_WORK` a pixel of the grid
+for the grid-wide part (from memory 0.140 on float heights, 0.448 on whole metres; in files 0.228) plus the window
+pixels' work on the busiest worker times `ACCESS_CONTENTION` at the workers (1.0, 1.11, 1.26, 1.48 at 1, 2, 4, 7;
+linear between, on the last slope beyond). The busiest worker (`_access_makespan`): the windows taken in the grid's
+order (in rows of blocks, each row from the west), each given to the worker least loaded so far, as the pool's
+threads take the next block when they are free; the windows are not sorted. The count: blocks from memory hold the
+grid-wide judgements in memory,
+`ACCESS_MEMORY_AREA_BYTES` 24 a pixel of the grid (measured at most 22.2 on whole metres, 19.1 on float heights), in
+files `ACCESS_AREA_BYTES` 4; plus `ACCESS_FIXED_BYTES` and 50 B a pixel of each of the n largest windows (n the
+workers; every block counted, the search area not).
+
+**The term per block, fitted and left out.** The first measurement (2026-12-03) fitted a block on one worker as
+a + b x its window's pixels, per grid: a = -0.29 to +0.07 s (the coast at 1 m -0.287, the steep square -0.094, the
+1 km circle -0.000, the 2 km circle +0.066, the Gozo 1 m square -0.106, the coast at 2 m -0.110), so a / b = -1.35 to
++0.33 Mpx. A cost per block that is about nothing or below nothing would only favour more blocks, so the model has
+none: a block costs its window's pixels. A per-block term stays a choice of the user's (it would make smaller blocks
+dearer than they measured).
+
+**Predicted against measured** (the ratio = the way's seconds over today's way's in the same run; 75 rows):
+measured / predicted 0.71 at least, 0.91 the median, 1.25 at most (the steep square's blocks of 3 837 px from memory at
+4 workers: one block of four took 4.79 s on one worker against 2.70 to 3.86 s for the others, and with one block a
+worker the busiest worker's seconds are the heaviest block's). Every row below compared the grid with today's pixel
+for pixel inside the search area (0 differ) and left no pixel of the area out; the count and the peaks are above the
+stage's start, MB = 10^6 B, the peaks the largest sampled. The rows of the four small grids were measured on
+2026-12-03 and confirmed on 2026-12-06 (above); the others measured on 2026-12-06. The workers are those asked; the
+pool takes no more than the blocks, so five rows ran on fewer (the records' `threads_used`): the 1 km circle's
+1 301 px, the 2 km circle's 2 301 px and the Gozo 1 m square's 1 801 px at 7 on 4 (four blocks), the Gozo coast at
+2 m's 2 670 px and 3 097 px at 7 on 6 (six blocks); their counts equal those of the rows at 4 and at 6.
+
+| Case | Way: side, workers asked | Measured ratio | Predicted | Measured / predicted | Count, MB | Peak private / working set, MB | Measured |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Steep square | memory 3 837 px, 1 | 1.34 | 1.43 | 0.94 | 2 511 | 1 125 / 1 123 | 2026-12-06 |
+| Steep square | memory 2 558 px, 1 | 1.62 | 1.76 | 0.92 | 2 214 | 1 125 / 1 124 | 2026-12-06 |
+| Steep square | memory 1 919 px, 1 | 1.98 | 2.14 | 0.93 | 2 002 | 1 125 / 1 123 | 2026-12-06 |
+| Steep square | memory 3 837 px, 2 | 0.87 | 0.85 | 1.02 | 3 468 | 1 314 / 1 194 | 2026-12-06 |
+| Steep square | memory 2 558 px, 2 | 1.01 | 1.10 | 0.92 | 2 777 | 1 126 / 1 124 | 2026-12-06 |
+| Steep square | memory 1 919 px, 2 | 1.20 | 1.25 | 0.96 | 2 451 | 1 127 / 1 124 | 2026-12-06 |
+| Steep square | memory 3 436 px, 4 | 0.60 | 0.68 | 0.88 | 5 156 | 2 260 / 1 979 | 2026-12-06 |
+| Steep square | memory 2 558 px, 4 | 0.65 | 0.78 | 0.83 | 3 903 | 1 543 / 1 357 | 2026-12-06 |
+| Steep square | memory 1 919 px, 4 | 0.71 | 0.80 | 0.89 | 3 350 | 1 195 / 1 124 | 2026-12-06 |
+| Steep square | memory 2 334 px, 7 | 0.54 | 0.67 | 0.80 | 5 352 | 2 184 / 1 900 | 2026-12-06 |
+| Steep square | memory 1 919 px, 7 | 0.54 | 0.66 | 0.83 | 4 455 | 1 751 / 1 507 | 2026-12-06 |
+| Steep square | memory 1 535 px, 7 | 0.62 | 0.71 | 0.86 | 3 943 | 1 473 / 1 290 | 2026-12-06 |
+| Steep square | memory 3 837 px, 4 | 0.68 | 0.54 | 1.25 | 5 383 | 2 349 / 2 225 | 2026-12-06 |
+| 1 km circle | memory 1 301 px, 1 | 2.04 | 2.12 | 0.96 | 472 | 131 / 123 | 2026-12-03 |
+| 1 km circle | memory 867 px, 1 | 3.37 | 3.45 | 0.98 | 492 | 136 / 132 | 2026-12-03 |
+| 1 km circle | memory 651 px, 1 | 5.01 | 5.13 | 0.98 | 452 | 129 / 130 | 2026-12-03 |
+| 1 km circle | memory 1 301 px, 2 | 1.18 | 1.24 | 0.95 | 641 | 217 / 197 | 2026-12-03 |
+| 1 km circle | memory 867 px, 2 | 1.96 | 2.04 | 0.96 | 628 | 211 / 189 | 2026-12-03 |
+| 1 km circle | memory 651 px, 2 | 2.79 | 2.91 | 0.96 | 601 | 194 / 180 | 2026-12-03 |
+| 1 km circle | memory 1 301 px, 4 | 0.77 | 0.76 | 1.01 | 979 | 407 / 384 | 2026-12-03 |
+| 1 km circle | memory 867 px, 4 | 1.20 | 1.37 | 0.87 | 902 | 360 / 309 | 2026-12-03 |
+| 1 km circle | memory 651 px, 4 | 1.64 | 1.83 | 0.90 | 900 | 333 / 293 | 2026-12-03 |
+| 1 km circle | memory 1 301 px, 7 | 0.78 | 0.87 | 0.89 | 979 | 410 / 386 | 2026-12-03 |
+| 1 km circle | memory 867 px, 7 | 0.91 | 1.16 | 0.78 | 1 236 | 530 / 465 | 2026-12-03 |
+| 1 km circle | memory 651 px, 7 | 1.09 | 1.33 | 0.82 | 1 209 | 491 / 438 | 2026-12-03 |
+| 2 km circle | memory 2 301 px, 1 | 1.55 | 1.65 | 0.94 | 1 051 | 405 / 404 | 2026-12-03 |
+| 2 km circle | memory 1 534 px, 1 | 2.23 | 2.28 | 0.98 | 989 | 404 / 404 | 2026-12-03 |
+| 2 km circle | memory 1 151 px, 1 | 3.04 | 3.01 | 1.01 | 896 | 405 / 404 | 2026-12-03 |
+| 2 km circle | memory 2 301 px, 2 | 0.94 | 0.98 | 0.96 | 1 454 | 541 / 492 | 2026-12-03 |
+| 2 km circle | memory 1 534 px, 2 | 1.35 | 1.39 | 0.97 | 1 260 | 432 / 404 | 2026-12-03 |
+| 2 km circle | memory 1 151 px, 2 | 1.76 | 1.73 | 1.02 | 1 145 | 404 / 404 | 2026-12-03 |
+| 2 km circle | memory 2 301 px, 4 | 0.71 | 0.61 | 1.15 | 2 261 | 985 / 879 | 2026-12-03 |
+| 2 km circle | memory 1 534 px, 4 | 0.86 | 0.96 | 0.90 | 1 801 | 721 / 635 | 2026-12-03 |
+| 2 km circle | memory 1 151 px, 4 | 1.02 | 1.10 | 0.93 | 1 642 | 603 / 524 | 2026-12-03 |
+| 2 km circle | memory 2 301 px, 7 | 0.70 | 0.70 | 1.01 | 2 261 | 983 / 901 | 2026-12-03 |
+| 2 km circle | memory 1 534 px, 7 | 0.63 | 0.81 | 0.77 | 2 501 | 1 086 / 1 004 | 2026-12-03 |
+| 2 km circle | memory 1 151 px, 7 | 0.72 | 0.86 | 0.84 | 2 207 | 884 / 760 | 2026-12-03 |
+| Gozo 1 m square | memory 1 801 px, 1 | 2.00 | 2.12 | 0.94 | 725 | 286 / 279 | 2026-12-03 |
+| Gozo 1 m square | memory 1 201 px, 1 | 2.82 | 2.98 | 0.95 | 711 | 286 / 247 | 2026-12-03 |
+| Gozo 1 m square | memory 901 px, 1 | 3.81 | 4.01 | 0.95 | 647 | 287 / 248 | 2026-12-03 |
+| Gozo 1 m square | memory 1 801 px, 2 | 1.41 | 1.37 | 1.03 | 999 | 415 / 380 | 2026-12-03 |
+| Gozo 1 m square | memory 1 201 px, 2 | 1.83 | 1.91 | 0.96 | 909 | 385 / 349 | 2026-12-03 |
+| Gozo 1 m square | memory 901 px, 2 | 2.42 | 2.43 | 1.00 | 843 | 321 / 295 | 2026-12-03 |
+| Gozo 1 m square | memory 1 801 px, 4 | 0.93 | 0.97 | 0.96 | 1 546 | 723 / 639 | 2026-12-03 |
+| Gozo 1 m square | memory 1 201 px, 4 | 1.21 | 1.41 | 0.86 | 1 305 | 637 / 601 | 2026-12-03 |
+| Gozo 1 m square | memory 901 px, 4 | 1.51 | 1.64 | 0.92 | 1 235 | 480 / 438 | 2026-12-03 |
+| Gozo 1 m square | memory 1 801 px, 7 | 0.94 | 1.06 | 0.89 | 1 546 | 724 / 642 | 2026-12-03 |
+| Gozo 1 m square | memory 1 201 px, 7 | 0.98 | 1.23 | 0.80 | 1 806 | 816 / 733 | 2026-12-03 |
+| Gozo 1 m square | memory 901 px, 7 | 1.18 | 1.32 | 0.89 | 1 662 | 783 / 711 | 2026-12-03 |
+| Gozo coast 1 m | blocks 3 914 px, 1 | 1.18 | 1.35 | 0.88 | 1 890 | 1 101 / 1 185 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 696 px, 1 | 1.14 | 1.62 | 0.71 | 1 356 | 629 / 739 | 2026-12-06 |
+| Gozo coast 1 m | blocks 5 983 px, 2 | 0.79 | 0.75 | 1.05 | 5 074 | 3 861 / 3 672 | 2026-12-06 |
+| Gozo coast 1 m | blocks 3 914 px, 2 | 0.80 | 0.83 | 0.96 | 3 136 | 1 874 / 1 839 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 696 px, 2 | 0.76 | 0.98 | 0.78 | 2 069 | 1 089 / 1 119 | 2026-12-06 |
+| Gozo coast 1 m | blocks 3 914 px, 4 | 0.57 | 0.56 | 1.01 | 5 359 | 3 462 / 3 281 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 696 px, 4 | 0.56 | 0.65 | 0.87 | 3 493 | 2 141 / 2 071 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 022 px, 4 | 0.57 | 0.73 | 0.78 | 2 566 | 1 496 / 1 489 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 696 px, 7 | 0.45 | 0.52 | 0.86 | 5 629 | 3 016 / 2 942 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 022 px, 7 | 0.47 | 0.55 | 0.86 | 4 008 | 2 221 / 2 160 | 2026-12-06 |
+| Gozo coast 1 m | blocks 1 348 px, 7 | 0.49 | 0.68 | 0.73 | 2 704 | 1 456 / 1 443 | 2026-12-06 |
+| Gozo coast 1 m | blocks 4 849 px, 2 | 0.79 | 0.73 | 1.09 | 3 692 | 2 633 / 2 513 | 2026-12-06 |
+| Gozo coast 1 m | blocks 3 637 px, 4 | 0.61 | 0.56 | 1.09 | 4 836 | 3 044 / 2 939 | 2026-12-06 |
+| Gozo coast 1 m | blocks 2 425 px, 7 | 0.46 | 0.50 | 0.91 | 4 939 | 2 791 / 2 624 | 2026-12-06 |
+| Gozo coast 2 m | memory 4 005 px, 1 | 1.48 | 1.63 | 0.90 | 1 899 | 875 / 847 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 670 px, 1 | 1.48 | 1.71 | 0.86 | 1 457 | 777 / 735 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 003 px, 1 | 1.58 | 1.93 | 0.81 | 1 309 | 775 / 766 | 2026-12-03 |
+| Gozo coast 2 m | memory 4 005 px, 2 | 1.03 | 1.10 | 0.93 | 2 814 | 1 592 / 1 491 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 670 px, 2 | 1.05 | 1.17 | 0.89 | 1 890 | 859 / 790 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 003 px, 2 | 1.09 | 1.27 | 0.85 | 1 634 | 775 / 737 | 2026-12-03 |
+| Gozo coast 2 m | memory 4 005 px, 4 | 0.98 | 1.09 | 0.90 | 3 096 | 1 573 / 1 499 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 670 px, 4 | 0.86 | 0.96 | 0.90 | 2 644 | 1 252 / 1 128 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 003 px, 4 | 0.83 | 0.93 | 0.89 | 2 214 | 950 / 882 | 2026-12-03 |
+| Gozo coast 2 m | memory 3 097 px, 7 | 0.82 | 0.96 | 0.86 | 3 230 | 1 342 / 1 230 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 670 px, 7 | 0.74 | 0.84 | 0.88 | 3 230 | 1 423 / 1 272 | 2026-12-03 |
+| Gozo coast 2 m | memory 2 003 px, 7 | 0.79 | 0.90 | 0.87 | 3 053 | 1 566 / 1 443 | 2026-12-03 |
+
+By the margin:
+
+| `ACCESS_GAIN_MARGIN` | 0.00 | 0.05 | 0.10 | 0.15 | 0.20 (the user's) | 0.25 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Rows the rule would take | 34 | 28 | 26 | 23 | 20 | 16 |
+| Of them measured slower than today | 0 | 0 | 0 | 0 | 0 | 0 |
+
+The user picked 0.20 (2026-12-06, O8): a pick as wrong as the worst measured over predicted (1.25) is then still
+not slower than today, 0.80 x 1.25 = 1.00. Its cost: the Gozo coast at 2 m at 7 workers (blocks of 2 670 px from
+memory on 6, predicted 0.82, measured 0.737) keeps the grid at once; the four cases of the whole searches keep
+their ways. At 0.10 the steep square at 2 workers would take blocks of 3 837 px from memory (predicted 0.85,
+measured 0.87).
+
+**Per case at 7 workers** (the budget 5.63 GB in every run; seconds of the stage alone; counts and peaks above the
+stage's start, MB = 10^6 B; "the stage" = the largest sampled, "the process" = the OS's own peak of the process; the
+records of `perf_access.py ways`, the chosen way's run with the highest peak):
+
+| Case | Today's way: s; count | Today: the stage's peak private / working set; the process's | The rule's way: s; measured / predicted ratio; count | Chosen: the stage's peak private / working set; the process's |
+| --- | --- | --- | --- | --- |
+| 1 km circle | at once: 1.54-1.70 s; 338 MB | 212 / 185 MB; 213 / 185 MB | memory, 1 301 px, 4 workers: 1.19 s; 0.755-0.77 / 0.76; 979 MB | 408 / 387 MB; 408 / 398 MB |
+| 2 km circle | at once: 4.44-4.82 s; 1 058 MB | 661 / 575 MB; 661 / 575 MB | memory, 2 301 px, 4 workers: 3.31 s; 0.695-0.71 / 0.61; 2 261 MB | 985 / 879 MB; 985 / 921 MB |
+| Gozo 1 m square | at once: 2.87-3.01 s; 648 MB | 547 / 526 MB; 548 / 533 MB | at once (nothing predicted under 0.80) | |
+| Steep square | at once: 11.86-12.81 s; 2 944 MB | 1 832 / 1 593 MB; 1 832 / 1 593 MB | memory, 3 837 px, 4 workers: 8.40 s; 0.68 / 0.54; 5 383 MB | 2 349 / 2 225 MB; 2 368 / 2 286 MB |
+| Gozo coast 1 m | blocks of 8 907 px: 35.4-36.6 s; 4 737 MB | 3 612 / 3 515 MB; 3 612 / 3 524 MB | blocks, 2 425 px, 7 workers: 16.32 s; 0.46 / 0.50; 4 939 MB | 2 791 / 2 624 MB; 2 841 / 2 673 MB |
+| Gozo coast 2 m | at once: 6.56-6.79 s; 1 758 MB | 1 481 / 1 438 MB; 1 481 / 1 443 MB | at once at 0.20 (memory, 2 670 px, 6 workers, predicted 0.82, was the way at 0.15: 4.98 s; 0.737 / 0.82; 3 230 MB) | (that way's) 1 407 / 1 265 MB; 1 436 / 1 286 MB |
+
+- **The pixels of `access.npy` left out** (`access.NOT_COMPUTED`, blocks whose core holds no pixel of the search
+  area), per case with the rule's way: the coast at 1 m in blocks of 2 425 px 24 371 930 of 126 049 755 (its today's
+  blocks of 8 907 px: none), the others none (at once, or every block holds area); none of them in the search area.
+  Where each number comes from: the way's record of `perf_access.py ways` (`left_out_px`, and `compare.left_out_in_area`
+  0, `compare.differ` 0); the coast's whole search with the rule says the same blocks ("19 blocks of 2425 m on 7
+  threads ...; 5 more blocks left out, outside the search area").
+
+- No peak above its count on any of the 75 rows (the highest peak / count 0.76: the coast at 1 m, blocks of 5 983 px
+  at 2 workers). At 2 workers the rule takes only the coast at 1 m's blocks (4 849 px: 0.79 measured, 0.73 predicted).
+- The best measured way on the steep square at 7 workers was blocks of 2 334 or 1 919 px on 7 (0.54); the rule
+  predicts them at 0.66 to 0.67 and takes 3 837 on 4 (0.54 predicted). A factor for a heavy block (H = 1.3 on the
+  busiest worker) was weighed and not built: it moves the 1 km circle to the grid at once (losing its measured 0.76)
+  and the steep square only to an unmeasured way.
+- Also as built (the user accepted the eight choices, 2026-12-07): whether the heights are whole metres is asked
+  only where the answer decides the way (`_whole_metres_rows`, one more pass over the grid; float
+  heights assumed until then); every block is counted in the predicted seconds as in the memory count, also those
+  then left out outside the search area; the candidate sides are the longer edge split in 2 to 8 parts (in files no
+  larger than today's side, at least `ACCESS_BLOCK_MIN_M`), a tie keeping the larger side and the fewer workers; a
+  block's window from memory is always a float32 copy; the warm-up compiles `_stands_near_one` on its grid in
+  blocks from memory at 2 workers. The rule weighs a plan beyond what was measured (more than 7 workers, grids
+  outside 6.8 to 126 Mpx) by the same model, the contention on its last slope, and such a plan was not timed
+  against today's way (the user: as built, no bound; R83 on this PC took blocks of 1 152 m from memory on 12
+  threads).
+- First whole searches (`profile_job.py`, 3666dd6b against the build, three pairs in both orders, heavy lane): the 1 km
+  circle 9.99 -> 9.51 s, the 2 km circle 21.78 -> 20.34 s, the Gozo coast at 1 m 82.66 -> 64.15 s (step 2 39.8 ->
+  21.4 s); the steep square's step 2 22.20 -> 19.02 s, its whole search 133.70 -> 141.52 s, by step 3, whose code
+  is the same (two runs of the build 103.2 and 103.8 s, the third 94.8 s, the base's 93.2 to 96.0 s; every kernel
+  of step 3 slower alike in the two: read as other sessions' tests beside, the exclusive lane to settle it); at 2
+  threads (at once, as before) 286.89 -> 280.11 s. The CSV export of the build's run of each case (and the steep
+  square's at 2 threads) has the base's sha256, and so has the build's at 1, 2 and 4 threads on the circles and the
+  coast and at 1 and 4 on the steep square (2026-12-06; the rule's way at each: at once up to 2 threads on the
+  circles and the steep square, blocks from memory on 4 workers from 4 threads; the coast in blocks of 8 907, 4 849,
+  3 637 and 2 425 px on 1, 2, 4 and 7 threads).
+
+#### Step by step (exclusive lane, 2026-12-06 and 07)
+Whole searches with numba's cache warm, on the development PC: this build's search code (ac1ff3ee) against
+`main`'s (3666dd6b; 33b98540 after it changes no search code), at 7 threads three pairs a case in both orders and a
+second batch of three in the reversed orders, read six against six; the steep square at 2 threads three against
+three. Medians without -> with, and the spread of the unchanged runs; the way each case took with the build, from
+its runs' logs:
+
+| Case (the build's way) | Whole search, s | Step 2, s | CPU, s | Peak working set, MB |
+| --- | --- | --- | --- | --- |
+| The 1 km circle (blocks of 1 301 m from memory on 4) | 9.59 -> 9.24 (0.13) | 2.22 -> 1.88 (0.08) | 15.44 -> 16.19 | 504 -> 647 |
+| The 2 km circle (blocks of 2 301 m from memory on 4) | 20.94 -> 19.67 (0.45) | 6.19 -> 4.87 (0.16) | 62.04 -> 63.99 | 1 089 -> 1 291 |
+| The steep 50 km² square, 7 threads (blocks of 3 837 m from memory on 4) | 126.82 -> 123.43 (2.86) | 20.34 -> 16.55 (0.48) | 653.6 -> 659.1 | 3 209 -> 3 210 |
+| The coast (19 blocks of 2 425 m in files on 7) | 80.90 -> 60.35 (2.95) | 41.05 -> 21.48 (2.16) | 159.9 -> 182.2 | 4 485 -> 3 679 |
+| The steep square, 2 threads (the grid at once, as today) | 293.65 -> 286.72 (3.85) | 23.03 -> 22.11 (0.39) | 548.6 -> 540.1 | 3 200 -> 3 200 |
+
+The two steps of the build, each against its own base runs of its day (`main` 3666dd6b both days; the days'
+seconds differ a little, so a cell holds one day only). The earlier step, 548456de (the margin 0.15, the rule asked
+before the step's text), measured 2026-12-06: six pairs pooled on the circles and the steep square at 7 threads,
+the first three pairs on the coast and the steep square at 2 threads. The final step, ac1ff3ee, measured 2026-12-07
+as above. Each case took the same way in both steps:
+
+| Case | 548456de: whole search, s | 548456de: step 2, s | ac1ff3ee: whole search, s | ac1ff3ee: step 2, s |
+| --- | --- | --- | --- | --- |
+| The 1 km circle | 9.82 -> 9.47 (0.69) | 2.32 -> 1.94 (0.33) | 9.59 -> 9.24 (0.13) | 2.22 -> 1.88 (0.08) |
+| The 2 km circle | 21.75 -> 20.45 (1.72) | 6.64 -> 5.27 (0.84) | 20.94 -> 19.67 (0.45) | 6.19 -> 4.87 (0.16) |
+| The steep square, 7 threads | 129.23 -> 125.39 (6.78) | 20.96 -> 16.88 (1.34) | 126.82 -> 123.43 (2.86) | 20.34 -> 16.55 (0.48) |
+| The coast | 84.08 -> 64.76 (1.87) | 42.10 -> 22.03 (1.81) | 80.90 -> 60.35 (2.95) | 41.05 -> 21.48 (2.16) |
+| The steep square, 2 threads | 289.75 -> 288.26 (5.25) | 22.81 -> 22.82 (0.30) | 293.65 -> 286.72 (3.85) | 23.03 -> 22.11 (0.39) |
+
+- The CPU seconds are reported, not a gate (the user, 2026-12-06): more cores work at once, and every block walks
+  its margin again (+4.9 %, +3.1 %, +0.8 % and +14.0 % at 7 threads).
+- The time outside the steps no longer reads above the spread in any case: the rule's own passes over the grid
+  are step 2's (`_access_grid` sets the step before it asks the rule).
+- The steep square's reducer (the user accepted the row, 2026-12-06, as the price of the stage's gain): on the
+  build's earlier code (548456de) its calls took 7.42 -> 7.64 s pooled; a run of three trees (`main`, the new code
+  with the rule off, the new code with the rule on: 7.52, 7.50, 7.42 / 7.40, 7.49, 7.43 / 7.60, 7.78, 7.55 s)
+  showed that it comes with the way from memory, not with the code of step 3. On the final code 7.43 -> 7.52 s
+  pooled, inside the spread (0.16); step 3 as a whole 89.17 -> 89.34 s (2.92), no change.
+- Rows of stages the build does not touch that read above the spread in one batch of three and not over six:
+  in the first batch the 1 km circle's step 4 0.058 -> 0.063 s (six: 0.0575 -> 0.0575), the 2 km circle's anchor
+  prominence and drop 1.50 -> 1.52 s (1.51 -> 1.52) and sag table 1.25 -> 1.26 s (1.26 -> 1.27), the steep square's
+  hand-over to the writer (`behind.put`, all calls) 0.104 -> 0.365 s (0.285 -> 0.367, spread 0.268), the coast's
+  step 3 10.26 -> 10.38 s (10.26 -> 10.34) and step 4 3.62 -> 3.67 s (3.62 -> 3.68); in the second batch the 1 km
+  circle's anchor pairs 0.276 -> 0.280 s (0.2775 -> 0.2790), the steep square's step 1 10.86 -> 11.01 s (10.86 ->
+  10.80), step 4 4.34 -> 4.41 s (4.35 -> 4.41) and `behind.put` 0.364 -> 0.374 s.
+- Two rows still read above the spread over six pairs, measured and not explained; the user passed them
+  (2026-12-07): the 2 km circle's `K_free_rings` single calls (the median call 0.1276 -> 0.1284 s, spread 0.0007;
+  the largest call 0.1436 -> 0.1475 s, spread 0.0033; all its calls together 3.11 -> 3.13 s, no change) and the
+  coast's `behind.put` (0.0014 -> 0.0018 s in the whole search, spread 0.0004).
+- Two searches at once, in one Linux container on the development PC: the steep square beside the coast, both
+  started together, four pairs in both orders; each search's whole seconds and steps 1 to 5 (the user's measure,
+  2026-12-06). The steep square 162.78 -> 156.89 s (6.42), every step passes. The coast 102.74 -> 83.16 s (12.21),
+  step 2 48.31 -> 26.10 s; its step 3 17.65 -> 21.70 s (1.04), slower beyond the spread with the same CPU seconds
+  (51.74 -> 52.44): the user ruled on 2026-12-07 that it passes and is told here. The profiler's timelines give the
+  reason: the coast's access stage ends about 20 s sooner, so its tiles' free directions and anchor pairs run 3 to
+  11 s beside the steep square's free directions (the stage that keeps every core busy), where before they ran
+  wholly beside its anchor pairs. The stages that meet differently: the steep square's free directions 24.96 ->
+  27.22 s, prominence and drop 8.93 -> 11.34 s, anchor pairs 84.71 -> 79.68 s; the coast's free directions 4.10 ->
+  4.95 s, anchor pairs 9.78 -> 11.31 s, the estimate's pass 8.98 -> 10.93 s. Each search's CSV export was equal in
+  all its eight runs, without and with the build: the steep square's 64bd6a05 (also the CSV list's pin on
+  Windows), the coast's d117b1ad (in that image; the Windows pin is dfe5bbfd).
 
 ## The memory constant (2026-11-15, tag `history/memory-constant`)
 

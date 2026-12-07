@@ -9,6 +9,7 @@ access.py, and today's page reading a run made with the option as one made witho
 import dataclasses
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -614,7 +615,8 @@ def test_a_tiled_search_over_blocks_left_out(tmp_path, offline, monkeypatch):
     (tmp_path / "triangle.geojson").write_text(json.dumps({"type": "Feature", "properties": {}, "geometry": triangle}))
     params = SearchParams(elevation_file=str(path), area=str(tmp_path / "triangle.geojson"), resolution=5, nmpt="off",
                           water="off", fill_gaps="off", min_length=50, max_length=300, slope_threshold=55,
-                          prominence_span=10, drop_radius=10, ortho="never", tile_size=800, name="tiled", access=True)
+                          prominence_span=10, drop_radius=10, ortho="never", tile_size=800, name="tiled", access=True,
+                          threads=1)  # today's way, one thread (access_way)
     tables, made = {}, []
     for name, free in (("at-once", 10 ** 12), ("blocks", 9_000_000)):
         monkeypatch.setattr(search, "available_memory", lambda free=free: free)
@@ -676,6 +678,627 @@ def test_a_failed_grid_lets_its_masks_go(tmp_path, monkeypatch, where):
     assert os.listdir(work) == ["access.npy"]
 
 
+# --- The blocks side by side (docs/search-limits/spec.md 5.5: block_grid's workers, access_grid's blocks from memory) ---
+
+@pytest.mark.parametrize("case", list(GRID_CASES))
+def test_side_by_side_gives_one_grids_answers(tmp_path, monkeypatch, case):
+    """Blocks side by side at 2 and 3 workers, in files (access.block_grid) and from memory (access.access_grid with
+    block_px: the grid-wide judgements held in memory), give access.access_grid's pixels on the grids where a
+    grid-wide judgement decides answers (the test above: blocks of 60 pixels, the pass in strips of 64 rows, few flat
+    heights gathered at a time), and the work folder holds the grid only."""
+    z = GRID_CASES[case]()
+    res = 5.0
+    one = access.access_grid(z, None, res, alpine=True)
+    monkeypatch.setattr(access, "STRIP_PX", 1)
+    monkeypatch.setattr(access, "GATHER_PX", 5_000)
+    for workers in (2, 3):
+        work = tmp_path / f"work{workers}"
+        done = access.block_grid(z, None, res, None, str(work / "access.npy"), str(work), 60, alpine=True,
+                                 workers=workers)
+        blocks = np.array(np.load(work / "access.npy", mmap_mode="r"))
+        assert done["blocks"] > 50 and np.array_equal(blocks, one), (workers, int((blocks != one).sum()))
+        assert os.listdir(work) == ["access.npy"]
+        memory = access.access_grid(z, None, res, alpine=True, block_px=60, workers=workers)
+        assert np.array_equal(memory, one), (workers, int((memory != one).sum()))
+
+
+def _triangle(h: int, w: int) -> np.ndarray:
+    """A triangle in the grid's south-west half (a polygon area in a wide box: many blocks hold none of it)."""
+    rr, cc = np.mgrid[0:h, 0:w]
+    return (rr > h // 8) & (cc > w // 10) & (rr * w > cc * h + h * w // 6)
+
+
+def test_the_grid_is_the_same_for_any_number_of_workers(tmp_path):
+    """One block side, 1, 2, 4 and 7 workers: the same file (access.block_grid, every byte of access.npy, with the
+    search area and without it) and the same grid from memory, on whole metres (the smoothed open ground) and on float
+    heights with lakes held as data."""
+    for whole in (False, True):
+        z = _lakes(_hills(400, 420, 5.0, 8))
+        z = (np.round(z) if whole else z).astype(np.float32)
+        area = _triangle(*z.shape)
+        files, memory = {}, {}
+        for workers in (1, 2, 4, 7):
+            for name, needed in (("area", area), ("every", None)):
+                work = tmp_path / f"w{int(whole)}{workers}{name}"
+                access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 50, alpine=True,
+                                  needed=needed, workers=workers)
+                files.setdefault(name, []).append((work / "access.npy").read_bytes())
+                memory.setdefault(name, []).append(access.access_grid(z, None, 5.0, alpine=True, block_px=50,
+                                                                      workers=workers, needed=needed))
+        for name in files:
+            assert all(f == files[name][0] for f in files[name]), (whole, name)
+            assert all(np.array_equal(m, memory[name][0]) for m in memory[name]), (whole, name)
+        assert (memory["area"][0] == access.NOT_COMPUTED).any() and not (memory["every"][0] == access.NOT_COMPUTED).any()
+
+
+def test_blocks_side_by_side_leave_no_area_pixel_out(tmp_path):
+    """An area in a wide box (a triangle): at every worker count, in files and from memory, every pixel of the area
+    is computed and is the grid at once's, the blocks without a pixel of it are left out (access.NOT_COMPUTED), and
+    the blocks' count and the blocks left out are those of the area's blocks' table."""
+    z = _hills(400, 420, 5.0, 3).astype(np.float32)
+    h, w = z.shape
+    one = access.access_grid(z, None, 5.0, alpine=True)
+    area = _triangle(h, w)
+    table = access._blocks_needed(area, h, w, 40)
+    computed = np.kron(table, np.ones((40, 40), bool))[:h, :w]
+    assert 0 < table.sum() < table.size
+    for workers in (1, 2, 4, 7):
+        work = tmp_path / f"work{workers}"
+        done = access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 40, alpine=True,
+                                 needed=area, workers=workers)
+        assert done["blocks"] == table.sum() and done["left_out"] == table.size - table.sum()
+        files = np.array(np.load(work / "access.npy", mmap_mode="r"))
+        memory = access.access_grid(z, None, 5.0, alpine=True, block_px=40, workers=workers, needed=area)
+        for got in (files, memory):
+            assert not (got[area] == access.NOT_COMPUTED).any() and np.array_equal(got[area], one[area]), workers
+            assert np.array_equal(got[computed], one[computed]) and (got[~computed] == access.NOT_COMPUTED).all()
+
+
+def test_no_parallel_kernel_from_a_worker_thread(tmp_path, monkeypatch):
+    """With access._stands_near (the one numba parallel kernel) made to raise when a thread other than the main one
+    calls it, blocks at 3 workers in files and from memory pass and give the grid at once: the workers' walks take
+    the one-thread twin _stands_near_one, and only they do; one worker (and the grid at once) keeps the parallel
+    kernel on the caller's thread."""
+    import threading
+    z = _lakes(_hills(300, 320, 5.0, 5)).astype(np.float32)
+    one = access.access_grid(z, None, 5.0, alpine=True)
+    calls = {"parallel": set(), "one": set()}
+    real_parallel, real_one = access._stands_near, access._stands_near_one
+
+    def parallel(*a):
+        if threading.current_thread() is not threading.main_thread():
+            raise AssertionError("a numba parallel region started from a worker thread")
+        calls["parallel"].add(threading.get_ident())
+        return real_parallel(*a)
+
+    def one_thread(*a):
+        calls["one"].add(threading.get_ident())
+        return real_one(*a)
+
+    monkeypatch.setattr(access, "_stands_near", parallel)
+    monkeypatch.setattr(access, "_stands_near_one", one_thread)
+    work = tmp_path / "work"
+    access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 60, alpine=True, workers=3)
+    assert np.array_equal(np.array(np.load(work / "access.npy", mmap_mode="r")), one)
+    assert np.array_equal(access.access_grid(z, None, 5.0, alpine=True, block_px=60, workers=3), one)
+    main = threading.main_thread().ident
+    assert calls["one"] and main not in calls["one"] and not calls["parallel"], calls
+    access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 60, alpine=True, workers=1)
+    assert calls["parallel"] == {main}
+
+
+WORKQUEUE_SCRIPT = r"""
+import sys, os, tempfile
+sys.path.insert(0, sys.argv[1])
+import numpy as np, numba
+import access
+from test_access_search import _hills, _lakes
+z = _lakes(_hills(300, 320, 5.0, 5)).astype(np.float32)
+one = access.access_grid(z, None, 5.0, alpine=True)  # the parallel kernel on the main thread: the layer starts
+assert numba.threading_layer() == "workqueue", numba.threading_layer()
+work = tempfile.mkdtemp(dir=sys.argv[2])
+access.block_grid(z, None, 5.0, None, os.path.join(work, "access.npy"), work, 60, alpine=True, workers=3)
+assert np.array_equal(np.load(os.path.join(work, "access.npy")), one)
+assert np.array_equal(access.access_grid(z, None, 5.0, alpine=True, block_px=60, workers=3), one)
+access.block_grid(z, None, 5.0, None, os.path.join(work, "access.npy"), work, 60, alpine=True, workers=1)
+print("ok", numba.threading_layer())
+"""
+
+
+def test_access_blocks_under_workqueue(tmp_path):
+    """Under numba's workqueue layer (which ends the process when two threads start a parallel region at once): the
+    grid at once (its parallel kernel on the main thread, the layer checked), then blocks at 3 workers in files and
+    from memory, then one worker again, in a subprocess: exit code 0 and the grid at once's pixels."""
+    env = {**os.environ, "NUMBA_THREADING_LAYER": "workqueue", "NUMBA_NUM_THREADS": "4"}
+    result = subprocess.run([sys.executable, "-c", WORKQUEUE_SCRIPT, REPO, str(tmp_path)],
+                            cwd=os.path.join(REPO, "tests"), capture_output=True, text=True, encoding="utf-8",
+                            timeout=900, env=env)
+    assert result.returncode == 0 and "ok workqueue" in result.stdout, result.stdout + result.stderr
+
+
+def test_a_failed_block_surfaces_and_lets_its_masks_go(tmp_path, monkeypatch):
+    """A block that fails at 3 workers: the failure surfaces from access.block_grid (and from the blocks from memory),
+    the blocks not started are dropped (fewer blocks begun than the grid has), and while the exception is still held
+    every mask file of the work folder and access.npy can be removed (on Windows an open handle would refuse it); a
+    second grid at 3 workers into the same folder then leaves only its access.npy."""
+    import threading
+    z = _lakes(_hills(300, 260, 5.0, 8)).astype(np.float32)
+
+    class Boom(Exception):
+        pass
+
+    begun, lock, real = [], threading.Lock(), access._answers
+
+    def failing(*a, **k):
+        with lock:
+            begun.append(1)
+            first = len(begun) == 1
+        if first:
+            raise Boom
+        return real(*a, **k)
+
+    monkeypatch.setattr(access, "STRIP_PX", 1)
+    work = tmp_path / "work"
+    blocks = len(access._grid_blocks(*z.shape, 40)[0])
+    with monkeypatch.context() as patch:
+        patch.setattr(access, "_answers", failing)
+        with pytest.raises(Boom) as held:
+            access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 40, alpine=True, workers=3)
+        assert len(begun) < blocks, (len(begun), blocks)
+        names = os.listdir(work)
+        assert "access.npy" in names and any(p.startswith("access_") for p in names), names
+        for name in names:  # the exception (and its frames) still held
+            os.remove(work / name)
+        assert held.value is not None and os.listdir(work) == []
+        begun.clear()
+        with pytest.raises(Boom):
+            access.access_grid(z, None, 5.0, alpine=True, block_px=40, workers=3)
+        assert len(begun) < blocks
+    access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 40, alpine=True, workers=3)
+    assert os.listdir(work) == ["access.npy"]
+
+
+def test_two_blocks_run_at_the_same_time(tmp_path, monkeypatch):
+    """At 3 workers, in files and from memory, the first two blocks meet inside access._answers at a barrier of two
+    (timed out after 60 s): it passes only when two blocks are inside at once, so a pool that runs one block at a
+    time fails with a broken barrier, not by a measured time. The grid is still the grid at once."""
+    import threading
+    z = _lakes(_hills(300, 260, 5.0, 8)).astype(np.float32)
+    one = access.access_grid(z, None, 5.0, alpine=True)
+    real = access._answers
+
+    def run(make):
+        meet, lock, calls = threading.Barrier(2, timeout=60), threading.Lock(), []
+
+        def meeting(*a, **k):
+            with lock:
+                calls.append(threading.get_ident())
+                waits = len(calls) <= 2
+            if waits:
+                meet.wait()  # BrokenBarrierError when no second block comes in
+            return real(*a, **k)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(access, "_answers", meeting)
+            grid = make()
+        assert len(set(calls[:2])) == 2, calls
+        return grid
+
+    work = tmp_path / "work"
+    run(lambda: access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 60, alpine=True,
+                                  workers=3))
+    assert np.array_equal(np.array(np.load(work / "access.npy", mmap_mode="r")), one)
+    assert np.array_equal(run(lambda: access.access_grid(z, None, 5.0, alpine=True, block_px=60, workers=3)), one)
+
+
+def test_every_use_of_a_masks_handle_holds_its_lock(tmp_path):
+    """access._Mask's handle is shared by the blocks side by side: a stand-in handle records, at every seek, read,
+    write, flush and close, whether the mask's lock is held, and fails on one that is not; driven through write,
+    rows, window, flush and close (and a read after close, which opens the file again)."""
+    path = str(tmp_path / "mask.npy")
+    mask = access._Mask(path, (37, 21))
+    seen = []
+
+    class Handle:
+        def __init__(self, f):
+            self._f = f
+
+        def __getattr__(self, name):
+            real = getattr(self._f, name)
+            if name not in ("seek", "readinto", "read", "write", "flush", "close"):
+                return real
+
+            def call(*a, **k):
+                seen.append((name, mask._lock.locked()))
+                assert mask._lock.locked(), f"_Mask's handle: {name} without its lock"
+                return real(*a, **k)
+            return call
+
+    real_open = access._Mask._file
+
+    def wrapped(self):
+        if self._f is None:
+            self._f = Handle(open(self.path, "r+b"))
+        return real_open(self)
+
+    rows = np.random.default_rng(3).random((37, 21)) > 0.5
+    access._Mask._file = wrapped
+    try:
+        mask.write(0, 37, rows)
+        assert np.array_equal(mask.rows(5, 30), rows[5:30])
+        assert np.array_equal(mask.window(2, 20, 3, 17), rows[2:20, 3:17])
+        mask.flush()
+        mask.close()
+        assert np.array_equal(mask.rows(0, 37), rows)  # opened again through the stand-in
+        mask.remove()
+    finally:
+        access._Mask._file = real_open
+    names = {n for n, _ in seen}
+    assert {"seek", "write", "readinto", "flush", "close"} <= names, seen
+    assert all(held for _, held in seen), seen
+
+
+def test_the_one_thread_kernel_answers_as_the_parallel_one():
+    """access._stands_near_one (the worker threads') against access._stands_near (the parallel one) on the same
+    arrays: several shapes and resolutions, random ground with heights on whole metres (so a difference falls on
+    the band's bounds exactly), the answer only at the window's rim, nothing walkable, everything walkable and
+    reached. They must stay in step: a drift of either fails here by name."""
+    rng = np.random.default_rng(11)
+    below, above = access.STAND_BELOW_M, access.STAND_ABOVE_M
+    cases = []
+    for h, w in ((1, 1), (2, 9), (7, 13), (40, 33), (97, 64)):
+        z = rng.integers(-6, 7, (h, w)).astype(np.float32)
+        cases.append((f"random {h}x{w}", rng.random((h, w)) > 0.4, rng.random((h, w)) > 0.3, z))
+        cases.append((f"none {h}x{w}", np.zeros((h, w), bool), np.zeros((h, w), bool), z))
+        cases.append((f"all {h}x{w}", np.ones((h, w), bool), np.ones((h, w), bool), z))
+        rim = np.zeros((h, w), bool)
+        rim[0, :] = rim[-1, :] = rim[:, 0] = rim[:, -1] = True
+        cases.append((f"rim {h}x{w}", rim, rim.copy(), z))
+    # the band's lower bound exactly: flat ground whose only reached ground within reach lies -below under it (rows
+    # of -below) or past the band (columns of above + 0.5)
+    z = np.zeros((30, 30), np.float32)
+    z[::3, :] = -below
+    z[:, ::4] = above + 0.5
+    reached = (z == -below) | (z == above + 0.5)
+    cases.append(("bounds", np.ones((30, 30), bool), reached, z))
+    for res in (1.0, 2.0, 5.0):
+        odr, odc = access._offsets(res)
+        for name, walk, reached, z in cases:
+            walk, reached, z = (np.ascontiguousarray(a) for a in (walk, reached, z))
+            par = access._stands_near(reached, walk, z, odr, odc, below, above)
+            one = access._stands_near_one(reached, walk, z, odr, odc, below, above)
+            assert np.array_equal(par, one), (name, res, int((par != one).sum()))
+    # not trivial: in the bounds case at 5 m (only the pixel itself in reach) the flat ground stands on nothing,
+    # at 1 m on the ground just -below under it
+    for res, flat in ((5.0, False), (1.0, True)):
+        odr, odc = access._offsets(res)
+        par = access._stands_near(reached, np.ones((30, 30), bool), z, odr, odc, below, above)
+        assert bool(par[2, 1]) is flat, res
+
+
+# The rule of the blocks side by side (search.access_way) on the grids it was measured on (rows, columns, metres a
+# pixel, whole metres) with a compute slot's budget, at the margin search.ACCESS_GAIN_MARGIN holds (0.20): (way,
+# side, workers) at 1, 2, 4 and 7 workers. A change of a constant of the rule changes this table (and the
+# measurement behind it: docs/performance.md, "Blocks side by side"); the rule's own picks at the constants of the
+# day are printed by `python tests/test_access_search.py` (rule_table below), to be checked against the measured
+# ratios before they replace these
+RULE_BUDGET = 5_630_000_000
+RULE_CASES = {
+    "1 km circle": ((2601, 2601, 1.0, False), {1: ("once", None, 1), 2: ("once", None, 1),
+                                               4: ("memory", 1301, 4), 7: ("memory", 1301, 4)}),
+    "2 km circle": ((4601, 4601, 1.0, False), {1: ("once", None, 1), 2: ("once", None, 1),
+                                               4: ("memory", 2301, 4), 7: ("memory", 2301, 4)}),
+    "Gozo 1 m square": ((3601, 3601, 1.0, True), {1: ("once", None, 1), 2: ("once", None, 1),
+                                                  4: ("once", None, 1), 7: ("once", None, 1)}),
+    "steep square": ((7673, 7674, 1.0, False), {1: ("once", None, 1), 2: ("once", None, 1),
+                                                4: ("memory", 3837, 4), 7: ("memory", 3837, 4)}),
+    "the coast": ((8665, 14547, 1.0, True), {1: ("blocks", 8907, 1), 2: ("blocks", 4849, 2),
+                                             4: ("blocks", 3637, 4), 7: ("blocks", 2425, 7)}),
+    "Gozo 2 m": ((4390, 8010, 2.0, True), {1: ("once", None, 1), 2: ("once", None, 1),
+                                           4: ("once", None, 1), 7: ("once", None, 1)}),
+}
+
+
+def rule_table() -> dict:
+    """RULE_CASES's table as search.access_way picks it at the constants of the day (`python
+    tests/test_access_search.py` prints it)."""
+    return {case: {workers: tuple(search.access_way(_rule_plan(*shape[:3], RULE_BUDGET), workers,
+                                                    lambda whole=shape[3]: whole)[:3]) for workers in table}
+            for case, (shape, table) in RULE_CASES.items()}
+
+
+def _rule_plan(height: int, width: int, res: float, budget: int):
+    """What search.access_way reads of a plan: its grid, its resolution, its budget (Plan.memory)."""
+    from types import SimpleNamespace
+    return SimpleNamespace(grid=SimpleNamespace(height=height, width=width), resolution=res, memory=budget,
+                           params=SimpleNamespace(threads=None))
+
+
+@pytest.mark.parametrize("case", list(RULE_CASES))
+def test_the_rule_of_the_blocks(case):
+    """search.access_way's choice on the measured grids at 1, 2, 4 and 7 workers (RULE_CASES, at the margin search.py
+    holds): today's
+    way at one worker; blocks from memory only where the grid is made at once today, in files only where it is made in
+    blocks today. Then at the margin the rule has (search.ACCESS_GAIN_MARGIN): a way side by side only with a
+    predicted gain of at least that margin, inside the budget, and the fastest predicted of the ways the rule
+    weighs; whole_metres() asked at most once."""
+    (height, width, res, whole), table = RULE_CASES[case]
+    for workers, expected in table.items():
+        way = search.access_way(_rule_plan(height, width, res, RULE_BUDGET), workers, lambda: whole)
+        assert (way.way, way.block_px, way.workers) == expected, (case, workers, way)
+    today = search._access_block_px(_rule_plan(height, width, res, RULE_BUDGET))
+    for workers in (1, 2, 3, 4, 5, 7, 8, 16):
+        asked = []
+        way = search.access_way(_rule_plan(height, width, res, RULE_BUDGET), workers,
+                                lambda: asked.append(1) or whole)
+        assert len(asked) <= 1 and way.workers <= workers
+        if way.workers == 1:
+            assert (way.way, way.block_px, way.predicted) == ("once" if today is None else "blocks", today, 1.0)
+            continue
+        assert way.way == ("memory" if today is None else "blocks") and way.predicted <= 1 - search.ACCESS_GAIN_MARGIN
+        assert way.count <= RULE_BUDGET and way.block_px >= math.ceil(search.ACCESS_BLOCK_MIN_M / res)
+        if today is not None:
+            assert way.block_px <= today
+
+
+def test_the_rule_never_plans_beyond_the_searchs_budget():
+    """No way side by side the rule takes counts more than the search's budget (search._access_budget: here
+    Plan.memory) or is slower than today's by the rule's own prediction: every grid of RULE_CASES, every worker count
+    from 1 to 12, whole metres or not, and a ladder of budgets from 0.25 GB to 64 GB. Its count is the bytes it would
+    hold (ACCESS_MEMORY_AREA_BYTES or ACCESS_AREA_BYTES a pixel of the grid, ACCESS_FIXED_BYTES and a window a
+    worker); one worker is today's way, which _check_access judges as before. No blocks from memory for a grid of
+    2^31 pixels or more."""
+    budgets = [int(0.25e9 * 2 ** (k / 2)) for k in range(17)]
+    grids = [shape[:3] for shape, _ in RULE_CASES.values()] + [(48000, 48000, 1.0), (1200, 900, 5.0)]
+    taken = 0
+    for height, width, res in grids:
+        for budget in budgets:
+            for workers in range(1, 13):
+                for whole in (False, True):
+                    way = search.access_way(_rule_plan(height, width, res, budget), workers, lambda: whole)
+                    assert way.predicted <= 1.0, (height, width, budget, workers, way)
+                    if way.workers > 1:
+                        taken += 1
+                        assert way.count <= budget, (height, width, budget, workers, way)
+                        assert way.predicted <= 1 - search.ACCESS_GAIN_MARGIN
+                    if height * width >= access.WALK_PX_MAX:
+                        assert way.way != "memory"
+    assert taken > 100  # the ladder reaches ways side by side
+
+
+# The stage's measured peak above its start (the largest of the private bytes and the working set, sampled and the
+# OS's own, over the runs of tools/perf_access.py `ways`, development PC) for every way of RULE_CASES's table, with
+# the day it was measured: (case, way, side, workers) -> bytes
+MEASURED_PEAKS = {
+    ("1 km circle", "once", None, 1): (212_508_672, "2026-12-03"),
+    ("1 km circle", "memory", 1301, 4): (408_403_968, "2026-12-06"),
+    ("2 km circle", "once", None, 1): (661_164_032, "2026-12-03"),
+    ("2 km circle", "memory", 2301, 4): (985_206_784, "2026-12-03"),
+    ("Gozo 1 m square", "once", None, 1): (547_504_128, "2026-12-03"),
+    ("steep square", "once", None, 1): (1_831_624_704, "2026-12-06"),
+    ("steep square", "memory", 3837, 4): (2_367_782_912, "2026-12-06"),
+    ("the coast", "blocks", 8907, 1): (3_612_303_360, "2026-12-06"),
+    ("the coast", "blocks", 4849, 2): (2_632_765_440, "2026-12-06"),
+    ("the coast", "blocks", 3637, 4): (3_043_909_632, "2026-12-06"),
+    ("the coast", "blocks", 2425, 7): (2_840_686_592, "2026-12-06"),
+    ("Gozo 2 m", "once", None, 1): (1_481_097_216, "2026-12-03"),
+}
+# The grid-wide part of blocks from memory, its private bytes a pixel of the grid at their highest (2026-12-03: the
+# Gozo 1 m square, whole metres; 19.1 on float heights), and the grid-wide pass's own memory in blocks (2026-11-26,
+# docs/performance.md "The rule's constants": 117 MB at the highest)
+MEASURED_MEMORY_PASS_PX = 22.2
+MEASURED_PASS_OWN = 117_000_000
+
+
+def test_the_count_covers_the_measured_peaks():
+    """The bytes access_way counts for each way of RULE_CASES's table are at least the stage's measured peak with
+    that way (MEASURED_PEAKS), and made of the terms docs/search-limits/spec.md 5.5 names, each in its place:
+    ACCESS_WINDOW_BYTES a pixel of the grid at once; in blocks ACCESS_MEMORY_AREA_BYTES (from memory) or
+    ACCESS_AREA_BYTES (in files) a pixel of the grid, ACCESS_FIXED_BYTES and ACCESS_WINDOW_BYTES a pixel of the
+    largest windows, one a worker. Each constant is at least its measured part (ACCESS_MEMORY_AREA_BYTES the
+    grid-wide part from memory, ACCESS_FIXED_BYTES the pass's own memory). A way the table takes that was never
+    measured fails here: measure it first."""
+    import access
+    assert search.ACCESS_MEMORY_AREA_BYTES >= MEASURED_MEMORY_PASS_PX
+    assert search.ACCESS_FIXED_BYTES >= MEASURED_PASS_OWN
+    for case, ((height, width, res, whole), table) in RULE_CASES.items():
+        for workers in table:
+            way = search.access_way(_rule_plan(height, width, res, RULE_BUDGET), workers, lambda: whole)
+            key = (case, way.way, way.block_px, way.workers)
+            assert key in MEASURED_PEAKS, f"{key}: a way never measured"
+            assert way.count >= MEASURED_PEAKS[key][0], (key, way.count, MEASURED_PEAKS[key])
+            pixels = height * width
+            if way.way == "once":
+                terms = pixels * search.ACCESS_WINDOW_BYTES
+            else:
+                windows = search._access_windows(height, width, way.block_px, access.margin_px(res))
+                area = {"memory": search.ACCESS_MEMORY_AREA_BYTES, "blocks": search.ACCESS_AREA_BYTES}[way.way]
+                terms = (pixels * area + search.ACCESS_FIXED_BYTES
+                         + sum(sorted(windows, reverse=True)[:way.workers]) * search.ACCESS_WINDOW_BYTES)
+            assert way.count == terms, (key, way.count, terms)
+
+
+@pytest.mark.parametrize("numba_threads, expected", [(2, {None: 1, 1: 1, 3: 2, 16: 2}),
+                                                     (8, {None: 7, 1: 1, 3: 3, 16: 8})])
+def test_the_blocks_workers_come_from_the_search_threads(monkeypatch, numba_threads, expected):
+    """search._access_workers, the workers search.access_way takes when it is not given them (docs/search-limits/
+    spec.md 5.5): search.line_threads(plan.params) (--threads; no container here), else numba's threads less one,
+    and never more than numba's threads. Written out for numba at 2 (CI's Tests job) and at 8 threads."""
+    import numba
+    from types import SimpleNamespace
+    monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", numba_threads)
+    monkeypatch.setattr(search, "cgroup_limits", lambda root=None: SimpleNamespace(cpus=None, memory=None))
+    for threads, workers in expected.items():
+        plan = SimpleNamespace(params=SimpleNamespace(threads=threads))
+        assert search._access_workers(plan) == workers, (numba_threads, threads)
+
+
+def _wide_scene(folder):
+    """Made-up hills of 12 km at 20 m (600 x 600 pixels; access.margin_px 33) and a square area inside them: a grid
+    wide against the access mark's margin, so that search.access_way takes blocks side by side at 3 or more threads.
+    (elevation file, area file)."""
+    import rasterio as rio
+    from rasterio.transform import from_origin
+    path = os.path.join(str(folder), "hills.tif")
+    with rio.open(path, "w", driver="GTiff", width=600, height=600, count=1, dtype="float32", crs="EPSG:2180",
+                  transform=from_origin(LEFT, TOP, 20, 20), nodata=np.nan) as dst:
+        dst.write(_hills(600, 600, 20.0, 5).astype(np.float32), 1)
+    import pathlib
+    area = _square(pathlib.Path(str(folder)) / "hills.geojson", LEFT + 400, TOP - 11600, LEFT + 11600, TOP - 400)
+    return path, area
+
+
+def _rule_at_the_search_threads(ways: list, events: list = None):
+    """search.access_way as _access_grid asks it, each answer recorded in `ways` (and "access_way" in `events`), its
+    workers the search's --threads instead of _access_workers' (which caps them at numba's threads: 2 on CI's Tests
+    job, NUMBA_NUM_THREADS=2, where the rule keeps the grid at once on _wide_scene at the margin 0.20). The blocks'
+    workers are Python threads running the one-thread kernel and need no numba threads, so a test that needs blocks
+    side by side gets them on every machine; the rule itself is the real one."""
+    real = search.access_way
+
+    def way(plan, workers=None, *args, **values):
+        if events is not None:
+            events.append("access_way")
+        ways.append(real(plan, plan.params.threads if workers is None else workers, *args, **values))
+        return ways[-1]
+    return way
+
+
+def _side_by_side_text(ways, threads) -> str:
+    """The text of an assert that needs blocks side by side on _wide_scene at `threads`."""
+    return (f"the rule must take blocks side by side (2 or more workers) on _wide_scene at {threads} threads, at the "
+            f"margin {search.ACCESS_GAIN_MARGIN}: it took {[(w.way, w.block_px, w.workers) for w in ways]}")
+
+
+def _wide_params(folder, **values) -> SearchParams:
+    """A tiled search of _wide_scene with --access (tiles of 6 km)."""
+    path, area = _wide_scene(folder)
+    return SearchParams(**{"elevation_file": path, "area": area, "resolution": 20, "nmpt": "off", "water": "off",
+                           "fill_gaps": "off", "ortho": "never", "min_length": 60, "max_length": 300,
+                           "slope_threshold": 40, "prominence_span": 10, "drop_radius": 40, "tile_size": 6000,
+                           "access": True, **values})
+
+
+def test_a_tiled_search_marks_the_same_ends_at_any_threads(tmp_path, offline, monkeypatch):
+    """A tiled search with --access at 1 and at 4 threads: at 4 search.access_way makes the access grid in blocks
+    side by side (from memory, 2 or more workers), at 1 at once; the two runs' CSV exports are equal byte for byte,
+    and so are the found lines' anchors and access1, access2 of every line."""
+    ways = []
+    monkeypatch.setattr(search, "access_way", _rule_at_the_search_threads(ways))
+    tables, exports = {}, {}
+    for threads in (1, 4):
+        paths = search.Paths(str(tmp_path / f"t{threads}"), str(tmp_path / f"t{threads}" / "work"))
+        os.makedirs(paths.work)
+        plan = dataclasses.replace(search.plan_search(_wide_params(tmp_path, threads=threads), paths,
+                                                      lambda kind, text: None), index_runs=False)
+        assert plan.tiles and len(plan.tiles) > 1
+        lines, _ = search.search_lines(plan)
+        c = lines.results.columns
+        tables[threads] = {k: np.array(c[k]) for k in ("a1_xy", "a2_xy", "access1", "access2")}
+        del c
+        exports[threads] = _saved_export(plan, lines, tmp_path / f"t{threads}" / "runs" / "wide")
+        del lines
+    assert [(w.way, w.workers) for w in ways][0] == ("once", 1)
+    assert ways[1].way == "memory" and ways[1].workers >= 2, _side_by_side_text(ways[1:], 4)
+    for k, v in tables[1].items():
+        assert len(v) > 20 and np.array_equal(v, tables[4][k]), k
+    assert len(np.unique(tables[1]["access1"])) >= 2  # marks of more than one kind
+    assert exports[1].count(b"\n") > 20 and exports[1] == exports[4]
+
+
+def _saved_export(plan, lines, folder) -> bytes:
+    """The search's run saved under `folder` (one id, name and time for every run) and its CSV export."""
+    folder.mkdir(parents=True)
+    search.save_run(plan, lines, {"id": "wide", "path": str(folder), "created": datetime(2026, 12, 6), "name": "wide"})
+    return _export(folder)
+
+
+WORKQUEUE_SEARCH = r"""
+import os, sys
+sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, os.path.join(sys.argv[1], "tests"))
+import dataclasses
+import numba
+import search
+from test_access_search import _wide_params
+ways, real = [], search.access_way
+search.access_way = lambda plan, *a, **k: ways.append(real(plan, *a, **k)) or ways[-1]
+paths = search.Paths(os.path.join(sys.argv[2], "run"), os.path.join(sys.argv[2], "run", "work"))
+os.makedirs(paths.work)
+plan = dataclasses.replace(search.plan_search(_wide_params(sys.argv[2], threads=3), paths, lambda kind, text: None),
+                           index_runs=False)
+lines, _ = search.search_lines(plan)
+assert numba.threading_layer() == "workqueue", numba.threading_layer()
+assert ways and ways[0].workers >= 2, ways
+from test_access_search import _saved_export
+from pathlib import Path
+export = _saved_export(plan, lines, Path(sys.argv[2]) / "runs" / "wide")
+with open(os.path.join(sys.argv[2], "lines.csv"), "wb") as f:
+    f.write(export)
+print("ok workqueue", ways[0].way, ways[0].workers, len(lines.results.columns["access1"]))
+"""
+
+
+def test_a_search_with_access_blocks_under_workqueue(tmp_path, offline):
+    """A whole tiled search with --access at 3 threads under numba's workqueue layer (which ends the process when two
+    threads start a parallel region at once), in a subprocess: search.access_way takes blocks side by side, the
+    pair search runs on the layer after them, exit code 0, and the run's CSV export is the pinned one: that of the
+    same search at one thread on the default layer (the grid at once), byte for byte."""
+    env = {**os.environ, **OFFLINE_ENV, "NUMBA_THREADING_LAYER": "workqueue", "NUMBA_NUM_THREADS": "4"}
+    result = subprocess.run([sys.executable, "-c", WORKQUEUE_SEARCH, REPO, str(tmp_path)],
+                            cwd=os.path.join(REPO, "tests"), capture_output=True, text=True, encoding="utf-8",
+                            timeout=900, env=env)
+    assert result.returncode == 0 and "ok workqueue" in result.stdout, result.stdout + result.stderr
+    paths = search.Paths(str(tmp_path / "one"), str(tmp_path / "one" / "work"))
+    os.makedirs(paths.work)
+    plan = dataclasses.replace(search.plan_search(_wide_params(tmp_path, threads=1), paths, lambda kind, text: None),
+                               index_runs=False)
+    lines, _ = search.search_lines(plan)
+    pinned = _saved_export(plan, lines, tmp_path / "one" / "runs" / "wide")
+    assert pinned.count(b"\n") > 20 and (tmp_path / "lines.csv").read_bytes() == pinned
+
+
+def test_the_rule_is_asked_inside_step_2(tmp_path, offline, monkeypatch):
+    """_access_grid sets its step ("Step 2/...: access to anchors") before it asks search.access_way, so the rule's
+    own passes over the grid (_whole_metres_rows) are booked to step 2 (jobs.StepClock), not to the step before: an
+    untiled search at 3 threads, where the rule asks whether the heights are whole metres (blocks from memory are
+    predicted to gain), and that pass comes after the step's text."""
+    import access
+    events, ways, real_step, real_whole = [], [], search.progress.set_step, access._whole_metres_rows
+    monkeypatch.setattr(search, "access_way", _rule_at_the_search_threads(ways, events))
+    monkeypatch.setattr(search.progress, "set_step", lambda text: events.append(text) or real_step(text))
+    monkeypatch.setattr(access, "_whole_metres_rows",
+                        lambda *a, **k: events.append("_whole_metres_rows") or real_whole(*a, **k))
+    paths = search.Paths(str(tmp_path / "run"), str(tmp_path / "run" / "work"))
+    os.makedirs(paths.work)
+    plan = dataclasses.replace(search.plan_search(_wide_params(tmp_path, threads=3, tile_size=20000), paths,
+                                                  lambda kind, text: None), index_runs=False)
+    assert not plan.tiles
+    search.search_lines(plan)
+    assert "_whole_metres_rows" in events, f"the rule never asked whether the heights are whole metres: {ways}"
+    step = next(at for at, event in enumerate(events) if event.endswith("access to anchors"))
+    assert step < events.index("access_way") < events.index("_whole_metres_rows"), events
+    assert events[events.index("access_way") - 1] == events[step], events
+
+
+def test_warm_up_compiles_the_side_by_side_kernel(tmp_path, monkeypatch):
+    """warmup.run makes an access grid in blocks side by side on two workers, so that access._stands_near_one (a
+    worker thread's kernel) is compiled by the warm-up, not by the first search that takes blocks side by side: the
+    kernel is called on access.py's pool threads during the warm-up (with --access's at-once grid too)."""
+    import threading
+
+    import warmup
+    threads, real = set(), access._stands_near_one
+
+    def one(*a):
+        threads.add(threading.current_thread().name)
+        return real(*a)
+
+    monkeypatch.setattr(access, "_stands_near_one", one)
+    warmup.run(str(tmp_path / "warm"))
+    assert threads and all(name.startswith(access.BLOCK_THREAD + "_") for name in threads), threads
+
+
 def test_a_polygon_in_a_wide_box(tmp_path, offline, monkeypatch):
     """E through the search: a triangle in the made-up box of 3 km at 5 m, the access grid in blocks of 300 m with
     the blocks outside the triangle left out: the lines and their marks are those of the grid at once, and the blocks
@@ -690,7 +1313,7 @@ def test_a_polygon_in_a_wide_box(tmp_path, offline, monkeypatch):
     (tmp_path / "triangle.geojson").write_text(json.dumps({"type": "Feature", "properties": {}, "geometry": triangle}))
     params = SearchParams(elevation_file=str(path), area=str(tmp_path / "triangle.geojson"), resolution=5, nmpt="off",
                           water="off", fill_gaps="off", min_length=50, max_length=300, slope_threshold=55,
-                          prominence_span=10, drop_radius=10, ortho="never", name="triangle", access=True)
+                          prominence_span=10, drop_radius=10, ortho="never", name="triangle", access=True, threads=1)
     tables, made = {}, []
     for name, block in (("one", None), ("blocks", 60)):
         events = []
@@ -761,7 +1384,7 @@ def test_blocks_from_the_free_memory(tmp_path, offline, monkeypatch):
     params = SearchParams(elevation_file=str(path), northing=TOP - 1500, easting=LEFT + 1500, radius=1400,
                           resolution=5, nmpt="off", water="off", fill_gaps="off", min_length=50, max_length=300,
                           slope_threshold=55, prominence_span=10, drop_radius=10, ortho="never", name="free",
-                          access=True)
+                          access=True, threads=1)  # threads=1: today's way (access_way)
     grids = {}
     for name, free in (("at-once", 10 ** 12), ("blocks", 12_000_000)):
         monkeypatch.setattr(search, "available_memory", lambda free=free: free)
@@ -807,7 +1430,7 @@ def test_a_tiled_search_in_blocks(tmp_path, offline, monkeypatch):
     area = _square(tmp_path / "square.geojson", LEFT + 300, TOP - 2700, LEFT + 2700, TOP - 300)
     params = SearchParams(elevation_file=str(path), area=area, resolution=5, nmpt="off", water="off",
                           fill_gaps="off", min_length=50, max_length=300, slope_threshold=55, prominence_span=10,
-                          drop_radius=10, ortho="never", tile_size=800, name="tiled", access=True)
+                          drop_radius=10, ortho="never", tile_size=800, name="tiled", access=True, threads=1)
     tables = {}
     for name, free in (("at-once", 10 ** 12), ("blocks", 9_000_000)):
         monkeypatch.setattr(search, "available_memory", lambda free=free: free)
@@ -1547,7 +2170,8 @@ def test_web_process_never_imports_access(tmp_path):
 
 def test_warm_up_compiles_the_access_kernels(tmp_path):
     """warmup.warm_up compiles access.py's kernels too (on the read-only memory-mapped terrain and on the smoothed
-    heights of whole metres): afterwards a search with --access compiles nothing (no new file in numba's cache)."""
+    heights of whole metres; the one-thread twin through the blocks side by side): afterwards a search with --access
+    compiles nothing (no new file in numba's cache)."""
     numba_dir = tmp_path / "numba"
     env = {**os.environ, **OFFLINE_ENV, "NUMBA_CACHE_DIR": str(numba_dir)}
     result = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {REPO!r}); import warmup; "
@@ -1557,7 +2181,7 @@ def test_warm_up_compiles_the_access_kernels(tmp_path):
     files = lambda pattern: {os.path.basename(p) for p in glob.glob(str(numba_dir / "**" / pattern),  # noqa: E731
                                                                   recursive=True)}
     kernels = {name.split("-")[0] for name in files("*.nbi")}
-    assert {"access._walk", "access._stands_near"} <= kernels, kernels
+    assert {"access._walk", "access._stands_near", "access._stands_near_one"} <= kernels, kernels
     compiled = files("*.nbc")
     result = subprocess.run(
         [sys.executable, "findaline.py", "--elevation-file", os.path.join(DATA, "zabi_kon_nmt.tif"),
@@ -1659,3 +2283,10 @@ def test_the_page_reads_the_store_of_a_run_with_the_option(tmp_path, scene_runs)
     access_out = _run_node(tmp_path, bundle, ACCESS_STORE_SCRIPT, folder)
     assert access_out["bad"] == [] and access_out["n"] == access_out["rows"] > 50, access_out
     assert access_out["ends"] == ["access1", "access2"]
+
+
+if __name__ == "__main__":  # the rule's picks at the constants of the day, beside RULE_CASES's table
+    import progress
+    progress.utf8_output()
+    for _case, _picks in rule_table().items():
+        print(_case, _picks, "" if _picks == RULE_CASES[_case][1] else "(differs from RULE_CASES)")

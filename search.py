@@ -47,7 +47,7 @@ import threading
 import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 
 import numpy as np
 import psutil
@@ -109,6 +109,23 @@ ACCESS_AREA_BYTES = 4
 ACCESS_FIXED_BYTES = 140_000_000
 ACCESS_WINDOW_BYTES = 50
 ACCESS_BLOCK_MIN_M = 500
+# The access grid's blocks side by side (access_way; docs/search-limits/spec.md 5.5; docs/performance.md, "The
+# access grid's memory"), measured 2026-12-03 with tools/perf_access.py `ways` on six grids of 6.8 to 126 Mpx at 1,
+# 2, 4 and 7 workers. ACCESS_MEMORY_AREA_BYTES: blocks from memory hold the grid-wide judgements in memory, at most
+# 22.2 B a pixel of the grid measured (whole metres; 19.1 on float heights). The work, in units of one window
+# pixel's walk on one worker: ACCESS_ONCE_WORK a pixel of the grid at once (the smallest of the grids' medians),
+# ACCESS_PASS_WORK a pixel of the grid in the grid-wide part before the blocks (from memory on float heights and on
+# whole metres; in files: the largest of the grids' medians of each kind), ACCESS_CONTENTION a window pixel's work
+# with n workers at once (the median over the blocks of all grids together: 1.48 at 7 workers, single grids'
+# medians up to 1.68; between the measured counts linearly, beyond the last on its slope). ACCESS_GAIN_MARGIN: a way
+# side by side is taken only when its predicted seconds are at most (1 - the margin) times today's way's; at 0.20
+# a pick as wrong as the worst measured over predicted (1.25: the steep square's blocks of 3 837 px from memory at
+# 4 workers, one heavy block of four) is still not slower than today, 0.80 x 1.25 = 1.00 (the user's, 2026-12-06)
+ACCESS_MEMORY_AREA_BYTES = 24
+ACCESS_ONCE_WORK = 1.009
+ACCESS_PASS_WORK = {("memory", False): 0.140, ("memory", True): 0.448, ("blocks", None): 0.228}
+ACCESS_CONTENTION = ((1, 1.0), (2, 1.11), (4, 1.26), (7, 1.48))
+ACCESS_GAIN_MARGIN = 0.20
 # Disk per pixel of the whole grid in the work folder while the access grid is made in blocks: the mark's files at
 # most, access.npy (uint8) and the masks' bits (in the pass the bits and the regions' tables): 1.38 B measured, 1.83
 # in a made-up worst case of the pass
@@ -2541,8 +2558,8 @@ def _access_block_px(plan: Plan) -> Optional[int]:
     hold it. Else the largest square block whose window (the block and access.margin_px around it) takes
     ACCESS_WINDOW_BYTES per pixel of what the budget leaves after ACCESS_AREA_BYTES per pixel of the whole grid and
     ACCESS_FIXED_BYTES (the grid-wide pass's own), at least ACCESS_BLOCK_MIN_M wide (_check_access leaves the mark
-    out below it) and its window under 2^31 pixels. The blocks follow the memory only, never the tiles or the
-    threads, and never the answers."""
+    out below it) and its window under 2^31 pixels: today's way, on one thread (access_way may take blocks side by
+    side instead). The blocks follow the memory only, never the tiles, and never the answers."""
     import access
     pixels = plan.grid.width * plan.grid.height
     budget = _access_budget(plan)
@@ -2552,6 +2569,117 @@ def _access_block_px(plan: Plan) -> Optional[int]:
     room = max(0, budget - pixels * ACCESS_AREA_BYTES - ACCESS_FIXED_BYTES)
     side = min(int(math.sqrt(room / ACCESS_WINDOW_BYTES)), int(math.sqrt(access.WALK_PX_MAX - 1)))
     return max(int(math.ceil(ACCESS_BLOCK_MIN_M / plan.resolution)), side - 2 * margin)
+
+
+class AccessWay(NamedTuple):
+    """How the access grid is made (access_way): way "once" (access.access_grid at once), "blocks" (access.block_grid,
+    the blocks in files) or "memory" (access.access_grid's blocks from memory); the block side in pixels (None at
+    once); the workers (the blocks side by side); the bytes the rule counts for it; its predicted seconds over
+    today's way's (1.0 for today's way)."""
+    way: str
+    block_px: Optional[int]
+    workers: int
+    count: int
+    predicted: float
+
+
+def _access_workers(plan: Plan) -> int:
+    """The threads the blocks may take: the line search's (line_threads; without a limit numba's threads less one, as
+    linesearch.find_valid_lines takes them)."""
+    import numba
+    threads = line_threads(plan.params) or numba.config.NUMBA_NUM_THREADS - 1
+    return max(1, min(threads, numba.config.NUMBA_NUM_THREADS))
+
+
+def _access_contention(workers: int) -> float:
+    """ACCESS_CONTENTION at `workers`: between its counts linearly, beyond the last on the last slope."""
+    points = ACCESS_CONTENTION
+    for (n0, c0), (n1, c1) in zip(points, points[1:]):
+        if workers <= n1:
+            return c0 + (c1 - c0) * (workers - n0) / (n1 - n0)
+    (n0, c0), (n1, c1) = points[-2], points[-1]
+    return c1 + (c1 - c0) * (workers - n1) / (n1 - n0)
+
+
+def _access_windows(height: int, width: int, side: int, margin: int) -> List[int]:
+    """The pixels of every block's window (the block and `margin` around it, inside the grid), in the order
+    access._grid_blocks gives the blocks."""
+    return [(min(height, min(height, r0 + side) + margin) - max(0, r0 - margin))
+            * (min(width, min(width, c0 + side) + margin) - max(0, c0 - margin))
+            for r0 in range(0, height, side) for c0 in range(0, width, side)]
+
+
+def _access_makespan(windows: List[int], workers: int) -> float:
+    """The largest load of `workers` taking the windows in their order, each the next to the one least loaded (the
+    pool's threads take the next block when they are free)."""
+    loads = [0.0] * max(1, workers)
+    for window in windows:
+        loads[loads.index(min(loads))] += window
+    return max(loads)
+
+
+def access_way(plan: Plan, workers: Optional[int] = None,
+               whole_metres: Callable[[], bool] = lambda: True) -> AccessWay:
+    """The way the access grid is made, the rule of the blocks side by side (docs/search-limits/spec.md 5.5). Today's
+    way (_access_block_px: at once when it fits, else blocks of the largest side on one thread) unless a way side by
+    side beats it: blocks from memory where the grid is made at once today, blocks in files where it is made in
+    blocks today (sides of the longer edge split in 2 to 8 parts, in files no larger than today's side, at least
+    ACCESS_BLOCK_MIN_M; 2 to `workers` workers, default _access_workers). A way is taken when the bytes it counts
+    (ACCESS_MEMORY_AREA_BYTES or ACCESS_AREA_BYTES a pixel of the grid, ACCESS_FIXED_BYTES and ACCESS_WINDOW_BYTES a
+    pixel of the largest windows, one a worker) are at most the search's budget (_access_budget) and its predicted
+    seconds at most (1 - ACCESS_GAIN_MARGIN) times today's: the grid-wide part (ACCESS_PASS_WORK a pixel of the grid)
+    and the blocks' windows dealt to the workers (_access_makespan, ACCESS_CONTENTION), against ACCESS_ONCE_WORK a
+    pixel at once, or today's blocks on one worker. Blocks from memory are predicted on float heights first and,
+    only where that would take them, again with whole_metres() (the grid's heights whole metres: their grid-wide
+    part is longer; by default taken as so, the safe side). Every block is counted, also those outside the search
+    area. The fastest predicted wins; a tie keeps the larger side and the fewer workers. Never the answers: every
+    way gives the grid's."""
+    import access
+    height, width = plan.grid.height, plan.grid.width
+    pixels = height * width
+    budget = _access_budget(plan)
+    today = _access_block_px(plan)
+    margin = access.margin_px(plan.resolution)
+    workers = _access_workers(plan) if workers is None else max(1, workers)
+
+    def work(way: str, side: Optional[int], n: int, whole: Optional[bool] = None) -> float:
+        if way == "once":
+            return ACCESS_ONCE_WORK * pixels
+        windows = _access_windows(height, width, side, margin)
+        return ACCESS_PASS_WORK[way, whole] * pixels + _access_contention(n) * _access_makespan(windows, n)
+
+    def count(way: str, side: Optional[int], n: int) -> int:
+        if way == "once":
+            return pixels * ACCESS_WINDOW_BYTES
+        held = sorted(_access_windows(height, width, side, margin), reverse=True)[:n]
+        area = ACCESS_MEMORY_AREA_BYTES if way == "memory" else ACCESS_AREA_BYTES
+        return pixels * area + ACCESS_FIXED_BYTES + sum(held) * ACCESS_WINDOW_BYTES
+
+    base = ("once", None, 1) if today is None else ("blocks", today, 1)
+    best, base_work = AccessWay(*base, count(*base), 1.0), work(*base)
+    if workers < 2 or (today is None and pixels >= access.WALK_PX_MAX):
+        return best
+    way = "memory" if today is None else "blocks"
+    whole, asked = (False, False) if way == "memory" else (None, True)  # float heights until whole_metres() says
+    least = int(math.ceil(ACCESS_BLOCK_MIN_M / plan.resolution))
+    sides = {-(-max(height, width) // parts) for parts in range(2, 9)}
+    if today is not None:
+        sides = {min(today, side) for side in sides | {today}}
+    for side in sorted((side for side in sides if side >= least), reverse=True):
+        blocks = (-(-height // side)) * (-(-width // side))
+        if blocks < 2:
+            continue
+        for n in range(2, min(workers, blocks) + 1):
+            predicted = work(way, side, n, whole) / base_work
+            if predicted <= 1 - ACCESS_GAIN_MARGIN and predicted < best.predicted and not asked:
+                whole, asked = bool(whole_metres()), True  # asked once, where the answer decides
+                predicted = work(way, side, n, whole) / base_work
+            if predicted > 1 - ACCESS_GAIN_MARGIN or predicted >= best.predicted:
+                continue
+            bytes_counted = count(way, side, n)
+            if bytes_counted <= budget:
+                best = AccessWay(way, side, n, bytes_counted, predicted)
+    return best
 
 
 def access_memory(plan: Plan) -> int:
@@ -2589,32 +2717,45 @@ def _access_grid(plan: Plan, data: Data, path: Optional[str] = None) -> np.ndarr
     """The access mark of every pixel of the search grid (--access; the alpine variant on: the user's choice), from
     step 1's filled terrain, its water and its filled pixels (Data.filled_pixels: no data for the walk). Once per
     search on the whole grid, so a tiled search's tiles read one grid's answers (_tile_data takes each tile's
-    window). At once (access.access_grid) when it fits, else in blocks (access.block_grid, _access_block_px: the
-    same answers). In blocks only those whose core holds a pixel of the search area (Data.mask: every anchor comes
-    from it, _anchors) are computed, the others hold access.NOT_COMPUTED, which access.at refuses; with partner
-    anchors beyond the outline (Data.partner, the count mode across a border) every block. path: saved there and
-    returned memory-mapped (a tiled search's work folder; blocks always write into the work folder), else in
-    memory."""
+    window). The way is access_way's, and only its: at once (access.access_grid) when it fits, else in blocks
+    (access.block_grid), or blocks side by side, from memory (access.access_grid's blocks) or in files: the same
+    answers. In blocks only those whose core holds a pixel of the search area (Data.mask: every anchor comes from
+    it, _anchors) are computed, the others hold access.NOT_COMPUTED, which access.at refuses; with partner anchors
+    beyond the outline (Data.partner, the count mode across a border) every block. path: saved there and returned
+    memory-mapped (a tiled search's work folder; blocks in files always write into the work folder), else in
+    memory. Its place (in _lines, and in search_lines before the tiles: after the estimate's pass and before the
+    pair search, with no samelines.Behind open) is what lets its workers run: no other thread can start a numba
+    parallel region while the blocks run (docs/search-limits/spec.md 5.5)."""
     import access  # numba: only where a search computes (see _lines)
-    block = _access_block_px(plan)
     # a step text of its own (after the estimate's: the job page's phase and jobs.StepClock book it to step 2, the
-    # anchors')
+    # anchors'), set before the rule is asked, so its own passes over the grid are step 2's too
     progress.set_step(f"{plan.tile_label}Step 2/{STEPS}: access to anchors")
     progress.compute.start("access to anchors", 1, unit="step")
-    if block is None:
+    way = access_way(plan, whole_metres=lambda: access._whole_metres_rows(data.elevation, data.water,
+                                                                         data.filled_pixels()))
+    block = way.block_px
+    needed = data.mask if data.partner is None else None
+    side_by_side = f" on {way.workers} threads" if way.workers > 1 else ""
+    if way.way == "once":
         grid = access.access_grid(data.elevation, data.water, plan.resolution, data.filled_pixels(), alpine=True)
+    elif way.way == "memory":
+        grid = access.access_grid(data.elevation, data.water, plan.resolution, data.filled_pixels(), alpine=True,
+                                  block_px=block, workers=way.workers, needed=needed,
+                                  on_part=lambda name: progress.compute.update(0, part=name))
+        plan.emit("info", f"Access to anchors in blocks of {block * plan.resolution:g} m from memory"
+                          f"{side_by_side}")
     else:
         path = path or os.path.join(plan.paths.work, ACCESS_FILE)
         done = access.block_grid(data.elevation, data.water, plan.resolution, data.filled_pixels(), path,
                                  plan.paths.work, block, alpine=True,
                                  on_part=lambda name: progress.compute.update(0, part=name),
-                                 needed=data.mask if data.partner is None else None)
+                                 needed=needed, workers=way.workers)
         left = f"; {done['left_out']} more blocks left out, outside the search area" if done["left_out"] else ""
-        plan.emit("info", f"Access to anchors in {done['blocks']} blocks of {block * plan.resolution:g} m (the "
-                          f"memory: {done['window_px'] / 1e6:.1f} Mpx a window{left})")
+        plan.emit("info", f"Access to anchors in {done['blocks']} blocks of {block * plan.resolution:g} m"
+                          f"{side_by_side} (the memory: {done['window_px'] / 1e6:.1f} Mpx a window{left})")
     progress.compute.update(1)
     progress.compute.finish()
-    if block is None:
+    if way.way != "blocks":
         if path is None:
             return grid
         np.save(path, grid)
