@@ -146,6 +146,12 @@ regression.
 In the first full pytest of the evening of 2026-11-16, `tests/test_web.py::test_search_panel_estimate_rate` (headless
 Edge) timed out once, with other sessions running under the test lock; alone it passed 4 of 4.
 
+On GitHub's windows-latest runners `test_search_panel` failed twice with "timeout" in its result, its page still at
+"Select the centre of the search: click the map.", each time beside another of these tests on the same worker:
+`test_search_panel_estimate_rate`, also "timeout", in CI run 47656850828 (2026-12-06; the same tree passed in
+another run), and `test_search_panel_on_a_phone` with `KeyError: 'phone'` in CI run 47764164185 (2026-12-07). Its
+diagnosis is the flaky-tests task's next item (the user's choice of 2026-12-07).
+
 ## The folder picker's ring test tabbed past its only row (mended 2026-12-05)
 
 `tests/test_view_kit.py::test_folder_rows_ring_inside` opens the favourites' picker with Enter and presses Tab until
@@ -1162,6 +1168,20 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
 - `test_view3d.py::test_view3d_draws_the_line[phone]` failed once in a loaded full run (2026-11-27) and passed alone;
   `test_view3d_keyboard.py::test_view3d_slider_shows_the_focus[webkit]` waited out its 120 s for READY once beside a
   heavy full pytest (2026-12-06) and passed alone. Neither cause was looked for.
+- **The ring test's "Edges" count** (`test_view3d_ring.py::test_ring_drawn_within_its_budget[full-edges]`, flaky-tests
+  wave 3, 2026-12-07): once in a full pytest on 2026-12-06 (then on the dump-dom harness, heavy lane, 8 workers),
+  before 31 and after 32; alone it passed. "after" then counted every imagery entry written after the click, and an
+  entry is written when its answer has ended. Two forced cases gave the same symptom, neither of them that failure:
+  on the dump-dom harness the code review's run-13 probe made a patch tile asked for in the click's virtual step come
+  in after it (3666dd6b failed 6 of 10); on the real-time launch (`tests/edge_real.py`) a tile the test server held
+  until the click failed the old count 5 of 5. The failure's own cause is not shown. The test now counts the page's
+  asks of imagery in their order (`ASKS_STUB`, served with the page; the user's choice "Count by order of asks"):
+  both forced cases pass it (30 of 30 with 4 such tiles on the harness, 5 of 5 in real time), an ask after the click
+  fails it on both launches, a cache hit included, and a failure names the asks past the click (path, way). "an ask
+  the stub did not see" means the page asked for imagery by a way the stub does not hook: add the way there
+  (view3d.md). The check is blind to an unhooked ask that writes no entry (a cache hit, a worker) and to one of a
+  file with spare asks (the Loader asks a patch tile 20 to 30 times for one entry): accepted as it is, the user's
+  choice.
 - **`test_view_gaps.py::test_no_page_zoom_outside_the_map`'s double-tap step makes a real double tap** (mended
   2026-12-07, flaky-tests N5a): Playwright's two taps reached the page as two taps (two clicks and a dblclick), so not
   even a page that allows the zoom zoomed. The step now sends DevTools' tap gesture of two taps with its touch

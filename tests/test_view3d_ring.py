@@ -195,6 +195,46 @@ def _imagery_tiles(folder, lon, lat, radius, zooms):
                 (path / f"{y}.png").write_bytes(data)
 
 
+# Before the bundle (at the head of ortho.js): every ask of an imagery file of the test (an img/ URL under
+# /runs/view3dtest/) the page makes, in the order made, into window.FINDALINE_ASKS (absolute URLs; RING_SCRIPT marks
+# its click on "Edges" among them). The page asks for imagery in two ways (viewer/src/view3d): imagery.ts' Loader
+# sets an <img>'s src, ring.ts' overlays (3d-tiles-renderer's ImageOverlayPlugin) call fetch; an <img>'s src
+# attribute and an XMLHttpRequest are noted too. A new way goes in here: RING_SCRIPT fails on an img/ entry of the
+# page's resource timing past the asks noted here for its file ("an ask the stub did not see"). It cannot see an ask
+# by a way not hooked here that makes no entry in the page's timeline (answered from the browser's cache, or made in
+# a worker), nor one whose file the hooked ways asked for more often than it has entries (the Loader asks a tile
+# several times)
+ASKS_STUB = """
+(function () {
+  const asks = window.FINDALINE_ASKS = [];
+  const note = (how, value) => {
+    let url;
+    try { url = new URL(value instanceof Request ? value.url : String(value), document.baseURI); } catch (e) { return; }
+    if (url.pathname.startsWith("/runs/view3dtest/img/")) asks.push({how, url: url.href, at: performance.now()});
+  };
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  Object.defineProperty(HTMLImageElement.prototype, "src", {...src, set(value) {
+    note("img", value);
+    src.set.call(this, value);
+  }});
+  const setAttribute = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function (name, value) {
+    if (this instanceof HTMLImageElement && String(name).toLowerCase() === "src") note("img attribute", value);
+    return setAttribute.call(this, name, value);
+  };
+  const fetch = window.fetch;
+  window.fetch = function (input, init) {
+    note("fetch", input);
+    return fetch.apply(window, arguments);
+  };
+  const open = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    note("xhr", url);
+    return open.apply(this, arguments);
+  };
+})();
+"""
+
 # Before the bundle: the patch's answer (an XMLHttpRequest's response: viewer/src/download.ts) with an orthophoto of
 # plain base tiles of the test (same origin), so the ring's overlay is drawn too; its body (and so its sha256) stays
 # as it came
@@ -229,11 +269,11 @@ ORTHO_STUB = """
 """
 
 # After the bundle: waits for the ring (data-ring="loaded"), then writes what it found into <pre id="ring">; with
-# window.FINDALINE_RING_EDGES (edges.js) it first chooses the "Edges" look and counts the imagery's requests
-# before and after it. The page runs in real time through tests/edge_real.py (since 2026-12-06), no longer under
-# Edge's dump-dom harness, whose wait nearly stopped after the ring loaded on CI's runners: the polls of UNTIL_JS
-# still count the browser's frames, and the script's text (its comments on virtual time and `virtualMs`, which here
-# are real milliseconds) is kept as the probe rounds measured it
+# window.FINDALINE_RING_EDGES (edges.js) it first chooses the "Edges" look and counts the page's asks of imagery
+# (ASKS_STUB) before and after it. The page runs in real time through tests/edge_real.py (since 2026-12-06), no longer
+# under Edge's dump-dom harness, whose wait nearly stopped after the ring loaded on CI's runners: the polls of UNTIL_JS
+# still count the browser's frames, and the script's comments on virtual time and `virtualMs` (here real
+# milliseconds) were written for that harness
 RING_SCRIPT = _with_until("""
 (function () {
   const root = document.getElementById("view3d");
@@ -245,7 +285,12 @@ RING_SCRIPT = _with_until("""
   const observer = new PerformanceObserver((list) => take(list.getEntries()));
   observer.observe({type: "resource", buffered: true});
   const requests = () => { take(observer.takeRecords()); return seen; };
-  const images = () => requests().filter((e) => /\\/runs\\/view3dtest\\/img\\//.test(e.name)).length;
+  const imagery = () => requests().filter((e) => /\\/runs\\/view3dtest\\/img\\//.test(e.name));
+  const images = () => imagery().length;
+  // The page's asks of imagery in their order (ASKS_STUB, before the bundle), and a file's path under view3dtest/
+  const asks = window.FINDALINE_ASKS || [];
+  const path = (url) => url.replace(/^.*\\/view3dtest\\//, "");
+  let clickAt = null;
   const done = (what) => {
     const out = document.createElement("pre");
     out.id = "ring";
@@ -259,12 +304,37 @@ RING_SCRIPT = _with_until("""
   const loaded = () => root.dataset.ring === "loaded" && root.dataset.ready === "1";
   const pause = (ms, then) => until(() => false, ms, () => then());
   const record = () => {
-    if (look) Object.assign(look, {after: images(), imagery: root.dataset.imagery || null, edges: root.dataset.edges || null});
+    if (look) {
+      // "before": the asks up to the click's mark; "after": all asks by now; `asked`: those past the mark, the asks
+      // made after the switch (those of the click's own handler among them). By their order, not by time: an
+      // entry is written when its answer has ended, so a file asked for before the click can come in after it
+      // (shown 2026-12-06 by the test server holding one of the patch's tiles past the click, on the real-time
+      // launch), and under the dump-dom harness's virtual time an ask just before the click can share its instant
+      // (shown the same day with the code review's run-13 probe). For diagnosis only: `at`, an ask's ms from the
+      // click (0 for most under virtual time), and `late`, the entries written after the click, each with whether
+      // its file was first asked before it
+      const ms = (t) => Math.round((t - clickAt) * 1000) / 1000;
+      const first = new Map();
+      asks.forEach((a, k) => { if (!first.has(a.url)) first.set(a.url, k); });
+      const late = imagery().slice(look.entries).map((e) => ({url: path(e.name),
+        askedBefore: first.has(e.name) && first.get(e.name) < look.before}));
+      Object.assign(look, {after: asks.length, asked: asks.slice(look.before).map((a) => ({url: path(a.url), how: a.how,
+        at: ms(a.at)})), late, imagery: root.dataset.imagery || null, edges: root.dataset.edges || null});
+    }
+    // Every imagery entry asked for through ASKS_STUB's hooks: per file no more entries than asks (an ask the
+    // browser answers from its cache makes none); `unseen`, the entries past their file's asks
+    const budget = new Map();
+    for (const a of asks) budget.set(a.url, (budget.get(a.url) || 0) + 1);
+    const unseen = [];
+    for (const e of imagery()) {
+      const left = budget.get(e.name) || 0;
+      if (left) budget.set(e.name, left - 1); else unseen.push(path(e.name));
+    }
     const entries = requests()
       .map((e) => ({url: e.name.replace(/^.*\\/view3dtest\\//, ""), bytes: e.encodedBodySize, transfer: e.transferSize}));
     done({ring: root.dataset.ring, offset: root.dataset.ringOffset ? JSON.parse(root.dataset.ringOffset) : null,
           errors: Number(root.dataset.ringErrors || 0), visible: Number(root.dataset.ringTiles || 0), entries, triangles: Number(root.dataset.triangles),
-          credits: (document.querySelector(".v3-credits") || document.body).innerHTML, look,
+          credits: (document.querySelector(".v3-credits") || document.body).innerHTML, look, unseen,
           virtualMs: Math.round(performance.now())});  // printed only: what the waits took of VIRTUAL_BUDGET
   };
   const timeout = () => done({ring: root.dataset.ring || null, timeout: true, data: {...root.dataset}});
@@ -272,7 +342,8 @@ RING_SCRIPT = _with_until("""
     if (!ok) { timeout(); return; }
     if (!window.FINDALINE_RING_EDGES) { pause(2000, record); return; }
     const edges = [...document.querySelectorAll(".v3-toolbar [role=radio]")].find((b) => b.textContent.trim() === "Edges");
-    look = {before: images(), found: !!edges};
+    look = {before: asks.length, entries: images(), found: !!edges};  // the click's mark among the asks
+    clickAt = performance.now();
     if (edges) edges.click();
     pause(2500, () => until(loaded, 50000, (again) => again ? pause(2000, record) : timeout()));
   });
@@ -298,7 +369,7 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     zoom, radius = {"full": (12, 6000), "phone": (10, 3000)}[level]
     made = _terrarium_tiles(folder / "ring", lon, lat, radius + 7000, zoom)
     _imagery_tiles(folder / "img", lon, lat, radius + 2000, range(10, 16))
-    (folder / "ortho.js").write_text(ORTHO_STUB, encoding="utf-8")
+    (folder / "ortho.js").write_text(ASKS_STUB + ORTHO_STUB, encoding="utf-8")
     (folder / "ring.js").write_text(RING_SCRIPT, encoding="utf-8")
     (folder / "edges.js").write_text("window.FINDALINE_RING_EDGES = true;" if look == "edges" else "", encoding="utf-8")
     html = (folder / "index.html").read_text("utf-8")
@@ -330,6 +401,10 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     assert terrain and all(e["url"].startswith(f"ring/{zoom}/") for e in terrain), terrain
     assert len(terrain) <= (9 if level == "full" else 4)
     assert imagery, "the ring's overlay"
+    # every imagery entry has an ask noted by ASKS_STUB's hooks (per file, no more entries than asks): an ask by a way
+    # it does not hook shows here, unless it makes no entry in the page's timeline (answered from the browser's cache,
+    # or made in a worker) or hides among spare asks of its file (ASKS_STUB)
+    assert result["unseen"] == [], f"an ask the stub did not see: {result['unseen']}"
     assert total <= BUDGET[level], total
     assert "mapterhorn.com/attribution" in result["credits"]
     off = result["offset"]
@@ -338,7 +413,11 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     if look == "edges":
         seen = result["look"]
         assert seen["found"] and seen["imagery"] == "edges" and seen["edges"] == "on", seen
-        assert seen["after"] == seen["before"], seen  # no overlay: no imagery asked for after the switch
+        # no overlay: no imagery asked for after the switch ("no more imagery requested"). "before" counts the page's
+        # asks of imagery up to the click, "after" all of them by the end, in the order made (ASKS_STUB): a file asked
+        # for before the click whose answer comes in after it is in "before" only, and a file asked for after the
+        # click counts even when the browser answers it from its cache
+        assert seen["after"] == seen["before"], f"imagery asked for after the switch: {seen['asked']}; {seen}"
     shot = os.environ.get("FINDALINE_RING_SHOT")  # a look by hand: the folder for a screenshot of each level
     if shot:  # shaded (no orthophoto), as Mapterhorn's tiles would look without imagery
         (folder / "shaded.html").write_text(html.replace('<script src="ortho.js"></script>', ""), encoding="utf-8")
