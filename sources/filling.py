@@ -66,6 +66,8 @@ NEIGHBOUR_RESAMPLING: Optional[str] = None
 # temporary of the whole grid; the functions take `rows` (None: the whole grid at once, as a
 # search of one grid does) and give the same values (tests/test_units.py, the *_rows_* tests)
 STRIP_PX = 1 << 22
+# The names of the strip passes' pool threads (imap_strips): a kernel guard or a log names the thread by it
+STRIP_THREAD = "strip"
 # The passes whose strips do not depend on one another take `threads` (1 by default: the plain loop) and run
 # their strips side by side on that many threads (imap_strips; numpy and scipy.ndimage release the GIL). The
 # invariant of such a pass: a strip reads only rows within its halo, of grids that are not written in that pass;
@@ -87,7 +89,7 @@ def imap_strips(fn: Callable, parts: Iterable, threads: int = 1) -> Iterable:
         for part in parts:
             yield fn(part)
         return
-    with ThreadPoolExecutor(n, thread_name_prefix="strip") as pool:
+    with ThreadPoolExecutor(n, thread_name_prefix=STRIP_THREAD) as pool:
         window = deque()
         try:
             for part in parts:
@@ -596,10 +598,9 @@ def fill_water(elevation_path: str, surface_path: Optional[str], grid: Grid, wbm
     """
     from scipy import ndimage
 
-    if rows is not None:  # at one thread the call of before (a test puts a reference of that signature in its place)
-        more = {"threads": threads} if threads > 1 else {}
+    if rows is not None:
         return _fill_water_rows(elevation_path, surface_path, grid, wbm, sea_zone, out_path, sea_value, rows,
-                                bare_path, **more)
+                                bare_path, threads=threads)
     elevation = np.load(elevation_path, mmap_mode="r+")
     surface = np.load(surface_path, mmap_mode="r+") if surface_path else None
     progress.compute.start("filling sea and lakes", 3, unit="step")

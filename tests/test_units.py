@@ -2294,9 +2294,10 @@ def _bits(a):
     return np.asarray(a).view(np.uint32)
 
 
-def test_near_rows_as_near():
+@pytest.mark.parametrize("threads", [1, 3])
+def test_near_rows_as_near(threads):
     """near_rows gives near() of the whole grid for any strip height (a halo of n rows), also at the
-    grid's edges, for empty and full masks and n of 0 (a copy)."""
+    grid's edges, for empty and full masks and n of 0 (a copy); its strips side by side on 3 threads too."""
     rng = np.random.default_rng(11)
     for shape in ((1, 7), (37, 53), (64, 20)):
         masks = [np.zeros(shape, bool), np.ones(shape, bool), rng.random(shape) < 0.05, rng.random(shape) < 0.4]
@@ -2305,7 +2306,7 @@ def test_near_rows_as_near():
                 expected = src.near(mask, metres, res)
                 for rows in (1, 3, 16, shape[0], shape[0] + 5):
                     out = np.zeros(shape, bool)
-                    got = src.filling.near_rows(lambda r0, r1: mask[r0:r1], metres, res, out, rows)
+                    got = src.filling.near_rows(lambda r0, r1: mask[r0:r1], metres, res, out, rows, threads)
                     assert got is out and np.array_equal(got, expected), (shape, metres, res, rows)
 
 
@@ -2333,6 +2334,9 @@ def test_median_of_rows_is_np_median(monkeypatch):
                 assert keys.n == len(values)
                 got = src.filling._median_of(lambda: iter(parts), keys)
                 assert got == float(np.median(values)), (len(values), chunk, small)
+                if len(parts) <= 200:  # the strips' chunks side by side (_StripChunks at 3 threads): the same value
+                    chunks = src.filling._StripChunks(lambda part: part, parts, 3)
+                    assert src.filling._median_of(chunks, keys) == got, (len(values), chunk, small)
     keys = src.filling._keys(np.array([-np.inf, -1e38, -2.0, -0.0, 0.0, 1e-45, 2.0, np.inf], np.float32))
     assert np.all(np.diff(keys) > 0)  # the keys follow the values
     assert all(src.filling._key_value(int(k)) == v or (np.isnan(v))
@@ -2440,11 +2444,13 @@ def _gap_fill_case(seed):
     return terrain, gaps, other
 
 
+@pytest.mark.parametrize("threads", [1, 3])
 @pytest.mark.parametrize("seed", [0, 1, 2, 3, 4])
-def test_fill_rows_as_before(seed, tmp_path):
+def test_fill_rows_as_before(seed, tmp_path, threads):
     """_fill in strips of rows fills every gap with the float32 bits of _fill on the whole grid
     (test_gap_fill_as_before's reference): any strip height, also the filling source known on a
-    window of the grid only (a neighbour's, NaN outside), the same count; its temporary mask gone."""
+    window of the grid only (a neighbour's, NaN outside), the same count; its temporary mask gone; its strip
+    passes side by side on 3 threads too."""
     terrain, gaps, other = _gap_fill_case(seed)
     shape = terrain.shape
     whole = _memmap(tmp_path, "whole.npy", np.where(gaps, np.nan, terrain).astype(np.float32))
@@ -2453,7 +2459,7 @@ def test_fill_rows_as_before(seed, tmp_path):
     other_mm = _memmap(tmp_path, "other.npy", other)
     for rows in (1, 5, 40, shape[0], 500):
         grid = _memmap(tmp_path, f"rows{rows}.npy", np.where(gaps, np.nan, terrain).astype(np.float32))
-        count = src.filling._fill(grid, other_mm, gaps_mm, 1.0, "test", rows=rows, work=str(tmp_path))
+        count = src.filling._fill(grid, other_mm, gaps_mm, 1.0, "test", rows=rows, work=str(tmp_path), threads=threads)
         assert count == expected and np.array_equal(_bits(grid), _bits(whole)), rows
         assert not os.path.exists(tmp_path / "both.npy")
     window = (slice(20, 120), slice(30, 190))
@@ -2464,14 +2470,16 @@ def test_fill_rows_as_before(seed, tmp_path):
     sub = _memmap(tmp_path, "sub.npy", np.ascontiguousarray(other[window]))
     for rows in (7, 64):
         grid = _memmap(tmp_path, f"window{rows}.npy", np.where(gaps, np.nan, terrain).astype(np.float32))
-        count = src.filling._fill(grid, sub, gaps_mm, 1.0, "test", rows=rows, window=window, work=str(tmp_path))
+        count = src.filling._fill(grid, sub, gaps_mm, 1.0, "test", rows=rows, window=window, work=str(tmp_path),
+                                  threads=threads)
         assert count == expected and np.array_equal(_bits(grid), _bits(whole_w)), rows
 
 
-def test_fill_water_rows_as_before(tmp_path):
+@pytest.mark.parametrize("threads", [1, 3])
+def test_fill_water_rows_as_before(tmp_path, threads):
     """fill_water in strips of rows: the same terrain and surface bits, the same water mask, for any
     strip height (lakes crossing strips, a lake measured, the sea given by the data, a provider's
-    constant), and the bare mask of the pixels filled."""
+    constant), and the bare mask of the pixels filled; its strip passes side by side on 3 threads too."""
     from grid import Grid
     rng = np.random.default_rng(3)
     H, W = 90, 160  # 2 m pixels: the lakes' shore buffer (SHORE_BUFFER) reaches 23 px
@@ -2509,7 +2517,7 @@ def test_fill_water_rows_as_before(tmp_path):
             del nmt, nmpt
             water_s = np.load(src.fill_water(str(tmp_path / "nmt_s.npy"), str(tmp_path / "nmpt_s.npy"), grid, wbm_mm,
                                              zone_mm, str(tmp_path / "water_s.npy"), sea_value=sea_value, rows=rows,
-                                             bare_path=str(tmp_path / "bare.npy")))
+                                             bare_path=str(tmp_path / "bare.npy"), threads=threads))
             assert np.array_equal(water_s, water_w), (sea_value, rows)
             for name in ("nmt", "nmpt"):
                 assert np.array_equal(_bits(np.load(str(tmp_path / f"{name}_s.npy"))),
@@ -2519,11 +2527,14 @@ def test_fill_water_rows_as_before(tmp_path):
             assert not os.path.exists(tmp_path / "lake.npy")
 
 
-def test_fill_water_rows_dry_strips(tmp_path, monkeypatch):
+@pytest.mark.parametrize("threads", [1, 3])
+def test_fill_water_rows_dry_strips(tmp_path, monkeypatch, threads):
     """fill_water in strips leaves out the dry strips (no sea zone in them, no lake within SHORE_BUFFER of
     them) and gives the whole grid's values: the sea in the top rows only, a lake measured and one without
     data in the middle, gaps on land in every row (they stay without data), and a grid with no water at all,
-    whose water and bare masks stay all False and whose elevation is never read for the water with data."""
+    whose water and bare masks stay all False and whose elevation is never read for the water with data; its
+    strip passes side by side on 3 threads too (the calls counted under a lock)."""
+    import threading
     from grid import Grid
     rng = np.random.default_rng(5)
     H, W = 120, 70  # 2 m pixels: the lakes' shore buffer reaches 23 px
@@ -2540,9 +2551,14 @@ def test_fill_water_rows_dry_strips(tmp_path, monkeypatch):
     sea_zone[:12, :] = True
     surface = (z + 2).astype(np.float32)
     grid = Grid(500000.0, 300000.0, 2.0, H, W, "EPSG:2180")
-    calls = []
+    calls, lock = [], threading.Lock()
     original = src.filling.water_with_data
-    monkeypatch.setattr(src.filling, "water_with_data", lambda z, *a, **k: calls.append(len(z)) or original(z, *a, **k))
+
+    def counted(z, *a, **k):
+        with lock:
+            calls.append(len(z))
+        return original(z, *a, **k)
+    monkeypatch.setattr(src.filling, "water_with_data", counted)
     for name, (w, zone) in {"wet": (wbm, sea_zone), "dry": (np.zeros_like(wbm), np.zeros_like(sea_zone))}.items():
         np.save(str(tmp_path / "nmt_w.npy"), z)
         np.save(str(tmp_path / "nmpt_w.npy"), surface)
@@ -2556,7 +2572,7 @@ def test_fill_water_rows_dry_strips(tmp_path, monkeypatch):
             calls.clear()
             water_s = np.load(src.fill_water(str(tmp_path / "nmt_s.npy"), str(tmp_path / "nmpt_s.npy"), grid, w_mm,
                                              zone_mm, str(tmp_path / "water_s.npy"), rows=rows,
-                                             bare_path=str(tmp_path / "bare.npy")))
+                                             bare_path=str(tmp_path / "bare.npy"), threads=threads))
             assert np.array_equal(water_s, water_w), (name, rows)
             for f in ("nmt", "nmpt"):
                 assert np.array_equal(_bits(np.load(str(tmp_path / f"{f}_s.npy"))),
@@ -2940,6 +2956,64 @@ def test_cgroup_limits(tmp_path, monkeypatch):
     monkeypatch.delenv("NUMBA_NUM_THREADS")
     assert search.line_threads(params) is None
     assert search.tile_core_size(params, 1.0) == 5000  # TILE_PX_MAX: 10 000 px; the 64 GiB would allow 26 000
+
+
+@pytest.mark.parametrize("numba_threads", [2, 8])
+def test_the_strip_threads_come_from_one_function(monkeypatch, numba_threads):
+    """search.strip_threads, the threads of step 1's strips of a tiled search's area (docs/search-limits/spec.md
+    5.6): --threads, or a container's quota (line_threads), else the CPUs the process may run on less one, at most
+    STRIP_THREADS_MAX, at least one. Written out for numba at 2 threads (CI's Tests job) and at 8: numba's count
+    moves nothing without a quota; with a quota of 7 CPUs line_threads decides (numba's threads less one, all of
+    them when NUMBA_NUM_THREADS is set, as compose.yaml sets it). usable_cpus falls back to os.cpu_count where the
+    affinity cannot be read."""
+    import numba
+    import search
+    from types import SimpleNamespace
+    monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", numba_threads)
+    monkeypatch.delenv("NUMBA_NUM_THREADS", raising=False)
+    params = lambda threads: SimpleNamespace(threads=threads)  # noqa: E731
+    monkeypatch.setattr(search, "cgroup_limits", lambda root=None: SimpleNamespace(cpus=None, memory=None))
+    for cpus, expected in {1: {None: 1, 1: 1, 3: 3, 16: 16}, 2: {None: 1, 2: 2}, 4: {None: 3, 6: 6},
+                           9: {None: 8}, 64: {None: 8, 12: 12}}.items():
+        monkeypatch.setattr(search, "usable_cpus", lambda cpus=cpus: cpus)
+        for threads, want in expected.items():
+            assert search.strip_threads(params(threads)) == want, (numba_threads, cpus, threads)
+    monkeypatch.setattr(search, "usable_cpus", lambda: 64)
+    monkeypatch.setattr(search, "cgroup_limits", lambda root=None: SimpleNamespace(cpus=7, memory=None))
+    assert search.strip_threads(params(None)) == min(7, numba_threads - 1)
+    monkeypatch.setenv("NUMBA_NUM_THREADS", str(numba_threads))
+    assert search.strip_threads(params(None)) == min(7, numba_threads)
+    assert search.strip_threads(params(5)) == 5
+    monkeypatch.undo()
+    monkeypatch.setattr(search.psutil.Process, "cpu_affinity", lambda self: list(range(5)), raising=False)
+    assert search.usable_cpus() == 5
+    monkeypatch.setattr(search.psutil.Process, "cpu_affinity", lambda self: (_ for _ in ()).throw(NotImplementedError()),
+                        raising=False)
+    monkeypatch.setattr(search.os, "cpu_count", lambda: 6)
+    assert search.usable_cpus() == 6
+    monkeypatch.setattr(search.os, "cpu_count", lambda: None)
+    assert search.usable_cpus() == 1
+
+
+def test_share_rows_as_the_whole_grid(monkeypatch):
+    """search._share_rows (the area's shares of step 1 in strips: elevation data, no surface model) gives the whole
+    grid's quotient at 1, 2, 4 and 7 threads in strips of 1, 7 and 40 rows (a numerator and a denominator that only
+    read their rows), and 0.0 of nothing; at more than one thread over many strips its counts ran on the pool."""
+    import search
+    rng = np.random.default_rng(4)
+    shape = (97, 61)
+    data, mask = rng.random(shape) < 0.7, rng.random(shape) < 0.9
+    expected = int((data & mask).sum()) / int(mask.sum())
+    asked, real = [], src.filling.imap_strips
+    monkeypatch.setattr(src.filling, "imap_strips",
+                        lambda fn, parts, threads=1: (asked.append(threads), real(fn, parts, threads))[1])
+    for rows in (1, 7, 40):
+        for threads in (1, 2, 4, 7):
+            got = search._share_rows(lambda r0, r1: data[r0:r1] & mask[r0:r1], lambda r0, r1: mask[r0:r1],
+                                     shape[0], rows, threads)
+            assert got == expected, (rows, threads)
+    assert asked == [t for _ in (1, 7, 40) for t in (1, 2, 4, 7)]
+    assert search._share_rows(lambda r0, r1: data[r0:r1], lambda r0, r1: np.zeros((r1 - r0, 61), bool), 97, 7, 3) == 0.0
 
 
 def test_tile_at_most_tile_px_max():

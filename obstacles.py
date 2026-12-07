@@ -38,6 +38,7 @@ RADIUS = 2          # pixels of the terrain envelope (5 x 5; the user's choice, 
 MIN_HEIGHT = 1.0    # metres above the envelope from which the surface counts (the user's choice, 2026-11-02)
 BLOCK_ROWS = 512    # rows computed at once: about 14 B per pixel of a block held (64 Mpx: 0.9 s, 58 MB),
 #                     per thread when the blocks run side by side (threads > 1)
+BLOCK_THREAD = "obstacles"  # the names of the blocks' pool threads (a kernel guard or a log names the thread by it)
 # The rule a search applies (search.Plan.obstacles, recorded in run.json so that a profile computed
 # again uses its run's rule); None: the surface model as it is (the runs before it)
 RULE: Optional[dict] = {"radius": RADIUS, "min_height": MIN_HEIGHT}
@@ -92,12 +93,12 @@ def reach(radius: int = RADIUS, wall: Optional[Tuple[float, int]] = None) -> int
 def obstacle_surface(elevation: np.ndarray, surface: np.ndarray, res: float, out: Optional[np.ndarray] = None,
                      radius: int = RADIUS, min_height: float = MIN_HEIGHT,
                      wall: Optional[Tuple[float, int]] = None, bare: Optional[np.ndarray] = None,
-                     block_rows: int = BLOCK_ROWS, threads: int = 1) -> np.ndarray:
+                     block_rows: Optional[int] = None, threads: int = 1) -> np.ndarray:
     """The surface the obstacle test compares with a line's limit: the surface model where it
     stands more than min_height above the terrain's envelope, the terrain elsewhere and on bare
     pixels (True: never an obstacle), NaN where the surface model has no data. Computed in
     blocks of rows into out (float32, the grid's shape; a new array when not given), so
-    memory-mapped grids are never read whole.
+    memory-mapped grids are never read whole. block_rows: BLOCK_ROWS (read at the call) when not given.
 
     threads > 1 computes the blocks side by side on that many threads (a tiled search's step 1):
     a block reads elevation and surface within its halo and bare at its own rows, and writes only
@@ -113,6 +114,7 @@ def obstacle_surface(elevation: np.ndarray, surface: np.ndarray, res: float, out
     it; any other overlap with surface is refused. The check (np.may_share_memory) sees arrays over
     one buffer, not two separate mappings of one file."""
     height, width = elevation.shape
+    block_rows = block_rows or BLOCK_ROWS
     if out is None:
         out = np.empty((height, width), dtype=np.float32)
     elif np.may_share_memory(out, elevation) or (bare is not None and np.may_share_memory(out, bare)):
@@ -137,7 +139,7 @@ def obstacle_surface(elevation: np.ndarray, surface: np.ndarray, res: float, out
             block(r0)
     else:
         n = min(threads, len(starts))
-        with ThreadPoolExecutor(n, thread_name_prefix="obstacles") as pool:
+        with ThreadPoolExecutor(n, thread_name_prefix=BLOCK_THREAD) as pool:
             window = deque()  # at most n + 1 blocks submitted and not yet waited for, in the rows' order
             try:
                 for r0 in starts:
