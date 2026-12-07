@@ -1023,8 +1023,9 @@ def work_bytes(plan: Plan) -> int:
     (covered.npy, with a surface model and the water filled) and the pixels filled by each fallback
     (filled.npy, filled1.npy ...) and by each neighbour (joined0.npy ..., joined.npy). The neighbours'
     own grids (border0_nmt.npy ...) cover the gaps at the border only and are not counted.
-    The area of a tiled search writes the same, but four kinds leave during step 1, each after its last reader
-    (OWN_GRIDS: the fallbacks' and neighbours' grids, wbm.npy, and nmpt.npy where obstacles.npy stands in for it),
+    The area of a tiled search writes the same, but some leave during step 1, each after its last reader
+    (OWN_GRIDS: the fallbacks' and neighbours' grids, wbm.npy, each neighbour's mask joined0.npy ..., each later
+    fallback's mask filled1.npy ..., and nmpt.npy where obstacles.npy stands in for it),
     so the folder holds less than this from the end of step 1 to the last tile: estimate_search's disk figure stays
     an upper bound (tests/test_offline.py::test_work_estimate_counts_the_grids_written)."""
     p, source = plan.params, plan.source
@@ -1365,6 +1366,8 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
                 cache_dir, os.path.join(work, "joined.npy"), p.update, exclude=sea_zone, rows=rows,
                 partner=partner, on_lower=src.layer.lower_not_read if plan.lower_fails else None, remove_mosaics=own,
                 threads=threads)
+            if own:  # each neighbour's mask (joined<n>.npy): its last readers, the union and the partner mark, are done
+                _remove_steps(work, "joined", range(len(source.neighbours) if plan.border else 0))
             filled, steps = [], []
             if source.fallback:
                 filled_path, filled = src.fill_gaps_chain(elevation_path, surface_path, grid,
@@ -1380,6 +1383,8 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
             if with_data is not None and shore == "segments":  # a run's search (not a country's tile, a profile)
                 terrain_sources = _terrain_sources(plan, elevation_path, mask, joined_path, joined, steps, filled,
                                                    wbm, sea_zone, rows, threads)
+            if own:  # the later fallbacks' masks (filled<n>.npy): their last readers, the union and the terrain
+                _remove_steps(work, "filled", range(1, len(steps)))  # sources, are done; filled.npy stays (Data)
         if partner_path:
             progress.compute.start("partner territories", 1, unit="step")
             src.filling.resolve_partners(partner, zone, plan.territories or [], grid, rows or grid.height,
@@ -1507,8 +1512,20 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
 
 # The grids of the area's step 1 that only step 1 reads (prepare_data of a tiled search removes each after its last
 # reader): the fallbacks' and the neighbours' mosaics (the gap filling's input), the water body mask (the sea zone,
-# the statistics, the water filling) and, when the obstacles' surface stands in for it in Data.surface, nmpt.npy
-OWN_GRIDS = ("gap*_nmt.npy", "gap*_nmpt.npy", "border*_nmt.npy", "border*_nmpt.npy", "wbm.npy")
+# the statistics, the water filling), each neighbour's and each later fallback's mask of the pixels it filled (their
+# unions joined.npy and filled.npy stay: Data) and, when the obstacles' surface stands in for it in Data.surface,
+# nmpt.npy
+OWN_GRIDS = ("gap*_nmt.npy", "gap*_nmpt.npy", "border*_nmt.npy", "border*_nmpt.npy", "wbm.npy", "joined[0-9]*.npy",
+             "filled[0-9]*.npy")
+
+
+def _remove_steps(work: str, name: str, numbers) -> None:
+    """The masks <name><n>.npy of the work folder for each n given that exists (filling.remove_grid: a view still
+    held on Windows leaves it to _remove_own_grids at the end of step 1)."""
+    for n in numbers:
+        path = os.path.join(work, f"{name}{n}.npy")
+        if os.path.exists(path):
+            src.filling.remove_grid(path)
 
 
 def _remove_own_grids(work: str, surface_replaced: bool) -> List[str]:

@@ -957,8 +957,9 @@ def _step1_scene(tmp_path, monkeypatch, case: str):
     """The plan of a tiled area (4 tiles of 1 m) with a sea and a lake filled, a gap on land the fallback fills, a gap
     of the surface model alone, a shore face and the obstacle rule (case "all"); "no obstacles": the source without
     the obstacle rule (Data.surface is nmpt.npy); "two fallbacks": a second fallback fills what the first leaves;
-    "neighbour": a neighbour fills a gap at the area's edge first; "no water": --water off, the gaps still filled
-    (the water body mask only for the sea zone and the statistics)."""
+    "neighbour": a neighbour fills a gap at the area's edge first; "two neighbours": a second neighbour fills what the
+    first leaves of it; "no water": --water off, the gaps still filled (the water body mask only for the sea zone and
+    the statistics)."""
     import search
     import sources as src
     from params import SearchParams
@@ -973,7 +974,7 @@ def _step1_scene(tmp_path, monkeypatch, case: str):
     fallback = np.full((size, size), 238.0)
     if case == "two fallbacks":
         fallback[60:70, 60:90] = np.nan  # left to the second
-    if case == "neighbour":
+    if case in ("neighbour", "two neighbours"):
         terrain[0:80, 120:190] = surface[0:80, 120:190] = np.nan  # across the area's northern edge
     write_raster(tmp_path / "nmt.tif", terrain, left, top)
     write_raster(tmp_path / "nmpt.tif", surface, left, top)
@@ -989,8 +990,17 @@ def _step1_scene(tmp_path, monkeypatch, case: str):
         nmt=src.FileLayer("Second terrain", str(tmp_path / "second.tif")), credits=(credit,)))
     near = np.full((size, size), np.nan)
     near[0:90, 110:200] = 241.0
+    second = near + 1.0  # the second neighbour (two neighbours): it fills what the first leaves
+    if case == "two neighbours":  # the first fills rows 70-80 of the gap; rows 30-70 (2800 m²) are left
+        near[0:70, 110:200] = np.nan
     write_raster(tmp_path / "near.tif", near, left, top)
     write_raster(tmp_path / "near_s.tif", near + 4.0, left, top)
+    write_raster(tmp_path / "near2.tif", second, left, top)
+    write_raster(tmp_path / "near2_s.tif", second + 4.0, left, top)
+    monkeypatch.setitem(src.SOURCES, "test_near2", src.Source(
+        id="test_near2", name="test near two", description="near two", offline=box, credits=(credit,),
+        nmt=src.FileLayer("Near two terrain", str(tmp_path / "near2.tif")),
+        nmpt=src.FileLayer("Near two surface", str(tmp_path / "near2_s.tif"))))
     monkeypatch.setitem(src.SOURCES, "test_near", src.Source(
         id="test_near", name="test near", description="near", offline=box, credits=(credit,),
         nmt=src.FileLayer("Near terrain", str(tmp_path / "near.tif")),
@@ -1005,6 +1015,8 @@ def _step1_scene(tmp_path, monkeypatch, case: str):
             source.more_fallbacks = ("test_second",)
         if case == "neighbour":
             source.neighbours = ("test_near",)
+        if case == "two neighbours":
+            source.neighbours = ("test_near", "test_near2")
         return source, reason
     monkeypatch.setattr(src, "choose_source", chosen)
     area = _square(tmp_path / "square.geojson", left + 30, top - size + 30, left + size - 30, top - 30)
@@ -1021,11 +1033,11 @@ def _step1_scene(tmp_path, monkeypatch, case: str):
 STEP1_LEFT = {  # what the area's work folder holds after step 1: the grids a tile or the access mark reads
     "all": ["covered.npy", "filled.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
     "no obstacles": ["covered.npy", "filled.npy", "mask.npy", "nmpt.npy", "nmt.npy", "water.npy"],
-    # the numbered masks stay: filled1.npy (the second fallback's pixels, read by the terrain sources), joined0.npy
-    # (the neighbour's, before joined.npy): not among step 1's own grids (search.OWN_GRIDS)
-    "two fallbacks": ["covered.npy", "filled.npy", "filled1.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
-    "neighbour": ["covered.npy", "filled.npy", "joined.npy", "joined0.npy", "mask.npy", "nmt.npy", "obstacles.npy",
-                  "water.npy"],
+    # the numbered masks go after their last reader (search.OWN_GRIDS): filled1.npy (the second fallback's pixels)
+    # after the terrain sources, joined0.npy and joined1.npy (each neighbour's) after the neighbours' filling
+    "two fallbacks": ["covered.npy", "filled.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
+    "neighbour": ["covered.npy", "filled.npy", "joined.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
+    "two neighbours": ["covered.npy", "filled.npy", "joined.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
     "no water": ["filled.npy", "mask.npy", "nmt.npy", "obstacles.npy"],
 }
 
@@ -1039,7 +1051,9 @@ def test_a_tiled_step_1_leaves_only_what_later_steps_read(tmp_path, monkeypatch,
     fall-back at the end (it names what it finds: a view left open on Windows would show here), and every array of
     Data reads to its last row (a grid removed too early would fail here). Also with step 1's strips (16 rows: 15 of
     them) side by side on 3 threads: every removal comes after the pass that read the grid returned, its pool
-    joined, without a collection."""
+    joined, without a collection. Every grid of Data and the terrain sources are those of the same step 1 that keeps
+    its grids (a plan without tiles in strips: nothing removed), byte for byte: the numbered masks (filled1.npy,
+    joined0.npy, joined1.npy) were made and read before they went."""
     import logging
     import search
     import sources as src
@@ -1051,7 +1065,10 @@ def test_a_tiled_step_1_leaves_only_what_later_steps_read(tmp_path, monkeypatch,
     made = set(watch.ever())
     assert {"wbm.npy", "gap_nmt.npy", "nmpt.npy"} <= made  # made, then removed (nmpt.npy kept without the rule)
     assert ({"gap1_nmt.npy", "gap1_nmpt.npy"} <= made) == (case == "two fallbacks")
-    assert ({"border0_nmt.npy", "border0_nmpt.npy"} <= made) == (case == "neighbour")
+    assert ({"border0_nmt.npy", "border0_nmpt.npy"} <= made) == (case in ("neighbour", "two neighbours"))
+    assert ("filled1.npy" in made) == (case == "two fallbacks")
+    assert ({"joined0.npy"} <= made) == (case in ("neighbour", "two neighbours"))
+    assert ("joined1.npy" in made) == (case == "two neighbours")
     assert sorted(watch.listing()) == STEP1_LEFT[case]
     assert not [r for r in caplog.records if "found at the end" in r.getMessage()]
     assert not search._remove_own_grids(plan.paths.work, surface_replaced=bool(plan.obstacles))
@@ -1059,10 +1076,24 @@ def test_a_tiled_step_1_leaves_only_what_later_steps_read(tmp_path, monkeypatch,
         array = getattr(data, field.name)
         if isinstance(array, np.ndarray):
             assert np.asarray(array[-1]).shape[0] == plan.grid.width, field.name
-    assert data.filled.any() and (data.joined is not None) == (case == "neighbour")
-    if case == "neighbour":
+    assert data.filled.any() and (data.joined is not None) == (case in ("neighbour", "two neighbours"))
+    if data.joined is not None:
         assert data.joined.any()
-    del data
+    work = tmp_path / "kept"
+    os.makedirs(work)
+    kept = search.prepare_data(dataclasses.replace(plan, tiles=None, paths=search.Paths(str(tmp_path), str(work))),
+                               strips=True)
+    for field in dataclasses.fields(data):
+        array, other = getattr(data, field.name), getattr(kept, field.name)
+        if isinstance(array, np.ndarray) or isinstance(other, np.ndarray):
+            assert np.asarray(array).tobytes() == np.asarray(other).tobytes(), field.name
+    assert data.terrain_sources == kept.terrain_sources and data.shore == kept.shore
+    if case == "two fallbacks":
+        assert [layer["role"] for layer in data.terrain_sources["layers"]].count("fallback") == 2
+    if case == "two neighbours":
+        assert sorted(os.path.basename(p) for p in glob.glob(str(work / "joined*.npy"))) == [
+            "joined.npy", "joined0.npy", "joined1.npy"]  # both neighbours filled
+    del data, kept
 
 
 def test_the_fall_back_says_what_happened_to_a_grid_it_finds(tmp_path, caplog):
@@ -1077,16 +1108,16 @@ def test_the_fall_back_says_what_happened_to_a_grid_it_finds(tmp_path, caplog):
         np.save(tmp_path / name, np.zeros((4, 4), np.float32))
     held = np.load(tmp_path / "border0_nmpt.npy", mmap_mode="r")
     found = search._remove_own_grids(str(tmp_path), surface_replaced=True)
-    assert found == ["border0_nmpt.npy", "gap_nmt.npy", "nmpt.npy", "wbm.npy"]
+    assert found == ["border0_nmpt.npy", "filled1.npy", "gap_nmt.npy", "joined0.npy", "nmpt.npy", "wbm.npy"]
     lines = {r.getMessage().split(":")[1].split()[0]: r.getMessage() for r in caplog.records
              if "found at the end" in r.getMessage()}
     assert sorted(lines) == found
     stays = sys.platform == "win32"
     assert (tmp_path / "border0_nmpt.npy").exists() == stays
     assert lines["border0_nmpt.npy"].endswith("still held, left for the folder's removal" if stays else "removed")
-    for name in ("gap_nmt.npy", "nmpt.npy", "wbm.npy"):
+    for name in ("gap_nmt.npy", "nmpt.npy", "wbm.npy", "filled1.npy", "joined0.npy"):
         assert not (tmp_path / name).exists() and lines[name].endswith(": removed"), name
-    assert all((tmp_path / name).exists() for name in ("nmt.npy", "filled1.npy", "joined0.npy"))
+    assert (tmp_path / "nmt.npy").exists()
     del held
     assert search._remove_own_grids(str(tmp_path), surface_replaced=False) == (["border0_nmpt.npy"] if stays else [])
     assert not (tmp_path / "border0_nmpt.npy").exists()
