@@ -4299,13 +4299,16 @@ stage's start, MB = 10^6 B, the peaks the largest sampled. The rows of the four 
 
 By the margin:
 
-| `ACCESS_GAIN_MARGIN` | 0.00 | 0.05 | 0.10 | 0.15 (proposed) | 0.20 | 0.25 |
+| `ACCESS_GAIN_MARGIN` | 0.00 | 0.05 | 0.10 | 0.15 | 0.20 (the user's) | 0.25 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Rows the rule would take | 34 | 28 | 26 | 23 | 20 | 16 |
 | Of them measured slower than today | 0 | 0 | 0 | 0 | 0 | 0 |
 
-At 0.20 the Gozo coast at 2 m's way (predicted 0.82) falls back to the grid at once; at 0.10 the steep square at 2
-workers takes blocks of 3 837 px from memory (predicted 0.85, measured 0.87). The value is the user's (O8).
+The user picked 0.20 (2026-12-06, O8): a pick as wrong as the worst measured over predicted (1.25) is then still
+not slower than today, 0.80 x 1.25 = 1.00. Its cost: the Gozo coast at 2 m at 7 workers (blocks of 2 670 px from
+memory on 6, predicted 0.82, measured 0.737) keeps the grid at once; the four cases of the whole searches keep
+their ways. At 0.10 the steep square at 2 workers would take blocks of 3 837 px from memory (predicted 0.85,
+measured 0.87).
 
 **Per case at 7 workers** (the budget 5.63 GB in every run; seconds of the stage alone; counts and peaks above the
 stage's start, MB = 10^6 B; "the stage" = the largest sampled, "the process" = the OS's own peak of the process; the
@@ -4315,10 +4318,10 @@ records of `perf_access.py ways`, the chosen way's run with the highest peak):
 | --- | --- | --- | --- | --- |
 | 1 km circle | at once: 1.54-1.70 s; 338 MB | 212 / 185 MB; 213 / 185 MB | memory, 1 301 px, 4 workers: 1.19 s; 0.755-0.77 / 0.76; 979 MB | 407 / 384 MB; 407 / 398 MB |
 | 2 km circle | at once: 4.44-4.82 s; 1 058 MB | 661 / 575 MB; 661 / 575 MB | memory, 2 301 px, 4 workers: 3.31 s; 0.695-0.71 / 0.61; 2 261 MB | 985 / 879 MB; 985 / 921 MB |
-| Gozo 1 m square | at once: 2.87-3.01 s; 648 MB | 547 / 526 MB; 548 / 533 MB | at once (nothing predicted under 0.85) | |
+| Gozo 1 m square | at once: 2.87-3.01 s; 648 MB | 547 / 526 MB; 548 / 533 MB | at once (nothing predicted under 0.80) | |
 | Steep square | at once: 11.86-12.81 s; 2 944 MB | 1 832 / 1 593 MB; 1 832 / 1 593 MB | memory, 3 837 px, 4 workers: 8.40 s; 0.68 / 0.54; 5 383 MB | 2 349 / 2 225 MB; 2 368 / 2 286 MB |
 | Gozo coast 1 m | blocks of 8 907 px: 35.4-36.6 s; 4 737 MB | 3 612 / 3 515 MB; 3 612 / 3 524 MB | blocks, 2 425 px, 7 workers: 16.32 s; 0.46 / 0.50; 4 939 MB | 2 791 / 2 624 MB; 2 841 / 2 673 MB |
-| Gozo coast 2 m | at once: 6.56-6.79 s; 1 758 MB | 1 481 / 1 438 MB; 1 481 / 1 443 MB | memory, 2 670 px, 6 workers: 4.98 s; 0.737 / 0.82; 3 230 MB | 1 407 / 1 265 MB; 1 436 / 1 286 MB |
+| Gozo coast 2 m | at once: 6.56-6.79 s; 1 758 MB | 1 481 / 1 438 MB; 1 481 / 1 443 MB | at once at 0.20 (memory, 2 670 px, 6 workers, predicted 0.82, was the way at 0.15: 4.98 s; 0.737 / 0.82; 3 230 MB) | (that way's) 1 407 / 1 265 MB; 1 436 / 1 286 MB |
 
 - **The pixels of `access.npy` left out** (`access.NOT_COMPUTED`, blocks whose core holds no pixel of the search
   area), per case with the rule's way: the coast at 1 m in blocks of 2 425 px 24 371 930 of 126 049 755 (its today's
@@ -4333,7 +4336,20 @@ records of `perf_access.py ways`, the chosen way's run with the highest peak):
   predicts them at 0.66 to 0.67 and takes 3 837 on 4 (0.54 predicted). A factor for a heavy block (H = 1.3 on the
   busiest worker) was weighed and not built: it moves the 1 km circle to the grid at once (losing its measured 0.76)
   and the steep square only to an unmeasured way.
-- Whole searches (`profile_job.py`, 3666dd6b against the build, three pairs in both orders, heavy lane): the 1 km
+- Also as built (the user accepted the eight choices, 2026-12-07): whether the heights are whole metres is asked
+  only where the answer decides the way (`_whole_metres_rows`, one more pass over the grid; float
+  heights assumed until then); every block is counted in the predicted seconds as in the memory count, also those
+  then left out outside the search area; the candidate sides are the longer edge split in 2 to 8 parts (in files no
+  larger than today's side, at least `ACCESS_BLOCK_MIN_M`), a tie keeping the larger side and the fewer workers; a
+  block's window from memory is always a float32 copy; the warm-up compiles `_stands_near_one` on its grid in
+  blocks from memory at 2 workers. The rule weighs a plan beyond what was measured (more than 7 workers, grids outside 6.8 to 126 Mpx) by the same model, the
+  contention on its last slope, and such a plan was not timed against today's way (the user: as built, no bound;
+  R83 on this PC took blocks of 1 152 m from memory on 12 threads).
+- **[The final measurement: to be filled from the planner's exclusive-lane tables on the final tip: the whole
+  searches' medians without and with, step 2, the CPU seconds (reported, not gated), the steep square's reducer
+  row (what the stage's gain costs there), the peak working sets, and two searches at once (each search's whole
+  seconds and steps; the stages that meet differently).]**
+- First whole searches (`profile_job.py`, 3666dd6b against the build, three pairs in both orders, heavy lane): the 1 km
   circle 9.99 -> 9.51 s, the 2 km circle 21.78 -> 20.34 s, the Gozo coast at 1 m 82.66 -> 64.15 s (step 2 39.8 ->
   21.4 s); the steep square's step 2 22.20 -> 19.02 s, its whole search 133.70 -> 141.52 s, by step 3, whose code
   is the same (two runs of the build 103.2 and 103.8 s, the third 94.8 s, the base's 93.2 to 96.0 s; every kernel

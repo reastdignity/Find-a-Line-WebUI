@@ -198,10 +198,11 @@ blocks (`access.block_grid`, `_access_block_px`: the largest square block whose 
 `ACCESS_BLOCK_MIN_M`, under 2^31 pixels; the same answers; `needed=Data.mask`, so only the blocks with a pixel of the
 search area are computed, without it with `Data.partner`); the way is `access_way`'s (`AccessWay`: the way, the
 side, the workers), which keeps that way unless blocks side by side (from memory where the grid fits at once, in
-files where it is made in blocks; the workers from `line_threads`) are predicted `ACCESS_GAIN_MARGIN` faster by
+files where it is made in blocks; the workers from `line_threads`) are predicted `ACCESS_GAIN_MARGIN` (0.20, the user's) faster by
 `ACCESS_ONCE_WORK`, `ACCESS_PASS_WORK` and `ACCESS_CONTENTION` and their count (`ACCESS_MEMORY_AREA_BYTES` or
 `ACCESS_AREA_BYTES`, `ACCESS_FIXED_BYTES`, a window a worker) fits `_access_budget` (docs/search-limits/spec.md
-5.5); `ACCESS_FILE` (`access.npy`) in the work folder for blocks
+5.5); the step's text and bar are set before the rule is asked, so its own passes over the grid (whether the heights
+are whole metres) are step 2's time (`test_the_rule_is_asked_inside_step_2`); `ACCESS_FILE` (`access.npy`) in the work folder for blocks
 and for a tiled search (removed with step 1's grids), each tile's window copied by `_tile_data` (a tile reads one
 grid's answers); `_check_access` (from `plan_search`, against `_access_budget`) leaves the mark out of a search whose
 `access_memory` (the grid at once, or in blocks the two terms and the smallest block's window) does not fit:
