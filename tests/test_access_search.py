@@ -2271,5 +2271,7 @@ def test_the_page_reads_the_store_of_a_run_with_the_option(tmp_path, scene_runs)
 
 
 if __name__ == "__main__":  # the rule's picks at the constants of the day, beside RULE_CASES's table
+    import progress
+    progress.utf8_output()
     for _case, _picks in rule_table().items():
         print(_case, _picks, "" if _picks == RULE_CASES[_case][1] else "(differs from RULE_CASES)")
