@@ -120,7 +120,7 @@ ACCESS_BLOCK_MIN_M = 500
 # medians up to 1.68; between the measured counts linearly, beyond the last on its slope). ACCESS_GAIN_MARGIN: a way
 # side by side is taken only when its predicted seconds are at most (1 - the margin) times today's way's; at 0.20
 # a pick as wrong as the worst measured over predicted (1.25: the steep square's blocks of 3 837 px from memory at
-# 4 workers, one heavy block of four) is still not slower than today, 0.80 x 1.25 = 1.00 (the user's, 2026-12-07)
+# 4 workers, one heavy block of four) is still not slower than today, 0.80 x 1.25 = 1.00 (the user's, 2026-12-06)
 ACCESS_MEMORY_AREA_BYTES = 24
 ACCESS_ONCE_WORK = 1.009
 ACCESS_PASS_WORK = {("memory", False): 0.140, ("memory", True): 0.448, ("blocks", None): 0.228}

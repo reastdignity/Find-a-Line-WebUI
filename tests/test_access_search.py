@@ -1092,9 +1092,13 @@ MEASURED_PASS_OWN = 117_000_000
 
 def test_the_count_covers_the_measured_peaks():
     """The bytes access_way counts for each way of RULE_CASES's table are at least the stage's measured peak with
-    that way (MEASURED_PEAKS), and each term of the count at least its measured part: ACCESS_MEMORY_AREA_BYTES a pixel
-    the grid-wide part from memory, ACCESS_FIXED_BYTES the pass's own memory. A way the table takes that was never
+    that way (MEASURED_PEAKS), and made of the terms docs/search-limits/spec.md 5.5 names, each in its place:
+    ACCESS_WINDOW_BYTES a pixel of the grid at once; in blocks ACCESS_MEMORY_AREA_BYTES (from memory) or
+    ACCESS_AREA_BYTES (in files) a pixel of the grid, ACCESS_FIXED_BYTES and ACCESS_WINDOW_BYTES a pixel of the
+    largest windows, one a worker. Each constant is at least its measured part (ACCESS_MEMORY_AREA_BYTES the
+    grid-wide part from memory, ACCESS_FIXED_BYTES the pass's own memory). A way the table takes that was never
     measured fails here: measure it first."""
+    import access
     assert search.ACCESS_MEMORY_AREA_BYTES >= MEASURED_MEMORY_PASS_PX
     assert search.ACCESS_FIXED_BYTES >= MEASURED_PASS_OWN
     for case, ((height, width, res, whole), table) in RULE_CASES.items():
@@ -1103,6 +1107,15 @@ def test_the_count_covers_the_measured_peaks():
             key = (case, way.way, way.block_px, way.workers)
             assert key in MEASURED_PEAKS, f"{key}: a way never measured"
             assert way.count >= MEASURED_PEAKS[key][0], (key, way.count, MEASURED_PEAKS[key])
+            pixels = height * width
+            if way.way == "once":
+                terms = pixels * search.ACCESS_WINDOW_BYTES
+            else:
+                windows = search._access_windows(height, width, way.block_px, access.margin_px(res))
+                area = {"memory": search.ACCESS_MEMORY_AREA_BYTES, "blocks": search.ACCESS_AREA_BYTES}[way.way]
+                terms = (pixels * area + search.ACCESS_FIXED_BYTES
+                         + sum(sorted(windows, reverse=True)[:way.workers]) * search.ACCESS_WINDOW_BYTES)
+            assert way.count == terms, (key, way.count, terms)
 
 
 def _wide_scene(folder):
@@ -1120,6 +1133,28 @@ def _wide_scene(folder):
     return path, area
 
 
+def _rule_at_the_search_threads(ways: list, events: list = None):
+    """search.access_way as _access_grid asks it, each answer recorded in `ways` (and "access_way" in `events`), its
+    workers the search's --threads instead of _access_workers' (which caps them at numba's threads: 2 on CI's Tests
+    job, NUMBA_NUM_THREADS=2, where the rule keeps the grid at once on _wide_scene at the margin 0.20). The blocks'
+    workers are Python threads running the one-thread kernel and need no numba threads, so a test that needs blocks
+    side by side gets them on every machine; the rule itself is the real one."""
+    real = search.access_way
+
+    def way(plan, workers=None, *args, **values):
+        if events is not None:
+            events.append("access_way")
+        ways.append(real(plan, plan.params.threads if workers is None else workers, *args, **values))
+        return ways[-1]
+    return way
+
+
+def _side_by_side_text(ways, threads) -> str:
+    """The text of an assert that needs blocks side by side on _wide_scene at `threads`."""
+    return (f"the rule must take blocks side by side (2 or more workers) on _wide_scene at {threads} threads, at the "
+            f"margin {search.ACCESS_GAIN_MARGIN}: it took {[(w.way, w.block_px, w.workers) for w in ways]}")
+
+
 def _wide_params(folder, **values) -> SearchParams:
     """A tiled search of _wide_scene with --access (tiles of 6 km)."""
     path, area = _wide_scene(folder)
@@ -1133,8 +1168,8 @@ def test_a_tiled_search_marks_the_same_ends_at_any_threads(tmp_path, offline, mo
     """A tiled search with --access at 1 and at 4 threads: at 4 search.access_way makes the access grid in blocks
     side by side (from memory, 2 or more workers), at 1 at once; the two runs' CSV exports are equal byte for byte,
     and so are the found lines' anchors and access1, access2 of every line."""
-    ways, real = [], search.access_way
-    monkeypatch.setattr(search, "access_way", lambda plan, *a, **k: ways.append(real(plan, *a, **k)) or ways[-1])
+    ways = []
+    monkeypatch.setattr(search, "access_way", _rule_at_the_search_threads(ways))
     tables, exports = {}, {}
     for threads in (1, 4):
         paths = search.Paths(str(tmp_path / f"t{threads}"), str(tmp_path / f"t{threads}" / "work"))
@@ -1149,7 +1184,7 @@ def test_a_tiled_search_marks_the_same_ends_at_any_threads(tmp_path, offline, mo
         exports[threads] = _saved_export(plan, lines, tmp_path / f"t{threads}" / "runs" / "wide")
         del lines
     assert [(w.way, w.workers) for w in ways][0] == ("once", 1)
-    assert ways[1].way == "memory" and ways[1].workers >= 2, ways
+    assert ways[1].way == "memory" and ways[1].workers >= 2, _side_by_side_text(ways[1:], 4)
     for k, v in tables[1].items():
         assert len(v) > 20 and np.array_equal(v, tables[4][k]), k
     assert len(np.unique(tables[1]["access1"])) >= 2  # marks of more than one kind
@@ -1210,19 +1245,25 @@ def test_a_search_with_access_blocks_under_workqueue(tmp_path, offline):
 
 def test_the_rule_is_asked_inside_step_2(tmp_path, offline, monkeypatch):
     """_access_grid sets its step ("Step 2/...: access to anchors") before it asks search.access_way, so the rule's
-    own passes over the grid (_whole_metres_rows) are booked to step 2 (jobs.StepClock), not to the step before."""
-    events, real_way, real_step = [], search.access_way, search.progress.set_step
-    monkeypatch.setattr(search, "access_way", lambda plan, *a, **k: events.append("access_way") or real_way(plan, *a,
-                                                                                                          **k))
+    own passes over the grid (_whole_metres_rows) are booked to step 2 (jobs.StepClock), not to the step before: an
+    untiled search at 3 threads, where the rule asks whether the heights are whole metres (blocks from memory are
+    predicted to gain), and that pass comes after the step's text."""
+    import access
+    events, ways, real_step, real_whole = [], [], search.progress.set_step, access._whole_metres_rows
+    monkeypatch.setattr(search, "access_way", _rule_at_the_search_threads(ways, events))
     monkeypatch.setattr(search.progress, "set_step", lambda text: events.append(text) or real_step(text))
+    monkeypatch.setattr(access, "_whole_metres_rows",
+                        lambda *a, **k: events.append("_whole_metres_rows") or real_whole(*a, **k))
     paths = search.Paths(str(tmp_path / "run"), str(tmp_path / "run" / "work"))
     os.makedirs(paths.work)
-    plan = dataclasses.replace(search.plan_search(_wide_params(tmp_path, threads=1, tile_size=20000), paths,
+    plan = dataclasses.replace(search.plan_search(_wide_params(tmp_path, threads=3, tile_size=20000), paths,
                                                   lambda kind, text: None), index_runs=False)
     assert not plan.tiles
     search.search_lines(plan)
-    at = events.index("access_way")
-    assert at > 0 and events[at - 1].endswith("access to anchors"), events
+    assert "_whole_metres_rows" in events, f"the rule never asked whether the heights are whole metres: {ways}"
+    step = next(at for at, event in enumerate(events) if event.endswith("access to anchors"))
+    assert step < events.index("access_way") < events.index("_whole_metres_rows"), events
+    assert events[events.index("access_way") - 1] == events[step], events
 
 
 def test_warm_up_compiles_the_side_by_side_kernel(tmp_path, monkeypatch):

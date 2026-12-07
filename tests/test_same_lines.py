@@ -1276,8 +1276,9 @@ def test_no_kernel_runs_off_the_search_thread_but_the_access_pool(tmp_path, guar
     threads (pool_calls; without them the search would prove nothing), the parallel _stands_near on none."""
     import search
     from test_access_search import _wide_params  # the scene's file and area (a function: no fixture)
-    ways, real = [], search.access_way
-    monkeypatch.setattr(search, "access_way", lambda plan, *a, **k: ways.append(real(plan, *a, **k)) or ways[-1])
+    from test_access_search import _rule_at_the_search_threads, _side_by_side_text
+    ways = []  # the rule at the search's 3 threads, not capped at numba's (CI's Tests job: 2)
+    monkeypatch.setattr(search, "access_way", _rule_at_the_search_threads(ways))
     params = _wide_params(tmp_path, same_line_square=5, threads=3)
     paths = search.Paths(str(tmp_path / "run"), str(tmp_path / "run" / "work"))
     os.makedirs(paths.work)
@@ -1286,7 +1287,7 @@ def test_no_kernel_runs_off_the_search_thread_but_the_access_pool(tmp_path, guar
     lines, _ = search.search_lines(plan)
     del lines
     gc.collect()
-    assert len(ways) == 1 and ways[0].way in ("memory", "blocks") and ways[0].workers >= 2, ways
+    assert len(ways) == 1 and ways[0].way in ("memory", "blocks") and ways[0].workers >= 2, _side_by_side_text(ways, 3)
     assert guarded_kernels["breaches"] == [] and not _reducer_threads()
     assert guarded_kernels["access._walk"].pool_calls > 0, "no walk of the blocks ran on the pool's threads"
     assert guarded_kernels["access._stands_near_one"].pool_calls > 0
@@ -1299,8 +1300,9 @@ def test_an_untiled_search_runs_the_access_pool_only_on_its_place(tmp_path, guar
     breach, both kernels of ACCESS_POOL_KERNELS ran on the pool's threads and the parallel _stands_near on none."""
     import search
     from test_access_search import _wide_params
-    ways, real = [], search.access_way
-    monkeypatch.setattr(search, "access_way", lambda plan, *a, **k: ways.append(real(plan, *a, **k)) or ways[-1])
+    from test_access_search import _rule_at_the_search_threads, _side_by_side_text
+    ways = []  # the rule at the search's 3 threads, not capped at numba's (CI's Tests job: 2)
+    monkeypatch.setattr(search, "access_way", _rule_at_the_search_threads(ways))
     params = _wide_params(tmp_path, same_line_square=5, threads=3, tile_size=20000)
     paths = search.Paths(str(tmp_path / "run"), str(tmp_path / "run" / "work"))
     os.makedirs(paths.work)
@@ -1309,7 +1311,7 @@ def test_an_untiled_search_runs_the_access_pool_only_on_its_place(tmp_path, guar
     lines, _ = search.search_lines(plan)
     del lines
     gc.collect()
-    assert len(ways) == 1 and ways[0].way in ("memory", "blocks") and ways[0].workers >= 2, ways
+    assert len(ways) == 1 and ways[0].way in ("memory", "blocks") and ways[0].workers >= 2, _side_by_side_text(ways, 3)
     assert guarded_kernels["breaches"] == [] and not _reducer_threads()
     assert guarded_kernels["access._walk"].pool_calls > 0, "no walk of the blocks ran on the pool's threads"
     assert guarded_kernels["access._stands_near_one"].pool_calls > 0
