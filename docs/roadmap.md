@@ -2186,8 +2186,8 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
   green up to 2026-12-05). Open: a probe round on CI with the `view3d` tests through Playwright beside the
   unchanged ones (as the ring's rounds 2 and 4), then the user's decision with its numbers. The probe branch
   `ring-stall-probe` holds the launch's timeline for that round in its history: `tests/edge_timeline.py`, last in
-  the commit before the one whose subject names round 4 (round 4's tree is without it). The cause of the stall
-  under the harness was not found.
+  the commit before the one whose subject begins "PROBE, not for merge: round 4" (round 4's tree is without it).
+  The cause of the stall under the harness was not found.
 - **Figures of the user's docs that nobody re-measured when the README was split** (2026-11-28; the user: "Keep, and list them for a later check"). Each stands as it was written:
   1. docs/data.md, *Notes per country*: on steep rock South Tyrol's 2.5 m surface model stands metres above its terrain model, so most lines there are marked as over trees or buildings (the regression entry R30 can tell).
   2. docs/data.md, *Notes per country*: England's surveys newer than the LIDAR Composite exist only as 5 km archives.
