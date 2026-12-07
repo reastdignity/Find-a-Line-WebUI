@@ -1149,7 +1149,10 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   error as a note under its error, taken at the failure (`tools/held_port.py`); a page's request as a "socket
   snapshot" section of the failed test's report, taken when Playwright hands the failure over (during the test's next
   Playwright call, at the latest just before the report: `tests/browser_hosts.py`). Read it before guessing at the
-  cause.
+  cause. The first one came in the flaky-tests second merge's full pytest (2026-12-07,
+  `test_name_pickers.py::test_waiting_move_dropped[refusal]`, a page's script): about 640 TCP sockets, about 300 of
+  them in TIME_WAIT, about 540 dynamic ports in use (fewer than at the failures of 2026-12-06), the non-paged pool
+  as at a quiet moment, no System log event.
 - **`test_browser_hosts.py::test_the_guard_judges_a_real_page_by_when_it_asked[webkit]`** failed once (2026-12-06, a
   `CI=true` run of 150 tests on a busy PC, flaky-tests item 4's branch, which leaves the guard's path as it was): its
   nested `test_exit_without_close` got no error, so the guard had not received the page's request to the outside host
@@ -1182,6 +1185,13 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   (view3d.md). The check is blind to an unhooked ask that writes no entry (a cache hit, a worker) and to one of a
   file with spare asks (the Loader asks a patch tile 20 to 30 times for one entry): accepted as it is, the user's
   choice.
+- **`test_view_frame.py::test_closing_a_measured_profile_clears_it[phone]`** read `window.FINDALINE_VIEW.measured`
+  empty while the page had the link's measured line (`link` set, 2 points on the canvas): once in the flaky-tests
+  second merge's full pytest, then 1 failed of 10 runs alone on that stack and 1 of 20 on `main` 33b98540
+  (2026-12-07). Read in the code, not forced: `SpotColumns.tsx` writes `measured` onto `FINDALINE_VIEW` in a passive
+  effect after each render, while `FINDALINE_VIEW` itself is made in the canvas's `onDrawn`; when that first draw
+  comes after the last render's effect, the field stays unset until the next render, and the test reads it as soon
+  as the profile's chart shows.
 - **`test_view_gaps.py::test_no_page_zoom_outside_the_map`'s double-tap step makes a real double tap** (mended
   2026-12-07, flaky-tests N5a): Playwright's two taps reached the page as two taps (two clicks and a dblclick), so not
   even a page that allows the zoom zoomed. The step now sends DevTools' tap gesture of two taps with its touch
