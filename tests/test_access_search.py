@@ -1118,6 +1118,21 @@ def test_the_count_covers_the_measured_peaks():
             assert way.count == terms, (key, way.count, terms)
 
 
+@pytest.mark.parametrize("numba_threads, expected", [(2, {None: 1, 1: 1, 3: 2, 16: 2}),
+                                                     (8, {None: 7, 1: 1, 3: 3, 16: 8})])
+def test_the_blocks_workers_come_from_the_search_threads(monkeypatch, numba_threads, expected):
+    """search._access_workers, the workers search.access_way takes when it is not given them (docs/search-limits/
+    spec.md 5.5): search.line_threads(plan.params) (--threads; no container here), else numba's threads less one,
+    and never more than numba's threads. Written out for numba at 2 (CI's Tests job) and at 8 threads."""
+    import numba
+    from types import SimpleNamespace
+    monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", numba_threads)
+    monkeypatch.setattr(search, "cgroup_limits", lambda root=None: SimpleNamespace(cpus=None, memory=None))
+    for threads, workers in expected.items():
+        plan = SimpleNamespace(params=SimpleNamespace(threads=threads))
+        assert search._access_workers(plan) == workers, (numba_threads, threads)
+
+
 def _wide_scene(folder):
     """Made-up hills of 12 km at 20 m (600 x 600 pixels; access.margin_px 33) and a square area inside them: a grid
     wide against the access mark's margin, so that search.access_way takes blocks side by side at 3 or more threads.
