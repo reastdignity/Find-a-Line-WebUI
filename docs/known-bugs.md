@@ -1125,11 +1125,40 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   after. Its one failure at the next step ("no square of the map is free for a tap", in a serial run of 16 tests)
   did not recur in 8 probes and its cause was not found; that step now runs at half at rest, where one square is free
   with 15 px to spare.
-- **`net::ERR_NO_BUFFER_SPACE` on a request to the test's own server** (127.0.0.1, Windows' WSAENOBUFS): twice in 20
-  runs of 12 browser files together (`-n 6 --dist loadfile`, 2026-12-05), both in test_view_parity.py:
-  `test_phone_frame` (its `app.js`; the view never drawn in 30 s) and `test_desktop_header_and_map` (`/api/schema`,
-  while the page's other requests answered). In the second set of runs at most 1 098 sockets were in TIME_WAIT, far
-  from the end of the dynamic port range. Cause not found; run them alone before calling a failure a regression.
+- **WSAENOBUFS (Windows' error 10055) on a loopback connection of a browser test**: 4 times in 40 runs of 12 or 13
+  browser files together (`-n 6 --dist loadfile`, 2026-12-05 and 06), from two clients. In Edge it is
+  `net::ERR_NO_BUFFER_SPACE` on one request to the test's own server while requests started in the same millisecond
+  answer: test_view_parity.py `test_phone_frame` and test_view_frame.py
+  `test_measure_at_the_room_edge_moves_nothing[phone]` (`app.js`: the view never drawn in 30 s), and
+  `test_desktop_header_and_map` (`/api/schema`). In Python it comes at a test server's start (the `site` fixture: "the
+  server on port N ended before it started: ... OSError(10055 ...)", in test_view_gaps.py
+  `test_head_keeps_the_focus_when_it_reverses[desktop]`): asyncio's event loop makes its self-pipe with
+  `socket.socketpair()`, which on Windows is a new loopback TCP connection, and that connect failed before uvicorn
+  used the server's socket. At the two failures of 2026-12-06 about 900-950 sockets were in TIME_WAIT and about 1 000
+  dynamic ports were in use, below peaks of the same runs that passed and far from the range's end. The non-paged pool
+  was flat, no process held many TCP sockets, and the System log had no TCP/IP or AFD event. Cause not found; not our
+  servers' code. Run them alone before calling a failure a regression. Since 2026-12-07 (the user's choice "Snapshot
+  at next failure", no retry) such a failure carries a snapshot of the PC's sockets, in counts only
+  (`tools/socket_snapshot.py`): a test server's start, its port's bind or a child server whose last lines name the
+  error as a note under its error, taken at the failure (`tools/held_port.py`); a page's request as a "socket
+  snapshot" section of the failed test's report, taken when Playwright hands the failure over (during the test's next
+  Playwright call, at the latest just before the report: `tests/browser_hosts.py`). Read it before guessing at the
+  cause.
+- **`test_browser_hosts.py::test_the_guard_judges_a_real_page_by_when_it_asked[webkit]`** failed once (2026-12-06, a
+  `CI=true` run of 150 tests on a busy PC, flaky-tests item 4's branch, which leaves the guard's path as it was): its
+  nested `test_exit_without_close` got no error, so the guard had not received the page's request to the outside host
+  when the `sync_playwright()` block ended. Alone, 0 of 80 runs on main and 0 of 80 on the branch (half of each beside
+  a load of 16). A hypothesis, neither measured nor read in WebKit's code: `flush()` relies on `context.cookies()`'s
+  answer coming after every event the page sent before it (40 of 40 in WebKit on a quiet PC), and in WebKit the page's
+  events and that answer may come from different processes. If it recurs: measure a round trip through each open
+  WebKit page after `cookies()` (`page.evaluate("0")` with a short timeout).
+- **A nested pytest run's environment in three test files is the whole of the test's** (found 2026-12-07 by flaky-tests
+  item 4's fourth review round): test_browser_trace.py's own `_nested` (it drops only the page keys),
+  test_test_lock_parallel.py and test_flaky_repeat.py. A failure raised while such a run is made or read prints that
+  environment with `-l` (`subprocess.run`'s `env`, a caller's local), a service key among it on a PC that sets one.
+  test_held_port.py's `nested_env`, used by test_held_port.py and test_browser_hosts.py, leaves out every variable
+  whose name holds KEY, TOKEN, SECRET or PASSW. The older tests of test_browser_hosts.py give a nested run's whole
+  output as their assert message, so a failure prints its paths (the home folder among them).
 - `test_view3d.py::test_view3d_draws_the_line[phone]` failed once in a loaded full run (2026-11-27) and passed alone;
   `test_view3d_keyboard.py::test_view3d_slider_shows_the_focus[webkit]` waited out its 120 s for READY once beside a
   heavy full pytest (2026-12-06) and passed alone. Neither cause was looked for.

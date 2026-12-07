@@ -29,6 +29,8 @@ paths:
   - "tests/test_browser_hosts.py"
   - "tools/held_port.py"
   - "tests/test_held_port.py"
+  - "tools/socket_snapshot.py"
+  - "tests/test_socket_snapshot.py"
   - "tests/browser_trace.py"
   - "tests/test_browser_trace.py"
   - "tests/test_node_gate.py"
@@ -118,6 +120,18 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   Its calls go through browser_hosts' wrappers and protocol hook, and it wraps only the three closes, only when on: a
   new way to make or close a context joins those wrappers, never a second set. A traced rate is not comparable with
   an untraced one, and Playwright's temporary folder grows while a traced browser lives.
+- **Windows' "no buffer space"** (`tools/socket_snapshot.py`, 2026-12-07, docs/known-bugs.md): a test server's
+  start, port bind or child server that meets WSAENOBUFS (10055) carries a snapshot of the PC's sockets as a note of
+  its error (held_port), a page's request failing with `net::ERR_NO_BUFFER_SPACE` as a "socket snapshot" section of
+  the failed report (browser_hosts' one `requestfailed` listener in `watch()`, fetched by `flush()` before a failed
+  report; in the log, not in a JUnit file). Counts only (no address, connection port, process name, user or path:
+  test output goes into CI logs), a part not read named by its error's type or exit code, Windows only, at most one
+  per test, never raising, no retry. Its tests assert on types, exit codes, lengths and counts of what they read from
+  the PC or a nested run: pytest prints a failed assert's operands, not only its message, so an assert shows only
+  counts, and `-l` shows a frame's locals (a snapshot's text is checked before any other assert of it and dropped when
+  it fails; a nested run's environment and output stay in a helper's frame, and the environment comes from
+  test_held_port's `nested_env`, without any variable whose name holds KEY, TOKEN, SECRET or PASSW). The listener is
+  part of the wrappers above: a new way to make or close a context joins those wrappers, never a second set.
 - **A test that reaches Node** (`tests/test_node_gate.py`, 2026-12-06, the user's strict rule): a test that starts
   node, npm or npx, or calls `_run_node`, `_store_bundle` or a helper or fixture that does (followed through tests/
   and tools/), skips unless node is on PATH and `viewer/node_modules/esbuild` exists, reason "needs Node and `npm

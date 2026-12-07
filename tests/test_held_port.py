@@ -2,10 +2,23 @@
 reader of a child process's lines (ChildLines), and the source check that keeps the race out: no file of tests/ or
 tools/ picks a port by binding port 0 and giving the socket or server up while the number lives on (`port_picks`),
 and none binds a number it did not get from its own bind of port 0 (`number_binds`), but the commented exceptions of
-NUMBER_BINDS_KEPT. Offline, no browser."""
+NUMBER_BINDS_KEPT. A start or a port's bind that meets Windows' "no buffer space" (WSAENOBUFS, forced) fails as before
+and carries a snapshot of the PC's sockets as its error's note, once per test (tools/socket_snapshot.py; its own tests:
+tests/test_socket_snapshot.py). Offline, no browser.
+
+What a failure prints of the snapshot's tests: of a real snapshot and of a nested run's output, their asserts hold
+counts and yes/no only, and the nested run's environment and output stay in a helper's frame (`_inner_log`), out of
+what `-l` shows of the test's own. `-l` does show them when the failure is raised inside the helper (the nested run's
+timeout or crash), the environment then without secret-named variables (`nested_env`, also the nested runs' of
+tests/test_browser_hosts.py); also a start's note (the snapshot, printed with a real failure anyway) when a check
+inside the start test's loop fails, the path of tools/ through the module the start test imports, and `tmp_path`,
+which pytest prints in any failure (under the user's temp folder unless `--basetemp` says otherwise)."""
 
 import ast
 import asyncio
+import gc
+import os
+import re
 import socket
 import subprocess
 import sys
@@ -21,6 +34,17 @@ TESTS, TOOLS = REPO / "tests", REPO / "tools"
 sys.path.insert(0, str(TOOLS))
 import held_port  # noqa: E402
 from held_port import HeldPort  # noqa: E402
+
+# A variable whose name holds one of these (any case) is never passed to a nested pytest run (`nested_env`)
+SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSW", re.IGNORECASE)
+
+
+def nested_env(*drop: str) -> dict:
+    """This process's environment for a nested pytest run, without the variables named in `drop` and without any whose
+    name looks like a secret's (`SECRET_NAME`): no nested run needs one, and a failure raised while a nested run is
+    made or read (its timeout, a report it did not write) prints the environment with `-l`, as `subprocess.run`'s
+    `env` and as its caller's local. Also tests/test_browser_hosts.py's `_nested`."""
+    return {k: v for k, v in os.environ.items() if k not in drop and not SECRET_NAME.search(k)}
 
 
 def _app(port_given: int, startup=None, shutdown=None):
@@ -115,6 +139,7 @@ def test_a_server_that_ends_fails_at_once_with_its_reason():
                            "SystemExit(3)"), text
     assert "uvicorn: RuntimeError('the database is gone')" in text and "Application startup failed" in text, text
     assert held.sock.fileno() == -1 and not held.thread.is_alive()
+    assert not getattr(failed.value, "__notes__", None)  # not Windows' "no buffer space": no socket snapshot
 
 
 def test_a_server_that_does_not_start_fails_at_the_deadline():
@@ -155,6 +180,210 @@ def test_a_server_thread_that_fails_is_named_and_raised(tmp_path, monkeypatch):
                            "FileNotFoundError("), text
     assert [type(e) for e in raised] == [FileNotFoundError], raised
     assert held.sock.fileno() == -1 and not held.thread.is_alive()
+    assert not getattr(failed.value, "__notes__", None)
+
+
+def _no_buffer_space_in_servers(monkeypatch):
+    """socket.socketpair fails with Windows' "no buffer space" (WSAENOBUFS, 10055) in a server's thread (`uvicorn-`)
+    only: asyncio's self-pipe there, as at run 15 of 2026-12-06 (local/flaky-tests-2026-12-04/V); every other caller
+    gets the real one. The thread raises the error again: threading.excepthook keeps it."""
+    real = socket.socketpair
+
+    def socketpair(*args, **kwargs):
+        if threading.current_thread().name.startswith("uvicorn-"):
+            raise OSError(10055, "no buffer space (forced by the test)", None, 10055)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(socket, "socketpair", socketpair)
+    raised = []
+    monkeypatch.setattr(threading, "excepthook", lambda args: raised.append(args.exc_value))
+    return raised
+
+
+def _stand_in_snapshot(monkeypatch):
+    """tools/socket_snapshot.py's take() as a stand-in that counts its calls, on every system (the hooks' logic; the
+    real snapshot is tests/test_socket_snapshot.py's); its memory of the last test cleared."""
+    import socket_snapshot
+    taken = []
+    monkeypatch.setattr(socket_snapshot, "WINDOWS", True)
+    monkeypatch.setattr(socket_snapshot, "_last", socket_snapshot._NOT_YET)
+    monkeypatch.setattr(socket_snapshot, "take", lambda why: taken.append(why) or f"STAND-IN SNAPSHOT {len(taken)}")
+    return taken
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.filterwarnings("ignore:coroutine 'Server.serve' was never awaited:RuntimeWarning")
+@pytest.mark.parametrize("snapshot", ["stand-in", "real"])
+def test_a_start_that_meets_no_buffer_space_carries_a_snapshot(monkeypatch, snapshot):
+    """Windows' "no buffer space" at a test server's start (the self-pipe in the server's thread, forced): the start
+    fails as before, at once, with the same text (the thread's error named, the socket closed, the error raised in the
+    thread), and its error carries one note, a snapshot of the PC's sockets taken at the failure; a second start that
+    meets it in the same test carries none (one per test). With the real snapshot (Windows only) the note is its text,
+    counts only. The half-made event loop and uvicorn's unawaited coroutine that such a start leaves (as the real
+    failure did) are collected here, so their warnings do not land on a later test."""
+    if snapshot == "real" and os.name != "nt":
+        pytest.skip("the snapshot is Windows'")
+    import socket_snapshot
+    raised = _no_buffer_space_in_servers(monkeypatch)
+    taken = _stand_in_snapshot(monkeypatch) if snapshot == "stand-in" else None
+    monkeypatch.setattr(socket_snapshot, "_last", socket_snapshot._NOT_YET)
+    notes = []
+    for _ in range(2):
+        held = HeldPort()
+        started = time.monotonic()
+        with pytest.raises(RuntimeError) as failed:
+            held.start(_app(held.port), wait=60)
+        took = time.monotonic() - started
+        text = str(failed.value).replace(f"the server on port {held.port} ", "the server on port <port> ", 1)
+        notes.append(getattr(failed.value, "__notes__", []))
+        failed = None  # `-l` prints the frame's locals: the error's message names the server's port
+        assert took < 30
+        assert text.startswith("the server on port <port> ended before it started: its thread ended with "
+                               "OSError(10055, 'no buffer space (forced by the test)'")
+        assert "socket snapshot" not in text and "STAND-IN" not in text  # the error's own text is as it was
+        assert held.sock.fileno() == -1 and not held.thread.is_alive()
+    assert [type(e) for e in raised] == [OSError, OSError]
+    raised.clear()
+    held = failed = None  # their tracebacks hold the half-made loops
+    gc.collect()
+    if taken is not None:
+        assert notes == [["STAND-IN SNAPSHOT 1"], []]
+        assert taken == ["a test server's start met Windows' WSAENOBUFS, 10055"]
+    else:  # the real snapshot: what the asserts show of it, counts only (its privacy: tests/test_socket_snapshot.py)
+        note = notes[0][0] if len(notes[0]) == 1 else ""
+        seen = (len(notes[0]), len(notes[1]), note.startswith("socket snapshot at "), "\n  TCP by state: " in note)
+        notes = note = None  # `-l` prints the frame's locals
+        assert seen == (1, 0, True, True)
+
+
+@pytest.mark.parametrize("ci", ["", "true"], ids=["local", "CI"])
+def test_the_snapshot_shows_in_a_failed_run_s_log(tmp_path, ci):
+    """In a nested run (`-rfE`): a fixture whose server start meets Windows' "no buffer space" (forced) still errors
+    the test at its setup with the start's message, and the log shows the snapshot (a stand-in: on every system)
+    once under the error, in the ERRORS block; a test whose server starts passes. The short summary's line of the
+    error holds it too only on CI (`CI` set, as GitHub Actions does: pytest prints the whole crash message, notes
+    included, there), never elsewhere: both are run here whatever the outer run's environment."""
+    (tmp_path / "test_inner.py").write_text('''
+import socket
+import threading
+
+import pytest
+
+import socket_snapshot
+from held_port import HeldPort
+
+socket_snapshot.WINDOWS = True
+socket_snapshot.take = lambda why: "STAND-IN SNAPSHOT: " + why
+
+
+async def app(scope, receive, send):
+    if scope["type"] == "lifespan":
+        while (await receive())["type"] != "lifespan.shutdown":
+            await send({"type": "lifespan.startup.complete"})
+        await send({"type": "lifespan.shutdown.complete"})
+
+
+@pytest.fixture
+def site(monkeypatch):
+    real = socket.socketpair
+
+    def socketpair(*args, **kwargs):
+        if threading.current_thread().name.startswith("uvicorn-"):
+            raise OSError(10055, "no buffer space (forced)", None, 10055)
+        return real(*args, **kwargs)
+    monkeypatch.setattr(socket, "socketpair", socketpair)
+    monkeypatch.setattr(threading, "excepthook", lambda args: None)
+    with HeldPort() as held, held.serve(app):
+        yield held.port
+
+
+def test_served(site):
+    pass
+
+
+def test_starts():
+    with HeldPort() as held, held.serve(app):
+        pass
+''', encoding="utf-8")
+    seen = _inner_log(tmp_path, ci)
+    assert seen == {"exit code": 1, "1 passed, 1 error": True, "the start's error in its block": True,
+                    "snapshots in the block": 1, "the error in the summary": True,
+                    "snapshots in the summary": 1 if ci else 0, "snapshots in all": 2 if ci else 1}
+
+
+def _inner_log(tmp_path, ci: str) -> dict:
+    """test_the_snapshot_shows_in_a_failed_run_s_log's nested run of `tmp_path`'s test_inner.py, with `CI` set to `ci`
+    or not set: what the test asserts on. The environment (`nested_env`: no secret-named variable) and the run's output
+    stay in this frame, so a failure of the test's assert (with `-l`, every local of the test's frame) shows neither."""
+    env = nested_env("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST", "CI",
+                     "BUILD_NUMBER")
+    env["PYTHONPATH"] = os.pathsep.join([str(TOOLS), str(tmp_path)])
+    if ci:
+        env["CI"] = ci
+    result = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-rfE", "-n", "0",
+                             f"--basetemp={tmp_path / 'inner'}", "test_inner.py"], cwd=tmp_path, env=env,
+                            capture_output=True, text=True, encoding="utf-8", timeout=300)
+    out = result.stdout
+    snapshot = "STAND-IN SNAPSHOT: a test server's start met Windows' WSAENOBUFS, 10055"
+    block = out.partition("ERROR at setup of test_served")[2].split("\n===", 1)[0]  # up to the next banner
+    summary = out.partition("short test summary info")[2]
+    # counts and yes/no only: the run's output holds paths (its header, the tracebacks into tools/)
+    return {"exit code": result.returncode, "1 passed, 1 error": "1 passed, 1 error" in out,
+            "the start's error in its block": "ended before it started: its thread ended with OSError(10055" in block,
+            "snapshots in the block": block.count(snapshot),
+            "the error in the summary": "ERROR test_inner.py::test_served" in summary,
+            "snapshots in the summary": summary.count(snapshot), "snapshots in all": out.count(snapshot)}
+
+
+def test_a_nested_run_gets_no_secret_named_variable(monkeypatch):
+    """nested_env(): a variable whose name holds KEY, TOKEN, SECRET or PASSW, in any case, is left out, as are the
+    names given; the others pass as they are (planted names and values)."""
+    planted = {"FAL_PLANTED_API_KEY": "v1", "FAL_PLANTED_TOKEN": "v2", "FAL_PLANTED_SECRET": "v3",
+               "FAL_PLANTED_PASSWORD": "v4", "FAL_PLANTED_DROPPED": "v5", "FAL_PLANTED_KEPT": "v6"}
+    for name, value in planted.items():
+        monkeypatch.setenv(name, value)
+    env = nested_env("FAL_PLANTED_DROPPED")
+    assert {name: env.get(name) for name in planted} == {**dict.fromkeys(planted), "FAL_PLANTED_KEPT": "v6"}
+    assert env.get("PATH") == os.environ.get("PATH")
+    assert [bool(SECRET_NAME.search(name)) for name in ("api_key", "Access_Token", "client_secret", "passwd", "PATH",
+                                                         "HOME")] == [True, True, True, True, False, False]
+
+
+def test_a_child_whose_lines_name_no_buffer_space_carries_a_snapshot(monkeypatch):
+    """ChildLines: a child server that prints Windows' "no buffer space" (its traceback's last line) and ends fails the
+    wait as before, with the snapshot as the error's note; a child that ends otherwise carries none."""
+    taken = _stand_in_snapshot(monkeypatch)
+    for code, note in (("print('OSError: [WinError 10055] An operation on a socket could not be performed', "
+                        "flush=True); import sys; sys.exit(1)", ["STAND-IN SNAPSHOT 1"]),
+                       ("print('OSError: [WinError 10048] address in use', flush=True); import sys; sys.exit(1)", [])):
+        lines = held_port.ChildLines(_child(code))
+        with pytest.raises(RuntimeError) as failed:
+            lines.line(1, wait=60)
+        assert str(failed.value).startswith("the process ended with exit code 1 before its line 2; its last lines: "
+                                            "['OSError: [WinError 100")
+        assert getattr(failed.value, "__notes__", []) == note
+        lines.stop()
+    assert taken == ["a child server's start met Windows' WSAENOBUFS, 10055"]
+
+
+def test_a_bind_that_meets_no_buffer_space_carries_a_snapshot(monkeypatch):
+    """bound_socket (HeldPort's port; tools/lan_app.py's `--port 0`): a bind refused with Windows' "no buffer space"
+    (forced, in this thread only) raises the same OSError, its socket closed, with the snapshot as its note; a bind
+    refused otherwise (10048, the address in use) carries none."""
+    taken = _stand_in_snapshot(monkeypatch)
+    real, here, made = socket.socket.bind, threading.current_thread(), []
+    for code, note in ((10048, []), (10055, ["STAND-IN SNAPSHOT 1"])):
+        def bind(self, address, code=code):
+            if threading.current_thread() is not here:
+                return real(self, address)
+            made.append(self)
+            raise OSError(code, "refused (forced by the test)", None, code)
+        monkeypatch.setattr(socket.socket, "bind", bind)
+        with pytest.raises(OSError) as failed:
+            HeldPort()
+        assert failed.value.args[:2] == (code, "refused (forced by the test)")
+        assert getattr(failed.value, "__notes__", []) == note
+        assert made[-1].fileno() == -1
+    assert taken == ["a server's port bind met Windows' WSAENOBUFS, 10055"]
 
 
 def _child(code: str):
