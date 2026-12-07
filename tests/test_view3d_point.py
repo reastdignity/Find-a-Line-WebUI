@@ -2,10 +2,9 @@
 fan.ts, optionlist.ts, point.ts, and what edit.ts, overlay.ts and reach.ts gained for it): in Node the candidates of a
 hand-made mask, the representatives against an independent greedy grouping and `groupLines`, the trees-last rule,
 FAN_MAX, the list's sorting, the click's test and the lane's third slot; in headless Edge (in real time through
-Playwright, test_view3d.real_dom, since 2026-12-07; no longer the dump-dom harness) the tool on the page of the local
-app, with /api/reach answered by the stub of tests/test_view3d_reach.py. main.ts is the coordinator's: the Edge tests
-bundle the page themselves with the two lines that wire `createPoint` (a main.ts that calls it already is taken as it
-is)."""
+Playwright, test_view3d.real_dom; no longer the dump-dom harness) the tool on the page of the local app, with
+/api/reach answered by the stub of tests/test_view3d_reach.py. main.ts is the coordinator's: the Edge tests bundle
+the page themselves with the two lines that wire `createPoint` (a main.ts that calls it already is taken as it is)."""
 
 import json
 import math
@@ -508,9 +507,7 @@ POINT_SCRIPT = """
 """
 
 
-def _run_edge(data, tmp_path, meta, page, level, label, window=(1280, 800)):
-    # No virtual-time budget in real time (the harness's `budget`, which no caller ever set, went with it): the
-    # launch's ceiling is test_view3d.EDGE_SECONDS
+def _run_edge(data, meta, page, level, label, window=(1280, 800)):
     row = _lines_of(data, meta["id"])[0]
     line = ",".join(f"{v:.7f}" for v in row[:4])
     with _server(data, start_scheduler=True) as port:
@@ -537,7 +534,7 @@ def test_view3d_lines_from_a_point(clip_data, tmp_path, monkeypatch, level):
     for key, value in _offline_env().items():
         monkeypatch.setenv(key, value)
     page = _point_page(data, "view3dpoint", HELPERS + POINT_SCRIPT)
-    r, dom = _run_edge(data, tmp_path, meta, page, level, f"lines_from_a_point-{level}")
+    r, dom = _run_edge(data, meta, page, level, f"lines_from_a_point-{level}")
     print(level, json.dumps(r, indent=1))
     assert r["ready"] and r["settled"] and "exception" not in r, r
     assert _violations(dom) == []
@@ -689,7 +686,7 @@ def test_view3d_point_beside_only_valid_lines(clip_data, tmp_path, monkeypatch):
     for key, value in _offline_env().items():
         monkeypatch.setenv(key, value)
     page = _point_page(data, "view3dpointswitch", HELPERS + SWITCH_SCRIPT)
-    r, dom = _run_edge(data, tmp_path, meta, page, "full", "point_beside_only_valid_lines")
+    r, dom = _run_edge(data, meta, page, "full", "point_beside_only_valid_lines")
     print(json.dumps(r, indent=1))
     assert r["ready"] and r["settled"] and "exception" not in r, r
     assert _violations(dom) == []

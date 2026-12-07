@@ -4,7 +4,7 @@ by the contract's rules and decoded by the page's code in Node, the lattice of c
 reckoning of the same grids, the budget; in headless Edge the tool on a real scene (no tool without `surface` in the
 meta; switched on it asks the block once and draws the mesh, off hides it and on again asks nothing; a failure shows
 its note and the switch goes off; no violation of the Content-Security-Policy). The Edge tests drive the page in real
-time through Playwright (test_view3d.real_dom; since 2026-12-07), no longer through Edge's dump-dom harness."""
+time through Playwright (test_view3d.real_dom), no longer through Edge's dump-dom harness."""
 
 import hashlib
 import json

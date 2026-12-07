@@ -7,7 +7,7 @@ the address drawn (`data-others`), the tool "Saved lines", a click on a label ma
 root's `data-edit`, the readout, the previous line among the others, "Back to the found line"), a favourite saved
 through the app's API shown after the switch goes on and "Saved" when made active, at the full and the phone level,
 with no Content-Security-Policy violation. The Edge test drives the page in real time through Playwright
-(test_view3d.real_dom; since 2026-12-07), no longer through Edge's dump-dom harness; only the screenshot by hand
+(test_view3d.real_dom), no longer through Edge's dump-dom harness; only the screenshot by hand
 (FAL_SHOT) still starts Edge itself and needs PowerShell (headless Edge prints nothing from Git Bash)."""
 
 import json

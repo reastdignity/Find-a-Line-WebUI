@@ -3,7 +3,7 @@ in Node (the keys of a line, its measured Line, the address of a link, a link ou
 result's model) and the page in headless Edge (the tools `profile` and `save`, the chart in its card, its cursor
 and the walker following each other, a favourite saved and removed, a moved line saved, the links following it, no
 Content-Security-Policy violation). The Edge test drives the page in real time through Playwright
-(test_view3d.real_dom; since 2026-12-07), no longer through Edge's dump-dom harness."""
+(test_view3d.real_dom), no longer through Edge's dump-dom harness."""
 
 import json
 import os

@@ -2,8 +2,8 @@
 over a run of the Żabi Koń clip (tests/test_patch.py's fixture), /view3d#run=…&line=… for a line of that run:
 the terrain drawn (triangles in the last frame, the vertices within the budget), the readout filled from
 /api/profile, no violation of the Content-Security-Policy. The Edge tests here and in the other test_view3d*.py files
-drive their pages in real time through Playwright (`real_dom`: tests/edge_real.py, the `ui` group; since 2026-12-07),
-no longer through Edge's dump-dom harness, and so run from Git Bash too."""
+drive their pages in real time through Playwright (`real_dom`: tests/edge_real.py, the `ui` group), no longer through
+Edge's dump-dom harness, and so run from Git Bash too."""
 
 import json
 import os
@@ -30,14 +30,14 @@ from edge_real import need_playwright, page_html  # noqa: E402
 # its frame a small file is loading, again and again (which holds the virtual time), and a timer 1 virtual ms ahead
 # is armed: what leaks between two loads then stops at that timer, never jumping to the page's next timer or to the
 # budget's end. Each poll ends with 100 virtual ms for the page's own timers (e.g. a debounce). So the virtual
-# time the waits take stays far within the tests' --virtual-time-budget; in real time a wait
-# takes as long as the frames (EDGE_SECONDS). `frameTick` is the browser's own requestAnimationFrame, taken before
-# any wrapper of a script, so the polls' frames are not counted as the page's. A script that defines
-# `onPollError(e)` has an error of its test() handed to it and polls on (else the error stops the wait).
+# time the waits take stays far within the tests' --virtual-time-budget; in real time a wait takes as long as the
+# frames (EDGE_SECONDS). `frameTick` is the browser's own requestAnimationFrame, taken before any wrapper of a
+# script, so the polls' frames are not counted as the page's. A script that defines `onPollError(e)` has an error
+# of its test() handed to it and polls on (else the error stops the wait).
 # settledOn(frames, ms, then): then(true) once `frames()` (the page's frame count) did not change during ten
 # polls, each over a frame, so no frame the page asked for is still coming; then(false) after ms / 100 polls.
-# Since 2026-12-07 the pages run in real time through tests/edge_real.py (`real_dom` below), no longer under the
-# harness these waits were written for, whose frames nearly stopped on CI's runners: the polls still count the
+# The pages run in real time through tests/edge_real.py (`real_dom` below), no longer under the harness these
+# waits were written for, whose frames nearly stopped on CI's runners: the polls still count the
 # browser's frames, and the virtual milliseconds above and in the scripts' comments are real ones there.
 UNTIL_JS = """
   let n = 0;
@@ -88,8 +88,8 @@ def real_dom(url: str, label: str, window=(1200, 800), reduced_motion: Optional[
     """The page's HTML once its <pre id="result"> is attached, from the installed Edge driven through Playwright in
     real time (tests/edge_real.py `page_html`, one ceiling of EDGE_SECONDS; its line `EDGE-REAL <label>: ...`):
     `window` is the page's viewport, `reduced_motion` "reduce" or "no-preference" where the test tells the page the
-    user's motion preference (None: nothing passed). Skips without Playwright, fails on CI. Since 2026-12-07 in place
-    of Edge's dump-dom harness, whose waits nearly stopped on CI's runners as the ring's did (tests/test_view3d_ring.py)."""
+    user's motion preference (None: nothing passed). Skips without Playwright, fails on CI. In place of Edge's
+    dump-dom harness, whose waits nearly stopped on CI's runners as the ring's did (tests/test_view3d_ring.py)."""
     need_playwright()
     return page_html(url, EDGE_SECONDS, ("result",), window=window, label=label, reduced_motion=reduced_motion)
 
@@ -507,6 +507,10 @@ NARROW_SCRIPT = _with_until("""
     out.ready = ready;
     out.width = innerWidth;
     if (!ready) { done(); return; }
+    // the page's motion preference: under "reduce" the walk's note stands where its buttons were (walk.ts)
+    const seen = (sel) => { const e = document.querySelector(sel); return !!e && shown(e); };
+    out.motion = {reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, note: seen(".v3-reduced"),
+                  walk: seen(".v3-walk"), speed: seen(".v3-speed")};
     const select = document.querySelector(".v3-select");
     out.select = !!select && shown(select);
     out.seg = [...document.querySelectorAll(".v3-toolbar .u-row .u-seg")].some(shown);
@@ -547,14 +551,19 @@ NARROW_SCRIPT = _with_until("""
 
 
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
-@pytest.mark.parametrize("level", ["full", "phone"])
-def test_view3d_narrow_bar(clip_data, tmp_path, monkeypatch, level):
-    """The bar under 600 px (docs/3d-view-contract.md, "Wave 4", V4a; 500 px, the narrowest the dump-dom harness's
-    headless Edge went, kept in real time): the readout's short form, nothing clipped (no hidden scroll), no control
-    overlapping another or leaving the window, the imagery's select instead of the segmented control and in sync with it, the note that there is
-    no imagery on a line of its own; the same with four kinds' labels and Back to the found line; the canvas keeps
-    most of the height; the run's data credits (given to the clip's run here) folded behind their button and shown
-    after a click."""
+@pytest.mark.parametrize("level, reduced", [pytest.param("full", False, id="full"),
+                                            pytest.param("phone", False, id="phone"),
+                                            pytest.param("full", True, id="full-reduced"),
+                                            pytest.param("phone", True, id="phone-reduced")])
+def test_view3d_narrow_bar(clip_data, tmp_path, monkeypatch, level, reduced):
+    """The bar under 600 px (docs/3d-view-contract.md, "Wave 4", V4a; a page exactly 500 px wide, the width kept
+    from the dump-dom harness, whose headless Edge went no narrower): the readout's short form, nothing clipped (no
+    hidden scroll), no control overlapping another or leaving the window, the imagery's select instead of the
+    segmented control and in sync with it, the note that there is no imagery on a line of its own; the same with four
+    kinds' labels and Back to the found line; the canvas keeps most of the height; the run's data credits (given to
+    the clip's run here) folded behind their button and shown after a click. Once more with the page told the user
+    prefers reduced motion (the `-reduced` cases): the walk's note in place of its buttons, and all of the above with
+    it (CI's Windows runner reports reduced motion: the note's fit was checked there only by the runner's setting)."""
     data, meta = clip_data
     run_json = data / "runs" / meta["id"] / "run.json"
     saved = run_json.read_text("utf-8")
@@ -568,13 +577,16 @@ def test_view3d_narrow_bar(clip_data, tmp_path, monkeypatch, level):
     page = _script_page(data, "view3dnarrow", NARROW_SCRIPT)
     with _server(data, start_scheduler=True) as port:
         dom = real_dom(f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}",
-                       f"narrow_bar-{level}", window=(500, 900))
+                       f"narrow_bar-{level}{'-reduced' if reduced else ''}", window=(500, 900),
+                       reduced_motion="reduce" if reduced else None)
     run_json.write_text(saved, encoding="utf-8")
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&"))
-    print(level, result)
+    print(level, reduced, result)
     assert result["ready"], result
+    if reduced:  # the walk's note shown, its buttons hidden (walk.ts)
+        assert result["motion"] == {"reduced": True, "note": True, "walk": False, "speed": False}, result
     assert result["width"] <= 600, result
     assert result["credits"] == {"toggle": True, "expanded": "false", "folded": True, "right": True}, result
     assert result["unfolded"]["shown"] and result["unfolded"]["expanded"] == "true", result

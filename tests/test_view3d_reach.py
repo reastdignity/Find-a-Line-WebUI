@@ -2,10 +2,10 @@
 overlay.ts, edit.ts, scene.ts): in Node an answer of /api/reach encoded here by the contract's rules and decoded by
 the page, the class and clearance of samples, the nearest valid sample, the overlay's RGBA picture and its UVs, the
 lane that sends the reach requests one at a time beside the profile requests (fake fetches and timers), and the
-overlay's mesh on the terrain's chunks; in headless Edge (in real time through Playwright, test_view3d.real_dom, since
-2026-12-07; no longer the dump-dom harness) the tool, the overlay, the snap of a dragged anchor and the order of the
-requests on the page of the local app, with /api/reach answered by a stub in the page (the server's route is agent
-S's: XMLHttpRequest is wrapped before the bundle, see STUB)."""
+overlay's mesh on the terrain's chunks; in headless Edge (in real time through Playwright, test_view3d.real_dom; no
+longer the dump-dom harness) the tool, the overlay, the snap of a dragged anchor and the order of the requests on the
+page of the local app, with /api/reach answered by a stub in the page (the server's route is agent S's:
+XMLHttpRequest is wrapped before the bundle, see STUB)."""
 
 import base64
 import hashlib

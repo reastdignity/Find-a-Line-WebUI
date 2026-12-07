@@ -1,10 +1,10 @@
 """tests/edge_real.py: need_playwright's skip and CI's failure, the module without Playwright, how a launch's
 processes are known (by the whole `--user-data-dir=` argument; the launched browser among this process's
-grandchildren), and with Edge and Playwright here a page's HTML, its prefers-reduced-motion, the ceiling (nothing killed) and the watchdog (the
-launch's own processes killed, none of a browser this test holds open), each leaving none of the launch's
-processes. These assert on what was killed, never on seconds or on a foreign process being alive: both failed under
-load without a defect. The small pages are data: URLs (no host: tests/browser_hosts.py's wrappers let them through
-and no server is needed)."""
+grandchildren), and with Edge and Playwright here a page's HTML, its prefers-reduced-motion, the ceiling (nothing
+killed) and the watchdog (the launch's own processes killed, none of a browser this test holds open), each leaving
+none of the launch's processes. These assert on what was killed, never on seconds or on a foreign process being
+alive: both failed under load without a defect. The small pages are data: URLs (no host: tests/browser_hosts.py's
+wrappers let them through and no server is needed)."""
 
 import importlib
 import importlib.util

@@ -153,8 +153,8 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
                         watchdog = threading.Timer(max(0.0, left_s() + margin), fire)
                         watchdog.daemon = True
                         watchdog.start()
-                    motion = {} if reduced_motion is None else {"reduced_motion": reduced_motion}
-                    page = browser.new_page(viewport={"width": window[0], "height": window[1]}, **motion)
+                    page = browser.new_page(viewport={"width": window[0], "height": window[1]},
+                                            reduced_motion=reduced_motion)  # None is dropped: nothing passed
                     try:
                         page.goto(url, wait_until="domcontentloaded", timeout=remaining())
                         for name in selectors:

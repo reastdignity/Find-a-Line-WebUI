@@ -2,7 +2,7 @@
 where the tests of each side use stubbed answers. On a run of the Żabi Koń clip given its surface model: with "Only
 valid lines" on, the reach of anchor 1 comes from GET /api/reach and shows; with "Trees and buildings" on, the block
 comes from GET /api/patch?part=canopy and is drawn; no Content-Security-Policy violation. It drives the page in real
-time through Playwright (test_view3d.real_dom; since 2026-12-07), no longer through Edge's dump-dom harness."""
+time through Playwright (test_view3d.real_dom), no longer through Edge's dump-dom harness."""
 
 import json
 import os
