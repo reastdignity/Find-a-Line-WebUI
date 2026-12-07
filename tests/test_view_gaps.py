@@ -389,9 +389,10 @@ def _low_at_full(page):
 # The drop to half after a press (a new transition from where the press found the sheet) held at a fixed point for the
 # person's move, as the rise is held for the press: a part of the drop's own duration (220 ms from full, 114 ms after
 # the late press in the rise: a drop that reverses a rise is shortened by the browser, CSS transitions' reversing
-# rule), between where an idle PC's free drop had its move (6 frames after a press at full, 2 after one in the rise).
-# The move then does not depend on the PC's frames (the code review's N1: the free drop left about 100 ms before the
-# rest, and one stalled frame failed the test)
+# rule). As a part of each drop it lies between where an idle PC's free drop had its move (6 frames after a press at
+# full, 2 after one in the rise); in time it comes 88 ms (about 5.3 frames) and 46 ms (about 2.8 frames) in. The move
+# then does not depend on the PC's frames (the code review's N1: the free drop left about 100 ms before the rest, and
+# one stalled frame failed the test)
 DROP_AT = 0.4
 # The phone's sheet, its room and the person's moves while it drops to half after a press (the steps below), as JS
 # declarations. `room()` and `seen()` copy useSheetKeeps' measure (SpotColumns.tsx, which names this copy: change
@@ -582,7 +583,9 @@ def test_press_during_the_rise_gets_its_check(boxes_site, device, press):
     any viewer: 412 is coverage. Only 390's late press tells a viewer without the fix, and only while its fit alone
     leaves no end clear at half (FIT_ENDS: the line as the fit left the map, against the controls at the rest): the
     test checks that, so a change of the data, the fit or the controls that ends it fails here instead of turning 390
-    into coverage too."""
+    into coverage too. It does not check that the drop's own check (dropRests' endsClear) leaves no end clear either:
+    that check does nothing on 390 today, and if it started to act there, 390 would turn into coverage with no failure
+    (the code review's R1)."""
     assert PICK_OTHER != PICK, "PICK changed: PICK_OTHER no longer skips the selected row"
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
