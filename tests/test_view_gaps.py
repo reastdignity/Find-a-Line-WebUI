@@ -386,62 +386,6 @@ def _low_at_full(page):
     page.wait_for_function(STILL, timeout=WAIT)
 
 
-# A control's box (the frame's, 8 px larger) in the room the sheet at half leaves: its middle, map px
-CONTROL_MID = r"""() => { const m = window.FINDALINE_MAP, size = m.getSize(), half = Math.max(132, Math.round(document.querySelector('.c-col-map').getBoundingClientRect().height * 0.5));
-  const sw = document.querySelector('.v-map .v-switch').getBoundingClientRect(), at = m.getContainer().getBoundingClientRect(), top = sw.bottom - at.top + 4;
-  const boxes = U8.boxes().map((b) => ({x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2})).filter((c) => c.y > top + 10 && c.y < size.y - half - 70 && c.x > 10 && c.x < size.x - 10);
-  return boxes.length ? boxes[0] : null; }"""
-# A tree row pressed at full and, while the sheet glides to half, the person's move: a pan that brings the selected
-# line's first end under that control (and, with `zoom`, a pinch: half a level in around it); the map then and the
-# sheet's state at that moment
-MOVE_DURING_DROP = r"""async ([spot, control, zoom]) => {
-  const frame = () => new Promise((r) => requestAnimationFrame(r)), s = document.querySelector('.u-sheet'), full = s.getBoundingClientRect().height;
-  document.querySelector(`.vl-tree .vl-main[data-spot='${spot}']`).click();
-  for (let i = 0; i < 60 && s.getBoundingClientRect().height > full - 60; i++) await frame();
-  const m = window.FINDALINE_MAP, l = window.FINDALINE_VIEW.view.selected.line, q = m.latLngToContainerPoint([l.lat1, l.lon1]);
-  const resting = F.rest();
-  m.panBy([Math.round(q.x - control.x), Math.round(q.y - control.y)], {animate: false});
-  if (zoom) m.setZoomAround(m.containerPointToLatLng([control.x, control.y]), m.getZoom() + 0.5, {animate: false});
-  const c = m.getCenter(); return {at: [c.lat, c.lng, m.getZoom()], resting, under: U8.under(U8.lineEnds(l))}; }"""
-
-
-@pytest.mark.parametrize("zoom", [False, True], ids=["pan", "pinch"])
-@pytest.mark.parametrize("device", [SMALL_PHONE, PIXEL], ids=["390", "412"])
-def test_move_during_the_drop_is_kept(boxes_site, device, zoom):
-    """P3 with the rule "a move the person made is never undone" (and the user's: a pinch's zoom is kept): a tree row
-    pressed at full, and while the sheet glides to half the person pans the map so that an end of the line lies under
-    a control (and, separately, pinches half a level in). At the rest the map is where the person left it: the same
-    centre and zoom (the code review's F1: the drop's check moved it, 0307980d)."""
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as p:
-        browser = p.chromium.launch(channel="msedge", headless=True)
-        try:
-            page = _open(browser, f"{boxes_site}#run={BOXES}", device, script=HELP + UNDER8)
-            _low_at_full(page)
-            spot = page.evaluate("() => Number(document.querySelector('.vl-tree .vl-rows .vl-main').dataset.spot)")
-            control = page.evaluate(CONTROL_MID)
-            assert control is not None, "no control in the room at half"
-            counted = page.evaluate(CHECKS)
-            moved = page.evaluate(MOVE_DURING_DROP, [spot, control, zoom])
-            page.wait_for_function("() => F.snap() === 'half' && F.rest()", timeout=WAIT)
-            page.wait_for_function(f"() => ({CHECKS})() > {counted}", timeout=WAIT)
-            page.wait_for_function(STILL, timeout=WAIT)
-            page.evaluate("() => T.frames()")
-            page.wait_for_function(STILL, timeout=WAIT)
-            after = page.evaluate(CENTRE)
-            assert page.errors == []
-        finally:
-            browser.close()
-    print("moved during the drop:", device.get("viewport"), "pinch" if zoom else "pan", moved, "->", after)
-    assert not moved["resting"] and moved["under"] >= 1, moved  # (the state tests something: a move before the rest)
-    assert after[2] == moved["at"][2] and abs(after[0] - moved["at"][0]) < 1e-9 and abs(after[1] - moved["at"][1]) < 1e-9, (moved, after)
-
-
-# A press at a fixed point of the sheet's rise to full (ui.css: `transition: height .22s ease`), in ms of the rise: its
-# first frame (where an idle PC's press lands) and its fourth (471 px of 600 on 390 x 664, where a loaded PC's press
-# landed when the test failed on 2026-12-05: flaky-tests item 3)
-FRAME_MS = 1000 / 60
-RISE_AT = {"early": FRAME_MS, "late": 4 * FRAME_MS}
 # The drop to half after a press (a new transition from where the press found the sheet) held at a fixed point for the
 # person's move, as the rise is held for the press: a part of the drop's own duration (220 ms from full, 114 ms after
 # the late press in the rise: a drop that reverses a rise is shortened by the browser, CSS transitions' reversing
@@ -456,14 +400,13 @@ DROP_AT = 0.4
 # bottom (`above`, or the data credits' top where that lies between), `roomy` its roomy() (bottom below top) and
 # `hidden` its !inSight() (an end outside [0, width] x [0, above]). `holdDrop()` awaits the drop's transition (the
 # sheet's height going down to its style's), pauses it and seeks it to DROP_AT of its duration, and throws after 90
-# frames with none;
-# `control(c, zoom)` pans the selected line's first end under the control whose middle is c (with `zoom`, also a
-# pinch: half a level in around it); `away(key)` pans the line wholly above the map and then, with `key`, presses the
-# handle's key (ArrowDown: peek; ArrowUp: full) in the same task. `heldMove(move)` holds the drop, makes the move
-# there (["control", c, zoom] or ["away", key]) and lets the drop go, all in one task. A move returns the map then,
-# whether the sheet rested then, the drop held (`drop`: its start, the height at the hold, its target, the frames to
-# it, its duration and the hold's point, ms) and the line's ends under a control (control) or the line's ends and
-# whether the room had height (away).
+# frames with none; `control(c, zoom)` pans the selected line's first end under the control whose middle is c (with
+# `zoom`, also a pinch: half a level in around it); `away(key)` pans the line wholly above the map and then, with
+# `key`, presses the handle's key (ArrowDown: peek; ArrowUp: full) in the same task. `heldMove(move)` holds the drop,
+# makes the move there (["control", c, zoom] or ["away", key]) and lets the drop go, all in one task. A move returns
+# the map then, whether the sheet rested then, the drop held (`drop`: its start, the height at the hold, its target,
+# the frames to it, its duration and the hold's point, ms) and the line's ends under a control (control) or the
+# line's ends and whether the room had height (away).
 DROP_MOVES = r"""const frame = () => new Promise((r) => requestAnimationFrame(r)), sheet = document.querySelector('.u-sheet');
   const room = () => { const col = document.querySelector('.c-col-map'), box = col.getBoundingClientRect(), m = window.FINDALINE_MAP, el = m.getContainer();
     const sw = col.querySelector('.v-switch')?.getBoundingClientRect(), top = sw && sw.height ? Math.round(sw.bottom - box.top) + 4 : 116;
@@ -502,6 +445,59 @@ DROP_MOVES = r"""const frame = () => new Promise((r) => requestAnimationFrame(r)
     const {a, drop} = await holdDrop();
     drop.h = Math.round(sheet.getBoundingClientRect().height);
     try { return {drop, ...(move[0] === 'away' ? away(move[1]) : control(move[1], move[2]))}; } finally { a.play(); } };"""
+# A control's box (the frame's, 8 px larger) in the room the sheet at half leaves: its middle, map px
+CONTROL_MID = r"""() => { const m = window.FINDALINE_MAP, size = m.getSize(), half = Math.max(132, Math.round(document.querySelector('.c-col-map').getBoundingClientRect().height * 0.5));
+  const sw = document.querySelector('.v-map .v-switch').getBoundingClientRect(), at = m.getContainer().getBoundingClientRect(), top = sw.bottom - at.top + 4;
+  const boxes = U8.boxes().map((b) => ({x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2})).filter((c) => c.y > top + 10 && c.y < size.y - half - 70 && c.x > 10 && c.x < size.x - 10);
+  return boxes.length ? boxes[0] : null; }"""
+# A tree row pressed at full and, in the drop to half held at DROP_AT, the person's move: a pan that brings the
+# selected line's first end under that control (and, with `zoom`, a pinch: half a level in around it); the map then,
+# the sheet's state at that moment and the drop held (DROP_MOVES' heldMove and control)
+MOVE_DURING_DROP = r"""async ([spot, box, zoom]) => { """ + DROP_MOVES + r"""
+  document.querySelector(`.vl-tree .vl-main[data-spot='${spot}']`).click();
+  return heldMove(['control', box, zoom]); }"""
+
+
+@pytest.mark.parametrize("zoom", [False, True], ids=["pan", "pinch"])
+@pytest.mark.parametrize("device", [SMALL_PHONE, PIXEL], ids=["390", "412"])
+def test_move_during_the_drop_is_kept(boxes_site, device, zoom):
+    """P3: a move the person makes during the drop is not undone at the drop's rest (and the user's: a pinch's zoom is
+    kept). A tree row pressed at full, and in the drop to half, held at DROP_AT (so the PC's frames do not decide where
+    the move lands), the person pans the map so that an end of the line lies under a control (and, separately, pinches
+    half a level in). At the rest the map is where the person left it: the same centre and zoom
+    (the code review's F1: the drop's check moved it, 0307980d)."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            page = _open(browser, f"{boxes_site}#run={BOXES}", device, script=HELP + UNDER8)
+            _low_at_full(page)
+            spot = page.evaluate("() => Number(document.querySelector('.vl-tree .vl-rows .vl-main').dataset.spot)")
+            control = page.evaluate(CONTROL_MID)
+            assert control is not None, "no control in the room at half"
+            counted = page.evaluate(CHECKS)
+            moved = page.evaluate(MOVE_DURING_DROP, [spot, control, zoom])
+            page.wait_for_function("() => F.snap() === 'half' && F.rest()", timeout=WAIT)
+            page.wait_for_function(f"() => ({CHECKS})() > {counted}", timeout=WAIT)
+            page.wait_for_function(STILL, timeout=WAIT)
+            page.evaluate("() => T.frames()")
+            page.wait_for_function(STILL, timeout=WAIT)
+            after = page.evaluate(CENTRE)
+            assert page.errors == []
+        finally:
+            browser.close()
+    print("moved during the drop:", device.get("viewport"), "pinch" if zoom else "pan", moved, "->", after)
+    drop = moved["drop"]  # (the move came inside the drop, held there: below its start, above its rest)
+    assert drop["from"] - 1 > drop["h"] > drop["target"] + 1, moved
+    assert not moved["resting"] and moved["under"] >= 1, moved  # (the state tests something: a move before the rest)
+    assert after[2] == moved["at"][2] and abs(after[0] - moved["at"][0]) < 1e-9 and abs(after[1] - moved["at"][1]) < 1e-9, (moved, after)
+
+
+# A press at a fixed point of the sheet's rise to full (ui.css: `transition: height .22s ease`), in ms of the rise: its
+# first frame (where an idle PC's press lands) and its fourth (471 px of 600 on 390 x 664, where a loaded PC's press
+# landed when the test failed on 2026-12-05: flaky-tests item 3)
+FRAME_MS = 1000 / 60
+RISE_AT = {"early": FRAME_MS, "late": 4 * FRAME_MS}
 # Armed before the handle's key: in the frame the sheet's height transition starts, it is held at `at` ms (paused and
 # sought: the PC's load no longer moves the press), the tree row of `spot` pressed there, the app's measure of the
 # pressed line taken right after the press's fit (synchronous in the press), with the sheet still where the press found
