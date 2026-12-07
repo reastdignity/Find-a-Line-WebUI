@@ -4360,7 +4360,7 @@ records of `perf_access.py ways`, the chosen way's run with the highest peak):
   circles and the steep square, blocks from memory on 4 workers from 4 threads; the coast in blocks of 8 907, 4 849,
   3 637 and 2 425 px on 1, 2, 4 and 7 threads).
 
-#### The final measurement (exclusive lane, 2026-12-07)
+#### Step by step (exclusive lane, 2026-12-06 and 07)
 Whole searches with numba's cache warm, on the development PC: this build's search code (ac1ff3ee) against
 `main`'s (3666dd6b; 33b98540 after it changes no search code), at 7 threads three pairs a case in both orders and a
 second batch of three in the reversed orders, read six against six; the steep square at 2 threads three against
@@ -4374,6 +4374,20 @@ its runs' logs:
 | The steep 50 km² square, 7 threads (blocks of 3 837 m from memory on 4) | 126.82 -> 123.43 (2.86) | 20.34 -> 16.55 (0.48) | 653.6 -> 659.1 | 3 209 -> 3 210 |
 | The coast (19 blocks of 2 425 m in files on 7) | 80.90 -> 60.35 (2.95) | 41.05 -> 21.48 (2.16) | 159.9 -> 182.2 | 4 485 -> 3 679 |
 | The steep square, 2 threads (the grid at once, as today) | 293.65 -> 286.72 (3.85) | 23.03 -> 22.11 (0.39) | 548.6 -> 540.1 | 3 200 -> 3 200 |
+
+The two steps of the build, each against its own base runs of its day (`main` 3666dd6b both days; the days'
+seconds differ a little, so a cell holds one day only). The earlier step, 548456de (the margin 0.15, the rule asked
+before the step's text), measured 2026-12-06: six pairs pooled on the circles and the steep square at 7 threads,
+the first three pairs on the coast and the steep square at 2 threads. The final step, ac1ff3ee, measured 2026-12-07
+as above. Each case took the same way in both steps:
+
+| Case | 548456de: whole search, s | 548456de: step 2, s | ac1ff3ee: whole search, s | ac1ff3ee: step 2, s |
+| --- | --- | --- | --- | --- |
+| The 1 km circle | 9.82 -> 9.47 (0.69) | 2.32 -> 1.94 (0.33) | 9.59 -> 9.24 (0.13) | 2.22 -> 1.88 (0.08) |
+| The 2 km circle | 21.75 -> 20.45 (1.72) | 6.64 -> 5.27 (0.84) | 20.94 -> 19.67 (0.45) | 6.19 -> 4.87 (0.16) |
+| The steep square, 7 threads | 129.23 -> 125.39 (6.78) | 20.96 -> 16.88 (1.34) | 126.82 -> 123.43 (2.86) | 20.34 -> 16.55 (0.48) |
+| The coast | 84.08 -> 64.76 (1.87) | 42.10 -> 22.03 (1.81) | 80.90 -> 60.35 (2.95) | 41.05 -> 21.48 (2.16) |
+| The steep square, 2 threads | 289.75 -> 288.26 (5.25) | 22.81 -> 22.82 (0.30) | 293.65 -> 286.72 (3.85) | 23.03 -> 22.11 (0.39) |
 
 - The CPU seconds are reported, not a gate (the user, 2026-12-06): more cores work at once, and every block walks
   its margin again (+4.9 %, +3.1 %, +0.8 % and +14.0 % at 7 threads).
@@ -4404,8 +4418,9 @@ its runs' logs:
   11 s beside the steep square's free directions (the stage that keeps every core busy), where before they ran
   wholly beside its anchor pairs. The stages that meet differently: the steep square's free directions 24.96 ->
   27.22 s, prominence and drop 8.93 -> 11.34 s, anchor pairs 84.71 -> 79.68 s; the coast's free directions 4.10 ->
-  4.95 s, anchor pairs 9.78 -> 11.31 s, the estimate's pass 8.98 -> 10.93 s. All sixteen searches gave the same CSV
-  export as alone.
+  4.95 s, anchor pairs 9.78 -> 11.31 s, the estimate's pass 8.98 -> 10.93 s. Each search's CSV export was equal in
+  all its eight runs, without and with the build: the steep square's 64bd6a05 (also the CSV list's pin on
+  Windows), the coast's d117b1ad (in that image; the Windows pin is dfe5bbfd).
 
 ## The memory constant (2026-11-15, tag `history/memory-constant`)
 
