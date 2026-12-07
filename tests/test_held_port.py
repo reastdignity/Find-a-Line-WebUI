@@ -9,14 +9,16 @@ tests/test_socket_snapshot.py). Offline, no browser.
 What a failure prints of the snapshot's tests: of a real snapshot and of a nested run's output, their asserts hold
 counts and yes/no only, and the nested run's environment and output stay in a helper's frame (`_inner_log`), out of
 what `-l` shows of the test's own. `-l` does show them when the failure is raised inside the helper (the nested run's
-timeout), the first start's note (the snapshot, printed with a real failure anyway) when a check inside the start
-test's loop fails, and `tmp_path`, which pytest prints in any failure (under the user's temp folder unless
-`--basetemp` says otherwise)."""
+timeout or crash), the environment then without secret-named variables (`nested_env`, also the nested runs' of
+tests/test_browser_hosts.py); also a start's note (the snapshot, printed with a real failure anyway) when a check
+inside the start test's loop fails, the path of tools/ through the module the start test imports, and `tmp_path`,
+which pytest prints in any failure (under the user's temp folder unless `--basetemp` says otherwise)."""
 
 import ast
 import asyncio
 import gc
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -32,6 +34,17 @@ TESTS, TOOLS = REPO / "tests", REPO / "tools"
 sys.path.insert(0, str(TOOLS))
 import held_port  # noqa: E402
 from held_port import HeldPort  # noqa: E402
+
+# A variable whose name holds one of these (any case) is never passed to a nested pytest run (`nested_env`)
+SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSW", re.IGNORECASE)
+
+
+def nested_env(*drop: str) -> dict:
+    """This process's environment for a nested pytest run, without the variables named in `drop` and without any whose
+    name looks like a secret's (`SECRET_NAME`): no nested run needs one, and a failure raised while a nested run is
+    made or read (its timeout, a report it did not write) prints the environment with `-l`, as `subprocess.run`'s
+    `env` and as its caller's local. Also tests/test_browser_hosts.py's `_nested`."""
+    return {k: v for k, v in os.environ.items() if k not in drop and not SECRET_NAME.search(k)}
 
 
 def _app(port_given: int, startup=None, shutdown=None):
@@ -219,13 +232,15 @@ def test_a_start_that_meets_no_buffer_space_carries_a_snapshot(monkeypatch, snap
         started = time.monotonic()
         with pytest.raises(RuntimeError) as failed:
             held.start(_app(held.port), wait=60)
-        assert time.monotonic() - started < 30
+        took = time.monotonic() - started
         text = str(failed.value).replace(f"the server on port {held.port} ", "the server on port <port> ", 1)
+        notes.append(getattr(failed.value, "__notes__", []))
+        failed = None  # `-l` prints the frame's locals: the error's message names the server's port
+        assert took < 30
         assert text.startswith("the server on port <port> ended before it started: its thread ended with "
                                "OSError(10055, 'no buffer space (forced by the test)'")
         assert "socket snapshot" not in text and "STAND-IN" not in text  # the error's own text is as it was
         assert held.sock.fileno() == -1 and not held.thread.is_alive()
-        notes.append(getattr(failed.value, "__notes__", []))
     assert [type(e) for e in raised] == [OSError, OSError]
     raised.clear()
     held = failed = None  # their tracebacks hold the half-made loops
@@ -297,11 +312,10 @@ def test_starts():
 
 def _inner_log(tmp_path, ci: str) -> dict:
     """test_the_snapshot_shows_in_a_failed_run_s_log's nested run of `tmp_path`'s test_inner.py, with `CI` set to `ci`
-    or not set: what the test asserts on. The environment and the run's output stay in this frame, so a failure of the
-    test's assert (with `-l`, every local of the test's frame) shows neither."""
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT",
-                                                            "PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST", "CI",
-                                                            "BUILD_NUMBER")}
+    or not set: what the test asserts on. The environment (`nested_env`: no secret-named variable) and the run's output
+    stay in this frame, so a failure of the test's assert (with `-l`, every local of the test's frame) shows neither."""
+    env = nested_env("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST", "CI",
+                     "BUILD_NUMBER")
     env["PYTHONPATH"] = os.pathsep.join([str(TOOLS), str(tmp_path)])
     if ci:
         env["CI"] = ci
@@ -318,6 +332,20 @@ def _inner_log(tmp_path, ci: str) -> dict:
             "snapshots in the block": block.count(snapshot),
             "the error in the summary": "ERROR test_inner.py::test_served" in summary,
             "snapshots in the summary": summary.count(snapshot), "snapshots in all": out.count(snapshot)}
+
+
+def test_a_nested_run_gets_no_secret_named_variable(monkeypatch):
+    """nested_env(): a variable whose name holds KEY, TOKEN, SECRET or PASSW, in any case, is left out, as are the
+    names given; the others pass as they are (planted names and values)."""
+    planted = {"FAL_PLANTED_API_KEY": "v1", "FAL_PLANTED_TOKEN": "v2", "FAL_PLANTED_SECRET": "v3",
+               "FAL_PLANTED_PASSWORD": "v4", "FAL_PLANTED_DROPPED": "v5", "FAL_PLANTED_KEPT": "v6"}
+    for name, value in planted.items():
+        monkeypatch.setenv(name, value)
+    env = nested_env("FAL_PLANTED_DROPPED")
+    assert {name: env.get(name) for name in planted} == {**dict.fromkeys(planted), "FAL_PLANTED_KEPT": "v6"}
+    assert env.get("PATH") == os.environ.get("PATH")
+    assert [bool(SECRET_NAME.search(name)) for name in ("api_key", "Access_Token", "client_secret", "passwd", "PATH",
+                                                         "HOME")] == [True, True, True, True, False, False]
 
 
 def test_a_child_whose_lines_name_no_buffer_space_carries_a_snapshot(monkeypatch):

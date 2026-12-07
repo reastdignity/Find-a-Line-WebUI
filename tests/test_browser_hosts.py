@@ -15,8 +15,9 @@ error's name swapped); the socket snapshot comes once with the failed test's rep
 What a failure of the snapshot's tests prints: of a nested run's output, their asserts hold counts and yes/no only,
 and that output stays in a helper's frame (`_snapshots_run`, `_teardown_run`; its environment in `_nested`'s), out of
 what `-l` shows of the test's own. `-l` does show them when the failure is raised inside a helper (the nested run's
-timeout), the real page's address in the real-request test, and `tmp_path`, which pytest prints in any failure (under
-the user's temp folder unless `--basetemp` says otherwise).
+timeout or crash), the environment then without secret-named variables (test_held_port's `nested_env`); also the
+real page's address in the real-request test, and `tmp_path`, which pytest prints in any failure (under the user's
+temp folder unless `--basetemp` says otherwise).
 """
 
 import ast
@@ -42,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import browser_hosts  # noqa: E402
 from browser_hosts import edge_offline  # noqa: E402
 from http_server import HttpServer  # noqa: E402
+from test_held_port import nested_env  # noqa: E402
 
 TESTS = Path(__file__).resolve().parent
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
@@ -1039,10 +1041,12 @@ def _outcomes(junit: Path) -> dict:
 
 
 def _nested(tmp_path, files: dict, workers: str, extra_env=None):
+    """`files` written into `tmp_path` and its test files run in a nested pytest with the plugin, in this process's
+    environment without secret-named variables (test_held_port's `nested_env`) and with `extra_env`: the run, its
+    outcomes by test and their texts by test."""
     for name, text in files.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_ADDOPTS", "FINDALINE_TEST_HOSTS_LOG")}
+    env = nested_env("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_ADDOPTS", "FINDALINE_TEST_HOSTS_LOG")
     env["PYTHONPATH"] = os.pathsep.join([str(TESTS), str(tmp_path)])
     env.update(extra_env or {})
     result = subprocess.run([sys.executable, "-m", "pytest", "-p", "browser_hosts", "-p", "no:cacheprovider", "-q",
@@ -1529,6 +1533,9 @@ def test_b_teardown_only(page):
 '''
 
 BLOCK_HEADER = re.compile(r"^_{2,} (?:ERROR at (setup|teardown) of )?(test_\w+) _{2,}$")
+# TEARDOWN_KEY's blocks, as `_blocks` keys them: (phase, test name)
+A_CALL, A_DOWN, B_DOWN = (("call", "test_a_call_and_teardown"), ("teardown", "test_a_call_and_teardown"),
+                          ("teardown", "test_b_teardown_only"))
 
 
 def _blocks(stdout: str) -> dict:
@@ -1554,10 +1561,8 @@ def test_a_snapshot_at_the_teardown_is_its_test_s_own(tmp_path, workers):
     own under its teardown's error. Before, both went to one key, None: a second snapshot for the first test, none for
     the next (the code review's probe, finding 3)."""
     kinds, tally, seen = _teardown_run(tmp_path, workers)
-    a_call, a_down, b_down = (("call", "test_a_call_and_teardown"), ("teardown", "test_a_call_and_teardown"),
-                              ("teardown", "test_b_teardown_only"))
     assert kinds == {"test_a_call_and_teardown": ["error", "failure"], "test_b_teardown_only": ["error"]}, tally
-    assert seen == {"internal errors": 0, "snapshots by block": {a_call: 1, a_down: 0, b_down: 1},
+    assert seen == {"internal errors": 0, "snapshots by block": {A_CALL: 1, A_DOWN: 0, B_DOWN: 1},
                     "the call's own failure": True, "the guard names the host": True,
                     "the call's snapshot is its test's": True, "the teardown's snapshot is its test's": True,
                     "snapshots in all": 2}
@@ -1569,17 +1574,15 @@ def _teardown_run(tmp_path, workers: str) -> tuple:
     failure of the test's asserts (with `-l`, every local of the test's frame) shows none of them."""
     result, kinds, _ = _nested(tmp_path, {"test_teardown_key.py": TEARDOWN_KEY}, workers)
     blocks = _blocks(result.stdout)
-    a_call, a_down, b_down = (("call", "test_a_call_and_teardown"), ("teardown", "test_a_call_and_teardown"),
-                              ("teardown", "test_b_teardown_only"))
     # counts and yes/no only: the run's output holds paths (the tracebacks into tests/)
     seen = {"internal errors": (result.stdout + result.stderr).count("INTERNALERROR"),
             "snapshots by block": {key: block.count("STAND-IN SNAPSHOT") for key, block in blocks.items()},
-            "the call's own failure": "the view never drew" in blocks.get(a_call, ""),
-            "the guard names the host": "outside.example.org" in blocks.get(b_down, ""),
+            "the call's own failure": "the view never drew" in blocks.get(A_CALL, ""),
+            "the guard names the host": "outside.example.org" in blocks.get(B_DOWN, ""),
             "the call's snapshot is its test's": "STAND-IN SNAPSHOT 1 key=test_teardown_key.py::"
-                                                 "test_a_call_and_teardown" in blocks.get(a_call, ""),
+                                                 "test_a_call_and_teardown" in blocks.get(A_CALL, ""),
             "the teardown's snapshot is its test's": "STAND-IN SNAPSHOT 2 key=test_teardown_key.py::"
-                                                     "test_b_teardown_only" in blocks.get(b_down, ""),
+                                                     "test_b_teardown_only" in blocks.get(B_DOWN, ""),
             "snapshots in all": result.stdout.count("STAND-IN SNAPSHOT")}
     return kinds, _tally(result), seen
 
