@@ -2029,6 +2029,27 @@ def test_a_country_tile_and_one_grid_stay_on_one_thread(tmp_path, monkeypatch):
         search.prepare_data(plan, strips=True, threads=2)
 
 
+def test_only_the_area_of_a_tiled_search_asks_for_threads():
+    """Every call of prepare_data in the repository's modules (search.py: one grid, the area, profile_of_line, the 3D
+    view's patch, canopy and reach; country.py: a country tile, whose Data count_tile reads; warmup.py: the warm-up's
+    searches; and every other module and tool) passes no threads but search_lines' call for the area of a tiled
+    search, so each of them runs step 1 at one thread whatever prepare_data's gate (the test above) would allow."""
+    import ast
+    asking, calls = [], 0
+    for path in sorted(glob.glob(os.path.join(REPO, "*.py")) + glob.glob(os.path.join(REPO, "tools", "*.py"))):
+        tree = ast.parse(open(path, encoding="utf-8").read())
+        functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) == "prepare_data":
+                calls += 1
+                if any(k.arg == "threads" for k in node.keywords) or len(node.args) > 5:
+                    owner = [f.name for f in functions if f.lineno <= node.lineno <= f.end_lineno][-1]
+                    asking.append((os.path.basename(path), owner, ast.unparse(node)))
+    assert calls >= 8, calls
+    assert asking == [("search.py", "search_lines",
+                       "prepare_data(plan, strips=True, threads=strip_threads(plan.params))")], asking
+
+
 STRIP_GUARD_KERNEL = "linesearch._covered_pixels"  # a kernel of test_same_lines.KERNELS, started on a strip thread
 
 
