@@ -1072,9 +1072,48 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   `test_basic_form_on_a_phone`, and `test_shell_c_download.py::test_ready_file_is_saved[iphone]`, passed 10 of 10 runs
   alone beside a CPU load of 8 (`tools/flaky_repeat.py --load 8`); their 12 files run together (`-n 6 --dist
   loadfile`, 10 runs, traced) failed none of them. Ten runs say little for a test seen failing about once in several
-  full runs: the entries stay. `test_view_gaps.py::test_press_during_the_rise_gets_its_check[390]` failed once in a
-  full pytest on 2026-12-05 (one end of a line opened by its link at half still under a control); 0 of 6 alone and 0
-  of 12 beside a load of 6 on the same tree.
+  full runs: the entries stay.
+- **A line selected while the phone's sheet rose to full could rest at half with no end clear** (mended 2026-12-07,
+  flaky-tests item 3; `test_view_gaps.py::test_press_during_the_rise_gets_its_check[390]` failed once in a full pytest
+  on 2026-12-05). The sheet rises to full in 0.22 s. A row pressed in the rise makes P3's drop, and the press's fit
+  (for half) ends while the sheet still stands where the press found it; `useSheetKeeps`' `note` measured the line
+  against that sheet. On the 390 x 664 phone a press held at 427-429 px of 600 passed 2 of 2 and one at 471 px failed
+  2 of 2 (the failed full run printed 471 px): there the room above the sheet had height and the line's lower end lay
+  under the sheet, so the selection did not count as in sight and the rest at half brought no end clear; the 116 px
+  line (under the 120 px floor) kept one end under the shore chip and the other outside the bar's room. Unloaded, the
+  test pressed in the rise's first frame (348 px), so it failed only under load. `note` now measures nothing while the
+  drop is pending except the end of a move of the person's (`drop.person`): a selection made in the rise counts as
+  made at full. The test holds the rise's CSS transition at a fixed point for the press (`[390-early]` 348 px,
+  `[390-late]` 471 px, `[412-early]`, `[412-late]`), checks that the late press lands where `useSheetKeeps` (a copy of
+  its measure in the test) counts the line as out of sight above the rising sheet, that 390's late fit alone leaves no
+  end clear at half (else the case would test nothing; that the drop's own check, `dropRests`' `endsClear`, leaves
+  none either is not checked: it does nothing on 390 today), and the pressed line's rest (one end clear); it opens by
+  its link a line other than the pressed one (its pick had found the pressed line, already selected, so the link step
+  tested nothing). On 412 x 839 the press's fit already leaves one end clear at half, so 412 passes on any viewer: it
+  is coverage. A first build of the change also left a person's pan during the drop unmeasured, so a drop sent to
+  another stop before its rest panned one end of the line back into the room (the code review's F1);
+  `test_line_panned_away_in_the_drop_stays_away` checks that a pan taking the line out of sight is kept at the drop's
+  rest and at peek, full and half after it. The person's moves in the drop (that test's, `DROP_MOVES`' and
+  `test_move_during_the_drop_is_kept`'s) come at a fixed point of the drop, 40 % of its own transition, so a stalled
+  frame cannot move them past its rest. Before the change `[390-late]` failed 10 of 10 runs; on the final branch the
+  file passed 10 of 10 runs alone and 1 of 1 beside a load of 6. Two narrow cases are left, as before the branch: a
+  move that ends before the room above the sheet has height is not measured, and a drop that ends at another stop
+  takes its count of the person's moves with it, so after a pan that kept the line in sight that stop may still bring
+  the line back or pan one end clear.
+- **A line selected while the phone's sheet rises from its low stop to half can rest partly under the sheet** (found
+  2026-12-06 by the code review of flaky-tests item 3; recorded, not mended: the user's choice). With no drop (the
+  sheet is not going to full), the selection's fit goes into the room above the sheet as drawn, which is still low.
+  The check of the fit's ends (`selectedFit`) can then move the map once more after the half stop's check has
+  started, and that check counts every move after its start that is not its own as the person's (`useSheetKeeps`'
+  `moved`). So at the half rest neither the bring-back nor the one-end step runs. A scripted press on the first tree
+  row, held at a fixed point of the rise, left an end under the half sheet 3 of 3 runs each at 144 px of 332 (390 x
+  664) and at 150 and 282 px of 420 (412 x 839). At 236 px of 332 one end was clear and the other above the sheet in
+  the foot's band, 3 of 3. No row of the sheet's lists is on the screen at these points or at 310 and 388 px, so a
+  finger cannot press one there. A press on a line on the map in that rise was not run; by reading the code it is
+  left too: it selects with no fit, the one-end step of a selection waits for a sheet at rest, and the half stop's
+  check, begun before the press with no line selected, brings no end clear at the rest, so the line rests as pressed
+  and may lie partly under the sheet. "Next spot", with a line selected before and in sight, is handled: the
+  bring-back ran.
 - **`test_shell_c_view_map.py::test_phone_controls_apart` read the opened layers list while the sheet dropped**
   (mended 2026-12-05, flaky-tests item 6). Since gate 2's answer 9 a (2026-11-23), a press that opens the layers menu
   at half drops the sheet to its low stop (`useLayersLowerTheSheet`), and the test, written before, read the list
@@ -1094,8 +1133,14 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
 - `test_view3d.py::test_view3d_draws_the_line[phone]` failed once in a loaded full run (2026-11-27) and passed alone;
   `test_view3d_keyboard.py::test_view3d_slider_shows_the_focus[webkit]` waited out its 120 s for READY once beside a
   heavy full pytest (2026-12-06) and passed alone. Neither cause was looked for.
-- `test_view_gaps.py::test_no_page_zoom_outside_the_map`'s double-tap step tests nothing in Chromium (its pinch step
-  does).
+- **`test_view_gaps.py::test_no_page_zoom_outside_the_map`'s double-tap step makes a real double tap** (mended
+  2026-12-07, flaky-tests N5a): Playwright's two taps reached the page as two taps (two clicks and a dblclick), so not
+  even a page that allows the zoom zoomed. The step now sends DevTools' tap gesture of two taps with its touch
+  emulation on (two experimental commands), and a control sends the same gesture to the same page with the frame's
+  touch-action auto, which must zoom. Left: the taps come 65 to 84 ms apart, and a stall of about 170 ms or more
+  between them gives two clicks and no dblclick, so the step's wait runs out after 30 s (a failure, never a pass). Its
+  pinch step zooms no page in headless Edge, not even one that allows the zoom (10 of 10 tries, 2026-12-06): what
+  guards the frame there is the last assertion, which reads its `touch-action`.
 - **`test_store_share.py` and `test_thumb_store.py` count every load of `runs.js` a page starts** (2026-12-06): before,
   they read resource timing, which misses a second load of the same address in one page, and so does the test
   server (memory cache), while their `--dump-dom` pages give no request events. With a stub loading runs.js a second

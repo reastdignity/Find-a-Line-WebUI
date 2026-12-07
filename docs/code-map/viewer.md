@@ -340,9 +340,11 @@ never a zoom), made once more at the next frame where the controls answered the 
 line (or a shown measured line) that the sheet covers when its stop changes: the least pan at the same zoom, never
 after the person moved the map, nothing at full; the sheet counts as at rest only once the credits' corner
 (`corners.ts`) stands above it; a check of a stop already left does nothing; `useNoteAfterCrossing` raises a phone's
-sheet for a link's measurement that fails after the window crossed the phone's width. P3: a selection made at full
-drops the sheet to half (`drop`: until it rests, `bar()` and the canvas's `free()` count the sheet at half and the
-fit's ends check waits for the rest); at full the list keeps the in-view set of the last stop below full. Gate 2:
+sheet for a link's measurement that fails after the window crossed the phone's width. P3: a selection made at full,
+or while the sheet still rises to full, drops the sheet to half (`drop`: until it rests, `bar()` and the canvas's
+`free()` count the sheet at half, the fit's ends check waits for the rest, and `useSheetKeeps`' `note()` measures only
+the end of a move of the person's, `drop.person`, so the selection counts as in sight until the rest); at full the
+list keeps the in-view set of the last stop below full. Gate 2:
 `Upright`, the notice over the page on a touch phone held sideways (`SIDEWAYS`; the frame behind it inert, the focus
 back after it); `useNoPageZoom` (with the frame's `touch-action`: no page zoom outside the map); the layers menu opened
 by a press drops a raised sheet to its low stop (`useLayersLowerTheSheet`). `view/viewlink.ts` a line's link in the

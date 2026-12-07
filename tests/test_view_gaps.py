@@ -386,32 +386,87 @@ def _low_at_full(page):
     page.wait_for_function(STILL, timeout=WAIT)
 
 
+# The drop to half after a press (a new transition from where the press found the sheet) held at a fixed point for the
+# person's move, as the rise is held for the press: a part of the drop's own duration (220 ms from full, 114 ms after
+# the late press in the rise: a drop that reverses a rise is shortened by the browser, CSS transitions' reversing
+# rule). As a part of each drop it lies between where an idle PC's free drop had its move (6 frames after a press at
+# full, 2 after one in the rise); in time it comes 88 ms (about 5.3 frames) and 46 ms (about 2.8 frames) in. The move
+# then does not depend on the PC's frames (the code review's N1: the free drop left about 100 ms before the rest, and
+# one stalled frame failed the test)
+DROP_AT = 0.4
+# The phone's sheet, its room and the person's moves while it drops to half after a press (the steps below), as JS
+# declarations. `room()` and `seen()` copy useSheetKeeps' measure (SpotColumns.tsx, which names this copy: change
+# both): `above` is its above() (the map's height less covered(), the map column's px under the sheet as drawn), `top`
+# its room()'s top (barNow()'s: barPadding's, the switch's bottom + 4, else PHONE_TOP 116), `bottom` its room()'s
+# bottom (`above`, or the data credits' top where that lies between), `roomy` its roomy() (bottom below top) and
+# `hidden` its !inSight() (an end outside [0, width] x [0, above]). `holdDrop()` awaits the drop's transition (the
+# sheet's height going down to its style's), pauses it and seeks it to DROP_AT of its duration, and throws after 90
+# frames with none; `control(c, zoom)` pans the selected line's first end under the control whose middle is c (with
+# `zoom`, also a pinch: half a level in around it); `away(key)` pans the line wholly above the map and then, with
+# `key`, presses the handle's key (ArrowDown: peek; ArrowUp: full) in the same task. `heldMove(move)` holds the drop,
+# makes the move there (["control", c, zoom] or ["away", key]) and lets the drop go, all in one task. A move returns
+# the map then, whether the sheet rested then, the drop held (`drop`: its start, the height at the hold, its target,
+# the frames to it, its duration and the hold's point, ms) and the line's ends under a control (control) or the
+# line's ends and whether the room had height (away).
+DROP_MOVES = r"""const frame = () => new Promise((r) => requestAnimationFrame(r)), sheet = document.querySelector('.u-sheet');
+  const room = () => { const col = document.querySelector('.c-col-map'), box = col.getBoundingClientRect(), m = window.FINDALINE_MAP, el = m.getContainer();
+    const sw = col.querySelector('.v-switch')?.getBoundingClientRect(), top = sw && sw.height ? Math.round(sw.bottom - box.top) + 4 : 116;
+    const above = m.getSize().y - Math.max(0, Math.round(box.bottom - sheet.getBoundingClientRect().top));
+    const credits = el.querySelector('.leaflet-control-attribution')?.getBoundingClientRect();
+    let bottom = above;
+    if (credits && credits.width && credits.height) { const at = credits.top - el.getBoundingClientRect().top; if (at > top && at < bottom) bottom = at; }
+    return {top, bottom, above}; };
+  const seen = () => { const r = room(), size = window.FINDALINE_MAP.getSize(), e = U8.lineEnds(window.FINDALINE_VIEW.view.selected.line);
+    return {roomy: r.bottom - r.top > 0, hidden: !e.every(([x, y]) => x >= 0 && x <= size.x && y >= 0 && y <= r.above), above: r.above,
+            ends: e.map(([x, y]) => [Math.round(x), Math.round(y)])}; };
+  const holdDrop = async () => {
+    for (let i = 1; i <= 90; i++) {
+      await frame();
+      const to = parseFloat(sheet.style.height), a = sheet.getAnimations().find((x) => x.transitionProperty === 'height' && x.playState === 'running');
+      const k = a ? a.effect.getKeyframes() : [], from = k.length > 1 ? parseFloat(k[0].height) : NaN, end = k.length > 1 ? parseFloat(k[k.length - 1].height) : NaN;
+      if (a && Math.abs(end - to) < 1 && from > to + 1) {
+        const t = a.effect.getComputedTiming();
+        a.pause();
+        a.currentTime = (t.delay || 0) + """ + str(DROP_AT) + r""" * t.duration;
+        return {a, drop: {from: Math.round(from), target: to, frames: i, ms: Math.round(t.duration), at: Math.round(a.currentTime)}}; }
+    }
+    throw new Error('no drop of the sheet in 90 frames'); };
+  const control = (c, zoom) => { const m = window.FINDALINE_MAP, l = window.FINDALINE_VIEW.view.selected.line, q = m.latLngToContainerPoint([l.lat1, l.lon1]);
+    const resting = F.rest();
+    m.panBy([Math.round(q.x - c.x), Math.round(q.y - c.y)], {animate: false});
+    if (zoom) m.setZoomAround(m.containerPointToLatLng([c.x, c.y]), m.getZoom() + 0.5, {animate: false});
+    const centre = m.getCenter(); return {at: [centre.lat, centre.lng, m.getZoom()], resting, under: U8.under(U8.lineEnds(l))}; };
+  const away = (key) => { const m = window.FINDALINE_MAP, l = window.FINDALINE_VIEW.view.selected.line, e = U8.lineEnds(l);
+    const resting = F.rest(), roomy = seen().roomy;
+    m.panBy([0, Math.round(Math.max(e[0][1], e[1][1]) + 80)], {animate: false});
+    const centre = m.getCenter(), ends = U8.lineEnds(l).map(([x, y]) => [Math.round(x), Math.round(y)]);
+    if (key) document.querySelector('.u-sheet-handle').dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+    return {at: [centre.lat, centre.lng, m.getZoom()], resting, roomy, ends}; };
+  const heldMove = async (move) => {
+    const {a, drop} = await holdDrop();
+    drop.h = Math.round(sheet.getBoundingClientRect().height);
+    try { return {drop, ...(move[0] === 'away' ? away(move[1]) : control(move[1], move[2]))}; } finally { a.play(); } };"""
 # A control's box (the frame's, 8 px larger) in the room the sheet at half leaves: its middle, map px
 CONTROL_MID = r"""() => { const m = window.FINDALINE_MAP, size = m.getSize(), half = Math.max(132, Math.round(document.querySelector('.c-col-map').getBoundingClientRect().height * 0.5));
   const sw = document.querySelector('.v-map .v-switch').getBoundingClientRect(), at = m.getContainer().getBoundingClientRect(), top = sw.bottom - at.top + 4;
   const boxes = U8.boxes().map((b) => ({x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2})).filter((c) => c.y > top + 10 && c.y < size.y - half - 70 && c.x > 10 && c.x < size.x - 10);
   return boxes.length ? boxes[0] : null; }"""
-# A tree row pressed at full and, while the sheet glides to half, the person's move: a pan that brings the selected
-# line's first end under that control (and, with `zoom`, a pinch: half a level in around it); the map then and the
-# sheet's state at that moment
-MOVE_DURING_DROP = r"""async ([spot, control, zoom]) => {
-  const frame = () => new Promise((r) => requestAnimationFrame(r)), s = document.querySelector('.u-sheet'), full = s.getBoundingClientRect().height;
+# A tree row pressed at full and, in the drop to half held at DROP_AT, the person's move: a pan that brings the
+# selected line's first end under that control (and, with `zoom`, a pinch: half a level in around it); the map then,
+# the sheet's state at that moment and the drop held (DROP_MOVES' heldMove and control)
+MOVE_DURING_DROP = r"""async ([spot, box, zoom]) => { """ + DROP_MOVES + r"""
   document.querySelector(`.vl-tree .vl-main[data-spot='${spot}']`).click();
-  for (let i = 0; i < 60 && s.getBoundingClientRect().height > full - 60; i++) await frame();
-  const m = window.FINDALINE_MAP, l = window.FINDALINE_VIEW.view.selected.line, q = m.latLngToContainerPoint([l.lat1, l.lon1]);
-  const resting = F.rest();
-  m.panBy([Math.round(q.x - control.x), Math.round(q.y - control.y)], {animate: false});
-  if (zoom) m.setZoomAround(m.containerPointToLatLng([control.x, control.y]), m.getZoom() + 0.5, {animate: false});
-  const c = m.getCenter(); return {at: [c.lat, c.lng, m.getZoom()], resting, under: U8.under(U8.lineEnds(l))}; }"""
+  return heldMove(['control', box, zoom]); }"""
 
 
 @pytest.mark.parametrize("zoom", [False, True], ids=["pan", "pinch"])
 @pytest.mark.parametrize("device", [SMALL_PHONE, PIXEL], ids=["390", "412"])
 def test_move_during_the_drop_is_kept(boxes_site, device, zoom):
-    """P3 with the rule "a move the person made is never undone" (and the user's: a pinch's zoom is kept): a tree row
-    pressed at full, and while the sheet glides to half the person pans the map so that an end of the line lies under
-    a control (and, separately, pinches half a level in). At the rest the map is where the person left it: the same
-    centre and zoom (the code review's F1: the drop's check moved it, 0307980d)."""
+    """P3: a move the person makes during the drop is not undone at the drop's rest (and the user's: a pinch's zoom is
+    kept). A tree row pressed at full, and in the drop to half, held at DROP_AT (so the PC's frames do not decide where
+    the move lands), the person pans the map so that an end of the line lies under a control (and, separately, pinches
+    half a level in). At the rest the map is where the person left it: the same centre and zoom
+    (the code review's F1: the drop's check moved it, 0307980d)."""
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="msedge", headless=True)
@@ -433,39 +488,121 @@ def test_move_during_the_drop_is_kept(boxes_site, device, zoom):
         finally:
             browser.close()
     print("moved during the drop:", device.get("viewport"), "pinch" if zoom else "pan", moved, "->", after)
+    drop = moved["drop"]  # (the move came inside the drop, held there: below its start, above its rest)
+    assert drop["from"] - 1 > drop["h"] > drop["target"] + 1, moved
     assert not moved["resting"] and moved["under"] >= 1, moved  # (the state tests something: a move before the rest)
     assert after[2] == moved["at"][2] and abs(after[0] - moved["at"][0]) < 1e-9 and abs(after[1] - moved["at"][1]) < 1e-9, (moved, after)
 
 
+# A press at a fixed point of the sheet's rise to full (ui.css: `transition: height .22s ease`), in ms of the rise: its
+# first frame (where an idle PC's press lands) and its fourth (471 px of 600 on 390 x 664, where a loaded PC's press
+# landed when the test failed on 2026-12-05: flaky-tests item 3)
+FRAME_MS = 1000 / 60
+RISE_AT = {"early": FRAME_MS, "late": 4 * FRAME_MS}
+# Armed before the handle's key: in the frame the sheet's height transition starts, it is held at `at` ms (paused and
+# sought: the PC's load no longer moves the press), the tree row of `spot` pressed there, the app's measure of the
+# pressed line taken right after the press's fit (synchronous in the press), with the sheet still where the press found
+# it (`seen`), the map as that fit left it (`fit`), and the transition let go (the press sends the sheet to half: a
+# new transition from where it stands), all in that frame; with `move` (["control", c, zoom] or ["away", key]), the
+# person's move in the drop held at DROP_AT (`heldMove`). window.RISE: the sheet's height before the key (`from`), at
+# the press (`h`) and its target, the measure at the press (`press`), the fit, and the move's result. RISE rejects when
+# no rise comes within 240 frames, and when the handler throws (a row not there, no drop to hold).
+RISE_HOLD = r"""([spot, at, move]) => { """ + DROP_MOVES + r"""
+  const from = Math.round(sheet.getBoundingClientRect().height);
+  window.RISE = new Promise((resolve, reject) => {
+    let done = false, frames = 0;
+    const held = async () => {
+      const rise = sheet.getAnimations().find((a) => a.transitionProperty === 'height');
+      if (done || !rise) return;
+      done = true;
+      sheet.removeEventListener('transitionrun', held);
+      try {
+        rise.pause();
+        rise.currentTime = at;
+        const out = {from, h: Math.round(sheet.getBoundingClientRect().height), target: parseFloat(sheet.style.height)};
+        document.querySelector(`.vl-tree .vl-main[data-spot='${spot}']`).click();
+        out.press = seen();
+        const m = window.FINDALINE_MAP, c = m.getCenter();
+        out.fit = [c.lat, c.lng, m.getZoom()];
+        rise.play();
+        if (move) Object.assign(out, await heldMove(move));
+        resolve(out);
+      } catch (e) { reject(e); }
+    };
+    const guard = () => { if (done) return; if (++frames > 240) { done = true; reject(new Error('no rise of the sheet in 240 frames')); } else requestAnimationFrame(guard); };
+    sheet.addEventListener('transitionrun', held);
+    requestAnimationFrame(guard);
+  }); }"""
+# PICK skipping the line selected now (the press's): the link step then opens another line (the test checks first that
+# the skip went in: it would not if PICK changed)
+PICK_OTHER = PICK.replace("const row = view.shownOf(spot);", "const row = view.shownOf(spot); if (row === view.selected?.row) continue;")
+# The selected line's ends as the map stood at `view` ([lat, lng, zoom]: the press's fit, RISE's `fit`), against the
+# controls and the bar's room as they stand now (SELECTED_ENDS' terms): where that fit alone leaves the line at half
+FIT_ENDS = r"""([lat, lng, zoom]) => { const l = window.FINDALINE_VIEW.view.selected.line, m = window.FINDALINE_MAP, size = m.getSize();
+  const pad = (""" + BAR + r""")(), c = m.project([lat, lng], zoom);
+  return [[l.lat1, l.lon1], [l.lat2, l.lon2]].map((a) => { const p = m.project(a, zoom), x = p.x - c.x + size.x / 2, y = p.y - c.y + size.y / 2;
+    return {at: [Math.round(x), Math.round(y)], inRoom: x >= 0 && x <= size.x && y >= pad.top && y <= size.y - pad.bottom, under: U8.under([[x, y]]) > 0}; }); }"""
+
+
+def _press_in_rise(page, spot: int, at: float, move=None) -> dict:
+    """The phone's sheet raised by its handle's key, held at `at` ms of its rise and the tree row of `spot` pressed
+    there (RISE_HOLD, armed before the key); RISE's result (a rejection raises here, at once)."""
+    page.evaluate(RISE_HOLD, [spot, at, move])
+    page.focus(".u-sheet-handle")
+    page.keyboard.press("ArrowUp")
+    return page.evaluate("() => window.RISE")
+
+
+def _half_four_out(page) -> int:
+    """The run with both coast chips, the sheet at half (checked there), the map four levels out (a row's fit then moves
+    it); the list's first tree row's spot."""
+    page.wait_for_function("() => F.snap() === 'peek' && F.rest()", timeout=WAIT)
+    _stop(page, "half")
+    page.wait_for_function(f"() => ({CHECKS})() > 0", timeout=WAIT)
+    _state(page, "leaflet.setZoom(leaflet.getZoom() - 4, {animate: false});")
+    page.wait_for_function(STILL, timeout=WAIT)
+    return page.evaluate("() => Number(document.querySelector('.vl-tree .vl-rows .vl-main').dataset.spot)")
+
+
+@pytest.mark.parametrize("press", ["early", "late"])
 @pytest.mark.parametrize("device", [SMALL_PHONE, PIXEL], ids=["390", "412"])
-def test_press_during_the_rise_gets_its_check(boxes_site, device):
+def test_press_during_the_rise_gets_its_check(boxes_site, device, press):
     """P3, the code review's F2: the sheet at half (checked there), raised to full, and a tree row pressed while it
     still rises: the drop to half gets its rest's check all the same; after it, a line opened by its link at half whose
-    plain fit puts an end under a chip is brought clear (selectedFit's check runs at half again: no drop left over)."""
+    plain fit puts an end under a chip is brought clear (selectedFit's check runs at half again: no drop left over).
+    The press comes at a fixed point of the rise (RISE_AT: its transition held there, so the PC's load does not move
+    it), early and late; a selection made in the rise counts as made at full (in sight until the drop's rest: flaky-tests
+    item 3, where a late press's fit, measured against the still rising sheet, left the pressed line with no end
+    clear), so at the rest the pressed line has one end clear of every control in the bar's room. The line opened by
+    its link is another than the pressed one. Where the press landed is checked: both inside the rise (above the height
+    the key found), the late one in item 3's window, as useSheetKeeps measures it (DROP_MOVES' copy) right after the
+    press's fit: the room above the sheet as drawn then has height, and the pressed line, fitted for half, has an end
+    outside the part of the map above that sheet (where the app measured the line as out of sight before the fix).
+    The 412 x 839 phone's late press lands in that window too, but there the press's fit already leaves one end of this
+    spot's line clear at half (the drop's own check then clears both), so the rest's one-end step has nothing to do on
+    any viewer: 412 is coverage. Only 390's late press tells a viewer without the fix, and only while its fit alone
+    leaves no end clear at half (FIT_ENDS: the line as the fit left the map, against the controls at the rest): the
+    test checks that, so a change of the data, the fit or the controls that ends it fails here instead of turning 390
+    into coverage too. It does not check that the drop's own check (dropRests' endsClear) leaves no end clear either:
+    that check does nothing on 390 today, and if it started to act there, 390 would turn into coverage with no failure
+    (the code review's R1)."""
+    assert PICK_OTHER != PICK, "PICK changed: PICK_OTHER no longer skips the selected row"
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="msedge", headless=True)
         try:
             page = _open(browser, f"{boxes_site}#run={BOXES}", device, script=HELP + UNDER8)
-            page.wait_for_function("() => F.snap() === 'peek' && F.rest()", timeout=WAIT)
-            _stop(page, "half")
-            page.wait_for_function(f"() => ({CHECKS})() > 0", timeout=WAIT)
-            _state(page, "leaflet.setZoom(leaflet.getZoom() - 4, {animate: false});")
-            page.wait_for_function(STILL, timeout=WAIT)
-            spot = page.evaluate("() => Number(document.querySelector('.vl-tree .vl-rows .vl-main').dataset.spot)")
+            spot = _half_four_out(page)
             counted = page.evaluate(CHECKS)
-            page.focus(".u-sheet-handle")
-            page.keyboard.press("ArrowUp")
-            rising = page.evaluate(r"""async ([spot]) => { const frame = () => new Promise((r) => requestAnimationFrame(r)), s = document.querySelector('.u-sheet');
-              for (let i = 0; i < 60 && !s.classList.contains('u-full'); i++) await frame();
-              const h = Math.round(s.getBoundingClientRect().height), target = parseFloat(s.style.height);
-              document.querySelector(`.vl-tree .vl-main[data-spot='${spot}']`).click();
-              return {h, target}; }""", [spot])
+            rising = _press_in_rise(page, spot, RISE_AT[press])
             page.wait_for_function("() => F.snap() === 'half' && F.rest()", timeout=WAIT)
             page.wait_for_function(f"() => ({CHECKS})() > {counted}", timeout=WAIT)
             page.wait_for_function(STILL, timeout=WAIT)
             page.evaluate("() => T.frames()")
-            found = page.evaluate(PICK, [page.evaluate(BAR)])
+            page.wait_for_function(STILL, timeout=WAIT)
+            pressed = page.evaluate(SELECTED_ENDS)
+            fitted = page.evaluate(FIT_ENDS, rising["fit"])
+            found = page.evaluate(PICK_OTHER, [page.evaluate(BAR)])
             assert found is not None, "no line of the list whose fit with the bar's padding has an end under a control"
             _, row, plain, link = found
             page.evaluate(OPEN_LINK, [BOXES, link])
@@ -473,9 +610,123 @@ def test_press_during_the_rise_gets_its_check(boxes_site, device):
             assert page.errors == []
         finally:
             browser.close()
-    print("pressed during the rise:", device.get("viewport"), rising, "then a link at half:", ends)
+    print("pressed during the rise:", device.get("viewport"), press, rising, "the pressed line at half:", pressed,
+          "as its fit left it:", fitted, "then a link at half:", row, ends)
     assert rising["h"] < rising["target"] - 1, rising  # (the press came before the rise's rest)
+    assert rising["h"] > rising["from"] + 1, rising  # (the press came inside the rise, not at its start)
+    if press == "late":  # (item 3's window: the room has height above the sheet as drawn, and an end lies under it)
+        assert rising["press"]["roomy"] and rising["press"]["hidden"], rising
+    if device is SMALL_PHONE and press == "late":
+        assert not _one_clear(fitted), ("the press's fit leaves an end clear at half: 390's late press tests nothing", rising, fitted)
+    assert _one_clear(pressed), (rising, pressed)
     assert all(n == 0 for _, _, n in ends), ends
+
+
+@pytest.mark.parametrize("zoom", [False, True], ids=["pan", "pinch"])
+@pytest.mark.parametrize("device", [SMALL_PHONE, PIXEL], ids=["390", "412"])
+def test_move_after_a_press_in_the_rise_is_kept(boxes_site, device, zoom):
+    """flaky-tests item 3: a move the person makes during the drop is not undone at the drop's rest. A tree row pressed
+    late in the sheet's rise to full (RISE_AT's late point, held there; the selection counts as made at full, in sight
+    until the drop's rest), and in the drop to half that follows, held at DROP_AT, the person pans the map so that an
+    end of the line lies under a control (and, separately, pinches half a level in). At the rest the map is where the
+    person left it: the same centre and zoom (as test_move_during_the_drop_is_kept for a press at full). On 412 x 839
+    that pan leaves one end clear at the rest, so there it tests the drop's own guard (dropRests) and not the rest's
+    check, which has nothing to do; test_line_panned_away_in_the_drop_stays_away's [half] cases take the line wholly
+    out of sight and test the check's guard on both phones (the code review's F7)."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            page = _open(browser, f"{boxes_site}#run={BOXES}", device, script=HELP + UNDER8)
+            spot = _half_four_out(page)
+            control = page.evaluate(CONTROL_MID)
+            assert control is not None, "no control in the room at half"
+            counted = page.evaluate(CHECKS)
+            moved = _press_in_rise(page, spot, RISE_AT["late"], ["control", control, zoom])
+            page.wait_for_function("() => F.snap() === 'half' && F.rest()", timeout=WAIT)
+            page.wait_for_function(f"() => ({CHECKS})() > {counted}", timeout=WAIT)
+            page.wait_for_function(STILL, timeout=WAIT)
+            page.evaluate("() => T.frames()")
+            page.wait_for_function(STILL, timeout=WAIT)
+            after = page.evaluate(CENTRE)
+            assert page.errors == []
+        finally:
+            browser.close()
+    print("moved after a press in the rise:", device.get("viewport"), "pinch" if zoom else "pan", moved, "->", after)
+    assert moved["h"] < moved["target"] - 1, moved  # (the press came before the rise's rest)
+    drop = moved["drop"]  # (the move came inside the drop, held there: below its start, above its rest)
+    assert drop["from"] - 1 > drop["h"] > drop["target"] + 1, moved
+    assert not moved["resting"] and moved["under"] >= 1, moved  # (the state tests something: a move before the rest)
+    assert after[2] == moved["at"][2] and abs(after[0] - moved["at"][0]) < 1e-9 and abs(after[1] - moved["at"][1]) < 1e-9, (moved, after)
+
+
+# A tree row pressed at full; in the drop held at DROP_AT, the person's pan takes the selected line wholly above the map
+# and, with `key`, the handle's key sends the sheet on in the same task (DROP_MOVES' heldMove and away)
+PAN_AWAY_AT_FULL = r"""async ([spot, key]) => { """ + DROP_MOVES + r"""
+  document.querySelector(`.vl-tree .vl-main[data-spot='${spot}']`).click();
+  return heldMove(['away', key]); }"""
+# The stop the person sends the sheet to during the drop: none (the drop rests at half), peek, full (then half)
+STOP_KEYS = {"half": None, "peek": "ArrowDown", "full": "ArrowUp"}
+
+
+@pytest.mark.parametrize("stop", ["half", "peek", "full"], ids=["half", "peek", "full-half"])
+@pytest.mark.parametrize("press", ["full", "rise"])
+@pytest.mark.parametrize("device", [SMALL_PHONE, PIXEL], ids=["390", "412"])
+def test_line_panned_away_in_the_drop_stays_away(boxes_site, device, press, stop):
+    """A pan of the person's during P3's drop that takes the selected line wholly out of sight is kept at the stops the
+    sheet then goes to (flaky-tests item 3's fix round, the code review's F1 and F7). A tree row pressed at full, or
+    late in the sheet's rise to full (RISE_AT's late point, held there); in the drop that follows, held at DROP_AT, the
+    person pans the line wholly above the map, and in the same task the handle's key sends the sheet to peek, or to full
+    (and later, at full's rest, down to half), or nothing does and the drop rests at half. At each stop's rest the map
+    is where the pan left it: the one-end step did not pan (b3672d66 left that pan's end unmeasured, so a drop that
+    ended at another stop, which takes its count of the person's moves with it, had that stop pan one end back into the
+    room). With the line above the map only the one-end step can act (the bring-back needs an end below the room): the
+    bring-back's guard, the same `was`, is read, not shown here; so is a pinch, whose movestart and zoomstart set the
+    same `person` and whose end the same `note` measures (the older pinch cases end at half). The [half] cases leave no
+    end clear at the rest, so they test the rest's check on both phones, beside the drop's own count."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            page = _open(browser, f"{boxes_site}#run={BOXES}", device, script=HELP + UNDER8)
+            if press == "full":
+                _low_at_full(page)
+                spot = page.evaluate("() => Number(document.querySelector('.vl-tree .vl-rows .vl-main').dataset.spot)")
+                counted = page.evaluate(CHECKS)
+                moved = page.evaluate(PAN_AWAY_AT_FULL, [spot, STOP_KEYS[stop]])
+            else:
+                spot = _half_four_out(page)
+                counted = page.evaluate(CHECKS)
+                moved = _press_in_rise(page, spot, RISE_AT["late"], ["away", STOP_KEYS[stop]])
+            page.wait_for_function(f"() => F.snap() === '{stop}' && F.rest()", timeout=WAIT)
+            # a check at the stop's rest: at half (the drop's) and at peek; at full only after a press in the rise (the
+            # last check was made for half; after a press at full it was made for full, and the drop is gone)
+            if stop != "full" or press == "rise":
+                page.wait_for_function(f"() => ({CHECKS})() > {counted}", timeout=WAIT)
+            page.wait_for_function(STILL, timeout=WAIT)
+            page.evaluate("() => T.frames()")
+            page.wait_for_function(STILL, timeout=WAIT)
+            at_stop = page.evaluate(CENTRE)
+            if stop == "full":
+                counted = page.evaluate(CHECKS)
+                page.focus(".u-sheet-handle")
+                page.keyboard.press("ArrowDown")
+                page.wait_for_function("() => F.snap() === 'half' && F.rest()", timeout=WAIT)
+                page.wait_for_function(f"() => ({CHECKS})() > {counted}", timeout=WAIT)
+                page.wait_for_function(STILL, timeout=WAIT)
+                page.evaluate("() => T.frames()")
+                page.wait_for_function(STILL, timeout=WAIT)
+            after = page.evaluate(CENTRE)
+            ends = page.evaluate(SELECTED_ENDS)
+            assert page.errors == []
+        finally:
+            browser.close()
+    print("panned away in the drop:", device.get("viewport"), press, stop, moved, "-> at the stop", at_stop, "-> after", after, ends)
+    drop = moved["drop"]  # (the pan came inside the drop, held there: below its start, above its rest, the room having height)
+    assert drop["from"] - 1 > drop["h"] > drop["target"] + 1 and not moved["resting"] and moved["roomy"], moved
+    assert all(y < 0 for _, y in moved["ends"]), moved  # (the line wholly above the map: out of sight)
+    for got in (at_stop, after):
+        assert got[2] == moved["at"][2] and abs(got[0] - moved["at"][0]) < 1e-9 and abs(got[1] - moved["at"][1]) < 1e-9, (moved, at_stop, after)
 
 
 @pytest.mark.parametrize("device", [SMALL_PHONE, PIXEL], ids=["390", "412"])
@@ -1137,11 +1388,28 @@ def _pinch(page, x: float, y: float, scale: float = 2.0):
     page.evaluate("() => T.frames()")
 
 
+def _double_tap(page, x: float, y: float, dbl: int):
+    """A double tap that Chromium takes as one at (x, y), viewport px: Playwright's two taps (and CDP's touch events)
+    reach the page as two taps (two clicks and a dblclick), never as the browser's double-tap gesture, and zoom no page,
+    not even one that allows it; DevTools' touch emulation makes the mouse a finger with the browser's own gesture
+    detector, and a tap gesture of two taps through it is a double tap (a page that allows the zoom zooms). Awaited
+    until the page took it, as a double click (window.DBL, the page's count of them, above `dbl`) or as a zoom. No
+    Playwright mouse or touch action between the emulation's on and off (one did not return there: the N5a code
+    review)."""
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Emulation.setEmitTouchEventsForMouse", {"enabled": True, "configuration": "mobile"})
+    cdp.send("Input.synthesizeTapGesture", {"x": x, "y": y, "tapCount": 2, "gestureSourceType": "mouse"})
+    page.wait_for_function(f"() => window.DBL > {dbl} || window.visualViewport.scale !== 1", timeout=WAIT)
+    cdp.send("Emulation.setEmitTouchEventsForMouse", {"enabled": False})
+    cdp.detach()
+
+
 @pytest.mark.parametrize("device", [SMALL_PHONE, PIXEL], ids=["390", "412"])
 def test_no_page_zoom_outside_the_map(site, device):
     """6 b: on a phone a pinch on the sheet (its body at half) does not zoom the page (the visual viewport's scale stays
     1), nor does a double tap there; a pinch on the map zooms the map, not the page. The frame takes panning only
-    (touch-action), and a gesturestart outside the map (iOS Safari's pinch) is stopped, on the map not."""
+    (touch-action), and a gesturestart outside the map (iOS Safari's pinch) is stopped, on the map not. The double tap
+    is checked to be one: on the same page with the frame's touch-action auto, the same gesture zooms the page."""
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="msedge", headless=True)
@@ -1153,11 +1421,10 @@ def test_no_page_zoom_outside_the_map(site, device):
             body = page.evaluate("() => { const r = document.querySelector('.u-sheet-body').getBoundingClientRect(); return [(r.left + r.right) / 2, r.top + 60]; }")
             _pinch(page, *body)
             pinched = page.evaluate(ZOOMS)
-            # a double tap: the second tap's click awaited (a counter of the page's clicks), then the page drawn
-            page.evaluate("() => { window.CLICKS = 0; document.addEventListener('click', () => { window.CLICKS++; }, true); }")
-            page.touchscreen.tap(*body)
-            page.touchscreen.tap(*body)
-            page.wait_for_function("() => window.CLICKS >= 2", timeout=WAIT)
+            # a double tap (_double_tap), taken as a double click (the frame takes panning only: no zoom) or as a zoom;
+            # then the page drawn
+            page.evaluate("() => { window.DBL = 0; document.addEventListener('dblclick', () => { window.DBL++; }, true); }")
+            _double_tap(page, *body, 0)
             page.evaluate("() => T.frames()")
             page.wait_for_function(STILL, timeout=WAIT)
             tapped = page.evaluate(ZOOMS)
@@ -1169,13 +1436,25 @@ def test_no_page_zoom_outside_the_map(site, device):
             gestures = page.evaluate("""() => ['.u-sheet-body', '.leaflet-container'].map((sel) => { const e = new Event('gesturestart', {bubbles: true, cancelable: true});
               document.querySelector(sel).dispatchEvent(e); return e.defaultPrevented; })""")
             action = page.evaluate("() => getComputedStyle(document.querySelector('.c-result-phone')).touchAction")
+            # the double tap's positive control (the N5a code review's F1: the step tests only while the browser makes a
+            # double tap of the emulated gesture, and nothing else would notice if it stopped): the same gesture at the
+            # same point of this page with the frame's touch-action auto (by the CSSOM; every element from the point up
+            # then auto, the page at scale 1) zooms the page
+            control = page.evaluate("""([x, y]) => { document.querySelector('.c-result-phone').style.setProperty('touch-action', 'auto', 'important');
+              const chain = []; for (let e = document.elementFromPoint(x, y); e; e = e.parentElement) chain.push(getComputedStyle(e).touchAction);
+              return {chain, scale: window.visualViewport.scale, dbl: window.DBL}; }""", body)
+            _double_tap(page, *body, control["dbl"])
+            control["zoomed"] = page.evaluate("() => window.visualViewport.scale")
             assert page.errors == []
         finally:
             browser.close()
-    print("page zoom:", device.get("viewport"), {"start": start, "pinched": pinched, "tapped": tapped, "map": mapped, "gestures": gestures, "action": action})
+    print("page zoom:", device.get("viewport"), {"start": start, "pinched": pinched, "tapped": tapped, "map": mapped, "gestures": gestures, "action": action,
+                                                 "control": control})
     assert pinched[0] == 1 and tapped[0] == 1, (pinched, tapped)
     assert mapped[0] == 1 and mapped[1] > start[1], (start, mapped)  # the map's own pinch
     assert gestures == [True, False] and action == "pan-x pan-y", (gestures, action)
+    assert all(a == "auto" for a in control["chain"]) and control["scale"] == 1, control  # (the control's page allows the zoom)
+    assert control["zoomed"] > 1, control  # (the step's gesture is a double tap: it zooms a page that allows it)
 
 
 # --- gate 2's fix round (the code review's round 4, the design review's gate 2 changes) ---
