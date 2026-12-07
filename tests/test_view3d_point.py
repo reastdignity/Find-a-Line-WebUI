@@ -1,10 +1,11 @@
 """The page's side of "Lines from a point" (docs/3d-view-contract.md, "Round 2", point 9; viewer/src/view3d/options.ts,
 fan.ts, optionlist.ts, point.ts, and what edit.ts, overlay.ts and reach.ts gained for it): in Node the candidates of a
 hand-made mask, the representatives against an independent greedy grouping and `groupLines`, the trees-last rule,
-FAN_MAX, the list's sorting, the click's test and the lane's third slot; in headless Edge (from PowerShell) the tool on
-the page of the local app, with /api/reach answered by the stub of tests/test_view3d_reach.py. main.ts is the
-coordinator's: the Edge tests bundle the page themselves with the two lines that wire `createPoint` (a main.ts that
-calls it already is taken as it is)."""
+FAN_MAX, the list's sorting, the click's test and the lane's third slot; in headless Edge (in real time through
+Playwright, test_view3d.real_dom, since 2026-12-07; no longer the dump-dom harness) the tool on the page of the local
+app, with /api/reach answered by the stub of tests/test_view3d_reach.py. main.ts is the coordinator's: the Edge tests
+bundle the page themselves with the two lines that wire `createPoint` (a main.ts that calls it already is taken as it
+is)."""
 
 import json
 import math
@@ -20,8 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_view3d_reach import (  # noqa: E402,F401
     LANE_PREAMBLE, STUB, encode, reach_literal, run_entry, small_mask)
 from test_viewer import VIEWER, pytestmark, run_ts  # noqa: E402,F401 (the skip without Node)
-from test_view3d import EDGE_SECONDS, VIRTUAL_BUDGET, _with_until  # noqa: E402 (the shared frame-counted waits)
-from browser_hosts import edge_offline  # noqa: E402
+from test_view3d import _with_until, real_dom  # noqa: E402 (the shared frame-counted waits, the real-time launch)
 
 ENTRY = "export * from './options'; export * from './reach'; export * from './optionlist'; export * from './fan'; " \
         "export {groupLines} from '../grouping';"
@@ -213,7 +213,7 @@ def test_the_lane_serves_the_point_after_the_anchors_only_when_asked_first(tmp_p
     assert found["stopped"] is False
 
 
-# ---- headless Edge (from PowerShell) -------------------------------------------------------------------------
+# ---- headless Edge (in real time through Playwright) -----------------------------------------------------------
 from test_patch import _offline_env, clip_data  # noqa: E402,F401 (the fixture)
 from test_view3d_reach import CSP_STUB, EDGE, LOCAL, TOKEN, _lines_of, _server, _violations, web  # noqa: E402
 
@@ -508,15 +508,14 @@ POINT_SCRIPT = """
 """
 
 
-def _run_edge(data, tmp_path, meta, page, level, window="1280,800", budget=VIRTUAL_BUDGET):
+def _run_edge(data, tmp_path, meta, page, level, label, window=(1280, 800)):
+    # No virtual-time budget in real time (the harness's `budget`, which no caller ever set, went with it): the
+    # launch's ceiling is test_view3d.EDGE_SECONDS
     row = _lines_of(data, meta["id"])[0]
     line = ",".join(f"{v:.7f}" for v in row[:4])
     with _server(data, start_scheduler=True) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), f"--window-size={window}", f"--virtual-time-budget={budget}", "--force-prefers-no-reduced-motion", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}", label,
+                       window=window, reduced_motion="no-preference")
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     r = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
@@ -538,7 +537,7 @@ def test_view3d_lines_from_a_point(clip_data, tmp_path, monkeypatch, level):
     for key, value in _offline_env().items():
         monkeypatch.setenv(key, value)
     page = _point_page(data, "view3dpoint", HELPERS + POINT_SCRIPT)
-    r, dom = _run_edge(data, tmp_path, meta, page, level)
+    r, dom = _run_edge(data, tmp_path, meta, page, level, f"lines_from_a_point-{level}")
     print(level, json.dumps(r, indent=1))
     assert r["ready"] and r["settled"] and "exception" not in r, r
     assert _violations(dom) == []
@@ -690,7 +689,7 @@ def test_view3d_point_beside_only_valid_lines(clip_data, tmp_path, monkeypatch):
     for key, value in _offline_env().items():
         monkeypatch.setenv(key, value)
     page = _point_page(data, "view3dpointswitch", HELPERS + SWITCH_SCRIPT)
-    r, dom = _run_edge(data, tmp_path, meta, page, "full")
+    r, dom = _run_edge(data, tmp_path, meta, page, "full", "point_beside_only_valid_lines")
     print(json.dumps(r, indent=1))
     assert r["ready"] and r["settled"] and "exception" not in r, r
     assert _violations(dom) == []

@@ -1,21 +1,22 @@
 """The 3D view's page in headless Edge (docs/3d-view-contract.md, "Wave 2", V2a): the local app with a worker
 over a run of the Żabi Koń clip (tests/test_patch.py's fixture), /view3d#run=…&line=… for a line of that run:
 the terrain drawn (triangles in the last frame, the vertices within the budget), the readout filled from
-/api/profile, no violation of the Content-Security-Policy. Run from PowerShell (headless Edge prints nothing
-from Git Bash)."""
+/api/profile, no violation of the Content-Security-Policy. The Edge tests here and in the other test_view3d*.py files
+drive their pages in real time through Playwright (`real_dom`: tests/edge_real.py, the `ui` group; since 2026-12-07),
+no longer through Edge's dump-dom harness, and so run from Git Bash too."""
 
 import json
 import os
 import re
-import subprocess
 import sys
+from typing import Optional
 
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_patch import _offline_env, clip_data  # noqa: E402,F401 (the fixture)
 from test_web import CSP_STUB, EDGE, LOCAL, TOKEN, _lines_of, _server, _violations, web  # noqa: E402
-from browser_hosts import edge_offline  # noqa: E402
+from edge_real import need_playwright, page_html  # noqa: E402
 
 # The waits of the page scripts below: until(test, ms, then) calls then(true) once test() holds, then(false) after
 # ms / 100 polls, each over one of the browser's animation frames. Under a virtual time budget headless Edge runs
@@ -29,12 +30,15 @@ from browser_hosts import edge_offline  # noqa: E402
 # its frame a small file is loading, again and again (which holds the virtual time), and a timer 1 virtual ms ahead
 # is armed: what leaks between two loads then stops at that timer, never jumping to the page's next timer or to the
 # budget's end. Each poll ends with 100 virtual ms for the page's own timers (e.g. a debounce). So the virtual
-# time the waits take stays far within the tests' --virtual-time-budget (VIRTUAL_BUDGET); in real time a wait
+# time the waits take stays far within the tests' --virtual-time-budget; in real time a wait
 # takes as long as the frames (EDGE_SECONDS). `frameTick` is the browser's own requestAnimationFrame, taken before
 # any wrapper of a script, so the polls' frames are not counted as the page's. A script that defines
 # `onPollError(e)` has an error of its test() handed to it and polls on (else the error stops the wait).
 # settledOn(frames, ms, then): then(true) once `frames()` (the page's frame count) did not change during ten
 # polls, each over a frame, so no frame the page asked for is still coming; then(false) after ms / 100 polls.
+# Since 2026-12-07 the pages run in real time through tests/edge_real.py (`real_dom` below), no longer under the
+# harness these waits were written for, whose frames nearly stopped on CI's runners: the polls still count the
+# browser's frames, and the virtual milliseconds above and in the scripts' comments are real ones there.
 UNTIL_JS = """
   let n = 0;
   const frameTick = window.requestAnimationFrame.bind(window), pollId = Math.random().toString(36).slice(2);
@@ -67,10 +71,6 @@ UNTIL_JS = """
     }, ms, then);
   };
 """
-# The virtual time budget of the page tests: a ceiling only (once the page idles, Edge runs its virtual time to the
-# end at once), far above what leaks while the waits above hold it (74 virtual seconds at most in the test of the
-# first frame at 6 copies and 14 CPU burners, about 2 s for each frame drawn; the ring's draws many more)
-VIRTUAL_BUDGET = 3_600_000
 # The real seconds an Edge run of these tests may take: the waits count frames, which a starved machine draws
 # slowly (the ring's at level full took up to 331 s at 6 copies of the tests and 14 CPU burners). FINDALINE_EDGE_SECONDS
 # sets another ceiling: CI's, so that a run which never ends costs minutes, not the job (four ran into 900 s at once on
@@ -82,6 +82,16 @@ def _with_until(script: str) -> str:
     """A page script with UNTIL_JS in place of its line `/* until */`."""
     assert "  /* until */\n" in script
     return script.replace("  /* until */\n", UNTIL_JS.lstrip("\n"))
+
+
+def real_dom(url: str, label: str, window=(1200, 800), reduced_motion: Optional[str] = None) -> str:
+    """The page's HTML once its <pre id="result"> is attached, from the installed Edge driven through Playwright in
+    real time (tests/edge_real.py `page_html`, one ceiling of EDGE_SECONDS; its line `EDGE-REAL <label>: ...`):
+    `window` is the page's viewport, `reduced_motion` "reduce" or "no-preference" where the test tells the page the
+    user's motion preference (None: nothing passed). Skips without Playwright, fails on CI. Since 2026-12-07 in place
+    of Edge's dump-dom harness, whose waits nearly stopped on CI's runners as the ring's did (tests/test_view3d_ring.py)."""
+    need_playwright()
+    return page_html(url, EDGE_SECONDS, ("result",), window=window, label=label, reduced_motion=reduced_motion)
 
 
 # On the page after the bundle: waits for the page's ready marker (the terrain drawn and the profile in), then
@@ -167,11 +177,8 @@ def test_view3d_draws_the_line(clip_data, tmp_path, monkeypatch, level):
     line = ",".join(f"{v:.7f}" for v in row[:4])
     page = _page(data, meta["id"])
     with _server(data, start_scheduler=True) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}",
+                       f"draws_the_line-{level}")
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&"))
@@ -317,13 +324,10 @@ def test_view3d_interaction(clip_data, tmp_path, monkeypatch, level, reduced):
     row = _lines_of(data, meta["id"])[0]
     line = ",".join(f"{v:.7f}" for v in row[:4])
     page = _interact_page(data)
-    motion = "--force-prefers-reduced-motion" if reduced else "--force-prefers-no-reduced-motion"
+    motion = "reduce" if reduced else "no-preference"
     with _server(data, start_scheduler=True) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", motion, "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}",
+                       f"interaction-{level}{'-reduced' if reduced else ''}", reduced_motion=motion)
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&"))
@@ -437,11 +441,8 @@ def test_view3d_edges(clip_data, tmp_path, monkeypatch, level):
     line = ",".join(f"{v:.7f}" for v in row[:4])
     page = _script_page(data, "view3dedges", EDGES_SCRIPT)
     with _server(data, start_scheduler=True) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}",
+                       f"edges-{level}")
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&"))
@@ -548,9 +549,9 @@ NARROW_SCRIPT = _with_until("""
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
 @pytest.mark.parametrize("level", ["full", "phone"])
 def test_view3d_narrow_bar(clip_data, tmp_path, monkeypatch, level):
-    """The bar under 600 px (docs/3d-view-contract.md, "Wave 4", V4a; headless Edge goes no narrower than about
-    500 px): the readout's short form, nothing clipped (no hidden scroll), no control overlapping another or leaving
-    the window, the imagery's select instead of the segmented control and in sync with it, the note that there is
+    """The bar under 600 px (docs/3d-view-contract.md, "Wave 4", V4a; 500 px, the narrowest the dump-dom harness's
+    headless Edge went, kept in real time): the readout's short form, nothing clipped (no hidden scroll), no control
+    overlapping another or leaving the window, the imagery's select instead of the segmented control and in sync with it, the note that there is
     no imagery on a line of its own; the same with four kinds' labels and Back to the found line; the canvas keeps
     most of the height; the run's data credits (given to the clip's run here) folded behind their button and shown
     after a click."""
@@ -566,11 +567,8 @@ def test_view3d_narrow_bar(clip_data, tmp_path, monkeypatch, level):
     line = ",".join(f"{v:.7f}" for v in row[:4])
     page = _script_page(data, "view3dnarrow", NARROW_SCRIPT)
     with _server(data, start_scheduler=True) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=500,900", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}",
+                       f"narrow_bar-{level}", window=(500, 900))
     run_json.write_text(saved, encoding="utf-8")
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
@@ -691,11 +689,8 @@ def test_view3d_walker_views(clip_data, tmp_path, monkeypatch, level):
     line = ",".join(f"{v:.7f}" for v in row[:4])
     page = _script_page(data, "view3dviews", VIEWS_SCRIPT)
     with _server(data, start_scheduler=True) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}",
+                       f"walker_views-{level}")
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&"))
@@ -820,11 +815,7 @@ def test_view3d_walker_zoom(clip_data, tmp_path, monkeypatch):
     line = ",".join(f"{v:.7f}" for v in row[:4])
     page = _script_page(data, "view3dzoom", ZOOM_SCRIPT)
     with _server(data, start_scheduler=True) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level=full#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(f"http://127.0.0.1:{port}/{page}?level=full#run={meta['id']}&line={line}", "walker_zoom")
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&"))
@@ -920,11 +911,8 @@ def test_view3d_credits_and_pill(clip_data, tmp_path, monkeypatch, level):
     line = ",".join(f"{v:.7f}" for v in row[:4])
     page = _script_page(data, "view3dcredits", CREDITS_SCRIPT)
     with _server(data, start_scheduler=True) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}",
+                       f"credits_and_pill-{level}")
     run_json.write_text(saved, encoding="utf-8")
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]

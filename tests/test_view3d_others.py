@@ -6,8 +6,9 @@ place, and the 2D result's link for a spot of one and of several lines; in headl
 the address drawn (`data-others`), the tool "Saved lines", a click on a label making that line the active one (the
 root's `data-edit`, the readout, the previous line among the others, "Back to the found line"), a favourite saved
 through the app's API shown after the switch goes on and "Saved" when made active, at the full and the phone level,
-with no Content-Security-Policy violation. Run the Edge test from PowerShell (headless Edge prints nothing from Git
-Bash)."""
+with no Content-Security-Policy violation. The Edge test drives the page in real time through Playwright
+(test_view3d.real_dom; since 2026-12-07), no longer through Edge's dump-dom harness; only the screenshot by hand
+(FAL_SHOT) still starts Edge itself and needs PowerShell (headless Edge prints nothing from Git Bash)."""
 
 import json
 import os
@@ -24,7 +25,7 @@ from test_patch import _offline_env, clip_data  # noqa: E402,F401 (the fixture o
 from test_viewer import VIEWER, clip_data as run_data, run_ts  # noqa: E402,F401 (the run's data.js: the model)
 from test_view3d_profile import _clear_favourites  # noqa: E402
 from test_view3d_reach import run_entry  # noqa: E402
-from test_view3d import EDGE_SECONDS, VIRTUAL_BUDGET, _with_until  # noqa: E402 (the shared frame-counted waits)
+from test_view3d import _with_until, real_dom  # noqa: E402 (the shared frame-counted waits, the real-time launch)
 from test_web import CSP_STUB, EDGE, LOCAL, TOKEN, _lines_of, _server, _violations, web  # noqa: E402
 from browser_hosts import edge_offline  # noqa: E402
 
@@ -431,10 +432,8 @@ def test_view3d_several_lines(clip_data, tmp_path, monkeypatch, level):
             _favourite(port, meta["id"], key)
         url = (f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={quote(line, safe='')}"
                f"&also={quote(';'.join(address), safe='')}")
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), f"--window-size={window}", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--force-prefers-no-reduced-motion", "--dump-dom", url],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(url, f"several_lines-{level}", window=tuple(int(v) for v in window.split(",")),
+                       reduced_motion="no-preference")
         if os.environ.get("FAL_SHOT"):  # by hand: a picture of the page as the test leaves it, for a visual review
             subprocess.run([EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge-shot'}", "--no-first-run",
                             *edge_offline(), f"--window-size={window}", "--virtual-time-budget=40000", "--hide-scrollbars",

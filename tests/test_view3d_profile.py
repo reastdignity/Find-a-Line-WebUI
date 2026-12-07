@@ -2,13 +2,13 @@
 in Node (the keys of a line, its measured Line, the address of a link, a link outside the run measured by the 2D
 result's model) and the page in headless Edge (the tools `profile` and `save`, the chart in its card, its cursor
 and the walker following each other, a favourite saved and removed, a moved line saved, the links following it, no
-Content-Security-Policy violation). Run the Edge test from PowerShell (headless Edge prints nothing from Git Bash)."""
+Content-Security-Policy violation). The Edge test drives the page in real time through Playwright
+(test_view3d.real_dom; since 2026-12-07), no longer through Edge's dump-dom harness."""
 
 import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 
 import pytest
@@ -16,9 +16,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_patch import _offline_env, clip_data  # noqa: E402,F401 (the fixture of the 3D page's tests)
 from test_viewer import VIEWER, clip_data as run_data, run_ts  # noqa: E402,F401 (the run's data.js: the model)
-from test_view3d import EDGE_SECONDS, VIRTUAL_BUDGET, _page, _with_until  # noqa: E402
+from test_view3d import _page, _with_until, real_dom  # noqa: E402
 from test_web import EDGE, _lines_of, _server, _violations  # noqa: E402
-from browser_hosts import edge_offline  # noqa: E402
 
 node = pytest.mark.skipif(
     shutil.which("node") is None or not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
@@ -352,11 +351,8 @@ def test_view3d_profile_card_and_saving(clip_data, tmp_path, monkeypatch, level)
     page = _profile_page(data)
     with _server(data, start_scheduler=True) as port:
         _clear_favourites(port, meta["id"])
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--force-prefers-no-reduced-motion", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}",
+                       f"profile_card_and_saving-{level}", reduced_motion="no-preference")
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     r = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&"))
