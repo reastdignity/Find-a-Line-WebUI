@@ -900,9 +900,8 @@ so (section 5).
 
 ## 13. Updates
 `sudo deploy/vps.sh update` does the steps below: it checks the CI of the new commits (GitHub's
-check runs of the newest one, all but the ring's 3D page tests, which CI itself does not count:
-failed or still running, that job is named in the line and the update goes on; a private
-repository's are not readable without a token, so it asks, and `--skip-ci` leaves the check out), pulls them, installs the files of `deploy/` again
+check runs of the newest one; a private repository's are not readable without a token, so it
+asks, and `--skip-ci` leaves the check out), pulls them, installs the files of `deploy/` again
 where they changed (nginx reloaded, fail2ban restarted, the blocks of `ufw`'s files replaced and
 `ufw` reloaded), installs the disk image's direct I/O unit when the server has the image (section
 1, Disk), makes the file of every secret added since (empty, so its service or source is off; owned by its container's uid, mode 0400: secrets/README.md), builds the image, restarts the services, downloads the OpenStreetMap data not there yet

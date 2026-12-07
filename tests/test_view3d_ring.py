@@ -3,8 +3,10 @@ viewer/src/view3d/ring.ts, ringmath.ts): in Node the frame from the tiles' Earth
 scene's, the cut-out, the overlays per imagery, the tiles per open; in headless Edge the page of test_view3d with
 the meta findaline-3d-ring set to a same-origin template of Terrarium tiles made here from the Ĺ»abi KoĹ„ clip
 (never Mapterhorn's), the ring drawn, its bytes within the budget, its heights against the patch's at the edge,
-no violation of the Content-Security-Policy. The Edge test runs from PowerShell (headless Edge prints nothing
-from Git Bash)."""
+no violation of the Content-Security-Policy. The Edge test drives the page in real time through Playwright
+(tests/edge_real.py, the `ui` group; since 2026-12-06), no longer through Edge's dump-dom harness, and so runs from
+Git Bash too (tried on 2026-12-06; only the screenshot by hand, FINDALINE_RING_SHOT, still starts Edge itself and
+needs PowerShell)."""
 
 import json
 import math
@@ -18,10 +20,11 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_patch import CLIP_LEFT, CLIP_TOP, TIF, _offline_env, clip_data  # noqa: E402,F401 (the fixture)
-from test_view3d import EDGE_SECONDS, READY_SCRIPT, VIRTUAL_BUDGET, _page, _with_until  # noqa: E402,F401
+from test_view3d import EDGE_SECONDS, READY_SCRIPT, _page, _with_until  # noqa: E402,F401
 from test_viewer import pytestmark, run_ts  # noqa: E402,F401 (the skip without Node)
 from test_web import EDGE, _lines_of, _server, _violations  # noqa: E402
 from browser_hosts import edge_offline  # noqa: E402
+from edge_real import need_playwright, page_html  # noqa: E402
 
 # Grid metres of EPSG:2180 around Ĺ»abi KoĹ„ and the patch's origin height
 CX, CY, H0 = 553966.0, 254608.0, 1400.0
@@ -227,7 +230,10 @@ ORTHO_STUB = """
 
 # After the bundle: waits for the ring (data-ring="loaded"), then writes what it found into <pre id="ring">; with
 # window.FINDALINE_RING_EDGES (edges.js) it first chooses the "Edges" look and counts the imagery's requests
-# before and after it
+# before and after it. The page runs in real time through tests/edge_real.py (since 2026-12-06), no longer under
+# Edge's dump-dom harness, whose wait nearly stopped after the ring loaded on CI's runners: the polls of UNTIL_JS
+# still count the browser's frames, and the script's text (its comments on virtual time and `virtualMs`, which here
+# are real milliseconds) is kept as the probe rounds measured it
 RING_SCRIPT = _with_until("""
 (function () {
   const root = document.getElementById("view3d");
@@ -279,6 +285,7 @@ RING_SCRIPT = _with_until("""
 def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, look):
     """The ring drawn within its budget; once with the "Edges" look chosen after it loaded (docs/3d-view-contract.md,
     "Wave E": its tiles on the terrain's layer, on paper, without an overlay: no more imagery requested)."""
+    need_playwright()
     from pyproj import Transformer
     data, meta = clip_data
     for key, value in _offline_env().items():
@@ -305,11 +312,8 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     assert template in html and "ring.js" in html
     (folder / "index.html").write_text(html, encoding="utf-8")
     with _server(data, start_scheduler=True) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = page_html(f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={line}", EDGE_SECONDS,
+                        ("ring", "result"), label=f"{level}-{look}")
     found = re.search(r'<pre id="ring">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&").replace("&lt;", "<")
