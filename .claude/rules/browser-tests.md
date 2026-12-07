@@ -34,6 +34,8 @@ paths:
   - "tests/test_node_gate.py"
   - "tests/test_store_share.py"
   - "tests/test_thumb_store.py"
+  - "tests/edge_real.py"
+  - "tests/test_edge_real.py"
 ---
 # Tests that start a browser
 
@@ -127,3 +129,9 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   page's scripts, records script elements and fetch/XHR of runs.js and reports a list only when it ran to its end.
   Resource timing and the test server both miss a second load (memory cache). A page that loads runs.js another way
   (`import()`, a `src` set after insertion, preload) needs the stub to follow.
+- **The ring page in real time** (2026-12-06, task ring-stall): `tests/test_view3d_ring.py` opens its page through
+  Playwright in the installed Edge (`tests/edge_real.py`), because its wait nearly stopped under the dump-dom harness
+  on CI's runners; Edge's switches and SwiftShader on the harness did not help: do not move it back, do not try
+  switches again. CI's ring part installs `ui` and runs tests/test_edge_real.py after it. The other 3D page tests still
+  use the harness. Its watchdog knows the launch's processes by
+  Playwright's per-launch `--user-data-dir`, never by the process tree (slow under load, missed late processes).
