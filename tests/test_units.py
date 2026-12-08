@@ -2310,8 +2310,7 @@ def test_near_rows_as_near(threads):
                     assert got is out and np.array_equal(got, expected), (shape, metres, res, rows)
 
 
-@pytest.mark.parametrize("threads", [1, 2, 3, 4, 7])
-def test_median_of_rows_is_np_median(monkeypatch, threads):
+def test_median_of_rows_is_np_median(monkeypatch):
     """The overall offset of _fill in strips (filling._median_of: a selection on the float32 bit
     patterns, read chunk by chunk) is np.median of the values held whole: odd and even counts,
     ties, negative values, -0.0, the extremes, and the histogram refined over several rounds; the strips' chunks
@@ -2336,9 +2335,10 @@ def test_median_of_rows_is_np_median(monkeypatch, threads):
                 assert keys.n == len(values)
                 got = src.filling._median_of(lambda: iter(parts), keys)
                 assert got == float(np.median(values)), (len(values), chunk, small)
-                if len(parts) <= 200:  # the strips' chunks side by side (_StripChunks at `threads`): the same value
-                    chunks = src.filling._StripChunks(lambda part: part, parts, threads)
-                    assert src.filling._median_of(chunks, keys) == got, (len(values), chunk, small)
+                if len(parts) <= 200:  # the strips' chunks side by side (_StripChunks): the same value at every
+                    for threads in (1, 2, 3, 4, 7):  # count; here, so the serial selection above runs once
+                        chunks = src.filling._StripChunks(lambda part: part, parts, threads)
+                        assert src.filling._median_of(chunks, keys) == got, (len(values), chunk, small, threads)
     keys = src.filling._keys(np.array([-np.inf, -1e38, -2.0, -0.0, 0.0, 1e-45, 2.0, np.inf], np.float32))
     assert np.all(np.diff(keys) > 0)  # the keys follow the values
     assert all(src.filling._key_value(int(k)) == v or (np.isnan(v))
