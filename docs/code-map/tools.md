@@ -194,21 +194,30 @@ the magic stays a failed file); `spain-check` marks rows decoded (with `checked`
 damaged from an inventory of the area (a sha256 not the row's, the line still current, moves the file to
 `.unrecorded`, `was_sha256` null; a damaged file moved to `old/` before its row, so tools/mirror_tiles.py's
 `Fetched("spain", collection=...)` counts it missing; a move that fails is that file's error, exit 1; `_check_damage`:
-a failed decode or zeros, and for a fetched file a header that cannot be read, is "damaged as served" at once when the
-row's check is "fetched" (the bytes as CNIG sent them: not asked again, `--retry-served` asks), "damaged" in an
-adopted, kept or earlier "decoded" row; a kept row found whole is left as it is). `spain-restore` (once, after a round
-whose fetch moved held copies to `old/` for versions CNIG served damaged; `--inventory` repeatable, the lines matched
-by sha256 (`_lines_by_sha`), `--apply`, without it a report: no lock, nothing written): a candidate is an id not held
-in the manifest's version whose last row is damaged for it, or whole under an older version with nothing at its path
-and a content refusal ("not the expected file") in failed.jsonl after that row (any other failure, an older one or
-none is reported, never kept); its held copy (`_held_copy`) is the newest whole row whose sha256 is no later row's
-`was_sha256`, found by `_old_copy` where `_aside` filed it (`_old_base`, shared), hashed again, its inventory line
-decoding; the copy is hashed, renamed back (`_move`, never over a file), then the kept row appended (`_record_kept`,
-its one writer: the listed version, `kept_version`, `served_sha256`, the check by `_kept_check`: "older heights" when
-the two copies' headers differ in width, height, res, origin, dtype or nodata, never the CRS code; "headers not
-compared" without the served copy's header); a rerun after a kill between the rename and the row writes the row only
-for a file whose sha256 is the held copy's. A kept row (`_kept`) is whole, so held: spain-fetch and `--retry-served`
-do not ask it, spain-diff and status count it as kept, mirror_tiles reads it as the listed version's input.
+a failed decode or zeros, and for a fetched file a header GDAL cannot read (`_UNREADABLE`, its "not recognized as being
+in a supported file format"; another "header:" error is no verdict), is "damaged as served" at once when the row's
+check is "fetched" (the bytes as CNIG sent them: not asked again, `--retry-served` asks), "damaged" in an adopted,
+kept or earlier "decoded" row; a kept row found whole is left as it is). spain-check, spain-adopt `--link` and
+spain-restore `--apply` close a torn last line of done.jsonl (`_repair`) before their first row. `spain-restore` (once,
+after a round whose fetch moved held copies to `old/` for versions CNIG served damaged; `--inventory` repeatable, the
+lines matched by sha256 (`_lines_by_sha`), `--apply`, `--json FILE`, without `--apply` a report: no lock, nothing
+written in the area): a candidate is an id not held in the manifest's version whose last row is "damaged as served"
+for it (`_served`; a "damaged:" row never), or whole under an older version with nothing at its path and a zero start
+in failed.jsonl (`_ZERO_STARTS`: the running tool's `it starts b'\x00\x00\x00\x00'` or ZeroStart's words, exactly)
+dated after that row and after manifest.jsonl's mtime (`_after`; a page, an empty body, any other failure, an older
+line or none is reported by id, never kept); its held copy (`_held_copy`) is the newest whole row whose sha256 is no
+later row's `was_sha256`, found by `_old_copy` where `_aside` filed it (`_old_base`, shared), hashed again, its
+inventory line decoding; per id the copy is hashed, a journal line appended to restore.jsonl (`_restore_journal`,
+`_journal_done`), the copy renamed back (`_move`, never over a file), then the kept row appended (`_record_kept`, its
+one writer: the listed version, `kept_version`, `served_sha256`, the check by `_kept_check`: "older heights" when the
+two copies' headers differ in width, height, dtype or nodata, or in res or origin by more than 1 mm (`_within`), never
+the CRS code; "headers not compared" without the served copy's header); a file at an id's path is taken only for an id
+whose newest journal line has no kept row yet and only with that line's sha256 (a kill between the rename and the row;
+a kill before the rename moves the copy again). The report names every zero-start candidate and every id not restored
+with its reason; "no held copy" only for an id with an older whole row, the rest apart. A kept row (`_kept`) is
+whole, so held: spain-fetch and `--retry-served` do not ask it, spain-diff and status count it as kept, mirror_tiles
+reads it as the listed version's input. `_CookiesNotSent` (Spain's `Http(cookies=False)`) adds no cookie to an http
+or https request while its jar still learns them.
 `Http(headers=, hosts=, redirects=, cookies=)`, `download(meta=, need_length=)` and the `Job` hooks (`new_run`, `queue`,
 `place`, `served_zeros`: never for them) serve Spain without changing Portugal's or Wallonia's paths. How a round runs on real data:
 docs/mirror-hosting/updates.md. Secrets are masked in every output (`Scrub`);

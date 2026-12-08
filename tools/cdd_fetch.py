@@ -17,7 +17,7 @@ Cutting the files into mirror tiles is a later step, not this tool's.
     python cdd_fetch.py spain-plan [--allow-gone N]
     python cdd_fetch.py spain-fetch [the options of fetch-list] [--retry-served]
     python cdd_fetch.py spain-check --inventory FILE
-    python cdd_fetch.py spain-restore --inventory FILE [--inventory FILE ...] [--apply]
+    python cdd_fetch.py spain-restore --inventory FILE [--inventory FILE ...] [--apply] [--json FILE]
                                    (lists, adopt --link, plan, check, restore --apply: also --no-lock)
     python cdd_fetch.py status
 
@@ -197,36 +197,49 @@ list, what changed; then it fetches only that.
   it missing. The row's words: "damaged as served: <why>" when its check was "fetched" (the bytes as CNIG sent them,
   hashed from the stream: the fetch does not ask it again for that version, --retry-served does), else "damaged:
   <why>" (adopted, kept, or "decoded" before: bytes whose verdict changed since are not shown to be the server's). A
-  fetched file whose header cannot be read (decode "skipped", no header, the error "header: ...") is "damaged as
-  served: header unreadable" too; any other "skipped" and "unread" change nothing. A line whose sha256 is not the
+  fetched file whose header GDAL cannot read (decode "skipped", no header, the error "header: ..." with GDAL's "not
+  recognized as being in a supported file format") is "damaged as served: header unreadable" too; any other
+  "header:" error (a file held open while scanned, GDAL out of memory, a CRS call), any other "skipped" and "unread"
+  change nothing. A torn last line of done.jsonl is closed before the first row (`_repair`; spain-adopt --link and
+  spain-restore --apply too). A line whose sha256 is not the
   row's: when the file's size and time are still the line's, the bytes at the path are not the row's: moved to
   `<id>.unrecorded.tif` and a damaged row with was_sha256 null (undescribed, not shown damaged: a fetch of the
   same bytes records them as fetched); else the line is older than the file and nothing
   changes (counted). A move that fails (a file held open) is that file's error: no row, the check goes on, exit 1.
-- `spain-restore --inventory FILE [--inventory FILE ...] [--apply]` (the user's decision of 2026-12-08, once after
-  the round whose fetch moved held copies aside for versions CNIG served damaged): a held copy back at its path as a
-  kept row. A candidate is a manifest id not held in its version whose last row is damaged ("damaged" or "damaged as
-  served") for that version, or whole under an older version with nothing at its path and its newest failed.jsonl
-  line a content refusal (its error "not the expected file ...") dated after that row's `fetched` (a kill, an
-  outage, a slow file or an older line leaves the same state: reported, never kept, as CNIG may serve it whole).
-  Its held copy: the newest whole row (the last included) whose sha256 is no later row's was_sha256 (the damaged
-  fetched copy's own row never counts), its bytes in old/ where `_aside` filed them under that row's version
-  (`<id>.<version tag>.tif`, then `.2`, `.3`; hashed again), and an inventory line of those bytes (by sha256; the
-  inventories are read each alone, never merged by name) decoding "ok" or "sparse", none "failed" or zeros. Per id:
-  the copy hashed, renamed to the id's path (`_move`: guarded, never over a file), then the kept row appended
-  (`_record_kept`): {id, collection, path, sha256, size, version (the manifest's), kept_version (the copy's),
-  served_sha256 (the damaged served copy's, or null), etag and last_modified null, fetched (when kept), check,
-  adopted as the copy's row had it}. Its check compares the two copies' inventory headers (by sha256; the served
-  copy's by the damaged row's was_sha256) in width, height, res, origin, dtype and nodata, never the CRS code (CNIG's
-  re-encoding changes it alone): "kept: older heights; the served copy is damaged (<why>)" when they differ, "kept:
+- `spain-restore --inventory FILE [--inventory FILE ...] [--apply] [--json FILE]` (the user's decision of
+  2026-12-08, once after the round whose fetch moved held copies aside for versions CNIG served damaged): a held
+  copy back at its path as a kept row. A candidate is a manifest id not held in its version whose last row is
+  "damaged as served" for that version (a "damaged:" row, adopted bytes or bytes decoded before, is not shown to be
+  what CNIG served: never a candidate), or whole under an older version with nothing at its path and its newest
+  failed.jsonl line a zero start, exactly "not the expected file (it starts b'\\x00\\x00\\x00\\x00')" (the tool as of
+  2026-12) or "not the expected file (its first 8 bytes are zero)" (`ZeroStart`), dated after that row's `fetched`
+  and after manifest.jsonl was last written (a refusal from before the newest plan may be of another version). A
+  page, an empty body, any other start, a kill, an outage, a slow file or an older line leaves the same state:
+  reported, never kept, as CNIG may serve it whole. Its held copy: the newest whole row (the last included) whose
+  sha256 is no later row's was_sha256 (the damaged fetched copy's own row never counts), its bytes in old/ where
+  `_aside` filed them under that row's version (`<id>.<version tag>.tif`, then `.2`, `.3`; hashed again), and an
+  inventory line of those bytes (by sha256; the inventories are read each alone, never merged by name) decoding "ok"
+  or "sparse", none "failed" or zeros. Per id: the copy hashed; a line appended to restore.jsonl (the restore
+  journal: {id, from (the old/ path), to (the id's path), sha256, version (the manifest's), time}); the copy renamed
+  to the id's path (`_move`: guarded, never over a file); then the kept row appended (`_record_kept`): {id,
+  collection, path, sha256, size, version (the manifest's), kept_version (the copy's), served_sha256 (the damaged
+  served copy's, or null), etag and last_modified null, fetched (when kept), check, adopted as the copy's row had
+  it}. Its check compares the two copies' inventory headers (by sha256; the served copy's by the damaged row's
+  was_sha256): "kept: older heights; the served copy is damaged (<why>)" when they differ in width, height, dtype or
+  nodata, or in res or origin by more than 1 mm (never the CRS code: CNIG's re-encoding changes it alone), "kept:
   the served copy is damaged (<why>)" when they agree, "kept: the served copy failed (<why>); headers not compared"
-  without the served copy's header (a content refusal keeps no bytes). A file at the path is taken only when its
-  sha256 is the held copy's (a run killed between the rename and the row: the row is written), any other is never
-  overwritten and is reported. A kept row is held: spain-fetch and --retry-served do not ask it, spain-diff and
-  status count it as kept, mirror_tiles reads it as the listed version's input; a later version in a list is
-  fetched as for any held file. The report: the restored per check text (the "older heights" ids named), those at
-  their path already, the served copies without an inventory line or header, every id not restored with why.
-  Without --apply only the report (no lock, nothing written); a second run does nothing; nothing copied or deleted.
+  without the served copy's header (a zero start keeps no bytes). A file at an id's path is taken only for an id
+  whose newest journal line has no kept row after it (its sha256 and version) and only when its sha256 is the
+  line's (a run killed between the rename and the row: the row is written; a copy still in old/ is moved again);
+  any other is never overwritten and is reported. A torn last line of done.jsonl or restore.jsonl is closed before
+  the first append. A kept row is held: spain-fetch and --retry-served do not ask it, spain-diff and status count it
+  as kept, mirror_tiles reads it as the listed version's input; a later version in a list is fetched as for any held
+  file. The report: the restored per check text (the "older heights" ids named), every zero-start candidate by id
+  with its failed line, those at their path already, the served copies without an inventory line or header, every
+  id not restored with why (by id), apart the damaged-as-served ids never held under another version (nothing to
+  put back; 20 named), and journal lines of a restore that stopped before its row whose id is no longer a candidate;
+  --json FILE holds every list. Without --apply only the report (no lock, nothing written in the area); a second run
+  does nothing; nothing copied or deleted.
 - tools/mirror_tiles.py `Fetched("spain", collection=...)` reads the area: the manifest's rows of a collection, a file
   an input when its done row's version is the manifest's and the file is there with its size.
 
@@ -2685,6 +2698,8 @@ def spain_adopt(args, scrub, log):
     lower = {item_id.lower(): item_id for item_id in entries}
 
     def work():
+        if args.link:  # a line cut by a kill closed first: no row glued to it
+            _repair(os.path.join(area, "done.jsonl"))
         ledger, inventory = spain_ledger(area, log), _inventory(args.inventory, log)
         held, recorded_missing = spain_held(area, ledger)
         if args.link and os.stat(source).st_dev != os.stat(area).st_dev:
@@ -2835,15 +2850,20 @@ def spain_adopt(args, scrub, log):
     return work()
 
 
+_UNREADABLE = "not recognized as being in a supported file format"  # GDAL's words for bytes it cannot open
+
+
 def _check_damage(line, served):
     """Why spain-check finds the bytes of an inventory line damaged, or None: their first 16 bytes zero or a failed
-    decode (`_inventory_problem`'s words), and for bytes as CNIG served them (`served`) also a header that cannot be
-    read (decode "skipped", no header, the error "header: ..."): "header unreadable". Any other "skipped" (out of
-    memory, given up) is no verdict."""
+    decode (`_inventory_problem`'s words), and for bytes as CNIG served them (`served`) also a header GDAL cannot
+    read (decode "skipped", no header, the error "header: ..." with GDAL's "not recognized as being in a supported
+    file format"): "header unreadable". Any other "header:" error (a file held open while it was scanned, GDAL out of
+    memory, a CRS call) and any other "skipped" is no verdict."""
     if line.get("magic") == "zeros" or line.get("decode") == "failed":
         return (_inventory_problem(line) or ("failed", "decode failed"))[1]
-    if served and line.get("decode") == "skipped" and line.get("header") is None \
-            and str(line.get("error") or "").startswith("header:"):
+    error = str(line.get("error") or "")
+    if served and line.get("decode") == "skipped" and line.get("header") is None and error.startswith("header:") \
+            and _UNREADABLE in error:
         return "header unreadable"
     return None
 
@@ -2859,6 +2879,7 @@ def spain_check(args, scrub, log):
         return EXIT_ERROR
 
     def run():
+        _repair(os.path.join(area, "done.jsonl"))  # a line cut by a kill closed first: no row glued to it
         ledger, inventory = spain_ledger(area, log), _inventory(args.inventory, log)
         held, _ = spain_held(area, ledger)
         by_path = {row.get("path"): item_id for item_id, row in held.items()}
@@ -2931,20 +2952,33 @@ def spain_check(args, scrub, log):
 
 # Spain: held copies kept when CNIG served their new version damaged (S23)
 
-_KEPT_HEADER = ("width", "height", "res", "origin", "dtype", "nodata")  # never the CRS code: re-encodings change it
-_REFUSAL = "not the expected file"  # download()'s words for a body it refuses (no TIFF magic): a content refusal
+_KEPT_EXACT = ("width", "height", "dtype", "nodata")  # never the CRS code: re-encodings change it alone
+_KEPT_GRID = ("res", "origin")  # within 1 mm: one Canary re-encoding moved its origin 0.09 mm, its heights the same
+_GRID_MM = 0.001 + 1e-9  # map units: metres in every collection's CRS (UTM), a float's rounding on top
+_ZERO_STARTS = ("not the expected file (it starts b'\\x00\\x00\\x00\\x00')",  # the tool as of d80026e0 (2026-12)
+                "not the expected file (its first 8 bytes are zero)")  # ZeroStart's: failed.jsonl's zero starts
 _KEPT_KINDS = ("kept: older heights", "kept: the served copy is damaged", "kept: the served copy failed")
+
+
+def _within(a, b, tolerance):
+    """Two header values (numbers, or lists of them) equal within `tolerance`; anything else exactly."""
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_within(x, y, tolerance) for x, y in zip(a, b))
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (a, b)):
+        return abs(a - b) <= tolerance
+    return a == b
 
 
 def _kept_check(why, served, held):
     """A kept row's check from the two copies' inventory headers (dicts, or None): "older heights" when they differ
-    in width, height, res, origin, dtype or nodata (of 84 decodable replacements, the 77 with an unchanged nodata had
-    identical heights, the 7 with a changed one did not; the CRS code is never compared: EPSG:3040-3043, 32628 or a
-    WKT re-encoded as 258xx or 4083 changes it alone), "the served copy is damaged" when they agree, "the served copy
-    failed ...; headers not compared" without both."""
+    in width, height, dtype or nodata, or in res or origin by more than 1 mm (of 84 decodable replacements, the 77
+    with an unchanged nodata had identical heights, the 7 with a changed one did not; the CRS code is never compared:
+    EPSG:3040-3043, 32628 or a WKT re-encoded as 258xx or 4083 changes it alone), "the served copy is damaged" when
+    they agree, "the served copy failed ...; headers not compared" without both."""
     if not isinstance(served, dict) or not isinstance(held, dict):
         return "kept: the served copy failed (%s); headers not compared" % why
-    if any(served.get(key) != held.get(key) for key in _KEPT_HEADER):
+    if any(served.get(key) != held.get(key) for key in _KEPT_EXACT) or \
+            not all(_within(served.get(key), held.get(key), _GRID_MM) for key in _KEPT_GRID):
         return "kept: older heights; the served copy is damaged (%s)" % why
     return "kept: the served copy is damaged (%s)" % why
 
@@ -3002,9 +3036,29 @@ def _header_of(lines):
     return headers[-1] if headers else None
 
 
-def _later(when, than):
-    a, b = _epoch(when), _epoch(than)
-    return a is not None and b is not None and a > b
+def _after(when, *than):
+    """Whether the UTC time `when` (ISO) is later than each of `than` (ISO texts or epoch seconds); False when one of
+    them is missing or unreadable."""
+    a = _epoch(when)
+    marks = [t if isinstance(t, (int, float)) else _epoch(t) for t in than]
+    return a is not None and all(m is not None and a > m for m in marks)
+
+
+def _restore_journal(area, log=None):
+    """{id: its newest line of restore.jsonl}: spain-restore --apply appends {id, from (its old/ path), to (the id's
+    path), sha256, version (the manifest's), time} before each rename, so a rerun knows which file at a path is its
+    own."""
+    lines = {}
+    for row in _read_jsonl(os.path.join(area, "restore.jsonl"), log):
+        if isinstance(row, dict) and isinstance(row.get("id"), str):
+            lines[row["id"]] = row
+    return lines
+
+
+def _journal_done(line, rows):
+    """Whether an id's rows hold the kept row of a journal line (its sha256 and version)."""
+    return any(_kept(row) and row.get("sha256") == line.get("sha256") and row.get("version") == line.get("version")
+               for row in rows)
 
 
 def _old_copy(area, rel, version, sha):
@@ -3024,8 +3078,8 @@ def _old_copy(area, rel, version, sha):
 
 def spain_restore(args, scrub, log):
     """Puts held copies that the fetch moved to old/ for a version CNIG served damaged back at their paths as kept
-    rows (S23; the docstring's spain-restore); without --apply a report of what it would do: no lock, nothing
-    written."""
+    rows (S23; the docstring's spain-restore): the journal line, the rename, the row, in that order; without --apply
+    a report of what it would do: no lock, nothing written in the area."""
     area = _spain_area(args)
     absent = [str(n) for n, path in enumerate(args.inventory, 1) if not os.path.isfile(path)]
     if absent:  # named by their number, as the lists
@@ -3037,39 +3091,59 @@ def spain_restore(args, scrub, log):
         if found is None:
             log("no manifest in %s: run spain-plan first" % area, error=True)
             return EXIT_ERROR
+        planned = os.path.getmtime(os.path.join(area, "manifest.jsonl"))  # when the newest plan wrote it
+        if args.apply:  # a line cut by a kill closed first: no row glued to it
+            for name in ("done.jsonl", "restore.jsonl"):
+                _repair(os.path.join(area, name))
         lines = _lines_by_sha(args.inventory, log)
         history = _spain_history(area, log)
         ledger = {item_id: rows[-1] for item_id, rows in history.items()}
         held, _ = spain_held(area, ledger)
         failed = {row["id"]: row for row in _read_jsonl(os.path.join(area, "failed.jsonl"), log)
                   if isinstance(row, dict) and isinstance(row.get("id"), str)}  # an id's newest line
-        restored, reasons, errors, at_path, no_line, no_header = {}, {}, [], [], [], []
+        journal = _restore_journal(area, log)
+        report = {"made": now(), "apply": bool(args.apply), "restored": {}, "zero_starts": [], "at_path": [],
+                  "no_served_line": [], "no_served_header": [], "not_restored": {}, "never_held": [],
+                  "stopped": [], "errors": []}
+        reasons, errors, taken = report["not_restored"], report["errors"], set()
         for item in found[0]:
             item_id, last = item["id"], ledger.get(item["id"])
             if last is None or (item_id in held and last.get("version") == item["version"]):
                 continue  # never recorded (fetched as new), or held in the manifest's version
-            path = os.path.join(area, *item["path"].split("/"))
-            if not last.get("sha256"):  # damaged for the listed version: the served bytes' sha256 is its was_sha256
-                if not str(last.get("check") or "").startswith("damaged") or last.get("version") != item["version"]:
+            path, rows = os.path.join(area, *item["path"].split("/")), history[item_id]
+            entry = journal.get(item_id)  # a rename of this restore's own whose row is still to be written
+            pending = entry if entry and entry.get("version") == item["version"] and _sha_ok(entry.get("sha256")) \
+                and not _journal_done(entry, rows) else None
+            there = os.path.lexists(path)
+            if not last.get("sha256"):  # case 1: CNIG served damaged bytes of the listed version; a "damaged:" row
+                if not _served(last, item["version"]):  # (adopted, or decoded before) is not shown to be CNIG's
                     continue
                 served = last.get("was_sha256")
                 why = re.sub(r"^damaged(?: as served)?: ?", "", last["check"]) or "damaged"
             elif last.get("version") == item["version"]:
                 continue  # recorded in this version, its file missing: spain-fetch asks it again
-            else:  # whole under an older version: only a content refusal after that row shows CNIG's copy refused
+            else:  # case 2: whole under an older version, moved aside, then CNIG's copy refused for a zero start
+                if there and pending is None:
+                    continue  # held under an older version: spain-fetch moves it aside when it asks the listed one
                 refusal = failed.get(item_id)
-                error = str((refusal or {}).get("error") or "")
-                if not (error.startswith(_REFUSAL) and _later(refusal.get("time"), last.get("fetched"))):
-                    if not os.path.lexists(path):  # moved aside, then a kill, an outage, a slow file: CNIG may
-                        why = ("no failure recorded after it" if refusal is None else  # serve it whole
-                               "its last failure is not a content refusal" if not error.startswith(_REFUSAL) else
-                               "its content refusal is older than its row")
+                error, when = str((refusal or {}).get("error") or ""), (refusal or {}).get("time")
+                if refusal is None or error not in _ZERO_STARTS or not _after(when, last.get("fetched"), planned):
+                    if not there:  # a kill, an outage, a slow file, a page or an old line: CNIG may serve it whole
+                        why = ("no failure recorded (a kill or an outage)" if refusal is None else
+                               "its last failure is not a zero start" if error not in _ZERO_STARTS else
+                               "its zero start is not after its row" if not _after(when, last.get("fetched")) else
+                               "its zero start is older than the manifest (planned again since)")
                         reasons.setdefault("file missing under an older version, %s" % why, []).append(item_id)
                     continue
+                report["zero_starts"].append({"id": item_id, "error": error, "time": when})
                 served, why = None, error
-            copy = _held_copy(history[item_id])
-            if copy is None:
-                reasons.setdefault("no held copy (no earlier whole row of other bytes)", []).append(item_id)
+            copy = _held_copy(rows)
+            if copy is None:  # only an id that held other bytes under another version was moved aside
+                if any(row.get("sha256") and row.get("version") != item["version"] for row in rows):
+                    reasons.setdefault("no held copy (its older whole rows' bytes were found damaged)", []).append(
+                        item_id)
+                else:
+                    report["never_held"].append(item_id)
                 continue
             own = lines.get(copy["sha256"], [])
             if not own:
@@ -3081,8 +3155,9 @@ def spain_restore(args, scrub, log):
                 continue
             source = None
             try:
-                if os.path.lexists(path):  # restored by a run killed between the rename and the row: its row
-                    if not (os.path.isfile(path) and _sha256(path) == copy["sha256"]):
+                if there:  # only this restore's own rename, killed before its row: the journal names its bytes
+                    if pending is None or pending["sha256"] != copy["sha256"] or not (
+                            os.path.isfile(path) and _sha256(path) == pending["sha256"]):
                         reasons.setdefault("another file at its path (not overwritten)", []).append(item_id)
                         continue
                 else:
@@ -3090,7 +3165,10 @@ def spain_restore(args, scrub, log):
                     if source is None:
                         reasons.setdefault(problem, []).append(item_id)
                         continue
-                if args.apply and source is not None:
+                if args.apply and source is not None:  # the journal line first, then the rename
+                    _append_jsonl(os.path.join(area, "restore.jsonl"), {
+                        "id": item_id, "from": source, "to": item["path"], "sha256": copy["sha256"],
+                        "version": item["version"], "time": now()})
                     _move(area, os.path.join(area, *source.split("/")), path)
                     log("%s: moved back to %s" % (source, item["path"]))
             except (OSError, Unsafe) as error:  # that file's error: no row, the restore goes on
@@ -3100,31 +3178,52 @@ def spain_restore(args, scrub, log):
             check = _kept_check(why, _header_of(lines.get(served, [])), _header_of(own))
             if args.apply:
                 _record_kept(area, item, copy, os.path.getsize(path), served, check)
-            restored.setdefault(next(k for k in _KEPT_KINDS if check.startswith(k)), []).append(item_id)
+            taken.add(item_id)
+            kind = next(k for k in _KEPT_KINDS if check.startswith(k))[6:]
+            report["restored"].setdefault(kind, []).append(item_id)
             if source is None:
-                at_path.append(item_id)
+                report["at_path"].append(item_id)
             if served and not lines.get(served):
-                no_line.append(item_id)
+                report["no_served_line"].append(item_id)
             elif served and _header_of(lines[served]) is None:
-                no_header.append(item_id)
+                report["no_served_header"].append(item_id)
+        report["stopped"] = sorted(item_id for item_id, line in journal.items() if item_id not in taken
+                                   and not _journal_done(line, history.get(item_id, [])))
+
+        def listed(ids):
+            return "%d (%s)" % (len(ids), ", ".join(ids))
 
         def some(ids):
-            return "%d (%s%s)" % (len(ids), ", ".join(ids[:20]), ", ..." if len(ids) > 20 else "")
+            return "%d (%s%s)" % (len(ids), ", ".join(ids[:20]), ", ... (all in --json)" if len(ids) > 20 else "")
+        restored = report["restored"]
         log("%s %d held copies as kept rows: %s" % (
             "restored" if args.apply else "would restore", sum(len(ids) for ids in restored.values()),
-            ", ".join("%s %d" % (kind[6:], len(restored[kind])) for kind in _KEPT_KINDS if kind in restored)
+            ", ".join("%s %d" % (kind[6:], len(restored[kind[6:]])) for kind in _KEPT_KINDS if kind[6:] in restored)
             or "none"))
-        if restored.get(_KEPT_KINDS[0]):
-            log("  older heights: %s" % some(restored[_KEPT_KINDS[0]]))
-        if at_path:
-            log("of them, at their path already (a restore stopped before its row): %s" % some(at_path))
-        if no_line:
+        if restored.get("older heights"):
+            log("  older heights: %s" % listed(restored["older heights"]))
+        if report["zero_starts"]:
+            log("zero-start candidates, copies moved aside whose new version CNIG served with a zero start: %d%s" % (
+                len(report["zero_starts"]), "".join("\n  %s: %s (%s)" % (z["id"], z["error"], z["time"])
+                                                    for z in report["zero_starts"])))
+        if report["at_path"]:
+            log("of them, at their path already (a restore stopped before its row): %s" % listed(report["at_path"]))
+        if report["no_served_line"]:
             log("of them, headers not compared, no inventory line of the served copy (an inventory of the area "
-                "missing?): %s" % some(no_line))
-        if no_header:
-            log("of them, headers not compared, the served copy's line has no header: %s" % some(no_header))
+                "missing?): %s" % listed(report["no_served_line"]))
+        if report["no_served_header"]:
+            log("of them, headers not compared, the served copy's line has no header: %s" % listed(
+                report["no_served_header"]))
         for why, ids in sorted(reasons.items()):
-            log("not restored, %s: %s" % (why, some(ids)))
+            log("not restored, %s: %s" % (why, listed(ids)))
+        if report["never_held"]:
+            log("apart: damaged as served, never held under another version (nothing to put back): %s" % some(
+                report["never_held"]))
+        if report["stopped"]:
+            log("a restore stopped before its row (restore.jsonl), the id no longer a candidate: %s" % listed(
+                report["stopped"]), error=True)
+        if args.json:
+            _write_json(args.json, report)
         if errors:
             log("%d held copies could not be restored (no row written for them; run spain-restore again):%s" % (
                 len(errors), "".join("\n  " + e for e in errors[:20])), error=True)
@@ -3300,6 +3399,7 @@ def _parser():
                    help="tools/raster_inventory.py's inventory.jsonl (repeat it: of the download and of the area; "
                         "lines are matched by sha256)")
     p.add_argument("--apply", action="store_true", help="move back and record (without it: only say what it would do)")
+    p.add_argument("--json", metavar="FILE", help="also the report with every id, into FILE")
     for name in ("fetch", "fetch-list", "spain-fetch"):
         p = common(sub.add_parser(name, help={"fetch": "fetch the planned files", "spain-fetch":
                                               "Spain: fetch the manifest's files not held"}.get(name,

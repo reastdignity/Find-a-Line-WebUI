@@ -11,6 +11,7 @@ import json
 import os
 import re
 import urllib.parse
+import urllib.request
 
 import pytest
 
@@ -1773,7 +1774,7 @@ HEADER = {"crs": "EPSG:25830", "width": 10, "height": 10, "res": [0.5, -0.5], "o
 HELD_HEADER = dict(HEADER, crs="EPSG:3042")  # the held copy's older CRS code (CNIG re-encoded them as 258xx)
 FAILED = "decode failed (1 blocks do not decode; block 3: bad data)"
 CHECKED = {"failed": H30[0], "zeros": H30[1], "header": H30[2], "memory": "MDT50CM-ETRS89-H30-0459-1-2-COB3-V1.tif",
-           "decoded": "MDT50CM-ETRS89-H30-0458-3-3-COB3-V1.tif"}
+           "decoded": "MDT50CM-ETRS89-H30-0458-3-3-COB3-V1.tif", "held open": "MDT50CM-ETRS89-H30-0458-4-5-COB3-V1.tif"}
 ADOPTED = "MDT50CM-ETRS89-H30-0458-4-4-COB3-V1.tif"
 
 
@@ -1874,11 +1875,13 @@ def test_check_marks_a_fetched_files_damage_as_served_at_once(spain, tmp_path, c
                             error="header: '%s' not recognized as being in a supported file format" % rel["header"]),
              inventory_line(rel["memory"], paths["memory"], decode="skipped",  # no header either: out of memory
                             error="decode given up (out of memory): not the file's, read again by the next scan"),
+             inventory_line(rel["held open"], paths["held open"], decode="skipped",  # a "header:" error of another
+                            error="header: %s: Permission denied" % rel["held open"]),  # kind: not the file's
              inventory_line(rel["decoded"], paths["decoded"], failed=1),
              inventory_line(rel["adopted"], paths["adopted"], failed=1)]
     capsys.readouterr()
     assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "check.jsonl", lines))) == 0
-    assert "kept 0, damaged 2, damaged as served 3, not decoded 1" in capsys.readouterr().out
+    assert "kept 0, damaged 2, damaged as served 3, not decoded 2" in capsys.readouterr().out
     ledger = cf.spain_ledger(str(area(out)))
     served = {"failed": FAILED, "zeros": "its first 16 bytes are zero", "header": "header unreadable"}
     for key, why in served.items():
@@ -1887,7 +1890,8 @@ def test_check_marks_a_fetched_files_damage_as_served_at_once(spain, tmp_path, c
         assert row["was_sha256"] == sha[key] and not paths[key].exists()
         aside = list((area(out) / "old" / "mdt50-h30" / "045").glob(names[key][:-4] + ".*.damaged.tif"))
         assert [p.read_bytes() for p in aside] == [spain.files[names[key]]]  # moved aside first
-    assert ledger[names["memory"][:-4]]["check"] == "fetched" and paths["memory"].exists()
+    for key in ("memory", "held open"):  # no verdict: unchanged, held
+        assert ledger[names[key][:-4]]["check"] == "fetched" and paths[key].exists(), key
     for key in ("decoded", "adopted"):  # bytes whose verdict changed, or not as CNIG sent them: damaged
         row = ledger[names[key][:-4]]
         assert row["check"] == "damaged: " + FAILED and row["was_sha256"] == sha[key] and not paths[key].exists()
@@ -1929,6 +1933,10 @@ def test_restore_reports_then_puts_the_held_copy_back_as_kept(spain, tmp_path, c
                    "last_modified": None, "fetched": row["fetched"],
                    "check": "kept: older heights; the served copy is damaged (%s)" % FAILED, "adopted": True}
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", row["fetched"])
+    journal = rows(area(out) / "restore.jsonl")  # written before the rename
+    assert journal == [{"id": item_id, "from": "old/mdt50-h30/045/%s.1000-0-00.tif" % item_id,
+                        "to": "mdt50-h30/045/" + H30[0], "sha256": row["sha256"], "version": "2000:0.00",
+                        "time": journal[0]["time"]}]
     ledger = (area(out) / "done.jsonl").read_bytes()
     assert run(out, *restore_args(inventories), "--apply") == 0  # a second run does nothing
     assert (area(out) / "done.jsonl").read_bytes() == ledger
@@ -1973,16 +1981,26 @@ def test_the_kept_check_compares_the_two_copies_headers(spain, tmp_path, served,
     assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["check"] == text
 
 
-@pytest.mark.parametrize("action, error, when, kept", [
-    ("zeros", None, None, True),  # the fetch's own line: a content refusal after the row
-    ("page", None, None, True),  # an error page answered with 200: refused by its first bytes too
-    ("zeros", "HTTP 500", None, False),  # an outage's answer
-    ("zeros", "slower than 20 kB/s for 300 s", None, False),  # a slow file
-    ("zeros", "the body broke off: ConnectionResetError (3 times)", None, False),
-    ("zeros", None, "2029-12-31T23:00:00Z", False),  # a content refusal older than the row
-    ("zeros", "no line", None, False)])  # a kill after the move, or an outage (no failed file)
-def test_a_copy_moved_aside_is_kept_only_after_a_content_refusal(spain, tmp_path, ticking, capsys, action, error,
-                                                                 when, kept):
+RUNNING = "not the expected file (it starts b'\\x00\\x00\\x00\\x00')"  # the round's tool (d80026e0) for a zero start
+NOT_ZERO = "its last failure is not a zero start"
+
+
+@pytest.mark.parametrize("action, error, when, reason", [
+    ("zeros", None, None, None),  # the fetch's own line (ZeroStart's words): a zero start after the row, kept
+    ("zeros", RUNNING, None, None),  # the words the running tool wrote in the real failed.jsonl: kept
+    ("page", None, None, NOT_ZERO),  # an error page answered with 200: an outage's symptom
+    ("zeros", "not the expected file (it starts b'')", None, NOT_ZERO),  # headers, then the connection closed
+    ("zeros", "not the expected file (it starts b'II*\\x01')", None, NOT_ZERO),  # any other start
+    ("zeros", "HTTP 500", None, NOT_ZERO),  # an outage's answer
+    ("zeros", "slower than 20 kB/s for 300 s", None, NOT_ZERO),  # a slow file
+    ("zeros", "the body broke off: ConnectionResetError (3 times)", None, NOT_ZERO),
+    ("zeros", None, "2029-12-31T23:00:00Z", "its zero start is not after its row"),  # an old line
+    ("zeros", "no line", None, "no failure recorded (a kill or an outage)")])
+def test_a_copy_moved_aside_is_kept_only_after_a_zero_start(spain, tmp_path, ticking, capsys, action, error, when,
+                                                            reason):
+    """Case 2: a held copy moved aside is kept only when CNIG's copy began with zeros (the running tool's words or
+    ZeroStart's); every other failure may be an outage after which CNIG serves the file whole: reported, never kept."""
+    assert RUNNING == "not the expected file (it starts %r)" % bytes(4)  # download()'s expression as of d80026e0
     out, inventory = refused(spain, tmp_path, action)
     failed = rows(area(out) / "failed.jsonl")
     if error == "no line":
@@ -1994,16 +2012,24 @@ def test_a_copy_moved_aside_is_kept_only_after_a_content_refusal(spain, tmp_path
     old = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % item_id)
     body, ledger = old.read_bytes(), (area(out) / "done.jsonl").read_bytes()
     capsys.readouterr()
-    assert run(out, "spain-restore", "--inventory", str(inventory), "--apply") == 0
+    assert run(out, "spain-restore", "--inventory", str(inventory), "--apply", "--json", str(tmp_path / "r.json")) == 0
     said = capsys.readouterr().out
-    if not kept:  # reported, never kept: CNIG may serve it whole
+    report = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
+    if reason:  # reported by id, never kept: CNIG may serve it whole
         assert "restored 0 held copies as kept rows: none" in said
-        assert re.search(r"not restored, file missing under an older version, [^:]+: 1 \(%s\)" % item_id, said)
+        why = "file missing under an older version, " + reason
+        assert "not restored, %s: 1 (%s)" % (why, item_id) in said and report["not_restored"] == {why: [item_id]}
         assert (area(out) / "done.jsonl").read_bytes() == ledger and old.read_bytes() == body and not path.exists()
+        assert report["zero_starts"] == [] and not os.path.exists(area(out) / "restore.jsonl")
         return
+    words = error or REFUSALS[action]
+    refusal = rows(area(out) / "failed.jsonl")[-1]
+    assert "copies moved aside whose new version CNIG served with a zero start: 1\n  %s: %s (%s)" % (
+        item_id, words, refusal["time"]) in said  # every case-2 candidate named with its line
+    assert report["zero_starts"] == [{"id": item_id, "error": words, "time": refusal["time"]}]
     row = cf.spain_ledger(str(area(out)))[item_id]
     assert path.read_bytes() == body and not old.exists()
-    assert row["check"] == "kept: the served copy failed (%s); headers not compared" % REFUSALS[action]
+    assert row["check"] == "kept: the served copy failed (%s); headers not compared" % words
     assert (row["sha256"], row["version"], row["kept_version"], row["served_sha256"]) == (
         hashlib.sha256(body).hexdigest(), "2000:0.00", "1000:0.00", None)
     assert "adopted" not in row  # as the copy's row had it
@@ -2121,10 +2147,14 @@ def test_a_held_copy_is_restored_only_whole_and_never_over_a_file(spain, tmp_pat
     assert after == before
 
 
-@pytest.mark.parametrize("then", ["rerun", "other bytes at the path"])
-@pytest.mark.parametrize("kind", ["damaged as served", "content refusal"])
-def test_a_kill_between_the_rename_and_the_kept_row_is_completed_by_a_rerun(spain, tmp_path, monkeypatch, ticking,
-                                                                            capsys, kind, then):
+@pytest.mark.parametrize("killed_at, then", [("row", "rerun"), ("row", "other bytes at the path"),
+                                             ("row", "planned again"), ("rename", "rerun")])
+@pytest.mark.parametrize("kind", ["damaged as served", "zero start"])
+def test_a_kill_in_a_restore_is_completed_by_a_rerun_through_its_journal(spain, tmp_path, monkeypatch, ticking,
+                                                                         capsys, kind, killed_at, then):
+    """restore.jsonl's line comes before the rename: after a kill between the rename and the row a rerun writes the
+    row for the file whose sha256 is the line's, and only for it; after a kill before the rename it moves the copy
+    again; a line whose id is no longer a candidate is reported."""
     if kind == "damaged as served":
         out, source, inventories = displaced(spain, tmp_path)
     else:
@@ -2133,30 +2163,53 @@ def test_a_kill_between_the_rename_and_the_kept_row_is_completed_by_a_rerun(spai
     item_id, path = H30[0][:-4], area(out) / "mdt50-h30" / "045" / H30[0]
     old = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % item_id)
     body, ledger = old.read_bytes(), (area(out) / "done.jsonl").read_bytes()
-    real, kills = cf._append_jsonl, []
+    real_append, real_move, kills = cf._append_jsonl, cf._move, []
 
-    def killed(file, row):
-        if "kept_version" in row and not kills:
+    def killed_append(file, row):
+        if killed_at == "row" and "kept_version" in row and not kills:
             kills.append(row)
             raise Killed()
-        return real(file, row)
-    monkeypatch.setattr(cf, "_append_jsonl", killed)
+        return real_append(file, row)
+
+    def killed_move(area_, src, target):
+        if killed_at == "rename" and not kills:
+            kills.append(target)
+            raise Killed()
+        return real_move(area_, src, target)
+    monkeypatch.setattr(cf, "_append_jsonl", killed_append)
+    monkeypatch.setattr(cf, "_move", killed_move)
     assert run(out, *restore_args(inventories), "--apply") == cf.EXIT_ERROR
-    assert kills and path.read_bytes() == body and not old.exists()  # renamed, then the kill: no row
-    assert (area(out) / "done.jsonl").read_bytes() == ledger
-    if then != "rerun":
+    assert kills and (area(out) / "done.jsonl").read_bytes() == ledger  # no row
+    assert len(rows(area(out) / "restore.jsonl")) == 1  # the journal line came first
+    assert (path.read_bytes() == body and not old.exists()) if killed_at == "row" else \
+        (old.read_bytes() == body and not path.exists())
+    if then == "other bytes at the path":
         os.remove(path)
         path.write_bytes(tiff(3000, "other " + H30[0]))
+    elif then == "planned again":
+        assert keep(tmp_path, out, listing(spain, H30[:1], start=3000), "2026-12-05T10:00:00Z") == 0
+        assert run(out, "spain-plan") == 0
     capsys.readouterr()
     assert run(out, *restore_args(inventories), "--apply") == 0
-    said = capsys.readouterr().out
+    said = capsys.readouterr()
     last = cf.spain_ledger(str(area(out)))[item_id]
-    if then != "rerun":  # no other file at a path is ever taken
-        assert "not restored, another file at its path (not overwritten): 1" in said and not cf._kept(last)
+    if then == "other bytes at the path":  # no other file at a path is ever taken
+        assert "not restored, another file at its path (not overwritten): 1" in said.out and not cf._kept(last)
         assert (area(out) / "done.jsonl").read_bytes() == ledger and path.read_bytes() == tiff(3000, "other " + H30[0])
         return
-    assert "at their path already (a restore stopped before its row): 1 (%s)" % item_id in said
-    assert last == dict(kills[0], fetched=last["fetched"]) and last["sha256"] == hashlib.sha256(body).hexdigest()
+    if then == "planned again":  # the journal line stays open, its id no longer a candidate: said, nothing taken
+        assert "a restore stopped before its row (restore.jsonl), the id no longer a candidate: 1 (%s)" % item_id in \
+            said.err
+        assert (area(out) / "done.jsonl").read_bytes() == ledger and path.read_bytes() == body
+        return
+    assert cf._kept(last) and last["sha256"] == hashlib.sha256(body).hexdigest() and path.read_bytes() == body
+    if killed_at == "row":
+        assert "at their path already (a restore stopped before its row): 1 (%s)" % item_id in said.out
+        assert last == dict(kills[0], fetched=last["fetched"]) and len(rows(area(out) / "restore.jsonl")) == 1
+    else:  # moved again, a second journal line before it
+        assert "at their path already" not in said.out and not old.exists()
+        assert len(rows(area(out) / "restore.jsonl")) == 2
+    assert "a restore stopped" not in said.err
 
 
 def test_check_leaves_a_kept_row_and_marks_its_damage_as_not_served(spain, tmp_path, capsys):
@@ -2177,3 +2230,169 @@ def test_check_leaves_a_kept_row_and_marks_its_damage_as_not_served(spain, tmp_p
     assert last["check"] == "damaged: " + FAILED and last["was_sha256"] == row["sha256"] and not path.exists()
     aside = area(out) / "old" / "mdt50-h30" / "045" / ("%s.2000-0-00.damaged.2.tif" % item_id)
     assert os.path.samefile(aside, source / H30[0])
+
+
+# wave 2a's code review (F1-F7): the corrections
+
+def test_a_zero_start_from_before_the_newest_plan_is_not_kept(spain, tmp_path, ticking, capsys):
+    """F2: failed.jsonl names no version, so a zero start written before manifest.jsonl was last written may be of
+    another version: the held copy is not kept under the new one, and the fetch asks it."""
+    out, inventory = refused(spain, tmp_path)
+    item_id = H30[0][:-4]
+    refusal = rows(area(out) / "failed.jsonl")[-1]
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=3000), "2026-12-05T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    later = cf._epoch(refusal["time"]) + 3600  # the plan after the refusal (the tests' clock runs ahead of the PC's)
+    os.utime(area(out) / "manifest.jsonl", (later, later))
+    ledger = (area(out) / "done.jsonl").read_bytes()
+    capsys.readouterr()
+    assert run(out, "spain-restore", "--inventory", str(inventory), "--apply") == 0
+    assert "not restored, file missing under an older version, its zero start is older than the manifest (planned " \
+           "again since): 1 (%s)" % item_id in capsys.readouterr().out
+    assert (area(out) / "done.jsonl").read_bytes() == ledger
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1
+    assert cf.spain_ledger(str(area(out)))[item_id]["version"] == "3000:0.00"
+
+
+def test_a_held_file_never_moved_aside_is_never_kept(spain, tmp_path, ticking, capsys):
+    """F3: an adopted row's `fetched` is the file's time on disk, so a zero start of the id from before it was adopted
+    is "after its row"; without a line of this restore's journal a file at an id's path is never taken: no kept row,
+    nothing reported, and the fetch asks the listed version."""
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    add(spain, H30[:1])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=1000), "2026-11-20T10:00:00Z") == 0
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    spain.actions[H30[0]] = ["zeros"]  # refused while new: no row
+    assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == 0
+    assert rows(area(out) / "failed.jsonl")[-1]["error"] == REFUSALS["zeros"]
+    (source / H30[0]).write_bytes(spain.files[H30[0]])
+    os.utime(source / H30[0], (1735689600, 1735689600))  # 2025-01-01: when the user downloaded it
+    first = rows(area(out) / "lists.jsonl")[0]["file"]  # the list of 1000
+    inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(H30[0], source / H30[0], header=HEADER)])
+    assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", first,
+               "--link") == 0
+    path, ledger = area(out) / "mdt50-h30" / "045" / H30[0], (area(out) / "done.jsonl").read_bytes()
+    capsys.readouterr()
+    assert run(out, "spain-restore", "--inventory", str(inventory), "--apply") == 0
+    said = capsys.readouterr().out
+    assert "restored 0 held copies as kept rows: none" in said and "not restored" not in said
+    assert (area(out) / "done.jsonl").read_bytes() == ledger and os.path.samefile(path, source / H30[0])
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1
+
+
+def test_a_damaged_row_not_shown_to_be_served_is_no_candidate(spain, tmp_path, capsys):
+    """F4: CNIG served the listed version whole (decoded), a later check finds the same bytes failed: "damaged", not
+    shown to be CNIG's; spain-restore keeps nothing and the fetch asks the version again."""
+    out, source = adopted(spain, tmp_path)
+    spain.files[H30[0]] = tiff(3000, "v2 whole " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    item_id, rel = H30[0][:-4], "mdt50-h30/045/" + H30[0]
+    path = area(out) / rel
+    whole = write_inventory(tmp_path / "ok.jsonl", [inventory_line(rel, path, header=HEADER)])
+    bad = write_inventory(tmp_path / "bad.jsonl", [inventory_line(rel, path, failed=1, header=HEADER)])
+    assert run(out, "spain-check", "--inventory", str(whole)) == 0 and run(out, "spain-check", "--inventory",
+                                                                            str(bad)) == 0
+    assert cf.spain_ledger(str(area(out)))[item_id]["check"] == "damaged: " + FAILED
+    download = write_inventory(tmp_path / "download.jsonl", [inventory_line(H30[0], source / H30[0], header=HEADER)])
+    ledger = (area(out) / "done.jsonl").read_bytes()
+    capsys.readouterr()
+    assert run(out, *restore_args([download, bad]), "--apply") == 0
+    assert "restored 0 held copies as kept rows: none" in capsys.readouterr().out
+    assert (area(out) / "done.jsonl").read_bytes() == ledger
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1
+
+
+TORN = b'{"id": "MDT50CM-ETRS89-H30-0458-2-7-COB3-V1", "sha'  # a line cut by a kill
+
+
+@pytest.mark.parametrize("command", ["spain-restore", "spain-check", "spain-adopt"])
+def test_a_torn_last_line_is_closed_before_a_row_is_appended(spain, tmp_path, command):
+    """F5: a row appended after a line cut by a kill would be glued to it and read as no line."""
+    item_id = H30[0][:-4]
+    if command == "spain-restore":
+        out, source, inventories = displaced(spain, tmp_path)
+    elif command == "spain-check":
+        out = fetched_area(spain, tmp_path, H30[:1])
+        assert run(out, "spain-fetch", "--pause", "0") == 0
+    else:
+        out, source = tmp_path / "out", tmp_path / "src"
+        source.mkdir()
+        add(spain, H30[:1])
+        (source / H30[0]).write_bytes(spain.files[H30[0]])
+        assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    with open(area(out) / "done.jsonl", "ab") as f:
+        f.write(TORN)
+    if command == "spain-restore":
+        assert run(out, *restore_args(inventories), "--apply") == 0
+        assert cf._kept(cf.spain_ledger(str(area(out)))[item_id])
+    elif command == "spain-check":
+        rel = "mdt50-h30/045/" + H30[0]
+        check = write_inventory(tmp_path / "area.jsonl", [inventory_line(rel, area(out) / rel, failed=1)])
+        assert run(out, "spain-check", "--inventory", str(check)) == 0
+        assert cf.spain_ledger(str(area(out)))[item_id]["check"] == "damaged as served: " + FAILED
+    else:
+        inventory = write_inventory(tmp_path / "inv.jsonl", [inventory_line(H30[0], source / H30[0])])
+        lists = rows(area(out) / "lists.jsonl")[0]["file"]
+        assert run(out, "spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists,
+                   "--link") == 0
+        assert cf.spain_ledger(str(area(out)))[item_id]["adopted"] is True
+    assert TORN + b"\n" in (area(out) / "done.jsonl").read_bytes()  # closed, never mended
+
+
+def test_res_and_origin_agree_within_a_millimetre():
+    """F7: res and origin within 1 mm (one Canary re-encoding moved its origin 0.09 mm, its heights the same);
+    width, height, dtype and nodata exactly."""
+    for served in (dict(HEADER, res=[0.5 + 1e-12, -0.5]), dict(HEADER, origin=[458000.0 + 1e-9, 4479000.0]),
+                   dict(HEADER, origin=[458000.00009, 4479000.0])):
+        assert cf._kept_check("x", served, HEADER) == "kept: the served copy is damaged (x)", served
+    for served in (dict(HEADER, origin=[458000.0015, 4479000.0]), dict(HEADER, res=[0.5, -0.502]),
+                   dict(HEADER, width=11), dict(HEADER, nodata=-9998.0), dict(HEADER, nodata=None)):
+        assert cf._kept_check("x", served, HEADER) == "kept: older heights; the served copy is damaged (x)", served
+
+
+def test_no_held_copy_counts_only_ids_that_held_other_bytes(spain, tmp_path, capsys):
+    """The report: "no held copy" for an id whose older whole rows' bytes were all found damaged; an id damaged as
+    served that never held another version is counted apart (nothing to put back); --json FILE has every list."""
+    out = tmp_path / "out"
+    add(spain, H30[:2])
+    moved, new = H30[1][:-4], H30[0][:-4]
+    assert keep(tmp_path, out, listing(spain, [H30[1]], start=1000), "2026-11-20T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    rel = {name: "mdt50-h30/045/" + name for name in H30[:2]}
+    first = write_inventory(tmp_path / "first.jsonl", [inventory_line(rel[H30[1]], area(out) / rel[H30[1]], failed=1)])
+    assert run(out, "spain-check", "--inventory", str(first)) == 0  # damaged as served under 1000
+    assert keep(tmp_path, out, listing(spain, H30[1::-1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0  # the same damaged bytes
+    second = write_inventory(tmp_path / "second.jsonl", [inventory_line(rel[H30[0]], area(out) / rel[H30[0]],
+                                                                        failed=1)])
+    assert run(out, "spain-check", "--inventory", str(second)) == 0  # the new id: damaged as served
+    capsys.readouterr()
+    assert run(out, *restore_args([first, second]), "--json", str(tmp_path / "r.json")) == 0
+    said = capsys.readouterr().out
+    why = "no held copy (its older whole rows' bytes were found damaged)"
+    assert "not restored, %s: 1 (%s)" % (why, moved) in said
+    assert "apart: damaged as served, never held under another version (nothing to put back): 1 (%s)" % new in said
+    report = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
+    assert report["not_restored"] == {why: [moved]} and report["never_held"] == [new] and report["restored"] == {}
+    assert report["apply"] is False
+
+
+@pytest.mark.parametrize("cookies", [False, True])
+def test_no_cookie_goes_into_an_https_request(spain, cookies):
+    """CNIG's list host is https while the fake speaks http: the cookie handler's https half is called directly on a
+    jar that learned a cookie; it adds none (the control, cookies=True, adds it)."""
+    client = cf.Http(cf.Scrub(), cf.SPAIN_HEADERS, {cf._host(cf.SPAIN_LIST_URL)}, redirects=False, cookies=cookies)
+    spain.list_action = "cookie"
+    status, _, _ = client.page(cf.SPAIN_LIST_URL + "?codLicencia=" + CODE)
+    assert status == 200 and len(client.jar) == 1
+    handlers = [h for h in client.opener.handlers if isinstance(h, urllib.request.HTTPCookieProcessor)]
+    request = urllib.request.Request("https://%s/CentroDescargas/generarFichero.do" % urllib.parse.urlsplit(
+        spain.base).netloc)
+    assert len(handlers) == 1 and handlers[0].https_request(request) is request
+    assert request.has_header("Cookie") is cookies
