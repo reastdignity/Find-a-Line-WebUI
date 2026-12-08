@@ -27,14 +27,13 @@ from edge_real import need_playwright, page_html  # noqa: E402
 # for before the frame, in the order asked, and the next poll starts from a timer after that frame. `frameTick` is
 # the browser's own requestAnimationFrame, taken before any wrapper of a script, so the polls' frames are not counted
 # as the page's. A script that defines `onPollError(e)` has an error of its test() handed to it and polls on (else
-# the error stops the wait).
+# the error stops the wait). `tick` calls then() from a zero timer armed in its frame callback, not inside the frame:
+# so a poll's 100 ms start once the frame was drawn, as they did with the loop, also where drawing takes over 100 ms.
 # settledOn(frames, ms, then): then(true) once `frames()` (the page's frame count) did not change during ten
 # polls, each over a frame, so no frame the page asked for is still coming; then(false) after ms / 100 polls.
 UNTIL_JS = """
   const frameTick = window.requestAnimationFrame.bind(window);
-  // then() runs inside the frame, after the callbacks asked for before it; until's then() only arms the next poll's
-  // timer, so a test() always runs after the whole frame
-  const tick = (then) => { frameTick(() => then()); };
+  const tick = (then) => { frameTick(() => setTimeout(then, 0)); };  // then() after the frame was drawn
   const until = (test, ms, then) => {
     let left = Math.ceil(ms / 100);
     const poll = () => {
