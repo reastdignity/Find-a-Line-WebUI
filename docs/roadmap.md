@@ -2208,10 +2208,17 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
   after the page's HTML and puts it into that element, so a launch longer than 30 s (the two long launches of
   `tests/test_view3d_point.py`, the ring's on CI) returns the violations of its whole length
   (`tests/test_edge_real.py`). The harness's tests keep the snapshot.
-- **`test_view3d.UNTIL_JS`'s helpers for virtual time** (task ring-stall, 2026-12-08; not built with the move). While
-  a poll waits for its frame a small file keeps loading (which held the virtual time) and a guard timer 1 virtual ms
-  ahead is armed (so that what leaked between two loads stopped there); in real time neither does anything useful.
-  Removing them changes every page script's wait, so it needs its own measurement on CI. Open: that measurement.
+- **`test_view3d.UNTIL_JS`'s helpers for virtual time** (task ring-stall, 2026-12-08; the user: "C1: measure first",
+  then "Yes, remove the loop"): done. While a poll waited for its frame a small file kept loading (which held the
+  virtual time under the dump-dom harness) and a guard timer 1 virtual ms ahead was armed; in real time neither did
+  anything useful (locally the loop made about 1300 requests in the 16 tests of `tests/test_view3d.py`). Both are
+  removed: a poll spans one animation frame and nothing else. CI run 48147573615 (2026-12-08) ran the two 3D parts in
+  copies without the loop and with it on the same runners: without it 8 of 8 `view3d` jobs and 8 of 8 ring jobs were
+  green, 240 of 240 and 24 of 24 launches passed, the slowest 48.8 s and 34.0 s; with it 4 of 4 and 4 of 4 were green,
+  the slowest launch 50.4 s and 36.1 s; the `view3d` jobs took 15.4 to 19.3 min without it and 15.7 to 19.0 min with
+  it: no difference in time measured. The two screenshots by hand (`FAL_SHOT`, `FINDALINE_RING_SHOT`), which started
+  an Edge of their own under the harness, are taken through the same real-time launch (`tests/edge_real.py`
+  `page_html`'s `screenshot`).
 - **Figures of the user's docs that nobody re-measured when the README was split** (2026-11-28; the user: "Keep, and list them for a later check"). Each stands as it was written:
   1. docs/data.md, *Notes per country*: on steep rock South Tyrol's 2.5 m surface model stands metres above its terrain model, so most lines there are marked as over trees or buildings (the regression entry R30 can tell).
   2. docs/data.md, *Notes per country*: England's surveys newer than the LIDAR Composite exist only as 5 km archives.

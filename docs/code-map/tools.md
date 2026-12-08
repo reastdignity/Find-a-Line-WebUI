@@ -1123,7 +1123,9 @@ cases, the costs, what is not covered;
 The launch of all the 3D page tests (`tests/test_view3d_ring.py` directly, the seven other files through
 `test_view3d.real_dom`), rule `browser-tests`: `page_html` opens a page in the installed Edge through Playwright in
 real time (not the dump-dom harness, whose wait stalled on CI), waits for its result elements under one ceiling,
-takes `reduced_motion` (the page's prefers-reduced-motion; none: Playwright's default), a watchdog killing only the
+takes `reduced_motion` (the page's prefers-reduced-motion; none: Playwright's default) and `screenshot` (a PNG of the
+viewport once the elements came: the pictures by hand, `FAL_SHOT` and `FINDALINE_RING_SHOT`), returns the
+Content-Security-Policy violations of the whole launch in `<pre id="csp">`, a watchdog killing only the
 launch's own msedge processes (`_launched` reads the browser's `--user-data-dir=` argument, `_of_profile` finds its
 processes, `_end_profile` kills them), one `EDGE-REAL` line per launch; `need_playwright()` skips without the group
 `ui`, fails on CI; `tests/test_edge_real.py`
