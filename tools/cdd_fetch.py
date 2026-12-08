@@ -269,7 +269,8 @@ list, what changed; then it fetches only that.
   reported, never kept, as CNIG may serve it whole. Its held copy: the newest whole row (the last included) whose
   sha256 is no later row's was_sha256 (the damaged fetched copy's own row never counts), its bytes in old/ where
   `_aside` filed them under that row's own version (`<id>.<version tag>.tif`, then `.2`, `.3`; hashed again; a kept
-  row's `kept_version`, the running tool's rows' version), and an
+  row's `kept_version`, the running tool's rows' version; for a kept row also its listed version, where a tool that
+  knows no kept rows files them), and an
   inventory line of those bytes (by sha256; the inventories are read each alone, never merged by name) decoding "ok"
   or "sparse", none "failed" or zeros. Per id: the copy hashed; a line appended to restore.jsonl (the restore
   journal: {id, from (the old/ path), to (the id's path), sha256, version (the manifest's), time}); the copy renamed
@@ -3279,7 +3280,10 @@ def _check_waiting(area, waiting, ledger, inventory, log, errors, troubled=()):
         if item_id in troubled:
             return "damaged; its held file could not be settled in this check (its error above)"
         if _decoding_line(lines, last["sha256"]) is None:
-            return "damaged; no line of its held copy decodes in this inventory (scan the whole area)"
+            seen = sorted({str(line.get("decode")) for line in lines.get(last["sha256"], [])})
+            if not seen:
+                return "damaged; no line of its held copy decodes in this inventory (scan the whole area)"
+            return "damaged; its held copy's line does not decode (%s): scan it again" % ", ".join(seen)
         return None
 
     for w in waiting:
@@ -3485,18 +3489,22 @@ def _journal_done(line, rows):
                for row in rows)
 
 
-def _old_copy(area, rel, version, sha, kind=""):
+def _old_copy(area, rel, version, sha, kind="", also=None):
     """(its name below the area, None) when old/ holds a copy of `rel` where `_aside` filed it under `version` and
-    `kind` (`_old_base`, then `.2`, `.3` ...) whose bytes hash to `sha` (hashed again); else (None, why)."""
-    base = _old_base(rel, version, kind)
-    name, n, seen = base + ".tif", 1, 0
-    while os.path.lexists(os.path.join(area, *name.split("/"))):
-        seen += 1
-        path = os.path.join(area, *name.split("/"))
-        if os.path.isfile(path) and _sha256(path) == sha:
-            return name, None
-        n += 1
-        name = "%s.%d.tif" % (base, n)
+    `kind` (`_old_base`, then `.2`, `.3` ...) whose bytes hash to `sha` (hashed again); else (None, why). `also`: a
+    second version to look under (a kept row's listed version: a tool that knows no kept rows, such as an older copy
+    of this file beside a running area, files a kept row's bytes under it; every candidate is hashed)."""
+    seen = 0
+    for each in [version] + ([also] if also is not None and also != version else []):
+        base = _old_base(rel, each, kind)
+        name, n = base + ".tif", 1
+        while os.path.lexists(os.path.join(area, *name.split("/"))):
+            seen += 1
+            path = os.path.join(area, *name.split("/"))
+            if os.path.isfile(path) and _sha256(path) == sha:
+                return name, None
+            n += 1
+            name = "%s.%d.tif" % (base, n)
     return None, "its copy in old/ is not its row's bytes" if seen else "no copy in old/ under its row's version"
 
 
@@ -3589,7 +3597,8 @@ def spain_restore(args, scrub, log):
                         reasons.setdefault("another file at its path (not overwritten)", []).append(item_id)
                         continue
                 else:
-                    source, problem = _old_copy(area, item["path"], _own_version(copy), copy["sha256"])
+                    source, problem = _old_copy(area, item["path"], _own_version(copy), copy["sha256"],
+                                                also=copy.get("version"))
                     if source is None:
                         reasons.setdefault(problem, []).append(item_id)
                         continue

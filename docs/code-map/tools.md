@@ -246,7 +246,8 @@ decode, or manifest.jsonl, or with bytes changed since the scan, it still waits 
 two steps completes them: the copy's row already the last (only the state), the copy at the id's path (hashed: its
 row from a decoding line of its bytes), in `old/` as `.damaged` (hashed: its kept or damaged row), as `.stale` (its
 sha256) or `.unrecorded` (its line's other bytes; only the state, with that old path). spain-restore looks a held
-copy up in `old/` by `_own_version` too (the running tool's rows are never kept rows: their version). incoming.jsonl's
+copy up in `old/` by `_own_version` too (the running tool's rows are never kept rows: their version), then for a kept
+row under its listed version (`_old_copy(also=)`: where an older tool files it). incoming.jsonl's
 torn last line is closed (`_repair`) by the fetch and spain-check; the queue walks new/ only to remove a `.tif.part`
 left by a kill, and no command reads a file in new/ as a held file.
 `_CookiesNotSent` (Spain's `Http(cookies=False)`) adds no cookie to an http or https request while its jar still

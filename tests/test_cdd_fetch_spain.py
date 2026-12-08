@@ -3261,3 +3261,75 @@ def test_a_kill_between_a_move_to_old_and_its_state_is_completed(spain, tmp_path
     state = rows(area(out) / "incoming.jsonl")[-1]
     assert (state["state"], state["old"]) == (move, aside) and "neither in new/" not in printed.err
     assert (area(out) / aside).read_bytes() == body and (area(out) / rel).read_bytes() == held
+
+
+# the third code review's last points (R1, R3) and the real area's filing
+
+R_ITEM, R_REL = H30[0][:-4], "mdt50-h30/045/" + H30[0]
+
+
+def test_a_held_copy_whose_line_did_not_decode_is_named_so(spain, tmp_path, capsys):
+    """R1: the held copy's line is a decode given up (memory), the copy's failed: no keep, the copy waits, and the
+    reason names the held line's verdict instead of "no line"."""
+    out, held, waiting = waiting_copy(spain, tmp_path)
+    a = area(out)
+    lines = [inventory_line(R_REL, a / R_REL, decode="skipped", error="decode given up (out of memory)"),
+             inventory_line(waiting, a / waiting, failed=1)]
+    capsys.readouterr()
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "a.jsonl", lines))) == 0
+    said = capsys.readouterr().out
+    assert "damaged; its held copy's line does not decode (skipped): scan it again: 1" in said
+    assert "no line of its held copy" not in said
+    assert [r["state"] for r in rows(a / "incoming.jsonl")] == ["waiting"] and (a / waiting).exists()
+
+
+@pytest.mark.parametrize("before", ["adopted row", "adopted row, then decoded by a check"])
+def test_restore_finds_what_the_running_tool_filed(spain, tmp_path, capsys, before):
+    """The real area's history: the running tool (as of d80026e0) moved an adopted hard link to old/ under its last
+    whole row's version (`_aside`), CNIG served the new version damaged; spain-restore finds the copy by that name,
+    renames it back (the same file as the user's source), kept_version the adopted row's version."""
+    out, source = adopted(spain, tmp_path)
+    a = area(out)
+    if before.endswith("check"):
+        line = inventory_line(R_REL, a / R_REL)
+        assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "ok.jsonl", [line]))) == 0
+    row = cf.spain_ledger(str(a))[R_ITEM]
+    held = (source / H30[0]).read_bytes()
+    spain.files[H30[0]] = tiff(3000, "served " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    cf._aside(str(a), R_REL, row["version"], "", lambda *x, **k: None)  # what d80026e0 did before asking
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    check = write_inventory(tmp_path / "area.jsonl", [inventory_line(R_REL, a / R_REL, failed=1, header=HEADER)])
+    assert run(out, "spain-check", "--inventory", str(check)) == 0
+    download = write_inventory(tmp_path / "download.jsonl", [inventory_line(H30[0], source / H30[0],
+                                                                            header=HELD_HEADER)])
+    assert run(out, *restore_args([download, check]), "--apply") == 0
+    last = cf.spain_ledger(str(a))[R_ITEM]
+    assert cf._kept(last) and last["kept_version"] == row["version"] and last["version"] == "2000:0.00"
+    assert (a / R_REL).read_bytes() == held and os.path.samefile(a / R_REL, source / H30[0])
+
+
+def test_restore_finds_a_kept_rows_bytes_filed_under_its_listed_version(spain, tmp_path, capsys):
+    """R3: a tool that knows no kept rows (an older copy beside a running area) files a kept row's bytes under the
+    row's listed `version`; spain-restore looks there too after `kept_version` (every candidate hashed)."""
+    out, held, waiting = waiting_copy(spain, tmp_path)
+    a = area(out)
+    inv = write_inventory(tmp_path / "a.jsonl", [inventory_line(R_REL, a / R_REL, header=HELD_HEADER),
+                                                 inventory_line(waiting, a / waiting, failed=1)])
+    assert run(out, "spain-check", "--inventory", str(inv)) == 0
+    kept = cf.spain_ledger(str(a))[R_ITEM]
+    assert cf._kept(kept) and kept["version"] == "2000:0.00"
+    spain.files[H30[0]] = tiff(3000, "v3 " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=3000), "2026-12-05T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    cf._aside(str(a), R_REL, kept["version"], "", lambda *x, **k: None)  # the older tool: the row's version
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    check = write_inventory(tmp_path / "c.jsonl", [inventory_line(R_REL, a / R_REL, failed=1)])
+    assert run(out, "spain-check", "--inventory", str(check)) == 0
+    capsys.readouterr()
+    assert run(out, *restore_args([inv, check]), "--apply") == 0
+    said = capsys.readouterr().out
+    assert "restored 1 held cop" in said
+    last = cf.spain_ledger(str(a))[R_ITEM]
+    assert cf._kept(last) and last["version"] == "3000:0.00" and (a / R_REL).read_bytes() == held
