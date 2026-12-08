@@ -368,14 +368,15 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
   const values = tab === "basic" ? basicChanged : advValues;
   const resolved = useMemo(() => ({...defaults, ...values}), [defaults, values]);
 
-  // From the first render, not after the first frame (useEffect): a click on the map right after the panel appears
-  // must not be lost, as with AppC's hashchange (.claude/rules/browser-tests.md)
+  // These three from the first render, not after the first frame (useEffect), in this order: a click on the map right
+  // after the panel appears must not be lost, as with AppC's hashchange (.claude/rules/browser-tests.md), and must
+  // meet the form's mode and an edit's first view, not the map's (a centre the map then leaves, a marker over Area)
   useLayoutEffect(() => {
     place.onPoint = (lat, lon) => setPoint([lat, lon]);
     place.onDrawn = () => setDrawn((n) => n + 1);
   }, [place]);
-  useEffect(() => place.setMode(mapMode(mode, areaKind)), [place, mode, areaKind]);
-  useEffect(() => {  // a search to edit: its drawn or uploaded area becomes editable on the map
+  useLayoutEffect(() => place.setMode(mapMode(mode, areaKind)), [place, mode, areaKind]);
+  useLayoutEffect(() => {  // a search to edit: its drawn or uploaded area becomes editable on the map
     if (initial?.geometry) place.loadDrawn(initial.geometry);
     if (start0.point) place.map.setView(start0.point, Math.max(place.map.getZoom(), 14));
     const box = initial && start0.mode === "preset" && start0.preset !== "osm" ? boxOf(start0.within) : null;
