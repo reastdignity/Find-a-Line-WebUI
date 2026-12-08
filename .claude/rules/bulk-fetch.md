@@ -22,7 +22,21 @@ into a mirror dataset is `providers.md` (`tools/mirror_tiles.py`), publishing it
   without a sha256 before "the last row holds", so a damaged file is moved to `old/` first and its damaged row
   appended after (`test_a_changed_version_moves_the_held_file_to_old_first`,
   `test_a_damaged_adopted_file_is_replaced_and_its_source_keeps_its_bytes`); nothing in `old/` is overwritten or
-  deleted by the tool.
+  deleted by the tool, and only `spain-restore` moves a file out of it (a held copy back to its path).
+- **The kept row** (`_record_kept`, `_kept`): a held copy recorded under the manifest's version, `kept_version` the
+  bytes' own, `served_sha256` the damaged served copy's. Whole, so held and the cutter's input of the listed version
+  (`test_mirror_tiles_reads_a_kept_row_as_the_listed_versions_input`); `spain-diff` and `status` count it apart;
+  neither `spain-fetch` nor `--retry-served` asks it (the user's S23). "older heights" when width, height, dtype,
+  nodata differ or res or origin by more than 1 mm (`_within`); the CRS code never.
+- **spain-restore's candidates**: a last row "damaged as served" for the listed version, or a zero start only
+  (`_ZERO_STARTS`: the exact texts of `download()` as of d80026e0 and of `ZeroStart`, in step with both) dated after
+  the last row and after manifest.jsonl's mtime (so: spain-check and spain-restore before any new spain-plan). A file
+  at a path is taken only through `restore.jsonl` (the journal written before each rename) and only with the line's
+  sha256. `_old_base` gives the names `_aside` gives: the restore finds copies by it.
+- **spain-check's damage** (`_check_damage`): "damaged as served" only for a row whose check is "fetched"; a header
+  unreadable for the file's own sake (`_UNREADABLE`, in step with what `raster_inventory` writes after "header:" on
+  GDAL 3.12: `test_a_header_unreadable_as_the_scan_writes_it_is_damaged_as_served` scans real damaged files) but never
+  for the environment's words (`_NOT_THE_FILES`). Every writer of done.jsonl calls `_repair` before its first append.
 - The inventory's lines (`raster_inventory.py`, format 1 in its docstring) are what `spain-adopt` and `spain-check`
   read: `decode` ok, sparse, failed or skipped, `checked == total` for a file whose every DEFLATE block passed its
   checksum (an uncompressed file has none: decoded, not verified), `magic` zeros
