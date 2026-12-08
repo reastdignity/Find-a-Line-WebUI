@@ -199,9 +199,10 @@ list, what changed; then it fetches only that.
   <why>" (adopted, kept, or "decoded" before: bytes whose verdict changed since are not shown to be the server's). A
   fetched file whose header cannot be read for its own sake (decode "skipped", no header, the error "header: ..."
   with GDAL's "not recognized as being in a supported file format", a libtiff "<Function>:" message such as
-  "TIFFReadDirectory:Failed to read directory at offset N", or "Cannot open TIFF file with ...") is "damaged as
-  served: header unreadable" too; a "header:" error of the environment (no such file, permission, a file in use, out
-  of memory, an I/O error; a missing codec or a CRS call match neither), any other "skipped" and "unread" change
+  "TIFFReadDirectory:Failed to read directory at offset N", "Cannot open TIFF file with ...", or a missing codec of
+  code 0, which no TIFF has) is "damaged as served: header unreadable" too; a "header:" error of the environment (no
+  such file, permission, a file in use, out of memory, an I/O error; another missing codec or a CRS call match
+  neither), any other "skipped" and "unread" change
   nothing. A torn last line of done.jsonl is closed before the first row (`_repair`; spain-adopt --link and
   spain-restore --apply too). A line whose sha256 is not the
   row's: when the file's size and time are still the line's, the bytes at the path are not the row's: moved to
@@ -2857,24 +2858,26 @@ def spain_adopt(args, scrub, log):
 # offset of 0; the one real case's line), libtiff's "<Function>:<message>" ("TIFFReadDirectory:Failed to read
 # directory at offset N" for a zeroed, cut, random or misplaced IFD, "TIFFReadDirectory:Cannot handle zero number of
 # tiles", "TIFFFetchNormalTag:Incompatible type for ...", "_TIFFVSetField:<name>: Bad value 0 for ...") and GTiff's
-# "Cannot open TIFF file with SampleFormat=... and BitsPerSample=...".
+# "Cannot open TIFF file with SampleFormat=... and BitsPerSample=...", and "missing codec of code 0" (TIFF has no
+# compression 0: a zeroed compression tag, the file's own damage; the code review's H1).
 _UNREADABLE = re.compile(r"not recognized as being in a supported file format|(?:^|: )_?TIFF[A-Za-z]+:|"
-                         r"Cannot open TIFF file with ")
+                         r"Cannot open TIFF file with |missing codec of code 0(?![0-9])")
 # The environment's words, never the file's (checked first): a file gone or held open while it was scanned (from
-# disk), no permission, memory (Python's or GDAL's), an I/O error. "Cannot open TIFF file due to missing codec" (a GDAL
-# built without it) and a CRS call's error match neither list: no verdict either.
+# disk; GDAL's "used by other process" too), no permission, memory (Python's or GDAL's), an I/O error. "Cannot open
+# TIFF file due to missing codec of code N" for N other than 0 (a GDAL built without it) and a CRS call's error match
+# neither list: no verdict either.
 _NOT_THE_FILES = re.compile(r"no such file|permission denied|access is denied|being used by another process|"
-                            r"out of memory|outofmemory|cannot allocate|failed to allocate|memory allocation|"
-                            r"i/o error|input/output error|too many open files", re.I)
+                            r"used by other process|out of memory|outofmemory|cannot allocate|failed to allocate|"
+                            r"memory allocation|i/o error|input/output error|too many open files", re.I)
 
 
 def _check_damage(line, served):
     """Why spain-check finds the bytes of an inventory line damaged, or None: their first 16 bytes zero or a failed
     decode (`_inventory_problem`'s words), and for bytes as CNIG served them (`served`) also a header that cannot be
     read for the file's own sake (decode "skipped", no header, the error "header: ..." matching `_UNREADABLE`, GDAL's
-    or libtiff's words, and none of `_NOT_THE_FILES`): "header unreadable". A "header:" error of the environment (a
-    file gone or held open while scanned, GDAL out of memory, a missing codec, a CRS call) and any other "skipped" is
-    no verdict."""
+    or libtiff's words, a compression of 0, and none of `_NOT_THE_FILES`): "header unreadable". A "header:" error of
+    the environment (a file gone or held open while scanned, GDAL out of memory, a missing codec other than 0, a CRS
+    call) and any other "skipped" is no verdict."""
     if line.get("magic") == "zeros" or line.get("decode") == "failed":
         return (_inventory_problem(line) or ("failed", "decode failed"))[1]
     error = str(line.get("error") or "")

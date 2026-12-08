@@ -2440,6 +2440,22 @@ def damaged_geotiffs(folder):
         "bits 99": entry(258, value=99)}
 
 
+@pytest.mark.parametrize("error, verdict", [
+    ("header: a.tif: Cannot open TIFF file due to missing codec of code 0.", "header unreadable"),  # no TIFF has it
+    ("header: a.tif: Cannot open TIFF file due to missing codec of code 60000.", None),  # a GDAL without the codec
+    ("header: a.tif: Cannot open TIFF file due to missing codec of code 0", "header unreadable"),
+    ("header: a.tif: Cannot open TIFF file due to missing codec of code 05.", None),
+    ("header: a.tif: TIFFReadDirectory:a.tif: file used by other process", None),  # GDAL's sharing-violation words
+    ("header: a.tif: TIFFReadDirectory:Failed to read directory at offset 8", "header unreadable"),
+])
+def test_the_header_rule_on_the_codec_and_sharing_texts(error, verdict):
+    """The code review's H1 and H3: a compression tag of 0 is the file's own damage, another missing codec and a file
+    held open are not."""
+    line = {"v": 2, "name": "a.tif", "magic": "tiff", "header": None, "decode": "skipped", "error": error}
+    assert cf._check_damage(line, served=True) == verdict
+    assert cf._check_damage(line, served=False) is None
+
+
 def test_a_header_unreadable_as_the_scan_writes_it_is_damaged_as_served(spain, tmp_path, capsys):
     """G1: GeoTIFFs whose header or directory is damaged, fetched as CNIG would serve them, scanned by
     tools/raster_inventory.py itself: each line spain-check gets says "header: ..." in GDAL's or libtiff's words, and
