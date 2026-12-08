@@ -2939,6 +2939,31 @@ def test_cgroup_limits(tmp_path, monkeypatch):
     assert search.cgroup_limits(unlimited) == search.CgroupLimits()
     assert search.cgroup_limits(str(tmp_path / "missing")) == search.CgroupLimits()
 
+    # cgroup v1 (Docker Desktop on WSL2): its CPU quota only, in the folder cpu or cpu,cpuacct, rounded as v2's;
+    # -1 or 0 is none; its memory files are not read; v2's cpu.max wins where both are there
+    def v1(name, folder, quota, period="100000", **v2):
+        root = tmp_path / name
+        _cgroup(root, **v2)
+        (root / folder).mkdir()
+        (root / folder / "cpu.cfs_quota_us").write_text(quota + "\n")
+        (root / folder / "cpu.cfs_period_us").write_text(period + "\n")
+        (root / "memory").mkdir()
+        (root / "memory" / "memory.limit_in_bytes").write_text(f"{4 * gib}\n")
+        return str(root)
+
+    monkeypatch.setattr(search.os, "sched_getaffinity", lambda pid: set(range(16)), raising=False)
+    assert search.cgroup_limits(v1("v1-cpu", "cpu", "700000")) == search.CgroupLimits(cpus=7)
+    assert search.cgroup_limits(v1("v1-cpuacct", "cpu,cpuacct", "150000")) == search.CgroupLimits(cpus=2)
+    assert search.cgroup_limits(v1("v1-period", "cpu", "100000", period="50000")) == search.CgroupLimits(cpus=2)
+    assert search.cgroup_limits(v1("v1-none", "cpu", "-1")) == search.CgroupLimits()
+    assert search.cgroup_limits(v1("v1-zero", "cpu,cpuacct", "0")) == search.CgroupLimits()
+    assert search.cgroup_limits(v1("v1-junk", "cpu", "lots")) == search.CgroupLimits()
+    assert search.cgroup_limits(v1("v2-wins", "cpu", "700000", cpu_max="300000 100000")) == search.CgroupLimits(cpus=3)
+    assert search.cgroup_limits(v1("v2-max-wins", "cpu", "700000", cpu_max="max 100000")) == search.CgroupLimits()
+    monkeypatch.setattr(search.os, "sched_getaffinity", lambda pid: set(range(4)), raising=False)
+    assert search.cgroup_limits(v1("v1-affinity", "cpu", "700000")) == search.CgroupLimits(cpus=4)
+    monkeypatch.undo()
+
     # The tiles follow the container's memory, the threads its quota, unless set explicitly
     params = pm.SearchParams(lat=50, lon=19, max_length=2000)  # an overlap of 2 302 m at 1 m
     monkeypatch.setattr(search.psutil, "virtual_memory", lambda: type("M", (), {"available": 64 * gib})())
@@ -2967,8 +2992,9 @@ def test_cgroup_limits(tmp_path, monkeypatch):
 @pytest.mark.parametrize("numba_threads", [2, 8])
 def test_the_strip_threads_come_from_one_function(monkeypatch, numba_threads):
     """search.strip_threads, the threads of step 1's strips of a tiled search's area (docs/search-limits/spec.md
-    5.6): --threads, or a container's quota (line_threads), else the CPUs the process may run on less one, at most
-    STRIP_THREADS_MAX, at least one. Written out for numba at 2 threads (CI's Tests job) and at 8: numba's count
+    5.6): --threads, or a container's quota (line_threads), else the CPUs the process may run on less one; at most
+    STRIP_THREADS_MAX whatever --threads or a quota gives (the user's cap, 2026-12-08), at least one; the line
+    search's own threads are not capped. Written out for numba at 2 threads (CI's Tests job) and at 8: numba's count
     moves nothing without a quota; with a quota of 7 CPUs line_threads decides (numba's threads less one, all of
     them when NUMBA_NUM_THREADS is set, as compose.yaml sets it). usable_cpus falls back to os.cpu_count where the
     affinity cannot be read."""
@@ -2979,17 +3005,24 @@ def test_the_strip_threads_come_from_one_function(monkeypatch, numba_threads):
     monkeypatch.delenv("NUMBA_NUM_THREADS", raising=False)
     params = lambda threads: SimpleNamespace(threads=threads)  # noqa: E731
     monkeypatch.setattr(search, "cgroup_limits", lambda root=None: SimpleNamespace(cpus=None, memory=None))
-    for cpus, expected in {1: {None: 1, 1: 1, 3: 3, 16: 16}, 2: {None: 1, 2: 2}, 4: {None: 3, 6: 6},
-                           9: {None: 8}, 64: {None: 8, 12: 12}}.items():
+    assert search.STRIP_THREADS_MAX == 8
+    for cpus, expected in {1: {None: 1, 1: 1, 3: 3, 8: 8, 9: 8, 16: 8}, 2: {None: 1, 2: 2}, 4: {None: 3, 6: 6},
+                           9: {None: 8}, 64: {None: 8, 12: 8, 16: 8}}.items():
         monkeypatch.setattr(search, "usable_cpus", lambda cpus=cpus: cpus)
         for threads, want in expected.items():
             assert search.strip_threads(params(threads)) == want, (numba_threads, cpus, threads)
+    assert search.line_threads(params(16)) == 16  # the pair search's: not capped
     monkeypatch.setattr(search, "usable_cpus", lambda: 64)
     monkeypatch.setattr(search, "cgroup_limits", lambda root=None: SimpleNamespace(cpus=7, memory=None))
     assert search.strip_threads(params(None)) == min(7, numba_threads - 1)
     monkeypatch.setenv("NUMBA_NUM_THREADS", str(numba_threads))
     assert search.strip_threads(params(None)) == min(7, numba_threads)
     assert search.strip_threads(params(5)) == 5
+    # a quota of 12 CPUs (numba at 16 threads, NUMBA_NUM_THREADS set as compose.yaml sets it): 12 for the pairs, 8 strips
+    monkeypatch.setattr(numba.config, "NUMBA_NUM_THREADS", 16)
+    monkeypatch.setattr(search, "cgroup_limits", lambda root=None: SimpleNamespace(cpus=12, memory=None))
+    assert search.line_threads(params(None)) == 12
+    assert search.strip_threads(params(None)) == 8
     monkeypatch.undo()
     monkeypatch.setattr(search.psutil.Process, "cpu_affinity", lambda self: list(range(5)), raising=False)
     assert search.usable_cpus() == 5

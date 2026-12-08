@@ -3586,6 +3586,13 @@ def test_names_paths_and_profiles(run_people, clip_run, tmp_path, account_settin
     capsys.readouterr()
     assert jb.warn_without_cgroup(str(tmp_path / "no-cgroup"))
     assert "no cgroup v2" in capsys.readouterr().err
+    v1 = tmp_path / "v1" / "cpu,cpuacct"  # cgroup v1 with a CPU quota: the threads follow it, the tiles do not
+    v1.mkdir(parents=True)
+    (v1 / "cpu.cfs_quota_us").write_text("400000")
+    (v1 / "cpu.cfs_period_us").write_text("100000")
+    assert jb.warn_without_cgroup(str(tmp_path / "v1"))
+    err = capsys.readouterr().err
+    assert "of cgroup v1 only the CPU quota is read" in err and ": tiles are sized from the whole machine" in err
     cgroup = tmp_path / "cgroup"
     cgroup.mkdir()
     for name, value in (("cgroup.controllers", "cpu memory"), ("memory.max", "8000000000"),

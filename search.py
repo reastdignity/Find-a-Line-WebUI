@@ -710,9 +710,9 @@ def _overlap(params: SearchParams, res: float) -> float:
 
 @dataclass
 class CgroupLimits:
-    """What a container (cgroup v2) lets this process use; None: no limit."""
+    """What a container (cgroup v2; v1's CPU quota) lets this process use; None: no limit."""
     memory: Optional[int] = None  # bytes still free below memory.max
-    cpus: Optional[int] = None  # CPUs the quota of cpu.max and the affinity allow
+    cpus: Optional[int] = None  # CPUs the quota of cpu.max (or v1's cpu.cfs_quota_us) and the affinity allow
 
 
 def _read(path: str) -> Optional[str]:
@@ -723,10 +723,30 @@ def _read(path: str) -> Optional[str]:
         return None
 
 
+def _v1_quota(root: str) -> Optional[str]:
+    """cgroup v1's CPU quota as v2's cpu.max would say it ("<quota> <period>"), or None: no v1 quota found, or none
+    set (-1 or 0)."""
+    for folder in ("cpu", "cpu,cpuacct"):
+        quota = _read(os.path.join(root, folder, "cpu.cfs_quota_us"))
+        period = _read(os.path.join(root, folder, "cpu.cfs_period_us"))
+        if quota is None or period is None:
+            continue
+        try:
+            if int(quota) <= 0 or int(period) <= 0:
+                return None
+        except ValueError:
+            return None
+        return f"{quota} {period}"
+    return None
+
+
 def cgroup_limits(root: Optional[str] = None) -> CgroupLimits:
     """Memory and CPU limits of a container (Docker's mem_limit and cpus), from the
-    cgroup v2 files under root. Missing files (Windows, macOS, cgroup v1, no
-    container) or "max" mean no limit; nothing changes outside a container then."""
+    cgroup v2 files under root. Where v2's cpu.max is absent, the CPU quota of cgroup v1
+    (cpu.cfs_quota_us over cpu.cfs_period_us in root's cpu or cpu,cpuacct folder; -1 or 0:
+    none), rounded as v2's; v1's memory files are not read, so its memory stays None.
+    Missing files (Windows, macOS, no container) or "max" mean no limit; nothing changes
+    outside a container then."""
     root = root or CGROUP_ROOT
     limits = CgroupLimits()
     limit, used = _read(os.path.join(root, "memory.max")), _read(os.path.join(root, "memory.current"))
@@ -741,7 +761,7 @@ def cgroup_limits(root: Optional[str] = None) -> CgroupLimits:
             limits.memory = max(0, int(limit) - max(0, used_bytes))
         except ValueError:
             pass
-    quota = (_read(os.path.join(root, "cpu.max")) or "max").split()
+    quota = (_read(os.path.join(root, "cpu.max")) or _v1_quota(root) or "max").split()
     if quota[0] != "max":
         try:
             period = int(quota[1]) if len(quota) > 1 else 100000
@@ -865,7 +885,7 @@ def line_threads(params: SearchParams) -> Optional[int]:
     return max(1, min(cpus, numba.config.NUMBA_NUM_THREADS - spare))
 
 
-STRIP_THREADS_MAX = 8  # step 1's strips without --threads and without a container's quota: at most this many threads
+STRIP_THREADS_MAX = 8  # step 1's strips: at most this many threads, also with a larger --threads or quota
 
 
 def usable_cpus() -> int:
@@ -880,11 +900,13 @@ def usable_cpus() -> int:
 def strip_threads(params: SearchParams) -> int:
     """The threads of step 1's strips of a tiled search's area (prepare_data(threads=); docs/search-limits/spec.md
     5.6): the line search's (line_threads: --threads, or a container's quota), else the CPU count less one
-    (usable_cpus), at most STRIP_THREADS_MAX (the user's words, 2026-12-03); never fewer than one."""
+    (usable_cpus); at most STRIP_THREADS_MAX whatever --threads or a quota gives (the user's words, 2026-12-03 and
+    2026-12-08: each strip thread holds its own strip's arrays, so the extra memory has a ceiling); never fewer than
+    one. The line search's own threads are not capped."""
     threads = line_threads(params)
     if threads is None:
-        threads = min(STRIP_THREADS_MAX, usable_cpus() - 1)
-    return max(1, int(threads))
+        threads = usable_cpus() - 1
+    return max(1, min(STRIP_THREADS_MAX, int(threads)))
 
 
 def tile_core_size(params: SearchParams, res: float, max_px: Optional[float] = None,
