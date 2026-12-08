@@ -58,8 +58,8 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   `requestAnimationFrame` runs in real time: a page that animates all the time (the coverage globe's spin, on a busy
   machine) freezes it with every `setTimeout`-polled wait, so the test hangs until msedge's 180 s (await such a view
   with a `MutationObserver` and leave it); `test_view3d.UNTIL_JS`'s polls each span one animation frame, so a wait
-  counts frames (a pause of t ms is t / 100 frames), written for the harness, while the 3D pages now run in real time
-  (below); `EDGE_SECONDS` (`FINDALINE_EDGE_SECONDS`) is a launch's ceiling; "settled" means ten polls with no frame
+  counts frames (a pause of t ms is t / 100 frames); it was written for the harness, and the 3D pages now run in real
+  time (below); `EDGE_SECONDS` (`FINDALINE_EDGE_SECONDS`) is a launch's ceiling; "settled" means ten polls with no frame
   drawn and none pending. (3) A `--user-data-dir` under a long path
   (pytest's `--basetemp` in a deep scratchpad) makes Edge exit in 0.1 s with an empty DOM (the profile passes
   MAX_PATH): keep `--basetemp` short (`C:\fal\<name>`). (4) A
