@@ -564,6 +564,15 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
     http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
 
+class _CookiesNotSent(urllib.request.HTTPCookieProcessor):
+    """The jar learns the cookies an answer sets (Http masks their values); a request carries none of them."""
+
+    def http_request(self, request):
+        return request
+
+    https_request = http_request
+
+
 class Http:
     """One opener with a cookie jar kept in memory only and only the handlers it needs (http, https, cookies,
     redirects, errors: no ftp, file or data); one request at a time, at least REQUEST_PAUSE after the previous one
@@ -572,17 +581,17 @@ class Http:
     NetworkDown names it). No proxy: the tool connects directly. `headers`: those every request carries (by default
     the User-Agent AGENT); `hosts`: when given, the only (scheme, host) pairs asked, redirects included, whatever
     SCHEMES says (Spain: CNIG's two hosts); `redirects`: False refuses every redirect (BadFile); `cookies`: False
-    keeps no jar's handler, so a cookie an answer sets is never sent back (Spain: the contract's two headers only)."""
+    sends no cookie back (Spain: the contract's two headers only), while the jar still learns what an answer sets,
+    so its values stay masked."""
 
     def __init__(self, scrub, headers=None, hosts=None, redirects=True, cookies=True):
         self.scrub = scrub
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.OpenerDirector()
-        handlers = [urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(),
-                    urllib.request.HTTPDefaultErrorHandler(), _Redirects(self), urllib.request.HTTPErrorProcessor()]
-        if cookies:
-            handlers.append(urllib.request.HTTPCookieProcessor(self.jar))
-        for handler in handlers + [_Gate(self)]:
+        for handler in (urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(),
+                        urllib.request.HTTPDefaultErrorHandler(), _Redirects(self),
+                        urllib.request.HTTPErrorProcessor(),
+                        (urllib.request.HTTPCookieProcessor if cookies else _CookiesNotSent)(self.jar), _Gate(self)):
             self.opener.add_handler(handler)
         self.opener.addheaders = list((headers or {"User-Agent": AGENT}).items())
         self.hosts = set(hosts) if hosts is not None else None

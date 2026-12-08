@@ -316,9 +316,21 @@ def test_a_cookie_the_list_host_sets_is_never_sent_back(spain, tmp_path):
     add(spain, H30)
     spain.list_body = listing(spain, H30)
     spain.list_action = "cookie"
-    run(tmp_path / "out", "spain-lists", "--jnlp", str(jnlp(tmp_path / "in1")), str(jnlp(tmp_path / "in2")))
+    assert run(tmp_path / "out", "spain-lists", "--jnlp", str(jnlp(tmp_path / "in1")),
+               str(jnlp(tmp_path / "in2"))) == 0
     asked = [h for p, h in spain.headers if p == "/CentroDescargas/generarFichero.do"]
     assert len(asked) == 2 and not [h for h in asked if "cookie" in h]
+
+
+def test_a_cookie_not_sent_back_is_still_masked(spain):
+    scrub = cf.Scrub()
+    client = cf.Http(scrub, cf.SPAIN_HEADERS, {cf._host(cf.SPAIN_LIST_URL)}, redirects=False, cookies=False)
+    spain.list_action = "cookie"
+    for _ in range(2):
+        status, _, _ = client.page(cf.SPAIN_LIST_URL + "?codLicencia=" + CODE)
+        assert status == 200
+    assert "list1" in scrub.secrets and scrub.text("JSESSIONID=list1") == "JSESSIONID=***"
+    assert not [h for p, h in spain.headers if "cookie" in h]
 
 
 def test_the_list_is_asked_at_the_tools_own_address(spain, tmp_path):
