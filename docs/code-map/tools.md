@@ -178,8 +178,8 @@ inside the other by identity. Several lists must be kept lists and are ordered b
 the command line; `_adopted_entry` records a file under the newest list whose size text its bytes fit, else the oldest
 (so a size text changed since the fetch shows as "changed"); the files fitting lists of different CNIG ids are counted
 apart; `_gone_from` (missing or changed under `--from`) also decides whether a sparse copy still bars a damaged row. `spain-diff` (a report: new, changed by id or size with `fits_new`, superseded, gone,
-damaged, served, missing, same, `held_misfit`, case clashes of the lists and the ledger; diff.json) and `spain-plan`
-(manifest.jsonl, held files no longer listed kept as `gone`, refused beyond `--allow-gone` and always on a case
+damaged, served, missing, same, kept, `held_misfit`, case clashes of the lists and the ledger; diff.json) and
+`spain-plan` (manifest.jsonl, held files no longer listed kept as `gone`, refused beyond `--allow-gone` and always on a case
 clash); `spain-fetch` (`SpainJob`, `SpainRun`: plain GETs of CNIG's file server only, http allowed there, a rename that
 fails that file's error (`trouble`, cleared when a later attempt fetches it; the `.part` it left removed first),
 Content-Length and TIFF magic checked, ETag and Last-Modified into done.jsonl; a file at the path moved to `old/`
@@ -192,7 +192,22 @@ once, `was_sha256` and sha256 null, neither a failure nor a break in the failure
 the magic stays a failed file); `spain-check` marks rows decoded (with `checked`, `blocks_sparse`, `verified`) or
 damaged from an inventory of the area (a sha256 not the row's, the line still current, moves the file to
 `.unrecorded`, `was_sha256` null; a damaged file moved to `old/` before its row, so tools/mirror_tiles.py's
-`Fetched("spain", collection=...)` counts it missing; a move that fails is that file's error, exit 1).
+`Fetched("spain", collection=...)` counts it missing; a move that fails is that file's error, exit 1; `_check_damage`:
+a failed decode or zeros, and for a fetched file a header that cannot be read, is "damaged as served" at once when the
+row's check is "fetched" (the bytes as CNIG sent them: not asked again, `--retry-served` asks), "damaged" in an
+adopted, kept or earlier "decoded" row; a kept row found whole is left as it is). `spain-restore` (once, after a round
+whose fetch moved held copies to `old/` for versions CNIG served damaged; `--inventory` repeatable, the lines matched
+by sha256 (`_lines_by_sha`), `--apply`, without it a report: no lock, nothing written): a candidate is an id not held
+in the manifest's version whose last row is damaged for it, or whole under an older version with nothing at its path
+and a content refusal ("not the expected file") in failed.jsonl after that row (any other failure, an older one or
+none is reported, never kept); its held copy (`_held_copy`) is the newest whole row whose sha256 is no later row's
+`was_sha256`, found by `_old_copy` where `_aside` filed it (`_old_base`, shared), hashed again, its inventory line
+decoding; the copy is hashed, renamed back (`_move`, never over a file), then the kept row appended (`_record_kept`,
+its one writer: the listed version, `kept_version`, `served_sha256`, the check by `_kept_check`: "older heights" when
+the two copies' headers differ in width, height, res, origin, dtype or nodata, never the CRS code; "headers not
+compared" without the served copy's header); a rerun after a kill between the rename and the row writes the row only
+for a file whose sha256 is the held copy's. A kept row (`_kept`) is whole, so held: spain-fetch and `--retry-served`
+do not ask it, spain-diff and status count it as kept, mirror_tiles reads it as the listed version's input.
 `Http(headers=, hosts=, redirects=, cookies=)`, `download(meta=, need_length=)` and the `Job` hooks (`new_run`, `queue`,
 `place`, `served_zeros`: never for them) serve Spain without changing Portugal's or Wallonia's paths. How a round runs on real data:
 docs/mirror-hosting/updates.md. Secrets are masked in every output (`Scrub`);
