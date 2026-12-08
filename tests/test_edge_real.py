@@ -1,7 +1,7 @@
 """tests/edge_real.py: need_playwright's skip and CI's failure, the module without Playwright, how a launch's
 processes are known (by the whole `--user-data-dir=` argument; the launched browser among this process's
 grandchildren), and with Edge and Playwright here a page's HTML, the Content-Security-Policy violations of a whole
-launch, its prefers-reduced-motion, the ceiling (nothing killed) and the watchdog (the launch's own processes killed,
+launch, its prefers-reduced-motion, its screenshot, the ceiling (nothing killed) and the watchdog (the launch's own processes killed,
 none of a browser this test holds open), each leaving none of the launch's processes. These assert on what was
 killed, never on seconds or on a foreign process being alive: both failed under load without a defect. The small
 pages are data: URLs (no host: tests/browser_hosts.py's wrappers let them through and no server is needed), but for
@@ -215,6 +215,22 @@ def test_the_page_s_reduced_motion(capsys, reduced_motion, reduce):
     assert f'<pre id="motion">{str(reduce).lower()}</pre>' in dom, dom[-500:]
     line = _edge_lines(capsys, f"motion-{reduced_motion}")
     assert len(line) == 1 and "#motion after " in line[0], line
+
+
+@needs_edge
+def test_a_screenshot_of_the_window(capsys, tmp_path):
+    """`screenshot`: a PNG of the viewport, the window's size exactly (width and height from the PNG's IHDR), written
+    within the launch; the HTML comes back as without it."""
+    pytest.importorskip("playwright")
+    shot = tmp_path / "shot.png"
+    dom = edge_real.page_html(_page(WRITE), 60, ("one", "two"), window=(640, 360), label="shot", margin=600,
+                              screenshot=str(shot))
+    assert '<pre id="two">' in dom
+    head = shot.read_bytes()[:24]
+    assert head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR", head
+    assert (int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")) == (640, 360)
+    line = _edge_lines(capsys, "shot")
+    assert len(line) == 1 and "#two after " in line[0], line
 
 
 def _spy_end(monkeypatch) -> list:

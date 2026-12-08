@@ -5,14 +5,13 @@ the meta findaline-3d-ring set to a same-origin template of Terrarium tiles made
 (never Mapterhorn's), the ring drawn, its bytes within the budget, its heights against the patch's at the edge,
 no violation of the Content-Security-Policy. The Edge test drives the page in real time through Playwright
 (tests/edge_real.py, the `ui` group; since 2026-12-06), no longer through Edge's dump-dom harness, and so runs from
-Git Bash too (tried on 2026-12-06; only the screenshot by hand, FINDALINE_RING_SHOT, still starts Edge itself and
-needs PowerShell)."""
+Git Bash too (tried on 2026-12-06), the screenshot by hand (FINDALINE_RING_SHOT) as well: a launch of its own
+through the same helper (page_html's `screenshot`)."""
 
 import json
 import math
 import os
 import re
-import subprocess
 import sys
 
 import numpy as np
@@ -23,7 +22,6 @@ from test_patch import CLIP_LEFT, CLIP_TOP, TIF, _offline_env, clip_data  # noqa
 from test_view3d import EDGE_SECONDS, READY_SCRIPT, _page, _with_until  # noqa: E402,F401
 from test_viewer import pytestmark, run_ts  # noqa: E402,F401 (the skip without Node)
 from test_web import EDGE, _lines_of, _server, _violations  # noqa: E402
-from browser_hosts import edge_offline  # noqa: E402
 from edge_real import need_playwright, page_html  # noqa: E402
 
 # Grid metres of EPSG:2180 around Ĺ»abi KoĹ„ and the patch's origin height
@@ -353,7 +351,7 @@ RING_SCRIPT = _with_until("""
 
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
 @pytest.mark.parametrize("level,look", [("full", None), ("phone", None), ("full", "edges")])
-def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, look):
+def test_ring_drawn_within_its_budget(clip_data, monkeypatch, level, look):
     """The ring drawn within its budget; once with the "Edges" look chosen after it loaded (docs/3d-view-contract.md,
     "Wave E": its tiles on the terrain's layer, on paper, without an overlay: no more imagery requested)."""
     need_playwright()
@@ -422,8 +420,9 @@ def test_ring_drawn_within_its_budget(clip_data, tmp_path, monkeypatch, level, l
     if shot:  # shaded (no orthophoto), as Mapterhorn's tiles would look without imagery
         (folder / "shaded.html").write_text(html.replace('<script src="ortho.js"></script>', ""), encoding="utf-8")
         with _server(data, start_scheduler=True) as port:
-            subprocess.run([EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge2'}",
-                            "--no-first-run", *edge_offline(), "--window-size=1200,800", "--virtual-time-budget=60000",
-                            f"--screenshot={os.path.join(shot, level + '.png')}",
-                            f"http://127.0.0.1:{port}/runs/view3dtest/shaded.html?level={level}#run={meta['id']}&line={line}"],
-                           capture_output=True, timeout=300)
+            # The same real-time launch, waiting for the elements the page writes as the test's own launch does
+            shaded = page_html(f"http://127.0.0.1:{port}/runs/view3dtest/shaded.html?level={level}#run={meta['id']}"
+                               f"&line={line}", EDGE_SECONDS, ("ring", "result"), label=f"{level}-{look}-shot",
+                               screenshot=os.path.join(shot, level + ".png"))
+        # <pre id="ring"> comes on its wait's timeout too: a picture of a ring not loaded would mislead
+        assert '"ring":"loaded"' in shaded.replace("&quot;", '"'), shaded[-3000:]

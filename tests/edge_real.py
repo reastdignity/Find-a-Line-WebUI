@@ -102,7 +102,7 @@ def _end_profile(argument: str, seconds: float = 10.0, scans: int = 10) -> None:
 
 
 def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 800), label: str = "",
-              margin: float = 60.0, reduced_motion: Optional[str] = None) -> str:
+              margin: float = 60.0, reduced_motion: Optional[str] = None, screenshot: Optional[str] = None) -> str:
     """The page's HTML once each element of `selectors` (ids, in this order) is attached. Where the page keeps
     `window.CSP_VIOLATIONS` (test_web.CSP_STUB), the HTML's one `<pre id="csp">` holds that list as read after the
     HTML, whether or not the stub had written its own snapshot yet; a page without it comes back as it is. `seconds`
@@ -118,7 +118,9 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
     the call's start; no URL) in every case. Its own sync Playwright: no call from a test holding one open in the same
     thread (Playwright refuses; 2026-12-06). `reduced_motion` ("reduce" or "no-preference") is the page's
     prefers-reduced-motion, Playwright's own setting in place of Edge's --force-prefers-(no-)reduced-motion; None
-    passes nothing (Playwright's default, which its docs give as no-preference)."""
+    passes nothing (Playwright's default, which its docs give as no-preference). `screenshot`, a file path: a PNG of the
+    viewport (not the full page) written once the last element came, before the HTML is read, within the same ceiling
+    and watchdog; a picture that fails fails the launch (the 3D tests' pictures by hand)."""
     start, since = time.monotonic(), time.time()
     stamps: Dict[str, Optional[float]] = {}
     profile = None
@@ -163,6 +165,8 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
                         for name in selectors:
                             page.wait_for_selector("#" + name, state="attached", timeout=remaining())
                             stamps[name] = time.monotonic()
+                        if screenshot:  # caret "initial": Playwright's default hides it with a style of its own
+                            page.screenshot(path=screenshot, caret="initial", timeout=remaining())
                     except PlaywrightTimeout:
                         timed_out = True
                     if not timed_out:

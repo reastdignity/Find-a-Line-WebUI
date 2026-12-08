@@ -67,14 +67,17 @@ def _with_until(script: str) -> str:
     return script.replace("  /* until */\n", UNTIL_JS.lstrip("\n"))
 
 
-def real_dom(url: str, label: str, window=(1200, 800), reduced_motion: Optional[str] = None) -> str:
+def real_dom(url: str, label: str, window=(1200, 800), reduced_motion: Optional[str] = None,
+             screenshot: Optional[str] = None) -> str:
     """The page's HTML once its <pre id="result"> is attached, from the installed Edge driven through Playwright in
     real time (tests/edge_real.py `page_html`, one ceiling of EDGE_SECONDS; its line `EDGE-REAL <label>: ...`):
     `window` is the page's viewport, `reduced_motion` "reduce" or "no-preference" where the test tells the page the
-    user's motion preference (None: nothing passed). Skips without Playwright, fails on CI. In place of Edge's
-    dump-dom harness, whose waits nearly stopped on CI's runners as the ring's did (tests/test_view3d_ring.py)."""
+    user's motion preference (None: nothing passed), `screenshot` a PNG path for a picture by hand. Skips without
+    Playwright, fails on CI. In place of Edge's dump-dom harness, whose waits nearly stopped on CI's runners as the
+    ring's did (tests/test_view3d_ring.py)."""
     need_playwright()
-    return page_html(url, EDGE_SECONDS, ("result",), window=window, label=label, reduced_motion=reduced_motion)
+    return page_html(url, EDGE_SECONDS, ("result",), window=window, label=label, reduced_motion=reduced_motion,
+                     screenshot=screenshot)
 
 
 # On the page after the bundle: waits for the page's ready marker (the terrain drawn and the profile in), then
