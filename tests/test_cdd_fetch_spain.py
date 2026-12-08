@@ -2761,7 +2761,8 @@ KILLS = {  # (the step a kill stops before, as Steps sees it); what is done befo
 
 
 @pytest.mark.parametrize("killed, then", [("held aside", "rerun"), ("held aside", "scan again"),
-                                          ("moved in", "rerun"), ("moved in", "scan again"),
+                                          ("held aside", "planned again"), ("moved in", "rerun"),
+                                          ("moved in", "scan again"),
                                           ("moved in", "other bytes at the path"), ("row written", "rerun"),
                                           ("damaged aside", "rerun"), ("kept row written", "rerun")])
 def test_a_kill_between_two_steps_is_completed_by_a_rerun(spain, tmp_path, monkeypatch, killed, then):
@@ -2786,6 +2787,10 @@ def test_a_kill_between_two_steps_is_completed_by_a_rerun(spain, tmp_path, monke
         inventory = write_inventory(tmp_path / "again.jsonl", [inventory_line(name, area(out) / name)
                                                                for name in files_below(area(out))
                                                                if name.endswith(".tif")])
+    elif then == "planned again":  # a newer list before the rerun: the promote under way is completed all the same
+        spain.files[H30[0]] = tiff(3000, "v3 " + H30[0])
+        assert keep(tmp_path, out, listing(spain, H30[:1], start=3000), "2026-12-05T10:00:00Z") == 0
+        assert run(out, "spain-plan") == 0
     assert run(out, "spain-check", "--inventory", str(inventory)) == 0
     done, states = rows(area(out) / "done.jsonl"), [r["state"] for r in rows(area(out) / "incoming.jsonl")]
     old = area(out) / "old" / "mdt50-h30" / "045"
@@ -2809,6 +2814,10 @@ def test_a_kill_between_two_steps_is_completed_by_a_rerun(spain, tmp_path, monke
         assert files_below(old) == ["%s.1000-0-00.tif" % item_id]  # nothing filed as unrecorded
         assert len([r for r in done if r.get("sha256") == sha_of(new)]) == 1
         assert done[-1]["check"] == "decoded" and done[-1]["version"] == "2000:0.00"
+    if then == "planned again":  # the listed version is fetched beside the copy now held: checked first too
+        assert run(out, "spain-fetch", "--pause", "0") == 0 and path.read_bytes() == new
+        assert (area(out) / "new" / "mdt50-h30" / "045" / ("%s.3000-0-00.tif" % item_id)).read_bytes() == \
+            spain.files[H30[0]]
 
 
 def geotiff(path, seed):

@@ -2185,7 +2185,8 @@ def _spain_incoming(area, log=None):
 def spain_waiting(area, log=None):
     """{(id, version): the row} of the copies waiting in new/ for their check (their path's newest row "waiting"): the
     fetch does not ask such an id again for that version, spain-diff and status count it apart, spain-restore leaves it
-    to spain-check, and its held copy stays the id's input until spain-check has decoded the new one whole."""
+    to spain-check, and its held copy and its row stay as they are until spain-check has decoded the new one whole
+    (mirror_tiles meanwhile reports the id as "a newer version in the manifest")."""
     return {(row["id"], row.get("version")): row for row in _spain_incoming(area, log).values()
             if row["state"] == "waiting"}
 
@@ -2577,7 +2578,8 @@ class SpainJob(Job):
         damaged row (the server gives the same damaged bytes), a "damaged as served" row instead, the copy not
         kept twice; with --retry-served a served id's file is recorded whatever its sha256 ("retried"). A copy
         fetched beside a held whole copy is renamed to its name in new/ and recorded in incoming.jsonl, "waiting":
-        done.jsonl gets no row, so the held copy stays the id's input until spain-check has decoded the new one."""
+        done.jsonl gets no row, so the held copy and its row stay as they are until spain-check has decoded the new
+        one."""
         try:
             if item["id"] in self.routes:
                 self._wait(run, item, size, sha)
@@ -2601,7 +2603,8 @@ class SpainJob(Job):
         run.done[item["id"]] = row
         self.waiting_now += 1
         self.troubles = [t for t in self.troubles if t[0] != item["id"]]  # fetched in a later attempt
-        self.log(item["id"], ": waits as %s for its check (spain-check); the held copy stays its input" % rel)
+        self.log(item["id"], ": waits as %s for its check (spain-check); the held copy and its row stay as they are"
+                 % rel)
 
     def _place(self, run, item, path, size, sha):
         row = self.ledger.get(item["id"]) or {}
@@ -3199,11 +3202,13 @@ def _check_waiting(area, waiting, ledger, inventory, log, errors):
     judged or put in place: it goes to old/ as `<id>.<version tag>.stale.tif`, the state "stale" (never deleted; the
     held copy stays, and the fetch asks the listed version into new/ under its own name). A rerun after a kill between
     any two steps completes them whatever the manifest says now: an id whose last row is the copy's (decoded with its
-    sha256, kept with it as served_sha256, damaged as served with it as was_sha256) gets only its state; a copy no
-    longer in new/ whose bytes are at the id's path (hashed) gets its row (3) from a decoding line of its bytes and its
-    state; one in old/ as `.damaged` (hashed) gets its kept or damaged row and its state; one found nowhere is
-    "missing" (the fetch asks it again). A move that fails is that copy's error (no row, no state, exit 1). Without
-    manifest.jsonl only those reruns are done."""
+    sha256, kept with it as served_sha256, damaged as served with it as was_sha256) gets only its state; a copy still
+    in new/ whose held file has left the path (its last row whole: a kill after (1)) is judged for its own version as
+    above, never "stale" (put in place when whole, the newer listed version then fetched beside it into new/; when
+    damaged, no held copy is there to keep: "damaged as served"); a copy no longer in new/ whose bytes are at the id's
+    path (hashed) gets its row (3) from a decoding line of its bytes and its state; one in old/ as `.damaged` (hashed)
+    gets its kept or damaged row and its state; one found nowhere is "missing" (the fetch asks it again). A move that
+    fails is that copy's error (no row, no state, exit 1). Without manifest.jsonl only those reruns are done."""
     lines = {}
     for line in inventory.values():
         if _sha_ok(line.get("sha256")):
@@ -3217,6 +3222,7 @@ def _check_waiting(area, waiting, ledger, inventory, log, errors):
         item_id, sha, version = w["id"], w["sha256"], w.get("version")
         copy, target = os.path.join(area, *w["path"].split("/")), os.path.join(area, *w["target"].split("/"))
         last, why, more = ledger.get(item_id) or {}, None, {}
+        started = bool(last.get("sha256")) and not os.path.lexists(target)  # (1) done: the held file left its path
         try:
             if last.get("version") == version and last.get("sha256") == sha and not _kept(last):
                 state = "taken"  # (3) written, then a kill: only its state
@@ -3243,9 +3249,10 @@ def _check_waiting(area, waiting, ledger, inventory, log, errors):
                         state = "missing"
                         log("%s: its copy %s is neither in new/, nor at its path, nor in old/: the fetch asks it "
                             "again" % (item_id, w["path"]), error=True)
-            elif manifest is None:
+            elif manifest is None and not started:
                 why = "no manifest.jsonl (spain-plan)"
-            elif (manifest.get(item_id) or {}).get("gone") or (manifest.get(item_id) or {}).get("version") != version:
+            elif not started and ((manifest.get(item_id) or {}).get("gone") or
+                                  (manifest.get(item_id) or {}).get("version") != version):
                 state, more = "stale", {"old": _aside(area, w["target"], version, "stale", log, source=w["path"])}
             elif w["path"] not in inventory:
                 why = "no inventory line (the inventory must cover new/)"
