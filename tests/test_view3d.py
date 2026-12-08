@@ -120,7 +120,7 @@ READY_SCRIPT = _with_until("""
     }
     settled(15000, (still) => {
       const frames = Number(root.dataset.frames);
-      // two seconds of loading: a frame would come if the page asked for one
+      // twenty polls, each over a frame: a frame would come if the page asked for one
       until(() => false, 2000, () => done({ready: true, settled: still, stages, frames: [frames, Number(root.dataset.frames)], triangles: Number(root.dataset.triangles), vertices: Number(root.dataset.vertices),
         maxError: Number(root.dataset.maxError), readout: (document.querySelector(".v3-readout") || {}).textContent,
         filled: (document.querySelector(".v3-readout") || {dataset: {}}).dataset.filled || null,
@@ -378,7 +378,7 @@ EDGES_SCRIPT = _with_until("""
       until(() => Number(root.dataset.frames) > out.shaded.frames, 15000, () => {
         out.edges = state();
         out.checked = button("Edges").getAttribute("aria-checked");
-        until(() => false, 2000, () => {  // loading meanwhile: a frame would come if one were asked for
+        until(() => false, 2000, () => {  // twenty polls, each over a frame: a frame would come if one were asked for
           out.edgesLater = state();
           button("Shaded").click();
           until(() => Number(root.dataset.frames) > out.edgesLater.frames, 15000, () => {

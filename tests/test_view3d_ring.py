@@ -279,8 +279,8 @@ RING_SCRIPT = _with_until("""
   const root = document.getElementById("view3d");
   let look = null;
   // The ring's and the imagery's requests, by an observer, not from the page's buffer of resource entries, which
-  // holds 250 (filled before the ring loaded by the loads of an earlier UNTIL_JS); takeRecords: those not yet handed
-  // to the observer
+  // holds 250 (the loads of an earlier UNTIL_JS could fill it before the ring loaded); takeRecords: those not yet
+  // handed to the observer
   const seen = [];
   const take = (entries) => { for (const e of entries) if (/\\/runs\\/view3dtest\\/(ring|img)\\//.test(e.name)) seen.push(e); };
   const observer = new PerformanceObserver((list) => take(list.getEntries()));
