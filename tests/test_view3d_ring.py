@@ -278,8 +278,9 @@ RING_SCRIPT = _with_until("""
 (function () {
   const root = document.getElementById("view3d");
   let look = null;
-  // The ring's and the imagery's requests, by an observer: the page's buffer of resource entries holds 250, which
-  // the polls of UNTIL_JS may fill before the ring loads (takeRecords: those not yet handed to the observer)
+  // The ring's and the imagery's requests, by an observer, not from the page's buffer of resource entries, which
+  // holds 250 (filled before the ring loaded by the loads of an earlier UNTIL_JS); takeRecords: those not yet handed
+  // to the observer
   const seen = [];
   const take = (entries) => { for (const e of entries) if (/\\/runs\\/view3dtest\\/(ring|img)\\//.test(e.name)) seen.push(e); };
   const observer = new PerformanceObserver((list) => take(list.getEntries()));
@@ -298,8 +299,7 @@ RING_SCRIPT = _with_until("""
     document.body.appendChild(out);
   };
   // The ring's tiles are asked for from animation frames (3d-tiles-renderer's queue): behind plain timers no tile
-  // was asked for in most runs. The polls over the browser's frames of test_view3d.UNTIL_JS (their small file is
-  // not under ring/ or img/, so not among the entries counted).
+  // was asked for in most runs. The polls over the browser's frames of test_view3d.UNTIL_JS (they load nothing).
   /* until */
   const loaded = () => root.dataset.ring === "loaded" && root.dataset.ready === "1";
   const pause = (ms, then) => until(() => false, ms, () => then());
