@@ -3371,6 +3371,64 @@ def test_search_panel_first_click_editing_an_area(tmp_path):
     assert as_point["line"] == messages.text("error.no_centre"), r
 
 
+# The map's height before the form (the first time the place map is in the page without the panel, and after) and the
+# zoom at the moment the panel appears, in the commit that drew it with its bar and made an edit's fit
+FIT_SEEN = """
+window.FIT_SEEN = {};
+new MutationObserver((records, observer) => {
+  const place = window.FINDALINE_PLACE;
+  if (!place) return;
+  if (!document.querySelector(".s-panel")) { FIT_SEEN.before = place.map.getContainer().clientHeight; return; }
+  observer.disconnect();
+  FIT_SEEN.atPanel = place.map.getZoom();
+}).observe(document, {childList: true, subtree: true});
+"""
+
+FIT_SCRIPT = SEARCH_HELPERS + """
+wait(() => window.FIT_SEEN.atPanel !== undefined && ready(), () => {
+  const place = window.FINDALINE_PLACE, map = place.map, box = map.getContainer();
+  const drawn = place.drawn.getLayers().length ? place.drawn.getBounds() : null;
+  const [s, w, n, e] = drawn ? [drawn.getSouth(), drawn.getWest(), drawn.getNorth(), drawn.getEast()] : FIT_BOX;
+  // where the area is drawn in the map's box (from Leaflet's pixel origin, not from the size it holds)
+  const nw = map.latLngToContainerPoint([n, w]), se = map.latLngToContainerPoint([s, e]);
+  say("fit", {before: FIT_SEEN.before, shown: box.clientHeight, width: box.clientWidth, atPanel: FIT_SEEN.atPanel,
+              zoom: map.getZoom(), px15: map.project([s, w], 15).y - map.project([n, e], 15).y,
+              top: nw.y, bottom: se.y, left: nw.x, right: se.x});
+});
+"""
+
+
+@pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
+@pytest.mark.parametrize("kind", ["drawn", "box"])
+def test_search_panel_editing_an_area_fits_the_shown_map(tmp_path, kind):
+    """"Edit & run again" on a desktop fits the search's area to the map as shown, the form's bar under it: a drawn
+    area about 668 px tall at zoom 15 (fitted as drawn), or a box limit of Along cliffs about 618 px tall (fitted with
+    24 px around it), each taller than the map shown and not than the map before the form came, opens at zoom 14 whole
+    in view, the box with its 24 px (fitted with the size the map had before the bar, each opened at 15, its top and
+    bottom cut or the box's room lost). The area lies far from the map's first view, so the fit is not animated and
+    stands when the panel appears."""
+    s, w, n, e = (49.25, 19.95, 49.2687, 19.9505) if kind == "drawn" else (49.25, 19.95, 49.2673, 19.9505)
+    params = {"max_length": 300, "max_anchor_diff_m": 10, "model": "sag", "end_zone": 5}
+    if kind == "drawn":
+        ring = [[w, s], [e, s], [e, n], [w, n], [w, s]]
+        request = {"params": params, "geometry": {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]}}]}}
+    else:
+        request = {"params": {**params, "area": "cliffs", "within": f"{s},{w},{n},{e}"}, "geometry": None}
+    job = Jobs(str(tmp_path)).add(request, kind, None)
+    page = _search_page(tmp_path, FIT_SCRIPT, stubs=SEARCH_STUBS + FIT_SEEN + f"window.FIT_BOX = {[s, w, n, e]};\n",
+                        folder_name="fitarea")
+    r = _result_of(_edge_page(tmp_path, page + f"?ui=c#new&edit={job}", size="1280,900"))
+    assert "timeout" not in r, r
+    fit = r["fit"]
+    room = 0 if kind == "drawn" else 24  # placeMoves' fitPadding on a desktop
+    # The case: the bar took height from the map, and the area at 15 fits the map of before but not the one shown
+    assert fit["shown"] < fit["px15"] + 2 * room <= fit["before"], fit
+    assert fit["zoom"] == 14, fit  # one zoom out: the area at 14 is half as tall
+    assert room <= fit["top"] < fit["bottom"] <= fit["shown"] - room, fit
+    assert 0 <= fit["left"] < fit["right"] <= fit["width"], fit
+
+
 def _playwright() -> bool:
     import importlib.util
     return importlib.util.find_spec("playwright") is not None
