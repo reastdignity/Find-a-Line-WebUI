@@ -2939,7 +2939,7 @@ def test_cgroup_limits(tmp_path, monkeypatch):
     assert search.cgroup_limits(unlimited) == search.CgroupLimits()
     assert search.cgroup_limits(str(tmp_path / "missing")) == search.CgroupLimits()
 
-    # cgroup v1 (Docker Desktop on WSL2): its CPU quota only, in the folder cpu or cpu,cpuacct, rounded as v2's;
+    # a cgroup v1 host: its CPU quota only, in the folder cpu or cpu,cpuacct, rounded as v2's;
     # -1 or 0 is none; its memory files are not read; v2's cpu.max wins where both are there
     def v1(name, folder, quota, period="100000", **v2):
         root = tmp_path / name
