@@ -2203,7 +2203,7 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
   CI's two 3D parts run with `-vv` (one level of verbose beside the step's `-q`): a test's name is printed when it
   starts, so a job cut at its limit names the test that hung.
 - **Content-Security-Policy violations after the page's snapshot** (task ring-stall, 2026-12-08; the user: "A roadmap
-  entry", then "Build the fix"): done. `tests/test_web.py` `CSP_STUB` writes the list of violations into
+  entry", then "Build the fix"): built. `tests/test_web.py` `CSP_STUB` writes the list of violations into
   `<pre id="csp">` once, 30 s after the page started; `tests/edge_real.py` `page_html` now reads the page's live list
   after the page's HTML and puts it into that element, so a launch longer than 30 s (the two long launches of
   `tests/test_view3d_point.py`, the ring's on CI) returns the violations of its whole length
