@@ -5758,5 +5758,6 @@ would move the bound); Linux; the public server, which has no graphics card.
   NVIDIA's runtime wheels under their own licence.
 - The launch rule (the display's 2 s), the card's memory per worker, and a rule for which worker may use the card.
 
-The user's decision of 2026-12-08: the result is worth a build plan for a GPU worker. The plan is a task of its
-own (docs/roadmap.md, S-50); nothing is built yet.
+The user's decisions of 2026-12-08: the result is worth a build plan for a GPU worker; of the plan, a
+specification only. It is [gpu-worker/spec.md](gpu-worker/spec.md): `_evaluate`'s walk on the card for
+`country run`, built after the line-volume decisions, on the user's word. Nothing is built yet.

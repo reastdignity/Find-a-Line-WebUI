@@ -1,0 +1,306 @@
+# A GPU worker for the country count: the implementation specification
+
+2026-12-08. The specification of what the GPU spike (docs/roadmap.md, S-50) led to and nobody built: a worker of
+`country run` whose pair search walks the passing pairs (`linesearch._evaluate`) on a graphics card, with the
+counts unchanged. The bar is docs/agent-workflow.md's: "complete enough that a later session's agents implement it
+without new decisions"; what still needs the user's word is in section 12, never hidden.
+
+**Nothing of this is built, and nothing is built from it without the user's word.** The build waits for the
+line-volume task's decisions (docs/roadmap.md, "Decisions", "Country layer"), which may change `_evaluate` itself.
+
+## 1. How to read it
+
+- **Sources.** The spike's record: docs/performance.md, "The pair search's pixel walks on a graphics card". Its
+  reports, scripts and code are not in the repository (the task's private folder; the branches `gpu-spike` and
+  `gpu-spike-e2` are local and never merge). The spike's module `gpu_eval.py` is the build's starting material,
+  not its code; section 14 says what it did, so that the kernel can be written from `_evaluate` without it.
+- **The base.** `main` 3b6790a6 (2026-12-08). `linesearch.py` there is byte for byte the file the spike measured
+  on. Function names are given, not line numbers.
+- **Numbers.** "Measured" is the spike's, on the development PC (12 cores, 24 threads; a mid-range NVIDIA consumer
+  card with 16 GB that also drives the desktop), under the test lock's exclusive lane. "Estimate" marks arithmetic
+  on measured numbers. Effort is Claude effort: low, medium or high.
+- **Names** this file gives to things that do not exist yet (modules, functions, an option, a meta key, tests, a
+  tool) are working names until the build's review.
+- **The user's decisions** are quoted with their date.
+
+## 2. The decision
+
+- 2026-12-08, after the spike's four gates and its shared runs: "Worth a build plan". The option read: "A plan for
+  a GPU worker gets written next (a plan only, nothing built). By these numbers it would carry gate 3's kernel; the
+  pair test on the card adds nothing with several workers on this card." So: `_evaluate` on the card; the screen
+  (`_line_ok`) stays on the CPU.
+- 2026-12-08, when to build: "Specification only". The option read: "A specification in docs (decided, not built),
+  built when the line-volume decisions land. Effort low. No code to keep in step meanwhile; the gain stays an
+  estimate until then."
+- 2026-12-08, the library: "numba-cuda-mlir (Recommended)"; the question added that the build's first step looks
+  up the library's state on that day and stops with a report if it has changed.
+- 2026-12-08, how the count reaches the card: "Count path only (Recommended)": one keyword handed down from the
+  country count to the line evaluation; searches, the web worker and the tools cannot reach the card.
+- 2026-12-08, a card that fails mid-run: "Fall back to the CPU (Recommended)": the part is counted on the CPU,
+  that worker stays on the CPU for the rest of the run, said in the log, the tile's record and the run's last
+  line. A failed self-check is different: wrong results never fall back silently, the run refuses the card.
+- 2026-12-08, NVIDIA's licence: "pyproject and docs (Recommended)": a comment beside the dependency group and a
+  sentence in the docs; not `NOTICE`, not the About page.
+- 2026-12-08, an audit of the group in the CI: "No audit of the group (Recommended)".
+
+## 3. What it buys, and the path to it
+
+| Step | Seconds or gain | Status |
+| --- | --- | --- |
+| A heavy tile alone on 24 threads, `_evaluate` on the card | 446 → 343 s (L1), 318 → 255 s (L2): 1.30 and 1.25 times shorter | measured, on the spike's source |
+| Four processes at once on the heavy L1 tile, 4 threads each, one card | 1 641-1 652 → 796-813 s a tile: 2.04 times shorter; the card 39 % busy | measured |
+| A band at 8 workers; light tiles (S, M) on the card | not known | the build's gate A |
+| A whole run of Slovakia (about 17.9 tile hours, about 1.7 to 2.5 h at 8 to 12 workers) | 1.25 to 1.4 times shorter: about 20 to 45 minutes of a run | estimate |
+
+- The estimate rests on the two unmeasured rows. It can err either way: a heavy tile's CPU seconds fell 2.7 times
+  with the card (6 943 → 2 582), and an all-bands run is the work of 24 busy cores, so freed cores may give more
+  than the tile seconds show; or the card fills and gives less.
+- The gain is bound by this card's double-precision speed (1/64 of its single precision). Another card means
+  measuring again; a card of another maker cannot run this library.
+
+**What it costs to keep:**
+
+| What | Upkeep |
+| --- | --- |
+| A second copy of `_evaluate`'s walk | Every change of `_evaluate` is made twice, and the card's copy is proven again on a PC with the card (gate 1). The CI has no card: there only the walk's logic is checked |
+| numba-cuda-mlir, pinned to one version | An upgrade means the proof again. It has no switch for fused multiply-add (upstream issue NVIDIA/numba-cuda-mlir#486), so every multiply-add is written by hand. NVIDIA's runtime wheels come under NVIDIA's own licence |
+| The rule for which worker uses the card, the card's memory a worker, the launch length | Constants measured on one PC and one card |
+| One more path in the count | A fallback and its tests; a key in a tile's record |
+
+## 4. Behaviour
+
+**What changes.** `country run <id> --engine card` counts with `_evaluate`'s walk on the card in the workers the
+rule of section 12 (B4) names. Each such worker checks the card at its start (the package imports, a device is
+found, its free memory is enough, the kernel compiles, a self-check of every branch of the walk against
+`_evaluate` gives equal bits). During a tile, each call of the line evaluation goes to the card or is declined to
+the CPU: a call too small to be worth a launch (the size from gate A), a grid or an option the card's kernel has
+no proof for (a grid that is not two-dimensional float32 or float64, a surface of another type than the grid, a
+sag row of over 64 fractions, a ladder of over 8 zones).
+
+**A card that fails mid-run** (a driver reset, the card's memory full, a launch over its limit): the part is
+counted on the CPU and the process stays on the CPU, said in the worker's log, in the tile's record and in the
+run's last line. The caller's arrays are untouched until the card's result is complete (`_evaluate` relies on
+fresh zeros for a line of fewer than two steps), so the CPU starts from what it would have had.
+
+**A failed self-check** refuses the card: the run stops before it counts a tile, with the difference named.
+
+**What must not change.**
+- Every tile's arrays: a card-counted tile equals a CPU-counted tile of the same commit, array by array. So
+  `country.config_hash` and `countcube.VERSION` stay, and tiles counted either way share a cube.
+- `_evaluate`, `helpers.evaluate_line` and every other kernel: untouched. The regression set's checksums and the
+  truth check are not in play.
+- A search, the web worker's estimate, `search._reach_mask` and the tools: they never reach the card. The web
+  process imports nothing new.
+- Without `--engine card` (the default is `cpu`) nothing imports the library and no behaviour differs. Without
+  the dependency group, `--engine card` ends with "needs numba-cuda-mlir: uv sync --group gpu" and exit code 2
+  (the pattern of `tools/area_download.py`'s window).
+- The launches stay short: the card also draws the desktop, and Windows resets a display driver that does not
+  answer for 2 s. A launch is sized for about 0.12 s; one over 0.5 s cuts the size to a quarter; one over 1.0 s
+  counts as a failure of the card (the fallback above).
+
+## 5. Data
+
+Stored data: **none**. A tile's meta gains one optional key `engine` (which path counted it, the library's
+version, the lines counted on the card and on the CPU, a fallback's reason; the device's name and driver stay in
+this local file and go into nothing built from the tiles). A tile without the key was counted on the CPU. The
+manifest, `country.json` and the cube do not change.
+
+## 6. Interfaces
+
+- **The hook.** A keyword `evaluator=None`, last in each signature, on `country.TileWork.count`,
+  `search.count_tile`, `search._pair_search` (refused without a sink), `linesearch.find_valid_lines`,
+  `_sink_lines`, `evaluate_lines` and `_evaluated`. In `_evaluated` the existing `_evaluate(...)` call stays as it
+  is written, under "the evaluator is None, or it declined": the evaluator gets the caller's grid objects,
+  `_evaluate`'s arguments and the three output arrays, returns True when it filled them and False to decline, and
+  never raises for a fault of the card.
+- **The choice's way.** `country run --engine cpu|card` → `run` → `_run` → `_run_workers` → `_worker_process`,
+  which gives a card worker `--engine card` among its arguments (the restart of a dead worker too) → `worker` →
+  `TileWork`, which builds the evaluator once after the start check. The run's parent makes its own start check
+  in a short child process, so it holds nothing on the card. No environment variable carries the choice.
+- **Two modules.**
+  - `cardeval.py`: plain Python, importable on every machine, no import of the library at its top. It holds the
+    walk's source once, as a factory that takes the multiply, the add and the rint to use; the grids on the card
+    (one upload per grid object, by a weak reference, only for a grid that is not writeable); the buffers; the
+    launches and their budget; the start check; the fallback; the tile's counters for its meta.
+  - `cardkernels.py`: imports the library at its top and holds only the thin card kernel around the walk.
+    Imported by `cardeval` only when the card is asked for.
+- **`linesearch._line_setup`**: one new CPU kernel beside `_evaluate`, by the rule of the parallel kernels
+  (`.claude/rules/line-test.md`): a line's anchors, steps, length, the sag table's indices and weights, and the
+  zone steps, with `_evaluate`'s own expressions and the existing `_interp` and `_zone_steps`. `log` and `hypot`
+  differ in the last bit on the card, and they are per line, not per pixel.
+- **`tools/card_compare.py`**: `tiles` compares two tile files array by array (`countcube.load_tile`); `lines`
+  runs the CPU's kernel and the card on the same input into separate arrays and compares every value by its 64
+  bits, with a negative control (the walk built with plain multiply and add must show differences).
+- **The dependency.** A group `gpu` in `pyproject.toml`: `numba-cuda-mlir[cu13]` pinned exactly, with the comment
+  the other groups carry (what uses it, the `uv sync --group gpu` line, "not installed by a plain `uv sync` nor in
+  the image") and the licences: numba-cuda-mlir and the `cuda-*` packages Apache-2.0, the `nvidia-*` runtime
+  wheels under NVIDIA's own licence, free of charge. The same sentence in docs/highline-layer.md. No change of the
+  CI or the image.
+
+## 7. Files and pairs
+
+- **New:** `cardeval.py`, `cardkernels.py`, `tools/card_compare.py`, `tests/test_card_twin.py` (no card needed),
+  `tests/test_card_device.py` (the card), the tool's test.
+- **Changed:** `linesearch.py`, `search.py`, `country.py`, `pyproject.toml`, `uv.lock`,
+  `tests/test_same_lines.py`, `tests/test_units.py`, `tests/test_count_mode.py`, `tests/test_country.py`,
+  `docs/highline-layer.md` (the option), `country.py`'s docstring, docs/performance.md, docs/roadmap.md (S-50 and
+  the libraries table), docs/code-map/, `.claude/rules/line-test.md` and `country-layer.md` (one bullet each).
+- **Must stay in step afterwards** (the bullets the two rules get):
+  - `linesearch._evaluate` and `cardeval`'s walk: the same operations in the same order; a change of one is a
+    change of both, and gate 1 again.
+  - `_evaluate`'s per-line set-up and `linesearch._line_setup`.
+  - The pinned library version and gate 1's result: a new version is proven before it is pinned.
+  - `country run`'s options, docs/highline-layer.md and `country.py`'s docstring.
+
+## 8. Tests
+
+What the existing tests do when they meet the new modules (read on 2026-12-08, not run):
+- `tests/test_same_lines.py::test_every_kernel_of_a_search_is_guarded` finds kernels by their decorators (its
+  pattern matches `cuda.jit`) and imports every kernel module it does not exempt. `cardkernels` joins
+  `NOT_A_SEARCHS` beside `countkernels` (a count's kernel, never a search's), so it is never imported there;
+  `linesearch._line_setup` joins `KERNELS`. A kernel defined inside a function fails this test: the card's kernel
+  is a module-level function of `cardkernels`.
+- `tests/test_public.py::test_numba_warm_up` needs no change: no search calls `_line_setup`. `country._warm_up`
+  calls it once. The card's kernel compiles in each worker (0.5 to 0.6 s, measured; the library caches nothing).
+- `tests/test_units.py`'s pin that every `_evaluate(` call ends with `_lanes()` holds: the call's text stays.
+
+New, without a card (they run in the CI):
+- The walk's one source built with numba's `njit` inside the test (never as a module attribute) with plain
+  multiply, add and `np.rint`, fed by `_line_setup`, compared with `_evaluate` bit for bit on synthetic grids of
+  every branch: both models, with and without a surface, ladders of 0, 1, 2 and 8 zones, an end zone and a lift,
+  float32 and float64, NaN in the grid, lines of fewer than two steps.
+- A source check of the walk: no float product feeds an add or a subtract outside the rounded operations, except
+  a listed set. This is the one mistake that compiles, runs and gives wrong last bits only on a card.
+- `cardeval` imports with the package absent; a fake evaluator that calls `_evaluate` and one that declines both
+  give today's parts; a fault injected in the middle of a call leaves the caller's arrays as they were and the
+  part equal; `--engine card` without the group prints the install line and returns 2.
+
+New, with a card (one module, one skip elsewhere: docs/agent-workflow.md counts skips):
+- The synthetic branches on the card against `_evaluate`, by bits; a marker left in a row the kernel should have
+  written is found (the buffers on the card are reused: column 5 is marked before the launches and checked after).
+
+## 9. Acceptance
+
+- **Gate 1:** `tools/card_compare.py lines` on the final kernel: 0 differing bits on every line of Slovakia's two
+  heaviest tiles (L1 E-350000_N-1190000, L2 E-360000_N-1200000) and on each branch the bands of the next count
+  take; the negative control shows differences. `tools/card_compare.py tiles`: every array equal on
+  `countries/sk-sulov`'s four bands and on both heavy tiles, against CPU runs of the same commit on the same day.
+- **Gate A:** the measurement of section 10, reported; the user's bar asked on its numbers.
+- **Gate 3:** a fault injected mid-run ends with equal tiles and a recorded fallback; the full pytest without the
+  group (one more skip) and with it on the PC with the card; the full regression set, every checksum as it was (a
+  dependency change); the new tests in a Linux container.
+- **The lock:** no existing pin of `uv.lock` moved: every old `[[package]]` block equal, and
+  `uv export --frozen --no-dev` byte for byte as before.
+
+## 10. Waves
+
+By docs/agent-workflow.md: a contract, a brief per worker, a scope reviewer and a code reviewer before the merge;
+the session queues every timed run. Scratch data as the spike's: a scratch copy of the country, the cache by a
+junction, the user's `countries/` read only.
+
+| Stage | What | Who | Effort |
+| --- | --- | --- | --- |
+| 0. The start | What changed since this file, the library's state, the lock; a report and the user's word | session | low |
+| 1. The kernel | The two modules, `_line_setup`, the hook's keyword, the tests of section 8, the tool | workers a, b, c | medium |
+| Gate 1 | Section 9; a code reviewer reads the comparison before its verdict counts | session | low |
+| Gate A | A real `country run` on the scratch copy, CPU against card on the same day | session | low |
+| 2. The run | `--engine`, the worker rule the user picked, the start check, the fallback, the `engine` key | workers a, b | medium |
+| 3. The record | Gate A's numbers, the two rules' bullets, S-50's line, the libraries table | one worker | low |
+| Gate 3 | Section 9, the reviews, then `main` on the user's word: one squash commit, stored data "none" | session | medium |
+
+- **Stage 0.** `_evaluate` and the count path against `main` 3b6790a6: a changed `_evaluate` is followed by the
+  walk, statement by statement, as section 14 lists them. The library's newest release and its issue #486; the
+  docs of the version that gets installed; `uv lock` with the group in a scratch copy (**stop rule:** a pin moved,
+  or a platform of the lock does not resolve); the tests with deprecation warnings visible; the licences read
+  again.
+- **Stage 1.** Worker a: the two modules, their tests, `tests/test_same_lines.py`. Worker b: `linesearch.py`,
+  `search.py`, `country.py` (the keyword from `TileWork.count` down), their tests. Worker c: the tool and its
+  test. For the measurement only: a switch read once at a worker's start that makes the first N slots card users.
+- **Gate 1** takes about 30 min of the heavy lane (estimate).
+- **Gate A**, in the exclusive lane, about 1.5 to 3 h (estimate):
+  - M1: bands L1 and L2, the 16 heaviest tiles at 8 workers (that `--max-tiles` starts the heaviest first is
+    checked in stage 1), card users stepped 2, 4, 8. **Stop rule:** a launch over 1.0 s of wall, or the card's
+    memory over 14 000 MiB.
+  - M2: S and M, 200 tiles each; it also sets the smallest call worth a launch.
+  - M3: a worker's memory with the card's context loaded (`country.WORKER_BASE`).
+  - The whole run's gain from these samples is arithmetic (each band's gain weighted by its tile hours of the
+    last count), marked as an estimate.
+- **Stage 2.** Worker a: `country.py`, its tests, the option's docs; the measurement's switch removed. Worker b:
+  docs/code-map/.
+- **Stage 3.** Gate A's numbers into docs/performance.md, step by step; the libraries table is docs/roadmap.md's,
+  "Stage 4".
+
+## 11. Risks and rollout
+
+- **The proof is of a source, not of an idea.** The spike's zeros hold for the spike's kernel. Writing the walk
+  once for two compilers is new: if it does not compile for both, the worker stops and reports; the fallback is
+  two sources, the card tests and the source check.
+- **The line-volume rules may change `_evaluate`** before the next count. That is why this is a specification:
+  stage 0 reads the difference first.
+- **Branches the real tiles do not take.** Both heavy tiles take one branch (the sag model with its table,
+  float32 grids, a surface, a ladder of two zones, end zone 5 m, lift 2 m). The other branches are equal in
+  synthetic tests only; gate 1 lists the branches each band of the next count takes.
+- **The card's memory.** About 1 GB a process beside the desktop's 5.5 to 5.9 GB (measured, four processes): on
+  16 GB eight users are at the bound, twelve over it. The desktop's share moves during a run. `country.worker_count`
+  knows nothing of the card today.
+- **The desktop.** Four processes sharing gave a longest launch of 0.83 s of wall against the display's 2 s.
+  Gate A records every launch's wall; whether the desktop stutters only the person at it can see.
+- **A young library** (0.6.1), without a Windows section in its docs; the pin and stage 0 are the answer.
+- **Not covered:** Linux (the worker path is tested there on synthetic data only), another card, the public
+  server (it never counts countries and has no card).
+- **Rollout:** nothing reaches the server. On the counting PC: `uv sync --group gpu`, then `country run <id>
+  --engine card` when the user starts a count.
+
+## 12. Needs the user's word
+
+- **Whether and when the build starts** (the user's "Specification only", section 2): after the line-volume
+  decisions, on the user's word.
+- **B4. Which workers use the card**, asked at gate A with M1's numbers:
+
+  | Option | Buys | Upkeep | Effort |
+  | --- | --- | --- | --- |
+  | a. The first N slots, N from the card's free memory at the start (the recommendation before the numbers) | Sharing as measured, within the card's memory | A heavy tile reaches a card worker only by chance; the desktop's share of the memory moves | low |
+  | b. All workers | The least code | At 8 at the memory bound, at 12 over it | low |
+  | c. Heavy tiles only | The card where a tile gains for certain (1.25 to 1.30 times alone) | Light tiles gain nothing; every worker that took a heavy tile keeps its 1 GB | low |
+  | d. One dedicated worker that takes the heavy tiles | The simplest picture of the card's use | A claim rule in the manifest (stored data: automatic migration); the card idle most of the run | medium |
+
+- **The bar**, asked at gate A: which measured gain of a band makes stages 2 and 3 worth their upkeep. Below it
+  the build stops; the branch is kept or dropped on the user's word.
+- **B8. Gate A's size**, asked when gate A is queued: the samples M1 to M3 (the recommendation; 1.5 to 3 h of the
+  exclusive lane, estimate), or also a pair of whole all-bands runs, CPU and card (the run's gain measured, not
+  estimated; about 3.5 to 5 h more, estimate).
+- **One copy fewer.** `_evaluate` could call `_line_setup` itself. Not specified: it changes the line test's
+  source, which brings the truth check and every checksum in. Only on the user's word.
+
+## 13. Evaluated and not specified
+
+- **The screen (`_line_ok`) on the card:** equal decisions on 4.33 bn pairs, but with four workers sharing the
+  card no gain over `_evaluate` alone (1.95 against 2.04 times); the user's decision of section 2 leaves it out.
+- **Float32 on the card:** not result-preserving (about 2 % of a heavy tile's rows get another count).
+- **`_covered_pixels` on the card:** 2 % of a heavy tile; not measured.
+- **Other libraries** (the libraries-first rule; the user's pick is numba-cuda-mlir): CUDA C through NVIDIA's
+  `cuda.core` with fused multiply-add switched off by a compiler option (not tried; a second language for the
+  line test's copy); CuPy's `RawKernel` (no wheels for Python 3.15 on 2026-12-07); PyOpenCL (not tied to one
+  maker; nothing measured); numba-cuda 0.30.4 (compiled no kernel with the lock's NumPy 2.5.4).
+
+## 14. The walk on the card, statement by statement
+
+What the spike's kernel did to `_evaluate`'s loop body (one thread of the card per line, the pixels in
+`_evaluate`'s order), so that it gave the CPU's bits on 548 M lines. `mul` and `add` are the library's rounded
+operations (`libdevice.dmul_rn`, `dadd_rn`).
+
+| `_evaluate` | On the card |
+| --- | --- |
+| The line's length (`np.hypot(...) * res`), `math.log(length)`, the table's indices and weights (`_interp`), the zone steps (`_zone_steps`) | Computed on the CPU per line and uploaded (`_line_setup`) |
+| The blend of the sag row: four products of two weights and a table value, summed | Every product by `mul`, the sums by `add`, in `_evaluate`'s order of the four terms; into a local array on the card, so no row is uploaded per line |
+| The sag limit `e1 + (e2 - e1) * t - sagged - fall_zone` | `add(e1, mul(e2 - e1, t)) - sagged - fall_zone` |
+| The formula limit `emin - SLOPE * m * length - LEASH_FALL` | `add(emin, -mul(SLOPE * m, length)) - LEASH_FALL` |
+| `_interp_forward`'s two `slope * (x - xp) + fp` | `add(mul(slope, x - xp), fp)`, in a card copy of the function |
+| `np.rint` of a pixel's offset | `libdevice.rint` |
+| `min(e1, e2)` and `min(t, 1 - t)` of floats | Written out as numba's rule (`b if b < a else a`): the built-in differs on NaN and on signed zeros |
+| The grid's values (float32 or float64) | Read on the card and widened to float64 (exact) |
+| Every other add, subtract, multiply and divide | Left as written: no product feeds an add or a subtract there, so nothing can be fused |
+| `out` starts as zeros; a line of fewer than two steps writes only its column 5 and the margins' infinity | The zeros written explicitly: the card's buffers are reused, never zeroed |
+
+A subtract `x - y * z` is `add(x, -mul(y, z))`. A multiply-add left as written compiles, runs and differs in the
+last bit of some lines: only the bit comparison and the source check of section 8 find it.

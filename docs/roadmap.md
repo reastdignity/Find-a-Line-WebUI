@@ -853,7 +853,9 @@ T: the search form and its texts, V: the view).
   nothing built): both walks give the CPU's results on the card; a heavy tile alone is 1.25 to 1.36 times shorter,
   four workers sharing the card about 2 times, bound by the card's double-precision speed
   (docs/performance.md, "The pair search's pixel walks on a graphics card"). The user, 2026-12-08: worth a build
-  plan for a GPU worker; the plan is open, nothing is built.
+  plan for a GPU worker, then "Specification only". **Specified, not built**:
+  [gpu-worker/spec.md](gpu-worker/spec.md) (`_evaluate`'s walk on the card for `country run`; a whole run about
+  1.25 to 1.4 times shorter, an estimate). The build waits for the line-volume decisions and the user's word.
 - S-51 The same sample also predicts 'no lines'
 - T-31 Nothing found: show where lines were lost
 - T-32 Nothing found: one-click relaxations
