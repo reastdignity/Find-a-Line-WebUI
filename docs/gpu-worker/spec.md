@@ -36,7 +36,9 @@ line-volume task's decisions (docs/roadmap.md, "Decisions", "Country layer"), wh
 - 2026-12-08, the library: "numba-cuda-mlir (Recommended)"; the question added that the build's first step looks
   up the library's state on that day and stops with a report if it has changed.
 - 2026-12-08, how the count reaches the card: "Count path only (Recommended)": one keyword handed down from the
-  country count to the line evaluation; searches, the web worker and the tools cannot reach the card.
+  country count to the line evaluation; searches, the web worker and the tools cannot reach the card. (The
+  plan the user approved the same day has one tool that does, by calling the card's module itself: the compare
+  tool of section 6. This file reads the answer as about the tools that go through a search.)
 - 2026-12-08, a card that fails mid-run. The question: "what happens when the card fails in the middle of a
   country run (a driver reset, the card's memory full, a launch over its time limit)? In every option a failed
   self-check is different: wrong results never fall back silently, the run refuses the card." The answer: "Fall
@@ -57,7 +59,8 @@ line-volume task's decisions (docs/roadmap.md, "Decisions", "Country layer"), wh
 
 - The run's hours: 17.9 tile hours (itself an estimate: docs/performance.md, "The border recount") over 8 to 12
   workers that are busy 89 % of the run, as in the pilot's all-bands run (52.5 min for 9.33 tile hours at 12
-  workers). The gain: arithmetic that takes the pair search as about 55 % of a run's tile hours, an estimate too.
+  workers; a busier run is shorter, so 2.5 h is the cautious end). The gain: arithmetic that takes the pair
+  search as about 55 % of a run's tile hours, an estimate too.
 - The estimate rests on the two unmeasured rows. It can err either way: a heavy tile's CPU seconds fell 2.7 times
   with the card (6 943 → 2 582), and an all-bands run is the work of 24 busy cores, so freed cores may give more
   than the tile seconds show; or the card fills and gives less.
@@ -75,7 +78,7 @@ line-volume task's decisions (docs/roadmap.md, "Decisions", "Country layer"), wh
 
 ## 4. Behaviour
 
-**What changes.** `country run <id> --engine card` counts with `_evaluate`'s walk on the card in the workers the
+**What changes.** `country run <id> --evaluator card` counts with `_evaluate`'s walk on the card in the workers the
 rule of section 12 (B4) names. Each such worker checks the card at its start (the package imports, a device is
 found, its free memory is enough, the kernel compiles, a self-check of every branch of the walk against
 `_evaluate` gives equal bits). During a tile, each call of the line evaluation goes to the card or is declined to
@@ -88,8 +91,8 @@ counted on the CPU and the process stays on the CPU, said in the worker's log, i
 run's last line. The caller's arrays are untouched until the card's result is complete (`_evaluate` relies on
 fresh zeros for a line of fewer than two steps), so the CPU starts from what it would have had.
 
-**A failed self-check** refuses the card (the user's words: "wrong results never fall back silently, the run
-refuses the card"). This file's reading, not yet the user's: the run stops before it counts a tile, with the
+**A failed self-check** refuses the card (the question's words, which the user's answer stands under: "wrong
+results never fall back silently, the run refuses the card"). This file's reading, not yet the user's: the run stops before it counts a tile, with the
 difference named; a worker started again in the middle of a run whose self-check fails stops the run the same
 way. The other reading is in section 12.
 
@@ -103,23 +106,26 @@ way. The other reading is in section 12.
 - A search, the web worker's estimate, `search._reach_mask` and the existing tools: they never reach the card.
   The one tool that does is the new compare tool, which calls `cardeval` itself, not through a search. The web
   process imports nothing new.
-- Without `--engine card` (the default is `cpu`) nothing imports the library and no behaviour differs. Without
-  the dependency group, `--engine card` ends with "needs numba-cuda-mlir: uv sync --group gpu" and exit code 2
+- Without `--evaluator card` (the default is `cpu`) nothing imports the library and no behaviour differs. Without
+  the dependency group, `--evaluator card` ends with "needs numba-cuda-mlir: uv sync --group gpu" and exit code 2
   (the pattern of `tools/area_download.py`'s window).
 - The launches stay short: the card also draws the desktop, and Windows resets a display driver that does not
   answer for 2 s. The spike's kernel sized a launch for 0.12 s and cut the size to a quarter after one over
-  0.5 s (its code's constants; they are working values). That a launch over its limit is a failure of the card is
-  the user's (section 2); the limit's value is not: 1.0 s is this file's working value, and under sharing a
-  launch's wall holds the wait for the other workers (0.83 s at four). The three values are picked from gate A's
-  launch walls (section 12).
+  0.5 s (its code's constants; they are working values). That a launch over its limit is a failure of the card
+  is in the question the user answered (section 2); the limit's value is not: 1.0 s is this file's working
+  value, and under sharing a launch's wall holds the wait for the other workers (0.83 s at four). The three
+  values are picked from gate A's launch walls (section 12).
 
 ## 5. Data
 
-Stored data: **none**. A tile's meta gains one optional key `engine`: which path counted it, the library's
+Stored data: **none**. A tile's meta gains one optional key `evaluator`: which path counted it, the library's
 version, the lines counted on the card and on the CPU, a fallback's reason, the device's name and its driver. A
 tile without the key was counted on the CPU. Nothing built from the tiles takes the key (the cube, `cube.json`,
-`country.json`, the status texts, the web's answers): as the tiles' `identity`, kept by
-`tests/test_country.py::test_no_record_leaves_the_tiles`, which gains the key. The manifest does not change.
+`country.json`, the status texts, the web's answers), as with the tiles' `identity`
+(`tests/test_country.py::test_no_record_leaves_the_tiles`). That test's country is counted on the CPU, so its
+tiles have no such key: a test of its own counts a tile with a fake evaluator, finds the key in the tile and in
+nothing built from it. The manifest does not change. The names are `evaluator`, not "engine":
+`countcube.ENGINE` is the counter's own switch.
 
 ## 6. Interfaces
 
@@ -130,8 +136,8 @@ tile without the key was counted on the CPU. Nothing built from the tiles takes 
   declined": the evaluator gets the caller's grid objects,
   `_evaluate`'s arguments and the three output arrays, returns True when it filled them and False to decline, and
   never raises for a fault of the card.
-- **The choice's way.** `country run --engine cpu|card` → `run` → `_run` → `_run_workers` → `_worker_process`,
-  which gives a card worker `--engine card` among its arguments (the restart of a dead worker too) → `worker` →
+- **The choice's way.** `country run --evaluator cpu|card` → `run` → `_run` → `_run_workers` → `_worker_process`,
+  which gives a card worker `--evaluator card` among its arguments (the restart of a dead worker too) → `worker` →
   `TileWork`, which builds the evaluator once after the start check. The run's parent makes its own start check
   in a short child process, so it holds nothing on the card. With `--processes 0` the run counts in its own
   process: that process is then the card's one user and makes the start check itself. No environment variable
@@ -192,9 +198,15 @@ What the existing tests do when they meet the new modules (read on 2026-12-08, n
   calls it once. The card's kernel compiles in each worker (0.5 to 0.6 s, and the library caches nothing: the
   spike's gate 3 report).
 - `tests/test_units.py::test_the_parallel_kernels_deal_from_the_counter` holds for `_evaluate` (the call's text
-  stays) and gains `_line_setup` among its kernels, with `found.shape[0]` and `SETUP_GRAIN`. The test looks for
-  the kernel's calls in `linesearch.py`'s own source and wants at least one, each ending with `_lanes()`: that
-  is `linesearch.line_setup`'s call.
+  stays) and gains `_line_setup` among its kernels, with `found.shape[0]` and `SETUP_GRAIN`. The test reads the
+  kernel's source, so `_line_setup` has the three kernels' exact shape: the decorator
+  `njit(parallel=True, cache=True)`; the pairs in a parameter named `found`; the last parameter `threads`, used
+  once, for `lanes`; `claimed` named twice; one `prange(lanes)` whose body is `while True:` of three statements
+  (the ask of `_fetch_add`, the break, the walk of the grain). It looks for the kernel's calls in
+  `linesearch.py`'s own source and wants at least one, each without keywords and ending with `_lanes()`: that is
+  `linesearch.line_setup`'s call.
+- `_line_setup` also joins `test_kernels_independent_of_threads` and `test_the_schedule_gives_every_index_once`
+  of `tests/test_units.py`, as the rule asks of a parallel kernel.
 
 New, without a card (they run in the CI):
 - The walk's one source built with numba's `njit` inside the test (never as a module attribute) with plain
@@ -206,8 +218,8 @@ New, without a card (they run in the CI):
   wrong last bits only on a card.
 - `cardeval` imports with the package absent; a fake evaluator that calls `_evaluate` and one that declines both
   give today's parts; a fault injected in the middle of a call leaves the caller's arrays as they were and the
-  part equal, and is said in the three places the user named: the worker's log, the tile's `engine` key, the
-  run's last line; `--engine card` without the group prints the install line and returns 2.
+  part equal, and is said in the three places the user named: the worker's log, the tile's `evaluator` key, the
+  run's last line; `--evaluator card` without the group prints the install line and returns 2.
 
 New, with a card (one module, one skip elsewhere: docs/agent-workflow.md counts skips):
 - The synthetic branches on the card against `_evaluate`, by bits; a marker left in a row the kernel should have
@@ -239,7 +251,7 @@ junction, the user's `countries/` read only.
 | 1. The kernel | The two modules, `_line_setup`, the hook's keyword, the tests of section 8, the tool | workers a, b, c | medium |
 | Gate 1 | Section 9; a code reviewer reads the comparison before its verdict counts | session | low |
 | Gate A | A real `country run` on the scratch copy, CPU against card on the same day | session | low |
-| 2. The run | `--engine`, the worker rule the user picked, the start check, the fallback, the `engine` key | workers a, b | medium |
+| 2. The run | `--evaluator`, the worker rule the user picked, the start check, the fallback, the `evaluator` key | workers a, b | medium |
 | 3. The record | Gate A's numbers, the two rules' bullets, S-50's line, the libraries table | one worker | low |
 | Gate 3 | Section 9, the reviews, then `main` on the user's word: one squash commit, stored data "none" | session | medium |
 
@@ -276,8 +288,9 @@ junction, the user's `countries/` read only.
 - **Branches the real tiles do not take.** Both heavy tiles take one branch (the sag model with its table,
   float32 grids, a surface, a ladder of two zones, end zone 5 m, lift 2 m). The other branches are equal in
   synthetic tests only; gate 1 lists the branches each band of the next count takes.
-- **The card's memory.** About 1 GB a process beside the desktop's 5.5 to 5.9 GB (measured in the spike's shared
-  runs of four processes): on 16 GB eight users would be at the bound and twelve over it (an estimate). The
+- **The card's memory.** About 1 GB a process beside the desktop's 5.5 to 5.9 GB (measured; that it was with
+  four processes at once is from the spike's private reports): on 16 GB eight users would be at the bound and
+  twelve over it (an estimate). The
   desktop's share moves during a run. `country.worker_count` knows nothing of the card today.
 - **The desktop.** Four processes sharing gave a longest launch of 0.83 s of wall against the display's 2 s.
   Gate A records every launch's wall; whether the desktop stutters only the person at it can see.
@@ -285,7 +298,7 @@ junction, the user's `countries/` read only.
 - **Not covered:** Linux (the worker path is tested there on synthetic data only), another card, the public
   server (it never counts countries and has no card).
 - **Rollout:** nothing reaches the server. On the counting PC: `uv sync --group gpu`, then `country run <id>
-  --engine card` when the user starts a count.
+  --evaluator card` when the user starts a count.
 
 ## 12. Needs the user's word
 
@@ -309,6 +322,8 @@ junction, the user's `countries/` read only.
   M2); the launch's aim, the wall that cuts its size and the wall that counts as a failure of the card (from the
   launch walls at each number of card users; working values 0.12 s, 0.5 s and 1.0 s); what M3 changes
   (`country.WORKER_BASE` for a card worker, and whether `country.worker_count` gets a term for the card's memory).
+  M1's stop at 1.0 s is the measurement's own safety, half of the display's 2 s: the failure limit is picked at
+  or under it, and a number of card users that reaches the stop is too many for this card.
 - **A failed self-check**, asked before stage 2:
 
   | Option | Buys | Upkeep | Effort |
