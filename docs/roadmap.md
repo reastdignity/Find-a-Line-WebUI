@@ -2197,7 +2197,7 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
   entry"). `tests/test_web.py` `CSP_STUB` records every violation and after 30 s of page time (real seconds in a
   `page_html` launch) writes the list as it stands into `<pre id="csp">`; `tests/edge_real.py` `page_html` reads
   `window.CSP_VIOLATIONS` itself only when that element is not there yet. So a launch whose result comes later than
-  30 s returns the list of its first 30 s: a violation between then and the result goes unseen. On CI that are the
+  30 s returns the list of its first 30 s: a violation between then and the result goes unseen. On CI those are the
   two long launches of `tests/test_view3d_point.py` and the ring's (up to 86 s). The harness had the same blind
   spot. A fix belongs in `page_html` and changes the ring's measured path too. Open: the fix with its own run on CI.
 - **`test_view3d.UNTIL_JS`'s helpers for virtual time** (task ring-stall, 2026-12-08; not built with the move). While

@@ -933,7 +933,7 @@ Found in the reviews and checks of store wave 4's first deploy (`main` 1b1f2f15,
   with a watchdog that ends only the launch's own processes): 48 of 48 launches on CI took 10 to 86 s (two probe
   rounds), while the unchanged test ended under 300 s in 28 of 66 launches of the four rounds' runs. The cause
   under the harness was not found. The `view3d` job showed the same stall (73 of 87 jobs green up to 2026-12-05).
-  Its first run, CI 47838628342 (2026-12-07), held 16 jobs: in the 8 with the seven files' launches through
+  Two runs on CI measured the ring's cure for it. The first, CI 47838628342 (2026-12-07), held 16 jobs: in the 8 with the seven files' launches through
   Playwright, 8 of 8 jobs were green, 240 of 240 launches passed, the slowest 50.5 s, none over 100 s, jobs 9.1 to
   12.0 min; in the 8 with the unchanged tests under the harness, 6 jobs were green, 1 failed and 1 was cancelled at
   its 45 min limit, 216 of the 222 launches that ran passed and 6 were cut at the 300 s ceiling, 12 launches took
@@ -941,7 +941,7 @@ Found in the reviews and checks of store wave 4's first deploy (`main` 1b1f2f15,
   `view3d` part as it is now in 8 copies: 8 of 8 jobs green, each `116 passed, 4 skipped`; the seven files' 240 of
   240 launches passed, the slowest 52.5 s, none over 100 s; 34 Playwright tests of seven files ran on CI for the
   first time and passed in all 8 copies; jobs 12.6 to 19.6 min. Both runs together: 480 of 480 launches passed, the
-  slowest 52.5 s. Its launches go through the same launch now (`test_view3d.real_dom`); the part installs the `ui`
+  slowest 52.5 s. The job's launches go through the ring's launch now (`test_view3d.real_dom`); the part installs the `ui`
   group and has a limit of 40 min. Two differences from the harness: a page is exactly the size asked; the launches
   that pass no motion preference run with "no preference" (under the harness they took the runner's "reduce"), and
   the narrow bar's fit under reduced motion is a test case of its own now. Since 2026-12-07 the ring's job decides
