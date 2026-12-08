@@ -2029,6 +2029,46 @@ def test_a_country_tile_and_one_grid_stay_on_one_thread(tmp_path, monkeypatch):
         search.prepare_data(plan, strips=True, threads=2)
 
 
+def _no_strip_pools(monkeypatch):
+    """The pools of step 1's strips (sources.filling's) and of the obstacles' blocks fail when opened; strips of 8 rows
+    of 240 px and blocks of 8 rows, so that any pass handed threads above 1 would open one."""
+    import obstacles
+    import sources as src
+
+    class NoPool:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("a pool of step 1's strips was opened")
+    monkeypatch.setattr(src.filling, "ThreadPoolExecutor", NoPool)
+    monkeypatch.setattr(obstacles, "ThreadPoolExecutor", NoPool)
+    monkeypatch.setattr(src.filling, "STRIP_PX", 8 * 240)
+    monkeypatch.setattr(obstacles, "BLOCK_ROWS", 8)
+
+
+def test_the_partner_zone_stays_on_one_thread(tmp_path, monkeypatch):
+    """partner_zone (the partner mark of a tiled search's area and of a country tile) runs its near_rows at one
+    thread, also inside a threaded step 1: with the strips' pool failing it gives near() less the outline, in
+    strips of 1, 7 and 30 rows."""
+    import sources as src
+    _no_strip_pools(monkeypatch)
+    mask = np.zeros((90, 70), bool)
+    mask[20:60, 15:50] = True
+    expected = src.near(mask, 12.0, 2.0) & ~mask
+    assert expected.any()
+    for rows in (1, 7, 30):
+        out = np.lib.format.open_memmap(str(tmp_path / f"zone{rows}.npy"), mode="w+", dtype=bool, shape=mask.shape)
+        got = src.filling.partner_zone(mask, 12.0, 2.0, out, rows)
+        assert got is out and np.array_equal(np.asarray(got), expected), rows
+        del got, out
+
+
+def test_the_warm_up_stays_on_one_thread(tmp_path, monkeypatch):
+    """warmup.run (the worker's warm-up: its searches' step 1, with a surface model and so the obstacles' blocks)
+    opens no pool of step 1's strips or of the obstacles' blocks (both fail here), with strips and blocks of 8 rows."""
+    import warmup
+    _no_strip_pools(monkeypatch)
+    warmup.run(str(tmp_path / "warm"))
+
+
 def test_only_the_area_of_a_tiled_search_asks_for_threads():
     """Every call of prepare_data in the repository's modules (search.py: one grid, the area, profile_of_line, the 3D
     view's patch, canopy and reach; country.py: a country tile, whose Data count_tile reads; warmup.py: the warm-up's
@@ -2048,6 +2088,20 @@ def test_only_the_area_of_a_tiled_search_asks_for_threads():
     assert calls >= 8, calls
     assert asking == [("search.py", "search_lines",
                        "prepare_data(plan, strips=True, threads=strip_threads(plan.params))")], asking
+    # near_rows: only prepare_data's two calls (the sea zone) hand it threads; partner_zone's call none
+    near, asking = 0, []
+    for path in sorted(glob.glob(os.path.join(REPO, "*.py")) + glob.glob(os.path.join(REPO, "sources", "*.py"))
+                       + glob.glob(os.path.join(REPO, "tools", "*.py"))):
+        tree = ast.parse(open(path, encoding="utf-8").read())
+        functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) == "near_rows":
+                near += 1
+                owner = [f.name for f in functions if f.lineno <= node.lineno <= f.end_lineno][-1]
+                if any(k.arg == "threads" for k in node.keywords) or len(node.args) > 5:
+                    asking.append((os.path.basename(path), owner))
+    assert near >= 3, near
+    assert asking == [("search.py", "prepare_data"), ("search.py", "prepare_data")], asking
 
 
 STRIP_GUARD_KERNEL = "linesearch._covered_pixels"  # a kernel of test_same_lines.KERNELS, started on a strip thread
