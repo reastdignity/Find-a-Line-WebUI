@@ -20,9 +20,14 @@ into a mirror dataset is `providers.md` (`tools/mirror_tiles.py`), publishing it
   to the cutter until it is fetched. `tests/test_cdd_fetch_spain.py::test_mirror_tiles_reads_the_area_unchanged`.
 - **Held** = the last row of an id is whole (a sha256) **and** the file is at its path. `_resolve_fetched` skips a row
   without a sha256 before "the last row holds", so a damaged file is moved to `old/` first and its damaged row
-  appended after (`test_a_changed_version_moves_the_held_file_to_old_first`,
-  `test_a_damaged_adopted_file_is_replaced_and_its_source_keeps_its_bytes`); nothing in `old/` is overwritten or
-  deleted by the tool, and only `spain-restore` moves a file out of it (a held copy back to its path).
+  appended after (`test_a_damaged_adopted_file_is_replaced_and_its_source_keeps_its_bytes`); nothing in `old/` is
+  overwritten or deleted by the tool, and only `spain-restore` moves a file out of it (a held copy back to its path).
+- **Check first** (the user's S24): a new version of a held whole file is fetched into `new/` through the `Job.into`
+  hook of `_fetch_loop` (the identity for Portugal and Wallonia) and recorded in `incoming.jsonl`, no done row; only
+  spain-check's promote ((1) held file to `old/` under `_own_version`, (2) copy in, (3) done row, (4) state) puts it
+  in place (`test_a_changed_version_moves_the_held_file_to_old_first` now runs fetch then promote). An id with any
+  waiting copy is not asked (`spain_waiting`, one definition); the held pass skips `new/` and an id mid-promote only
+  when the path's bytes hash to its copy's. `mirror_tiles` reports a waiting id as "a newer version in the manifest".
 - **The kept row** (`_record_kept`, `_kept`): a held copy recorded under the manifest's version, `kept_version` the
   bytes' own, `served_sha256` the damaged served copy's. Whole, so held and the cutter's input of the listed version
   (`test_mirror_tiles_reads_a_kept_row_as_the_listed_versions_input`); `spain-diff` and `status` count it apart;

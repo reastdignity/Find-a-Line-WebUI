@@ -55,7 +55,7 @@ next. Cutting them into mirror datasets is a later stage with its own plan: noth
 | (2026-12-05) With the HEAD test's numbers | "GET 6 files, compare (Recommended)", then "Check 20 more, then keep (Recommended)": all identical (below), so the held copies are kept and nothing is fetched again; the cut reads their old CRS codes as the current ones |
 | (2026-12-05) The fetch's stop on five failures from the download's zero-start files | "Change tool now, restart if it stops (Recommended)"; narrowed to a zero start of an id already known to start so |
 | (2026-12-08) Held files the fetch moved aside for a changed list entry whose new copy came damaged | "Restore them as current (Recommended)": `spain-restore` puts each held copy back under the listed version, a kept row ("older heights" where the grid or nodata changed); not asked again |
-| (2026-12-08) Later rounds: a new copy checked before it displaces a held one | "Check first, then replace (Recommended)": not built yet; needed from the next round |
+| (2026-12-08) Later rounds: a new copy checked before it displaces a held one | "Check first, then replace (Recommended)": a new version of a held whole file waits in `new/` until `spain-check` decodes it (built 2026-12-08; the running fetch is an older copy without it) |
 | (2026-12-08) A fetched file found damaged | "Mark them damaged as served (Recommended)": `spain-check` records it so at once; a second fetch does not ask it, `--retry-served` does |
 
 ## The fetch area
@@ -65,7 +65,10 @@ next. Cutting them into mirror datasets is a later stage with its own plan: noth
 it was taken: the provider's history), `manifest.jsonl` (the files wanted now), `done.jsonl` (the files held,
 appended; the last row of an id holds), `<collection>/<folder>/<id>.tif`, `old/` (a held file moved aside
 before a newer version or a damaged row: never overwritten or deleted by the tool; only `spain-restore` moves a held
-copy back out) and `restore.jsonl` (the restore's journal, written before each move). A collection is one product in
+copy back out), `restore.jsonl` (the restore's journal, written before each move), `new/` and `incoming.jsonl` (a
+new version of a held whole file, waiting there for its check: the held file and its row stay as they are; while it
+waits `mirror_tiles` reports the id as "a newer version in the manifest", so a round is cut only after `spain-check`
+has settled every waiting copy). A collection is one product in
 one UTM zone (`mdt50-h30`, ...): one CRS per mirror dataset. A file's version is CNIG's id and the list's size
 text: a file issued again under its name is a newer version until it is fetched.
 
@@ -78,8 +81,8 @@ text: a file issued again under its name is a newer version until it is fetched.
 | 3 | `cdd_fetch.py spain-adopt --from <download> --inventory <file> --list <kept list> ...`, then again with `--link` | takes the user's good files by hard links (same volume, nothing copied or moved); the lists oldest first by when each was answered; a file is recorded under the newest list whose size text its bytes fit, else the oldest; damage beyond doubt gets a damaged row, so the fetch never accepts those bytes again | 2026-12-04: 49 460 taken, 2 190 damaged rows |
 | 4 | `cdd_fetch.py spain-diff` | reports new, changed, superseded, gone, damaged and same per collection, and the bytes to fetch; changes nothing | 2026-12-04: 1.56 TiB to fetch, 698 gone |
 | 5 | `cdd_fetch.py spain-plan [--allow-gone N]` | writes the manifest; refuses to drop held files no longer listed unless their count is given | 2026-12-04: 57 950 rows |
-| 6 | `cdd_fetch.py spain-fetch` | one file at a time with a pause, `.part` then rename; Content-Length and the TIFF magic checked, ETag, Last-Modified and sha256 recorded; resumes after a stop; a file served without the TIFF magic fails, and five failed files in a row stop the run (exit 4), except a file whose first 8 bytes are zero when its earlier copy started so too: a "damaged as served" row at once | running since 2026-12-04 (the tool of d80026e0, without that exception), about 2 MB/s, about 10 days if it does not stop |
-| 7 | step 1 on the fetched files, then `cdd_fetch.py spain-check --inventory <file>` | marks each fetched file decoded or damaged; a damaged one (a failed decode, zeros, or a header unreadable for its own sake) is moved to `old/` and recorded "damaged as served" at once (the user's decision of 2026-12-08), so the fetch does not ask it again; CNIG may repair such a file with no new list (below): `spain-fetch --retry-served` asks again | not yet (the 5 195 files fetched by 2026-12-08 checked early: below) |
+| 6 | `cdd_fetch.py spain-fetch` | one file at a time with a pause, `.part` then rename; Content-Length and the TIFF magic checked, ETag, Last-Modified and sha256 recorded; resumes after a stop; a file served without the TIFF magic fails, and five failed files in a row stop the run (exit 4), except a file whose first 8 bytes are zero when its earlier copy started so too: a "damaged as served" row at once; a new version of a held whole file goes to `new/` and waits for step 7, and an id with a copy waiting is not asked again until step 7 has settled it | running since 2026-12-04 (the tool of d80026e0, without that exception), about 2 MB/s, about 10 days if it does not stop |
+| 7 | step 1 on the **whole area** (the fetched files, `new/` and the held files), then `cdd_fetch.py spain-check --inventory <file>`, before any new `spain-plan` | marks each fetched file decoded or damaged; a damaged one (a failed decode, zeros, or a header unreadable for its own sake) is moved to `old/` and recorded "damaged as served" at once (the user's decision of 2026-12-08), so the fetch does not ask it again; a copy waiting in `new/` takes the held file's place when it decodes, else the held copy is kept (a kept row; only on the held copy's own decoding line in the same inventory); CNIG may repair a damaged file with no new list (below): `spain-fetch --retry-served` asks again | not yet (the 5 195 files fetched by 2026-12-08 checked early: below) |
 | 7b | `cdd_fetch.py spain-restore --inventory <the fetched files'> --inventory <the download's> [--json <file>]`, then again with `--apply` | puts back the held copies the fetch moved aside when the new copy came damaged (a "damaged as served" row) or failed with a zero start after the newest plan; each a kept row under the listed version; the report names every id and why; before any new `spain-plan` | not yet (expected 522: 507 kept, 11 older heights, 4 failed) |
 | 8 | `spain-diff` again, then `spain-fetch` again | "same" or "kept" for every file but the damaged as served; a fetch that asks only the files that failed with no row: the trial's pass | not yet |
 | 9 | the cut as a new edition (M1), `mirror_publish.py verify`, publish, the catalogue | | a later stage |
@@ -153,8 +156,9 @@ text: a file issued again under its name is a newer version until it is fetched.
   belongs to is the user's open decision. In the lists of 2026-11 and 2026-12 no held file's CNIG id changed: every
   change was a size text.
 - Damage the inventory cannot see: an uncompressed file decodes whatever its values (2 365 of the download).
-- Until the check before a displacement is built, `spain-fetch` moves a held copy aside before the new one is
-  checked: a damaged new copy displaces a good one until `spain-check` and `spain-restore` have run.
+- The fetch running since 2026-12-04 is an older copy of the tool that moves a held copy aside before the new one is
+  checked: in this round a damaged new copy displaced good ones until `spain-check` and `spain-restore` run. From
+  the next round the new copy waits in `new/` for its check.
 - A file kept by the restore is not asked again (the user's decision): a repair CNIG makes under the same list
   entry reaches the area only with another list entry for it.
 
