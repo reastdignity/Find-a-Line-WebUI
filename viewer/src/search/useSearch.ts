@@ -14,7 +14,7 @@
 // again) of a named area or limit fits its first estimate; of a box, the box at once.
 
 import type { FeatureCollection } from "geojson";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, ApiError, type Estimate, type Field, type Place as Match, type Preset, type Schema, type SearchRequest,
   type Usage } from "../app/api";
 import { countAreas } from "../app/areas";
@@ -368,7 +368,9 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
   const values = tab === "basic" ? basicChanged : advValues;
   const resolved = useMemo(() => ({...defaults, ...values}), [defaults, values]);
 
-  useEffect(() => {
+  // From the first render, not after the first frame (useEffect): a click on the map right after the panel appears
+  // must not be lost, as with AppC's hashchange (.claude/rules/browser-tests.md)
+  useLayoutEffect(() => {
     place.onPoint = (lat, lon) => setPoint([lat, lon]);
     place.onDrawn = () => setDrawn((n) => n + 1);
   }, [place]);
