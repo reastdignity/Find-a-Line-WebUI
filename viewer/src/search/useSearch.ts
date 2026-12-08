@@ -370,16 +370,18 @@ export function useSearch({place, schema, rigs, onStarted, initial, cell}: Searc
 
   // These three from the first render, not after the first frame (useEffect), in this order: a click on the map right
   // after the panel appears must not be lost, as with AppC's hashchange (.claude/rules/browser-tests.md), and must
-  // meet the form's mode and an edit's first view, not the map's (a centre the map then leaves, a marker over Area)
+  // meet the form's mode and an edit's first view, not the map's (a centre the map then leaves, a marker over Area).
+  // An edit's fit there first takes the map's size: the form's bar came in this commit, its ResizeObserver tells later
   useLayoutEffect(() => {
     place.onPoint = (lat, lon) => setPoint([lat, lon]);
     place.onDrawn = () => setDrawn((n) => n + 1);
   }, [place]);
   useLayoutEffect(() => place.setMode(mapMode(mode, areaKind)), [place, mode, areaKind]);
   useLayoutEffect(() => {  // a search to edit: its drawn or uploaded area becomes editable on the map
+    const box = initial && start0.mode === "preset" && start0.preset !== "osm" ? boxOf(start0.within) : null;
+    if (initial?.geometry || box) place.map.invalidateSize();  // only a fit needs it (a centre stays at a later settle)
     if (initial?.geometry) place.loadDrawn(initial.geometry);
     if (start0.point) place.map.setView(start0.point, Math.max(place.map.getZoom(), 14));
-    const box = initial && start0.mode === "preset" && start0.preset !== "osm" ? boxOf(start0.within) : null;
     if (box) {  // a limit given as a box: the map goes to it when the form opens
       fitted.current = placeKey("within", start0.within);
       fitBox(place.map, ...box);
