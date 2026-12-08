@@ -3,8 +3,8 @@
 by the contract's rules and decoded by the page's code in Node, the lattice of cells and the mesh against a Python
 reckoning of the same grids, the budget; in headless Edge the tool on a real scene (no tool without `surface` in the
 meta; switched on it asks the block once and draws the mesh, off hides it and on again asks nothing; a failure shows
-its note and the switch goes off; no violation of the Content-Security-Policy). Run the Edge test from PowerShell
-(headless Edge prints nothing from Git Bash)."""
+its note and the switch goes off; no violation of the Content-Security-Policy). The Edge tests drive the page in real
+time through Playwright (test_view3d.real_dom), no longer through Edge's dump-dom harness."""
 
 import hashlib
 import json
@@ -21,9 +21,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_viewer import VIEWER, pytestmark, run_ts  # noqa: E402,F401 (the skip without Node)
-from test_view3d import EDGE_SECONDS, UNTIL_JS, VIRTUAL_BUDGET  # noqa: E402 (the frame-counted waits)
+from test_view3d import UNTIL_JS, real_dom  # noqa: E402 (the frame-counted waits, the real-time launch)
 from test_web import CSP_STUB, EDGE, LOCAL, TOKEN, _server, _violations, web  # noqa: E402
-from browser_hosts import edge_offline  # noqa: E402
 
 QUANTUM, MIN_HEIGHT = 0.5, 1.0
 
@@ -474,16 +473,12 @@ def _canopy_page(data, tmp_path) -> str:
     return "runs/canopytest/index.html"
 
 
-def _in_edge(tmp_path, query: str, hash_: str) -> tuple:
+def _in_edge(tmp_path, query: str, hash_: str, label: str) -> tuple:
     data = tmp_path / "data"
     (data / "runs").mkdir(parents=True)
     page = _canopy_page(data, tmp_path)
     with _server(data) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}{query}#{hash_}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(f"http://127.0.0.1:{port}/{page}{query}#{hash_}", label)
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     result = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&"))
@@ -493,7 +488,7 @@ def _in_edge(tmp_path, query: str, hash_: str) -> tuple:
 @pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
 def test_no_tool_without_a_surface_model(tmp_path):
     """The patch's meta without `surface`: createCanopy gives nothing, no tool in the strip, nothing on the root."""
-    result, dom = _in_edge(tmp_path, "", "surface=0")
+    result, dom = _in_edge(tmp_path, "", "surface=0", "canopy-no_tool")
     print(result)
     assert "crash" not in result and result["drawn"], result
     assert result["created"] is False and result["tool"] is False and result["dataTrees"] is None
@@ -507,7 +502,7 @@ def test_the_tool_draws_the_canopy(tmp_path, level):
     activity pill meanwhile) and draws the mesh as two passes of its triangles (the scene's triangles grow by
     twice the mesh's), off the mesh is hidden (the scene as before), on again asks nothing; the meshes sit on
     layer 0 only (not the edges' terrain layer), are no pick target, and the scene's dispose takes the tool away."""
-    result, dom = _in_edge(tmp_path, f"?level={level}", "surface=1")
+    result, dom = _in_edge(tmp_path, f"?level={level}", "surface=1", f"canopy-draws-{level}")
     print(level, {k: v for k, v in result.items() if k != "errors"})
     assert "crash" not in result and result["drawn"], result
     assert result["created"] and result["tool"] and result["toolLabel"] == "Trees and buildings"
@@ -538,7 +533,7 @@ def test_the_tool_draws_the_canopy(tmp_path, level):
 def test_a_failed_block_shows_its_note(tmp_path):
     """The block cannot be had (a 404 here): the note "could not be loaded" under the toolbar, the switch off, the
     activity pill gone, no mesh."""
-    result, dom = _in_edge(tmp_path, "", "surface=1&url=missing.bin")
+    result, dom = _in_edge(tmp_path, "", "surface=1&url=missing.bin", "canopy-failed_block")
     print(result)
     assert "crash" not in result and result["created"] and result["tool"]
     assert result["fresh"]["trees"] == "failed" and result["fresh"]["pressed"] == "false"

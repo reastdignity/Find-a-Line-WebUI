@@ -1,13 +1,12 @@
 """Round 2 of the 3D view end to end (docs/3d-view-contract.md, "Round 2"): the page against the app's own routes,
 where the tests of each side use stubbed answers. On a run of the Żabi Koń clip given its surface model: with "Only
 valid lines" on, the reach of anchor 1 comes from GET /api/reach and shows; with "Trees and buildings" on, the block
-comes from GET /api/patch?part=canopy and is drawn; no Content-Security-Policy violation. Run it from PowerShell
-(headless Edge prints nothing from Git Bash)."""
+comes from GET /api/patch?part=canopy and is drawn; no Content-Security-Policy violation. It drives the page in real
+time through Playwright (test_view3d.real_dom), no longer through Edge's dump-dom harness."""
 
 import json
 import os
 import re
-import subprocess
 import sys
 
 import pytest
@@ -15,9 +14,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_patch import _offline_env, clip_data  # noqa: E402,F401 (a run of the clip, computed once)
 from test_reach import with_surface  # noqa: E402
-from test_view3d import EDGE_SECONDS, VIRTUAL_BUDGET, _with_until  # noqa: E402 (the frame-counted waits)
+from test_view3d import _with_until, real_dom  # noqa: E402 (the frame-counted waits, the real-time launch)
 from test_web import EDGE, _lines_of, _server, _violations  # noqa: E402
-from browser_hosts import edge_offline  # noqa: E402
 
 # After the page is ready: the tool "valid" on and the reach of anchor 1 awaited (the first reach of a quick lane
 # loads numba and builds the sag table), then the tool "trees" on and the canopy awaited. The waits count the
@@ -96,11 +94,8 @@ def test_valid_lines_and_trees_against_the_app(clip_data, tmp_path, monkeypatch)
     line = ",".join(str(v) for v in row[:4])  # keys.ts lineCoords
     page = _flow_page(data)
     with _server(data, start_scheduler=True) as port:
-        dom = subprocess.run(
-            [EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge'}", "--no-first-run",
-             *edge_offline(), "--window-size=1200,800", f"--virtual-time-budget={VIRTUAL_BUDGET}", "--force-prefers-no-reduced-motion", "--dump-dom",
-             f"http://127.0.0.1:{port}/{page}?level=full#run={meta['id']}&line={line}"],
-            capture_output=True, text=True, encoding="utf-8", timeout=EDGE_SECONDS).stdout
+        dom = real_dom(f"http://127.0.0.1:{port}/{page}?level=full#run={meta['id']}&line={line}", "flow",
+                       reduced_motion="no-preference")
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]
     r = json.loads(found.group(1).replace("&quot;", '"').replace("&amp;", "&"))
