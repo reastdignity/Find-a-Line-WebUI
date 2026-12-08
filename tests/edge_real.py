@@ -120,7 +120,8 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
     prefers-reduced-motion, Playwright's own setting in place of Edge's --force-prefers-(no-)reduced-motion; None
     passes nothing (Playwright's default, which its docs give as no-preference). `screenshot`, a file path: a PNG of the
     viewport (not the full page) written once the last element came, before the HTML is read, within the same ceiling
-    and watchdog; a picture that fails fails the launch (the 3D tests' pictures by hand)."""
+    and watchdog; a picture that fails fails the launch, one not done at the ceiling is named so in the TimeoutError
+    (the 3D tests' pictures by hand)."""
     start, since = time.monotonic(), time.time()
     stamps: Dict[str, Optional[float]] = {}
     profile = None
@@ -166,7 +167,9 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
                             page.wait_for_selector("#" + name, state="attached", timeout=remaining())
                             stamps[name] = time.monotonic()
                         if screenshot:  # caret "initial": Playwright's default hides it with a style of its own
+                            stamps["shot"] = None  # asked for; a time once written
                             page.screenshot(path=screenshot, caret="initial", timeout=remaining())
+                            stamps["shot"] = time.monotonic()
                     except PlaywrightTimeout:
                         timed_out = True
                     if not timed_out:
@@ -214,6 +217,8 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
                 came = "Edge not up"
             elif missing is not None:
                 came = f"#{missing} missing"
+            elif "shot" in stamps and stamps["shot"] is None:
+                came = "every element there, the screenshot did not come"
             else:
                 came = "every element there, the page did not answer after them"
             how = " (the watchdog ended it)" if fired.is_set() else ""

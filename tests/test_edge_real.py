@@ -1,11 +1,12 @@
 """tests/edge_real.py: need_playwright's skip and CI's failure, the module without Playwright, how a launch's
 processes are known (by the whole `--user-data-dir=` argument; the launched browser among this process's
 grandchildren), and with Edge and Playwright here a page's HTML, the Content-Security-Policy violations of a whole
-launch, its prefers-reduced-motion, its screenshot, the ceiling (nothing killed) and the watchdog (the launch's own processes killed,
-none of a browser this test holds open), each leaving none of the launch's processes. These assert on what was
-killed, never on seconds or on a foreign process being alive: both failed under load without a defect. The small
-pages are data: URLs (no host: tests/browser_hosts.py's wrappers let them through and no server is needed), but for
-the violations' page, which needs a real policy header: a server of its own on this PC."""
+launch, its prefers-reduced-motion, its screenshot (and one that times out), the ceiling (nothing killed) and the
+watchdog (the launch's own processes killed, none of a browser this test holds open), each leaving none of the
+launch's processes. These assert on what was killed, never on seconds or on a foreign process being alive: both
+failed under load without a defect. The small pages are data: URLs (no host: tests/browser_hosts.py's wrappers let
+them through and no server is needed), but for the violations' page, which needs a real policy header: a server of
+its own on this PC."""
 
 import importlib
 import importlib.util
@@ -231,6 +232,22 @@ def test_a_screenshot_of_the_window(capsys, tmp_path):
     assert (int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")) == (640, 360)
     line = _edge_lines(capsys, "shot")
     assert len(line) == 1 and "#two after " in line[0], line
+
+
+@needs_edge
+def test_a_screenshot_that_times_out_is_named(monkeypatch, tmp_path):
+    """A screenshot that does not come within the ceiling is named in the TimeoutError, not taken for a page that did
+    not answer after its elements: Playwright's own timeout forced on the class's method, nothing waited for."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import Page, TimeoutError as PlaywrightTimeout
+
+    def screenshot(self, **k):
+        raise PlaywrightTimeout("forced by the test")
+    monkeypatch.setattr(Page, "screenshot", screenshot)
+    with pytest.raises(TimeoutError, match="every element there, the screenshot did not come$"):
+        edge_real.page_html(_page(WRITE), 60, ("one", "two"), label="shot-late", margin=600,
+                            screenshot=str(tmp_path / "never.png"))
+    assert not (tmp_path / "never.png").exists()
 
 
 def _spy_end(monkeypatch) -> list:

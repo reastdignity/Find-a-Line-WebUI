@@ -11,8 +11,7 @@ waiting. Only this PC answers; no test can come to depend on an outside host (th
   are made; each measured in Chromium, WebKit and headless Edge: local/flaky-tests-2026-12-04/C/build/fix-r1/
   local_matrix.txt). A name ending in a dot (`localhost.`) is not this PC's: Chromium and headless Edge refuse it,
   WebKit's proxy lets it through, and the guard names it in both engines, so no test can come to depend on it.
-- **Headless Edge** (`msedge --headless ... --dump-dom`, and the two `--screenshot` lines a person runs by hand, so
-  that the picture shows the page as the test saw it): every command line in tests/ carries `*edge_offline()`
+- **Headless Edge** (`msedge --headless ... --dump-dom`): every command line in tests/ carries `*edge_offline()`
   (NO_OUTSIDE_HOSTS; tests/test_browser_hosts.py checks the sources). Every other host, a name or an address, maps
   to "not found", so a request to it fails at once (net::ERR_NAME_NOT_RESOLVED) and nothing leaves the machine.
   tests/regression.py is a script a person runs on real data, not a test: left as it is.

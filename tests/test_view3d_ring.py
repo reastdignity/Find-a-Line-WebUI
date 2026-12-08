@@ -5,8 +5,8 @@ the meta findaline-3d-ring set to a same-origin template of Terrarium tiles made
 (never Mapterhorn's), the ring drawn, its bytes within the budget, its heights against the patch's at the edge,
 no violation of the Content-Security-Policy. The Edge test drives the page in real time through Playwright
 (tests/edge_real.py, the `ui` group; since 2026-12-06), no longer through Edge's dump-dom harness, and so runs from
-Git Bash too (tried on 2026-12-06), the screenshot by hand (FINDALINE_RING_SHOT) as well: a launch of its own
-through the same helper (page_html's `screenshot`)."""
+Git Bash too (tried on 2026-12-06). The screenshot by hand (FINDALINE_RING_SHOT) goes through the same real-time
+launch, one of its own (page_html's `screenshot`)."""
 
 import json
 import math
@@ -416,13 +416,17 @@ def test_ring_drawn_within_its_budget(clip_data, monkeypatch, level, look):
         # for before the click whose answer comes in after it is in "before" only, and a file asked for after the
         # click counts even when the browser answers it from its cache
         assert seen["after"] == seen["before"], f"imagery asked for after the switch: {seen['asked']}; {seen}"
-    shot = os.environ.get("FINDALINE_RING_SHOT")  # a look by hand: the folder for a screenshot of each level
+    shot = os.environ.get("FINDALINE_RING_SHOT")  # a look by hand: the folder for a screenshot of each case
     if shot:  # shaded (no orthophoto), as Mapterhorn's tiles would look without imagery
         (folder / "shaded.html").write_text(html.replace('<script src="ortho.js"></script>', ""), encoding="utf-8")
+        # <level>.png: the shaded look; <level>-edges.png: the "Edges" look chosen after the ring loaded (edges.js)
+        name = level if look is None else f"{level}-{look}"
         with _server(data, start_scheduler=True) as port:
             # The same real-time launch, waiting for the elements the page writes as the test's own launch does
             shaded = page_html(f"http://127.0.0.1:{port}/runs/view3dtest/shaded.html?level={level}#run={meta['id']}"
-                               f"&line={line}", EDGE_SECONDS, ("ring", "result"), label=f"{level}-{look}-shot",
-                               screenshot=os.path.join(shot, level + ".png"))
-        # <pre id="ring"> comes on its wait's timeout too: a picture of a ring not loaded would mislead
-        assert '"ring":"loaded"' in shaded.replace("&quot;", '"'), shaded[-3000:]
+                               f"&line={line}", EDGE_SECONDS, ("ring", "result"), label=f"{name}-shot",
+                               screenshot=os.path.join(shot, name + ".png"))
+        # RING_SCRIPT writes <pre id="ring"> on its wait's timeout too ("timeout": true): a picture of a ring not
+        # loaded would mislead
+        written = shaded.replace("&quot;", '"')
+        assert '"ring":"loaded"' in written and '"timeout":true' not in written, shaded[-3000:]
