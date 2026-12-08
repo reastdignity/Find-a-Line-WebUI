@@ -1,8 +1,13 @@
 """tools/flaky_repeat.py: a scratch test file outside the repository run by the tool in its own pytest processes (the
 count, the evidence kept and removed, "not run", --until-fail, the child's environment), its load processes (there
 while a run goes, gone after the tool ended, failed, was interrupted or killed) and its refusals. Offline, no
-browser; every load process is found by its mark and none is left. The tool's environment comes from `_env`
-(no secret-named variable of this process; its docstring says what a failure inside a run of the tool prints)."""
+browser; every load process is found by its mark and none is left. The tests that start the tool as a process
+(`_tool`, `_held`) give it `_env` (no secret-named variable of this process; its docstring says what a failure inside
+such a run prints). Left open: the three tests that call `fr.main` in this process
+(test_the_load_ends_when_a_run_is_interrupted_or_raises, test_a_run_that_cannot_start_ends_the_tool_with_2,
+test_a_run_without_its_job_is_recorded_and_warned_once) get tools/flaky_repeat.py's `child_env`, the whole
+environment but `DROPPED`: a failure raised in `fr.main` after it binds that environment, and not caught there,
+prints it with `-l`."""
 
 import contextlib
 import json
