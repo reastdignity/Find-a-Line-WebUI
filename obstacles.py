@@ -27,6 +27,8 @@ model and eight more (docs/roadmap.md): radius 2 removed 86 % of the marks whose
 and WorldCover call bare rock; the trees it loses are mostly forest edges right at an anchor.
 """
 
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional, Tuple
 
 import numpy as np
@@ -34,7 +36,9 @@ from scipy import ndimage
 
 RADIUS = 2          # pixels of the terrain envelope (5 x 5; the user's choice, 2026-11-02)
 MIN_HEIGHT = 1.0    # metres above the envelope from which the surface counts (the user's choice, 2026-11-02)
-BLOCK_ROWS = 512    # rows computed at once: about 14 B per pixel of a block held (64 Mpx: 0.9 s, 58 MB)
+BLOCK_ROWS = 512    # rows computed at once: about 14 B per pixel of a block held (64 Mpx: 0.9 s, 58 MB),
+#                     per thread when the blocks run side by side (threads > 1)
+BLOCK_THREAD = "obstacles"  # the names of the blocks' pool threads (a kernel guard or a log names the thread by it)
 # The rule a search applies (search.Plan.obstacles, recorded in run.json so that a profile computed
 # again uses its run's rule); None: the surface model as it is (the runs before it)
 RULE: Optional[dict] = {"radius": RADIUS, "min_height": MIN_HEIGHT}
@@ -89,17 +93,38 @@ def reach(radius: int = RADIUS, wall: Optional[Tuple[float, int]] = None) -> int
 def obstacle_surface(elevation: np.ndarray, surface: np.ndarray, res: float, out: Optional[np.ndarray] = None,
                      radius: int = RADIUS, min_height: float = MIN_HEIGHT,
                      wall: Optional[Tuple[float, int]] = None, bare: Optional[np.ndarray] = None,
-                     block_rows: int = BLOCK_ROWS) -> np.ndarray:
+                     block_rows: Optional[int] = None, threads: int = 1) -> np.ndarray:
     """The surface the obstacle test compares with a line's limit: the surface model where it
     stands more than min_height above the terrain's envelope, the terrain elsewhere and on bare
     pixels (True: never an obstacle), NaN where the surface model has no data. Computed in
     blocks of rows into out (float32, the grid's shape; a new array when not given), so
-    memory-mapped grids are never read whole."""
+    memory-mapped grids are never read whole. block_rows: BLOCK_ROWS (read at the call) when not given.
+
+    threads > 1 computes the blocks side by side on that many threads (a tiled search's step 1):
+    a block reads elevation and surface within its halo and bare at its own rows, and writes only
+    its own rows of out, so the result is the same at any thread count. 1 (the default) is the
+    plain loop, without a pool. A block's error stops the pass when its turn comes: the blocks
+    submitted by then (at most threads + 1 at any time) may still start and run to their end, none is
+    submitted later, and the error of the lowest failing block is the one raised.
+
+    out may not share memory with elevation (a block would read rows of its halo that another
+    block has written: wrong at one thread, and different at every run on threads) nor with bare
+    (another item size: a block's rows of out overlap other blocks' rows of bare): ValueError. out
+    may be surface itself, pixel for pixel (float32, the same shape and strides): the surface is
+    read only at the pixel it gives, before the block writes that pixel, and no other block writes
+    it; any other overlap with surface is refused. The check (np.may_share_memory) sees arrays over
+    one buffer, not two separate mappings of one file."""
     height, width = elevation.shape
+    block_rows = block_rows or BLOCK_ROWS
     if out is None:
         out = np.empty((height, width), dtype=np.float32)
+    elif np.may_share_memory(out, elevation) or (bare is not None and np.may_share_memory(out, bare)):
+        raise ValueError("obstacle_surface: out shares memory with elevation or bare")
+    elif np.may_share_memory(out, surface) and not _same_pixels(out, surface):
+        raise ValueError("obstacle_surface: out overlaps surface other than pixel for pixel")
     halo = reach(radius, wall) + 1  # + 1: the slope of the band's edge
-    for r0 in range(0, height, block_rows):
+
+    def block(r0: int) -> None:
         r1 = min(height, r0 + block_rows)
         h0, h1 = max(0, r0 - halo), min(height, r1 + halo)
         z = np.asarray(elevation[h0:h1], dtype=np.float32)
@@ -108,4 +133,30 @@ def obstacle_surface(elevation: np.ndarray, surface: np.ndarray, res: float, out
         if bare is not None:
             values = np.where(np.asarray(bare[r0:r1], dtype=bool), z[r0 - h0:r1 - h0], values)
         out[r0:r1] = values
+
+    starts = range(0, height, block_rows)
+    if threads <= 1 or len(starts) <= 1:
+        for r0 in starts:
+            block(r0)
+    else:
+        n = min(threads, len(starts))
+        with ThreadPoolExecutor(n, thread_name_prefix=BLOCK_THREAD) as pool:
+            window = deque()  # at most n + 1 blocks submitted and not yet waited for, in the rows' order
+            try:
+                for r0 in starts:
+                    window.append(pool.submit(block, r0))
+                    if len(window) > n:
+                        window.popleft().result()  # a block's error is raised here...
+                while window:
+                    window.popleft().result()
+            except BaseException:
+                for future in window:  # ...and the blocks not started yet are not computed
+                    future.cancel()
+                raise
     return out
+
+
+def _same_pixels(a: np.ndarray, b: np.ndarray) -> bool:
+    """a and b are the same float32 pixels of one buffer: the same start, shape and strides."""
+    return (a.dtype == b.dtype == np.float32 and a.shape == b.shape and a.strides == b.strides
+            and a.__array_interface__["data"][0] == b.__array_interface__["data"][0])

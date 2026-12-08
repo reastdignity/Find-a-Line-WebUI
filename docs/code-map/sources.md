@@ -772,7 +772,20 @@ grid's CRS is bit for bit the whole mosaic's, a cross-CRS warp (FABDEM, the wate
 approximate transformer, as a tile's extent made it differ before; each strip version equals the whole-grid function
 (`tests/test_units.py::test_near_rows_as_near`, `test_fill_rows_as_before`, `test_fill_water_rows_as_before`,
 `test_border_gaps_rows_as_whole`, `test_rasterize_into_as_whole`, `test_median_of_rows_is_np_median`,
-`test_mosaic_rows_as_whole`)
+`test_mosaic_rows_as_whole`); since 2026-12-08 (docs/search-limits/spec.md 5.6) the passes whose strips do not depend
+on one another take `threads` (a tiled search's `search.strip_threads`; 1 by default, the plain loop) and run their
+strips side by side through `imap_strips` (each strip's result yielded in the strips' order, at most threads + 1 in
+flight, a worker's error raised at its strip's turn: the strips submitted by then may still start and run to their
+end, the others are cancelled and none is submitted later; threads named
+`STRIP_THREAD`; the invariant in the module's head): `_gaps_rows`, the count of `_fill_gaps_rows`, `_fill_rows`'
+slopes, rings and fill, `_select`'s histogram and collection over `_StripChunks` (the counts summed, the values
+joined in the strips' order; `_KeyRange.merge` adds a strip's count, minimum and maximum), `_fill_water_rows`' sea and
+with-data passes, `fill_shore_from_surface`'s candidates, `shore_segments`' and `terrain_origins`' strips and
+`near_rows`, handed down by `fill_gaps`, `fill_gaps_chain`, `fill_from_neighbours` and `fill_water`; the mosaics, the
+labels, `ndimage.median`, the lakes' levels, the reach loop, rasterio's `shapes` and the border gaps stay serial
+(`tests/test_filling.py::test_strips_come_back_in_order`, `test_strips_not_started_are_cancelled`, the `*_the_same_on_threads`
+tests and `test_gap_chain_and_neighbours_as_the_whole_grid`; the `*_rows` tests of `tests/test_units.py` at 1, 2, 3, 4
+and 7 threads)
 
 Batch 5 (wave 2): `choose_source` gives an unavailable source's place (`source_unavailable`: our own tiles without a
 mirror) to the next available source found for the place, else europe (Valle d'Aosta without its mirror: TINITALY);
@@ -863,6 +876,12 @@ public site's weekly timer; a search's `--update stale` keeps the index's 180); 
 files a check of its own (`_list_check`, `Check.first`: before the answers; due after 28 days, or when none was made
 while 1 m answers are cached; with `--bbox`/`--point` only where an answer of its layer is checked) and its line in
 `cache status` (`tnmbucket.list_status`)
+
+- **Updates** (`update.py`): a dataset that can change needs a TTL (`cache.TTL_DAYS`, `Layer.ttl_days` from `/live` in
+  the folder) and a way back from its path to its tile (`Layer.tile_of`), otherwise `cache update` skips it. A new
+  OSM theme: `osm.md`.
+- Cache update code: a scratch `--data-dir`, `checked_at` aged by hand in its `index.sqlite`, then `cache status` /
+  `cache update` (see the regression doc).
 
 ## `orthophoto.py`
 

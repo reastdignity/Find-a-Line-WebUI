@@ -2601,17 +2601,20 @@ def warm_up_wanted() -> bool:
 
 def warn_without_cgroup(root: Optional[str] = None) -> bool:
     """The public worker sizes tiles and threads from the limits of its container (search.cgroup_limits,
-    cgroup v2 only): a warning on stderr when it finds none (cgroup v1, or no mem_limit / cpus).
+    cgroup v2, and v1's CPU quota only): a warning on stderr when it finds no memory limit or no CPU limit
+    (cgroup v1, or no mem_limit / cpus).
     Whether it warned."""
     import search
     found = search.cgroup_limits(root)
     if found.memory is not None and found.cpus is not None:
         return False
     v2 = os.path.exists(os.path.join(root or search.CGROUP_ROOT, "cgroup.controllers"))
+    sized = "tiles and threads are" if found.memory is None and found.cpus is None else (
+        "tiles are" if found.memory is None else "threads are")
     print("WARNING: " + ("no memory or CPU limit of the container found (cgroup v2: memory.max, cpu.max)" if v2 else
-                         "no cgroup v2 found (cgroup v1 is not read)") + ": tiles and threads are sized from the "
-          "whole machine; run the worker in a container with mem_limit and cpus on a host with cgroup v2",
-          file=sys.stderr, flush=True)
+                         "no cgroup v2 found (of cgroup v1 only the CPU quota is read)")
+          + f": {sized} sized from the whole machine; run the worker in a container with mem_limit and cpus on a "
+          "host with cgroup v2", file=sys.stderr, flush=True)
     return True
 
 

@@ -3586,12 +3586,31 @@ def test_names_paths_and_profiles(run_people, clip_run, tmp_path, account_settin
     capsys.readouterr()
     assert jb.warn_without_cgroup(str(tmp_path / "no-cgroup"))
     assert "no cgroup v2" in capsys.readouterr().err
+    v1 = tmp_path / "v1" / "cpu,cpuacct"  # cgroup v1 with a CPU quota: the threads follow it, the tiles do not
+    v1.mkdir(parents=True)
+    (v1 / "cpu.cfs_quota_us").write_text("400000")
+    (v1 / "cpu.cfs_period_us").write_text("100000")
+    assert jb.warn_without_cgroup(str(tmp_path / "v1"))
+    err = capsys.readouterr().err
+    assert "of cgroup v1 only the CPU quota is read" in err and ": tiles are sized from the whole machine" in err
     cgroup = tmp_path / "cgroup"
     cgroup.mkdir()
     for name, value in (("cgroup.controllers", "cpu memory"), ("memory.max", "8000000000"),
                         ("memory.current", "1000"), ("cpu.max", "400000 100000")):
         (cgroup / name).write_text(value)
     assert not jb.warn_without_cgroup(str(cgroup))
+    # cgroup v2 with one of the two limits: the warning names what is sized from the whole machine
+    for name, memory, cpu, sized in (("memory-only", "8000000000", "max 100000", ": threads are sized"),
+                                     ("cpu-only", "max", "400000 100000", ": tiles are sized")):
+        one = tmp_path / name
+        one.mkdir()
+        for file, value in (("cgroup.controllers", "cpu memory"), ("memory.max", memory), ("memory.current", "1000"),
+                            ("cpu.max", cpu)):
+            (one / file).write_text(value)
+        assert jb.warn_without_cgroup(str(one)), name
+        err = capsys.readouterr().err
+        assert "no memory or CPU limit of the container found" in err and sized in err, (name, err)
+        assert "tiles and threads are" not in err, (name, err)
 
 
 def test_disk_and_download_quota_in_the_worker(tmp_path, monkeypatch):

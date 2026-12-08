@@ -1207,6 +1207,36 @@ def test_tile_in_strips_as_plain(env, full):
     assert np.array_equal(saved.spot_records, plain.spot_records)
 
 
+def test_a_country_tile_counts_on_one_thread(env, full, monkeypatch):
+    """A country tile's step 1 (country.TileWork.count: prepare_data(strips=True), whose Data count_tile reads) runs
+    at one thread (docs/search-limits/spec.md 5.6: only a tiled search's area takes step 1's strips side by side):
+    `country run` of band S in this process with the pools of step 1's strips and of the obstacles' blocks failing,
+    and strips and blocks of 8 rows so that any pass handed threads above 1 would open one, counts every tile as the
+    module's run did."""
+    import countcube
+    import obstacles
+    import sources as src
+
+    class NoPool:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("a pool of step 1's strips was opened")
+    monkeypatch.setattr(src.filling, "ThreadPoolExecutor", NoPool)
+    monkeypatch.setattr(obstacles, "ThreadPoolExecutor", NoPool)
+    monkeypatch.setattr(src.filling, "STRIP_PX", 8 * 240)
+    monkeypatch.setattr(obstacles, "BLOCK_ROWS", 8)
+    data = _data_dir(env, "one-thread")
+    assert _country("run", ID, "--data-dir", data, "--processes", "0", "--bands", "S", "--yes") == 0
+    assert all(status == "done" for band, _, status, _, _ in _manifest(data) if band == "S"), _manifest(data)
+    tiles = os.path.join(data, "countries", ID, "tiles", "S")
+    names = os.listdir(tiles)
+    assert len(names) >= 4 and sorted(names) == sorted(os.listdir(os.path.join(full["data"], "countries", ID, "tiles", "S")))
+    for name in names:
+        counted, _ = countcube.load_tile(os.path.join(tiles, name))
+        saved, _ = countcube.load_tile(os.path.join(full["data"], "countries", ID, "tiles", "S", name))
+        assert counted.lines == saved.lines and np.array_equal(counted.line_keys, saved.line_keys), name
+        assert np.array_equal(counted.line_counts, saved.line_counts), name
+
+
 def test_neighbour_cubes():
     """NEIGHBOUR_CUBES names a cube for every source the catalogue declares as a neighbour (no source
     declares more than six: the partner indices 1-6), a country of COUNTRIES its own id; a source's

@@ -710,9 +710,9 @@ def _overlap(params: SearchParams, res: float) -> float:
 
 @dataclass
 class CgroupLimits:
-    """What a container (cgroup v2) lets this process use; None: no limit."""
+    """What a container (cgroup v2; v1's CPU quota) lets this process use; None: no limit."""
     memory: Optional[int] = None  # bytes still free below memory.max
-    cpus: Optional[int] = None  # CPUs the quota of cpu.max and the affinity allow
+    cpus: Optional[int] = None  # CPUs the quota of cpu.max (or v1's cpu.cfs_quota_us) and the affinity allow
 
 
 def _read(path: str) -> Optional[str]:
@@ -723,10 +723,30 @@ def _read(path: str) -> Optional[str]:
         return None
 
 
+def _v1_quota(root: str) -> Optional[str]:
+    """cgroup v1's CPU quota as v2's cpu.max would say it ("<quota> <period>"), or None: no v1 quota found, or none
+    set (-1 or 0)."""
+    for folder in ("cpu", "cpu,cpuacct"):
+        quota = _read(os.path.join(root, folder, "cpu.cfs_quota_us"))
+        period = _read(os.path.join(root, folder, "cpu.cfs_period_us"))
+        if quota is None or period is None:
+            continue
+        try:
+            if int(quota) <= 0 or int(period) <= 0:
+                return None
+        except ValueError:
+            return None
+        return f"{quota} {period}"
+    return None
+
+
 def cgroup_limits(root: Optional[str] = None) -> CgroupLimits:
     """Memory and CPU limits of a container (Docker's mem_limit and cpus), from the
-    cgroup v2 files under root. Missing files (Windows, macOS, cgroup v1, no
-    container) or "max" mean no limit; nothing changes outside a container then."""
+    cgroup v2 files under root. Where v2's cpu.max is absent, the CPU quota of cgroup v1
+    (cpu.cfs_quota_us over cpu.cfs_period_us in root's cpu or cpu,cpuacct folder; -1 or 0:
+    none), rounded as v2's; v1's memory files are not read, so its memory stays None.
+    Missing files (Windows, macOS, no container) or "max" mean no limit; nothing changes
+    outside a container then."""
     root = root or CGROUP_ROOT
     limits = CgroupLimits()
     limit, used = _read(os.path.join(root, "memory.max")), _read(os.path.join(root, "memory.current"))
@@ -741,7 +761,7 @@ def cgroup_limits(root: Optional[str] = None) -> CgroupLimits:
             limits.memory = max(0, int(limit) - max(0, used_bytes))
         except ValueError:
             pass
-    quota = (_read(os.path.join(root, "cpu.max")) or "max").split()
+    quota = (_read(os.path.join(root, "cpu.max")) or _v1_quota(root) or "max").split()
     if quota[0] != "max":
         try:
             period = int(quota[1]) if len(quota) > 1 else 100000
@@ -863,6 +883,30 @@ def line_threads(params: SearchParams) -> Optional[int]:
     import numba
     spare = 0 if "NUMBA_NUM_THREADS" in os.environ else 1
     return max(1, min(cpus, numba.config.NUMBA_NUM_THREADS - spare))
+
+
+STRIP_THREADS_MAX = 8  # step 1's strips: at most this many threads, also with a larger --threads or quota
+
+
+def usable_cpus() -> int:
+    """The CPUs this process may run on: its affinity (psutil; Linux and Windows), else os.cpu_count(); at least 1.
+    Not numba's threads: NUMBA_NUM_THREADS does not move it."""
+    try:
+        return max(1, len(psutil.Process().cpu_affinity()))
+    except (AttributeError, NotImplementedError, OSError, psutil.Error):
+        return max(1, os.cpu_count() or 1)
+
+
+def strip_threads(params: SearchParams) -> int:
+    """The threads of step 1's strips of a tiled search's area (prepare_data(threads=); docs/search-limits/spec.md
+    5.6): the line search's (line_threads: --threads, or a container's quota), else the CPU count less one
+    (usable_cpus); at most STRIP_THREADS_MAX whatever --threads or a quota gives (the user's words, 2026-12-03 and
+    2026-12-08: each strip thread holds its own strip's arrays, so the extra memory has a ceiling); never fewer than
+    one. The line search's own threads are not capped."""
+    threads = line_threads(params)
+    if threads is None:
+        threads = usable_cpus() - 1
+    return max(1, min(STRIP_THREADS_MAX, int(threads)))
 
 
 def tile_core_size(params: SearchParams, res: float, max_px: Optional[float] = None,
@@ -1001,8 +1045,9 @@ def work_bytes(plan: Plan) -> int:
     (covered.npy, with a surface model and the water filled) and the pixels filled by each fallback
     (filled.npy, filled1.npy ...) and by each neighbour (joined0.npy ..., joined.npy). The neighbours'
     own grids (border0_nmt.npy ...) cover the gaps at the border only and are not counted.
-    The area of a tiled search writes the same, but four kinds leave during step 1, each after its last reader
-    (OWN_GRIDS: the fallbacks' and neighbours' grids, wbm.npy, and nmpt.npy where obstacles.npy stands in for it),
+    The area of a tiled search writes the same, but some leave during step 1, each after its last reader
+    (OWN_GRIDS: the fallbacks' and neighbours' grids, wbm.npy, each neighbour's mask joined0.npy ..., each later
+    fallback's mask filled1.npy ..., and nmpt.npy where obstacles.npy stands in for it),
     so the folder holds less than this from the end of step 1 to the last tile: estimate_search's disk figure stays
     an upper bound (tests/test_offline.py::test_work_estimate_counts_the_grids_written)."""
     p, source = plan.params, plan.source
@@ -1144,13 +1189,16 @@ def _area_mask_rows(area: ar.Area, grid: gd.Grid, path: str, rows: int, full: bo
 
 
 def _share_rows(numerator: Callable[[int, int], np.ndarray], denominator: Callable[[int, int], np.ndarray],
-                height: int, rows: int) -> float:
+                height: int, rows: int, threads: int = 1) -> float:
     """numerator's pixels among denominator's, both masks given by rows [r0, r1), summed in strips
-    (the mean of a boolean selection as one grid takes it: the counts' quotient); 0.0 of nothing."""
+    (the mean of a boolean selection as one grid takes it: the counts' quotient); 0.0 of nothing.
+    threads: the strips' counts side by side (filling.imap_strips; numerator and denominator only read, each
+    its own rows; whole numbers summed)."""
     above = below = 0
-    for r0, r1, _, _ in src.filling.strips(height, rows):
-        above += int(numerator(r0, r1).sum())
-        below += int(denominator(r0, r1).sum())
+    counts = lambda part: (int(numerator(part[0], part[1]).sum()), int(denominator(part[0], part[1]).sum()))
+    for a, b in src.filling.imap_strips(counts, src.filling.strips(height, rows), threads):
+        above += a
+        below += b
     return above / below if below else 0.0
 
 
@@ -1166,7 +1214,8 @@ def data_names(source, elevation_path: str) -> str:
 
 
 def _terrain_sources(plan: Plan, elevation_path: str, mask, joined_path: Optional[str], joined: list,
-                     steps: List[str], filled: list, wbm, sea_zone, rows: Optional[int]) -> Optional[Dict]:
+                     steps: List[str], filled: list, wbm, sea_zone, rows: Optional[int],
+                     threads: int = 1) -> Optional[Dict]:
     """Where the terrain of the search area's land came from after the gap filling
     (sources.filling.terrain_origins), with an info line of the shares and a warning
     (terrain_fallback) when the fallbacks gave FALLBACK_WARN_SHARE of it or more; None when nothing
@@ -1181,7 +1230,7 @@ def _terrain_sources(plan: Plan, elevation_path: str, mask, joined_path: Optiona
     origins = src.filling.terrain_origins(
         elevation_path, mask, plan.grid, (source.name, source.nmt.native_res), joined_path,
         [n.name for n, px in joined if px], steps, [(f.name, f.nmt.native_res) for f, _ in filled],
-        wbm=wbm, sea_zone=sea_zone, sea_value=source.sea_fill, rows=rows, members=members)
+        wbm=wbm, sea_zone=sea_zone, sea_value=source.sea_fill, rows=rows, members=members, threads=threads)
     progress.compute.update(1)
     progress.compute.finish()
     plan.emit("info", "Terrain of the search area's land: " + ", ".join(
@@ -1200,7 +1249,7 @@ def _terrain_sources(plan: Plan, elevation_path: str, mask, joined_path: Optiona
 
 
 def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = True, strips: bool = False,
-                 shore: str = "segments") -> Data:
+                 shore: str = "segments", threads: int = 1) -> Data:
     """Step 1: download what is missing and build the grids (terrain, surface, water, gaps).
 
     statistics: count the heights of the land with data in the search area (Data.terrain,
@@ -1212,6 +1261,9 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
     shore: the uncertain shore after the water filling (sources.filling.shore_rows): "segments" into
     Data.shore (the run's files), "kinds" into Data.shore_kinds (the 3D view's patch), "none" (a profile,
     the country layer's tiles).
+    threads: the strips' independent passes side by side on that many threads (search_lines: strip_threads), the
+    same values; only for the area of a tiled search (strips with plan.tiles): one grid, a country tile, a profile
+    and the partner zone stay at one thread whatever is passed (docs/search-limits/spec.md 5.6).
     """
     p, grid, source, emit = plan.params, plan.grid, plan.source, plan.emit
     cache_dir, work = plan.paths.cache, plan.paths.work
@@ -1221,6 +1273,7 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
     # the folder is kept until the last tile; one grid, a country tile (no plan.tiles) and every call without strips
     # keep them (a profile at a tile's edge reads its own nmpt.npy and wbm.npy)
     own = rows is not None and bool(plan.tiles)
+    threads = max(1, int(threads)) if own else 1
     _step(plan, 1, f"downloading elevation data ({source.name})")
     try:
         _download_layers(plan)
@@ -1238,7 +1291,7 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
             if plan.border:
                 z = np.load(elevation_path, mmap_mode="r")
                 with_data = _share_rows(lambda r0, r1: np.isfinite(z[r0:r1]) & mask[r0:r1],
-                                        lambda r0, r1: mask[r0:r1], grid.height, rows)
+                                        lambda r0, r1: mask[r0:r1], grid.height, rows, threads)
                 del z
         progress.compute.update(1)
         progress.compute.finish()
@@ -1290,7 +1343,8 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
                 sea_zone = src.near(sea, p.shore_buffer, grid.res)
             else:
                 sea_zone = src.filling.near_rows(lambda r0, r1: sea[r0:r1], p.shore_buffer, grid.res,
-                                                 src.filling.new_mask(temporary("sea_zone.npy"), wbm.shape), rows)
+                                                 src.filling.new_mask(temporary("sea_zone.npy"), wbm.shape), rows,
+                                                 threads)
             del sea  # only the zone is used from here on
             if rows is not None:
                 src.filling.remove_grid(temporary("sea.npy"))
@@ -1305,7 +1359,8 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
                 sea_zone = src.near(wbm == src.OCEAN, src.SHORE_BUFFER, grid.res)
             else:
                 sea_zone = src.filling.near_rows(lambda r0, r1: wbm[r0:r1] == src.OCEAN, src.SHORE_BUFFER, grid.res,
-                                                 src.filling.new_mask(temporary("sea_zone.npy"), wbm.shape), rows)
+                                                 src.filling.new_mask(temporary("sea_zone.npy"), wbm.shape), rows,
+                                                 threads)
             progress.compute.update(1)
             progress.compute.finish()
         if statistics:
@@ -1331,7 +1386,10 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
             joined_path, joined = src.filling.fill_from_neighbours(
                 elevation_path, surface_path, grid, [src.SOURCES[n] for n in source.neighbours] if plan.border else [],
                 cache_dir, os.path.join(work, "joined.npy"), p.update, exclude=sea_zone, rows=rows,
-                partner=partner, on_lower=src.layer.lower_not_read if plan.lower_fails else None, remove_mosaics=own)
+                partner=partner, on_lower=src.layer.lower_not_read if plan.lower_fails else None, remove_mosaics=own,
+                threads=threads)
+            if own:  # each neighbour's mask (joined<n>.npy): its last readers, the union and the partner mark, are done
+                _remove_steps(work, "joined", range(len(source.neighbours) if plan.border else 0))
             filled, steps = [], []
             if source.fallback:
                 filled_path, filled = src.fill_gaps_chain(elevation_path, surface_path, grid,
@@ -1339,14 +1397,16 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
                                                           os.path.join(work, "filled.npy"), p.update, exclude=sea_zone,
                                                           rows=rows, steps=steps,
                                                           surface_with_terrain=source.fallback_surface_with_terrain,
-                                                          remove_mosaics=own)
+                                                          remove_mosaics=own, threads=threads)
             for fallback, filled_px in joined + filled:
                 if filled_px:
                     emit("info", f"Filled {filled_px * plan.resolution ** 2 / 1e6:.2f} km² of gaps in the data "
                                  f"from {fallback.name}")
             if with_data is not None and shore == "segments":  # a run's search (not a country's tile, a profile)
                 terrain_sources = _terrain_sources(plan, elevation_path, mask, joined_path, joined, steps, filled,
-                                                   wbm, sea_zone, rows)
+                                                   wbm, sea_zone, rows, threads)
+            if own:  # the later fallbacks' masks (filled<n>.npy): their last readers, the union and the terrain
+                _remove_steps(work, "filled", range(1, len(steps)))  # sources, are done; filled.npy stays (Data)
         if partner_path:
             progress.compute.start("partner territories", 1, unit="step")
             src.filling.resolve_partners(partner, zone, plan.territories or [], grid, rows or grid.height,
@@ -1363,7 +1423,7 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
                 # surface model, downwards from the terrain's data edge; the rest of the zone is the sea below
                 face_path, face_px = src.fill_shore_from_surface(elevation_path, surface_path, grid, sea_zone,
                                                                  os.path.join(work, "face.npy"), sea_value=source.sea_fill,
-                                                                 rows=rows)
+                                                                 rows=rows, threads=threads)
                 if face_px:
                     emit("info", f"Filled {face_px * plan.resolution ** 2:.0f} m² of shore faces without terrain data "
                                  f"from {source.nmpt.description if source.nmpt else 'the surface model'}")
@@ -1383,7 +1443,7 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
                     bare_path = temporary("bare.npy")  # fill_water writes what it filled there
             water_path = src.fill_water(elevation_path, surface_path, grid, wbm, sea_zone,
                                         os.path.join(work, "water.npy"), sea_value=source.sea_fill, rows=rows,
-                                        bare_path=bare_path)
+                                        bare_path=bare_path, threads=threads)
             del wbm
             if own:
                 src.filling.remove_grid(os.path.join(work, "wbm.npy"))  # its last reader was the water filling
@@ -1409,7 +1469,8 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
                     progress.compute.update(1)
                     progress.compute.finish()
                 else:
-                    shore_segments = src.filling.shore_segments(elevation_path, water_path, face_path, grid, rows=rows)
+                    shore_segments = src.filling.shore_segments(elevation_path, water_path, face_path, grid, rows=rows,
+                                                                threads=threads)
                     totals = shore_segments["totals"]
                     progress.compute.update(1)
                     progress.compute.finish(f"{totals['surface_m'] + totals['sea_m']} m")
@@ -1434,7 +1495,8 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
             no_surface = (np.isnan(surface) & land).sum() / max(land.sum(), 1)
         else:
             land = lambda r0, r1: mask[r0:r1] & ~np.isnan(elevation[r0:r1])
-            no_surface = _share_rows(lambda r0, r1: np.isnan(surface[r0:r1]) & land(r0, r1), land, grid.height, rows)
+            no_surface = _share_rows(lambda r0, r1: np.isnan(surface[r0:r1]) & land(r0, r1), land, grid.height, rows,
+                                     threads)
         progress.compute.update(1)
         progress.compute.finish()
         if no_surface > 0.01:
@@ -1446,7 +1508,8 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
         # Trees and buildings, not the terrain's own rock (obstacles.py): what every line is checked against
         obstacles_path = os.path.join(work, "obstacles.npy")
         out = np.lib.format.open_memmap(obstacles_path, mode="w+", dtype=np.float32, shape=surface.shape)
-        obstacles.obstacle_surface(elevation, surface, plan.resolution, out, bare=bare, **plan.obstacles)
+        obstacles.obstacle_surface(elevation, surface, plan.resolution, out, bare=bare, threads=threads,
+                                   **plan.obstacles)
         src.mosaic.flush_grid(out)
         del out, bare
         if bare_path:
@@ -1471,8 +1534,20 @@ def prepare_data(plan: Plan, core: Optional[tuple] = None, statistics: bool = Tr
 
 # The grids of the area's step 1 that only step 1 reads (prepare_data of a tiled search removes each after its last
 # reader): the fallbacks' and the neighbours' mosaics (the gap filling's input), the water body mask (the sea zone,
-# the statistics, the water filling) and, when the obstacles' surface stands in for it in Data.surface, nmpt.npy
-OWN_GRIDS = ("gap*_nmt.npy", "gap*_nmpt.npy", "border*_nmt.npy", "border*_nmpt.npy", "wbm.npy")
+# the statistics, the water filling), each neighbour's and each later fallback's mask of the pixels it filled (their
+# unions joined.npy and filled.npy stay: Data) and, when the obstacles' surface stands in for it in Data.surface,
+# nmpt.npy
+OWN_GRIDS = ("gap*_nmt.npy", "gap*_nmpt.npy", "border*_nmt.npy", "border*_nmpt.npy", "wbm.npy", "joined[0-9]*.npy",
+             "filled[0-9]*.npy")
+
+
+def _remove_steps(work: str, name: str, numbers) -> None:
+    """The masks <name><n>.npy of the work folder for each n given that exists (filling.remove_grid: a view still
+    held on Windows leaves it to _remove_own_grids at the end of step 1)."""
+    for n in numbers:
+        path = os.path.join(work, f"{name}{n}.npy")
+        if os.path.exists(path):
+            src.filling.remove_grid(path)
 
 
 def _remove_own_grids(work: str, surface_replaced: bool) -> List[str]:
@@ -2944,7 +3019,7 @@ def search_lines(plan: Plan) -> Tuple[Lines, Optional[Dict]]:
     # for its record, so its run never goes without one
     used_path = os.path.join(run["path"], USED_FILE)
     kept = _read_used(used_path)  # the record of the sessions before and their mark (C6), None in the first
-    area = prepare_data(plan, strips=True) if todo or kept is None else None
+    area = prepare_data(plan, strips=True, threads=strip_threads(plan.params)) if todo or kept is None else None
     if area is None:  # every line rests on the kept record: run.json names it whole (a state file of before: this
         # session's area and slope file, as before)
         src.used_data[:] = kept["data"]  # in place of what plan_search recorded

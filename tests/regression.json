@@ -386,7 +386,7 @@
     },
     "notes": "anchors, open anchors and checked pairs are those of the first tile; must equal R1 in lines and spots; since 2026-11-04 step 1 runs once on the whole grid, so the Filled line is the area's (0.24 km² of the first tile before)",
     "same_as": "R1",
-    "seconds": 17.8
+    "seconds": 5.9
   },
   "R15": {
     "place": "Ta' Għammar, north coast of Gozo: a tile at the northern edge of the Malta coverage",
@@ -447,7 +447,7 @@
       "coastline": "OpenStreetMap water polygons (world file)"
     },
     "notes": "re-baselined 2026-11-04: step 1 runs once on the whole grid, so the data lines are the area's (coverage 51.53 → 49.48 %, filled 0.98 → 2.58 km², sea 1.87 → 6.08 km², of the first tile before) and the gap offsets are the area's: the same 25 906 lines and 421 spots, 12 lines near 36.0795 N 14.2497 E with height_max/height_mean moved by 1-3 cm; re-baselined 2026-11-14: the sag model's fall zone 6 m by default (3 m before; the user's decision): 28 322 → 9 337 lines, 430 → 240 spots, 27 570 → 9 261 lines over water, the largest clearance 3 m lower",
-    "seconds": 51.2
+    "seconds": 12.8
   },
   "R17": {
     "place": "Gozo and Malta: coastline and cliff tiles from the Malta extract equal those from Overpass",

@@ -199,6 +199,9 @@ The rules in `.claude/rules/sources.md` point here for their measurements and ex
 - **British Columbia's DSM and the obstacle rule** (moved from the providers rule, 2026-11-27): on BC's DSM (equal to
   its DTM on bare ground) `obstacles.RULE` misses about half of the lines over a tree at R64 (pines within its 2 px
   envelope of the walls).
+- **WCS services differ** (axes, multipart parts, formats, size limits, answers beyond the extent): `WcsTiles` clips a
+  request to the DescribeCoverage extent (Malta's 404); a `missing` tile at the edge of a country's data deserves
+  suspicion.
 - **WCS services differ** (moved from the rule of the same name, 2026-11-27): axis labels (`x/y` vs `E/N`), multipart
   responses (the coverage part may be `image/*` or `application/*`), formats (some GeoTIFFs are whole metres; ASCII
   grids keep centimetres), server limits (about 2000 × 2000 px), interpolation support. Malta's WCS answers 404 to a

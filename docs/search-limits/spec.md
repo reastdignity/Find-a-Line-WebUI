@@ -1,11 +1,11 @@
 # Search limits: the implementation specification
 
-2026-12-03. The specification of what the search-limits task decided and did not build: six builds that make a
+2026-12-03. The specification of what the search-limits task decided and had not built then: six builds that make a
 search on the public site cheaper (a refused request costs seconds instead of minutes, work done twice is done
 once, idle cores are put to work, files leave the work folder sooner, the result's sectors take half the
 memory), so that the limits can be asked again with new numbers. The bar: "complete enough that a later
 session's agents implement it without new decisions"; where a decision is still missing it is listed in section
-8, never hidden.
+8, never hidden. All six builds are in `main` since; what each measured is in docs/performance.md.
 
 ## 1. How to read it
 
@@ -542,14 +542,19 @@ section 9.
 
 **2. Behaviour.** A tiled search runs step 1 once on the whole grid of its box (`search.prepare_data` with
 `strips=True`) and keeps that step's files in the work folder until the last tile is done
-(`search._remove_grids`). Four kinds of them are read by step 1 alone:
+(`search._remove_grids`). Six kinds of them are read by step 1 alone:
 - the fallbacks' mosaics that the gap filling reads (`gap_nmt.npy`, `gap_nmpt.npy`, and the numbered
   `gap1_...` of a second fallback);
 - a neighbour's mosaics for the gaps at a border (`border0_nmt.npy`, `border0_nmpt.npy`, ...);
 - the water body mask (`wbm.npy`: the sea zone, the terrain statistics, the water filling);
 - the surface model (`nmpt.npy`), when the obstacles' surface (`obstacles.npy`) stands in for it in
-  `Data.surface`. Without an obstacle rule `Data.surface` is `nmpt.npy` and it stays.
-On the coast case they are 13.0 of the 25.0 bytes a pixel of the box that step 1 leaves behind (measured). The
+  `Data.surface`. Without an obstacle rule `Data.surface` is `nmpt.npy` and it stays;
+- each neighbour's mask of the pixels it filled (`joined0.npy`, ...: read by their union `joined.npy` and the
+  partner mark), added by C9's build;
+- each later fallback's mask of the pixels it filled (`filled1.npy`, ...: read by their union `filled.npy` and the
+  terrain sources), added by C9's build. The unions stay (`Data.joined`, `Data.filled`).
+On the coast case the first four are 13.0 of the 25.0 bytes a pixel of the box that step 1 leaves behind
+(measured; the coast has no neighbour and one fallback, so the last two are not made there). The
 build removes each of them as soon as its last reader is done (the gap mosaics inside the gap filling, the water
 body mask after the water filling, the surface model after the obstacles), for the area of a tiled search only:
 `prepare_data` in strips for a plan with tiles.
@@ -581,8 +586,9 @@ fall-back the user's option names: a file that Windows still holds open at its l
 call at the end of `prepare_data` instead (the prototype's `_remove_own_grids`), and the build's report names
 each such file. Every measured number of heading 8 is of the prototype's form, one call at the end.
 
-`search.work_bytes` keeps its value (what step 1 writes at most); its docstring says that four kinds leave before
-the tiles start, and `estimate_search`'s disk figure stays an upper bound.
+`search.work_bytes` keeps its value (what step 1 writes at most); its docstring says that six kinds leave before
+the tiles start (the four of heading 2, and since C9's build each neighbour's and each later fallback's mask), and
+`estimate_search`'s disk figure stays an upper bound.
 
 **5. Files and pairs.** `search.py` (`prepare_data`, `work_bytes`' docstring), `sources/filling.py`,
 `tests/test_offline.py`, a new test (heading 7), docs/performance.md (a section), docs/code-map/search.md
@@ -610,7 +616,7 @@ the tiles start, and `estimate_search`'s disk figure stays an upper bound.
 `tests/test_country.py::test_tile_in_strips_as_plain`. Changed: `test_work_estimate_counts_the_grids_written`
 (above). New, in `tests/test_offline.py`:
 - `test_a_tiled_step_1_leaves_only_what_later_steps_read`: after `prepare_data(strips=True)` of a tiled plan
-  with a sea, a lake, gaps a fallback fills and an obstacle rule, the work folder holds none of the four kinds,
+  with a sea, a lake, gaps a fallback fills and an obstacle rule, the work folder holds none of the six kinds,
   and every array of `Data` reads to its last row (a file removed too early fails here; a file whose view was
   left open on Windows is still listed and fails here too).
 - the same test, parametrised: without an obstacle rule `nmpt.npy` stays; with a second fallback no numbered
@@ -1241,11 +1247,26 @@ order, or is free of order (whole-number sums, minimum, maximum). No GDAL call a
 goes into a worker. `filling.STRIP_PX` and `strips()` stay as they are: a mosaic's values depend on the rows.
 No float is summed across strips in another order than today.
 
-The threads: the line search's (`search.line_threads`), for the area of a tiled search only. One grid, the
-country layer's tiles (many worker processes already) and every other caller of `prepare_data` keep one thread,
-and one thread is the plain loop of today, statement for statement. The command line's tiled searches are
-threaded too (the user's "Web and command line"): without `--threads` step 1 uses the CPU count less one, at
-most 8. The regression set's recorded seconds are stored again once, for its tiled entries only (`--update` rewrites
+The threads: the line search's (`search.line_threads`: `--threads`, or the CPUs of a container's quota, read from
+cgroup v2's `cpu.max` and, where that file is absent, from cgroup v1's `cpu.cfs_quota_us` over `cpu.cfs_period_us`),
+for the area of a tiled search only, and never more than `search.STRIP_THREADS_MAX` (8), also with a larger
+`--threads` or quota (the user, 2026-12-08: "Strips never take more than 8 threads, also with a larger --threads";
+these threads feed every pool of `prepare_data`: the strip passes, `_share_rows` and the obstacle blocks;
+each strip thread holds its own strip's arrays: about 85 MB a thread, measured from 1 to 2 threads, and about
+0.55 GB at 8, measured on the coast, so the extra memory has a known ceiling). The
+pair search's own threads are not capped; on a cgroup v1 host with a quota they now follow the quota too (its
+seconds may change there, never its results). One grid, the
+country layer's tiles (many worker processes already) and every other caller of `prepare_data` keep one thread.
+One thread is a plain loop over the same strips in the same order, without a pool (`imap_strips` at 1,
+`obstacle_surface`'s loop at 1), not today's statements: each threaded pass's body is a strip's function whose
+result the loop then takes (`shore_segments` computes every kind's count and band of a strip before outlining
+them; `terrain_origins`, `fill_shore_from_surface` and `_fill_rows` return per strip what they summed or wrote in
+the loop before; `_select` reads its chunks through `_StripChunks`). The reads, the writes and the order of every
+float sum are today's, so every file step 1 leaves and every result is byte for byte today's at one thread
+(`tests/test_offline.py::test_a_tiled_search_of_several_strips_at_any_threads`, the whole-grid tests of each pass
+at 1 thread, and the build's hashes against main at 1 thread). The command line's tiled searches are
+threaded too (the user's "Web and command line"): without `--threads` step 1 uses the CPU count less one, and
+with any `--threads` or quota at most 8. The regression set's recorded seconds are stored again once, for its tiled entries only (`--update` rewrites
 the seconds of every entry it is given, so it is given those entries; every checksum stays, and a checksum that
 moves stops the build).
 
@@ -1256,7 +1277,10 @@ coast case and 13.0 → 16.6 on the steep square at 7 threads (indicative); a wh
 What must not change: every file step 1 leaves in the work folder and every part of `Data` that is not an array
 (the terrain statistics, the shore's segments, the terrain's origins, the data used), byte for byte at 1, 2, 4
 and 7 threads; every result (the CSV export); the memory of step 1 per pixel of the area (22.7 B both ways,
-indicative; the rule's 23 B and `PIXEL_BYTES` stand).
+indicative; the rule's 23 B and `PIXEL_BYTES` stand), plus the measured share of each strip thread beyond the
+first (about 85 MB a thread, measured from 1 to 2 threads; at most 7 of them, about 0.55 GB, measured on the coast
+at 8 threads: fix round 1, out/strip-thread-memory-tables.md), restated in the rule and
+the docs by the user's word (2026-12-08), not counted in the plan.
 
 **3. Data.** Stored data: none.
 
@@ -1292,10 +1316,11 @@ indicative; the rule's 23 B and `PIXEL_BYTES` stand).
 
 **7. Tests.** The repository's tests do not run the threaded filling today: the area tests, R14 and R16 are
 grids of one strip, so they are controls. New and changed:
-- every `*_rows` test of `tests/test_units.py` parametrised over threads 1 and 3 on grids of several strips
-  (`test_near_rows_as_near`, `test_median_of_rows_is_np_median`, `test_fill_rows_as_before`,
-  `test_fill_water_rows_as_before`, `test_fill_water_rows_dry_strips`, `test_border_gaps_rows_as_whole`): the
-  same arrays as today's whole-grid functions;
+- every `*_rows` test of `tests/test_units.py` whose pass takes threads, parametrised over threads 1, 2, 3, 4 and
+  7 on grids of several strips (`test_near_rows_as_near`, `test_median_of_rows_is_np_median`,
+  `test_fill_rows_as_before`, `test_fill_water_rows_as_before`, `test_fill_water_rows_dry_strips`): the same arrays
+  as today's whole-grid functions; `test_border_gaps_rows_as_whole` stays as it is (the border gaps are serial,
+  heading 2);
 - `test_obstacle_surface_the_same_on_threads` (`tests/test_obstacles.py`): 1 against 3 and 7 threads, with a
   wall, bare pixels and a block boundary inside a halo;
 - `test_shore_and_origins_the_same_on_threads` (`tests/test_filling.py`): `shore_segments`, `terrain_origins`,
@@ -1331,6 +1356,13 @@ Equality proofs:
 The build repeats the rows by section 2's measure, with the one-thread path and the circle in both orders, and
 `tools/perf_profile.py --cores 7` for step 1's bytes per pixel. **Two searches at once** (section 2), before
 and after: this build adds CPU seconds, so it is the one a neighbour is likeliest to feel.
+As built (measured 2026-12-08 on the exclusive lane, the build's search code against `main`'s, three pairs a case;
+docs/performance.md, "Step 1's strips side by side on threads"): the coast 62.91 → 54.58 s (step 1 25.61 → 17.06 s),
+the steep square 127.53 → 124.35 s (11.19 → 8.32 s), the circle 9.51 → 9.51 s, step 1 alone at one thread no
+change; the CPU seconds +4.8 % on the coast, following the strips' threads; equal results in every proof. Two
+searches at once: no whole search slower in the two batches that are read (a third ran slowed from a cause not
+found and is not read); single stages slower beyond the spread, and the
+rows of the single searches in stages the build does not touch, were passed by the user (2026-12-08, "They pass").
 
 **9. Waves.** The sixth and last build (section 6); its `obstacles.py` part may start in the first wave, its
 `sources/filling.py` part once C2's by-product is in `main`.
@@ -1350,6 +1382,11 @@ and after: this build adds CPU seconds, so it is the one a neighbour is likelies
 **11. Needs the user's word** (section 8): a neighbour slower beyond the spread, if it is measured. Its CPU cost
 is said above. The rules' new sentences: section 7, point 6 (search-pipeline.md and
 sources.md are both full).
+Given (2026-12-08): the strips' threads capped at `STRIP_THREADS_MAX` with step 1's memory restated ("Cap at 8,
+restate"), cgroup v1's CPU quota read ("Read the v1 quota too"), heading 2's one-thread sentence corrected to the
+build ("Correct the specification"), the rows of one search and of two at once ("They pass"), the rules' and the
+docs' sentences ("As written"; the search rule's sentence on the threads in "The shorter form"); the start-up warning's clause on a
+host missing one of the two limits is a later change of its own (docs/roadmap.md).
 
 ## 6. The order of building
 

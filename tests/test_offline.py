@@ -957,8 +957,9 @@ def _step1_scene(tmp_path, monkeypatch, case: str):
     """The plan of a tiled area (4 tiles of 1 m) with a sea and a lake filled, a gap on land the fallback fills, a gap
     of the surface model alone, a shore face and the obstacle rule (case "all"); "no obstacles": the source without
     the obstacle rule (Data.surface is nmpt.npy); "two fallbacks": a second fallback fills what the first leaves;
-    "neighbour": a neighbour fills a gap at the area's edge first; "no water": --water off, the gaps still filled
-    (the water body mask only for the sea zone and the statistics)."""
+    "neighbour": a neighbour fills a gap at the area's edge first; "two neighbours": a second neighbour fills what the
+    first leaves of it; "no water": --water off, the gaps still filled (the water body mask only for the sea zone and
+    the statistics)."""
     import search
     import sources as src
     from params import SearchParams
@@ -973,7 +974,7 @@ def _step1_scene(tmp_path, monkeypatch, case: str):
     fallback = np.full((size, size), 238.0)
     if case == "two fallbacks":
         fallback[60:70, 60:90] = np.nan  # left to the second
-    if case == "neighbour":
+    if case in ("neighbour", "two neighbours"):
         terrain[0:80, 120:190] = surface[0:80, 120:190] = np.nan  # across the area's northern edge
     write_raster(tmp_path / "nmt.tif", terrain, left, top)
     write_raster(tmp_path / "nmpt.tif", surface, left, top)
@@ -989,8 +990,17 @@ def _step1_scene(tmp_path, monkeypatch, case: str):
         nmt=src.FileLayer("Second terrain", str(tmp_path / "second.tif")), credits=(credit,)))
     near = np.full((size, size), np.nan)
     near[0:90, 110:200] = 241.0
+    second = near + 1.0  # the second neighbour (two neighbours): it fills what the first leaves
+    if case == "two neighbours":  # the first fills rows 70-80 of the gap; rows 30-70 (2800 m²) are left
+        near[0:70, 110:200] = np.nan
     write_raster(tmp_path / "near.tif", near, left, top)
     write_raster(tmp_path / "near_s.tif", near + 4.0, left, top)
+    write_raster(tmp_path / "near2.tif", second, left, top)
+    write_raster(tmp_path / "near2_s.tif", second + 4.0, left, top)
+    monkeypatch.setitem(src.SOURCES, "test_near2", src.Source(
+        id="test_near2", name="test near two", description="near two", offline=box, credits=(credit,),
+        nmt=src.FileLayer("Near two terrain", str(tmp_path / "near2.tif")),
+        nmpt=src.FileLayer("Near two surface", str(tmp_path / "near2_s.tif"))))
     monkeypatch.setitem(src.SOURCES, "test_near", src.Source(
         id="test_near", name="test near", description="near", offline=box, credits=(credit,),
         nmt=src.FileLayer("Near terrain", str(tmp_path / "near.tif")),
@@ -1005,6 +1015,8 @@ def _step1_scene(tmp_path, monkeypatch, case: str):
             source.more_fallbacks = ("test_second",)
         if case == "neighbour":
             source.neighbours = ("test_near",)
+        if case == "two neighbours":
+            source.neighbours = ("test_near", "test_near2")
         return source, reason
     monkeypatch.setattr(src, "choose_source", chosen)
     area = _square(tmp_path / "square.geojson", left + 30, top - size + 30, left + size - 30, top - 30)
@@ -1021,32 +1033,42 @@ def _step1_scene(tmp_path, monkeypatch, case: str):
 STEP1_LEFT = {  # what the area's work folder holds after step 1: the grids a tile or the access mark reads
     "all": ["covered.npy", "filled.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
     "no obstacles": ["covered.npy", "filled.npy", "mask.npy", "nmpt.npy", "nmt.npy", "water.npy"],
-    # the numbered masks stay: filled1.npy (the second fallback's pixels, read by the terrain sources), joined0.npy
-    # (the neighbour's, before joined.npy): not among step 1's own grids (search.OWN_GRIDS)
-    "two fallbacks": ["covered.npy", "filled.npy", "filled1.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
-    "neighbour": ["covered.npy", "filled.npy", "joined.npy", "joined0.npy", "mask.npy", "nmt.npy", "obstacles.npy",
-                  "water.npy"],
+    # the numbered masks go after their last reader (search.OWN_GRIDS): filled1.npy (the second fallback's pixels)
+    # after the terrain sources, joined0.npy and joined1.npy (each neighbour's) after the neighbours' filling
+    "two fallbacks": ["covered.npy", "filled.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
+    "neighbour": ["covered.npy", "filled.npy", "joined.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
+    "two neighbours": ["covered.npy", "filled.npy", "joined.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"],
     "no water": ["filled.npy", "mask.npy", "nmt.npy", "obstacles.npy"],
 }
 
 
+@pytest.mark.parametrize("threads", [1, 3])
 @pytest.mark.parametrize("case", list(STEP1_LEFT))
-def test_a_tiled_step_1_leaves_only_what_later_steps_read(tmp_path, monkeypatch, caplog, case):
+def test_a_tiled_step_1_leaves_only_what_later_steps_read(tmp_path, monkeypatch, caplog, case, threads):
     """After the area's step 1 of a tiled search (prepare_data in strips with plan.tiles) the work folder holds none
     of step 1's own grids (search.OWN_GRIDS: a fallback's or neighbour's grids, the water body mask, the surface model
     where the obstacles' surface stands in for it), each removed after its last reader and none left for the
     fall-back at the end (it names what it finds: a view left open on Windows would show here), and every array of
-    Data reads to its last row (a grid removed too early would fail here)."""
+    Data reads to its last row (a grid removed too early would fail here). Also with step 1's strips (16 rows: 15 of
+    them) side by side on 3 threads: every removal comes after the pass that read the grid returned, its pool
+    joined, without a collection. Every grid of Data and the terrain sources are those of the same step 1 that keeps
+    its grids (a plan without tiles in strips: nothing removed), byte for byte: the numbered masks (filled1.npy,
+    joined0.npy, joined1.npy) were made and read before they went."""
     import logging
     import search
+    import sources as src
     caplog.set_level(logging.INFO, logger="search")
     plan = _step1_scene(tmp_path, monkeypatch, case)
+    monkeypatch.setattr(src.filling, "STRIP_PX", 16 * 240)
     watch = _FolderWatch(monkeypatch, plan.paths.work)
-    data = search.prepare_data(plan, strips=True)
+    data = search.prepare_data(plan, strips=True, threads=threads)
     made = set(watch.ever())
     assert {"wbm.npy", "gap_nmt.npy", "nmpt.npy"} <= made  # made, then removed (nmpt.npy kept without the rule)
     assert ({"gap1_nmt.npy", "gap1_nmpt.npy"} <= made) == (case == "two fallbacks")
-    assert ({"border0_nmt.npy", "border0_nmpt.npy"} <= made) == (case == "neighbour")
+    assert ({"border0_nmt.npy", "border0_nmpt.npy"} <= made) == (case in ("neighbour", "two neighbours"))
+    assert ("filled1.npy" in made) == (case == "two fallbacks")
+    assert ({"joined0.npy"} <= made) == (case in ("neighbour", "two neighbours"))
+    assert ("joined1.npy" in made) == (case == "two neighbours")
     assert sorted(watch.listing()) == STEP1_LEFT[case]
     assert not [r for r in caplog.records if "found at the end" in r.getMessage()]
     assert not search._remove_own_grids(plan.paths.work, surface_replaced=bool(plan.obstacles))
@@ -1054,10 +1076,24 @@ def test_a_tiled_step_1_leaves_only_what_later_steps_read(tmp_path, monkeypatch,
         array = getattr(data, field.name)
         if isinstance(array, np.ndarray):
             assert np.asarray(array[-1]).shape[0] == plan.grid.width, field.name
-    assert data.filled.any() and (data.joined is not None) == (case == "neighbour")
-    if case == "neighbour":
+    assert data.filled.any() and (data.joined is not None) == (case in ("neighbour", "two neighbours"))
+    if data.joined is not None:
         assert data.joined.any()
-    del data
+    work = tmp_path / "kept"
+    os.makedirs(work)
+    kept = search.prepare_data(dataclasses.replace(plan, tiles=None, paths=search.Paths(str(tmp_path), str(work))),
+                               strips=True)
+    for field in dataclasses.fields(data):
+        array, other = getattr(data, field.name), getattr(kept, field.name)
+        if isinstance(array, np.ndarray) or isinstance(other, np.ndarray):
+            assert np.asarray(array).tobytes() == np.asarray(other).tobytes(), field.name
+    assert data.terrain_sources == kept.terrain_sources and data.shore == kept.shore
+    if case == "two fallbacks":
+        assert [layer["role"] for layer in data.terrain_sources["layers"]].count("fallback") == 2
+    if case == "two neighbours":
+        assert sorted(os.path.basename(p) for p in glob.glob(str(work / "joined*.npy"))) == [
+            "joined.npy", "joined0.npy", "joined1.npy"]  # both neighbours filled
+    del data, kept
 
 
 def test_the_fall_back_says_what_happened_to_a_grid_it_finds(tmp_path, caplog):
@@ -1072,16 +1108,16 @@ def test_the_fall_back_says_what_happened_to_a_grid_it_finds(tmp_path, caplog):
         np.save(tmp_path / name, np.zeros((4, 4), np.float32))
     held = np.load(tmp_path / "border0_nmpt.npy", mmap_mode="r")
     found = search._remove_own_grids(str(tmp_path), surface_replaced=True)
-    assert found == ["border0_nmpt.npy", "gap_nmt.npy", "nmpt.npy", "wbm.npy"]
+    assert found == ["border0_nmpt.npy", "filled1.npy", "gap_nmt.npy", "joined0.npy", "nmpt.npy", "wbm.npy"]
     lines = {r.getMessage().split(":")[1].split()[0]: r.getMessage() for r in caplog.records
              if "found at the end" in r.getMessage()}
     assert sorted(lines) == found
     stays = sys.platform == "win32"
     assert (tmp_path / "border0_nmpt.npy").exists() == stays
     assert lines["border0_nmpt.npy"].endswith("still held, left for the folder's removal" if stays else "removed")
-    for name in ("gap_nmt.npy", "nmpt.npy", "wbm.npy"):
+    for name in ("gap_nmt.npy", "nmpt.npy", "wbm.npy", "filled1.npy", "joined0.npy"):
         assert not (tmp_path / name).exists() and lines[name].endswith(": removed"), name
-    assert all((tmp_path / name).exists() for name in ("nmt.npy", "filled1.npy", "joined0.npy"))
+    assert (tmp_path / "nmt.npy").exists()
     del held
     assert search._remove_own_grids(str(tmp_path), surface_replaced=False) == (["border0_nmpt.npy"] if stays else [])
     assert not (tmp_path / "border0_nmpt.npy").exists()
@@ -1332,8 +1368,10 @@ def test_neighbour_failing_inside_its_fill_leaves_no_grid(gap_scene, monkeypatch
     assert left == ["border0_surface_gaps.npy", "joined0.npy", "joined1.npy", "nmpt.npy", "nmt.npy"]
 
 
-def _old_fill_water_rows(elevation_path, surface_path, grid, wbm, sea_zone, out_path, sea_value, rows, bare_path):
-    """sources.filling._fill_water_rows before the dry strips were left out (main d466347): the reference."""
+def _old_fill_water_rows(elevation_path, surface_path, grid, wbm, sea_zone, out_path, sea_value, rows, bare_path,
+                         threads=1):
+    """sources.filling._fill_water_rows before the dry strips were left out (main d466347): the reference (one
+    thread: threads, which fill_water always passes, is ignored)."""
     import math
     from scipy import ndimage
     from sources import filling as f
@@ -1864,3 +1902,295 @@ def test_terrain_fallback_warning(monkeypatch):
     plan = SimpleNamespace(source=source, grid=None, emit=lambda kind, text: events.append((kind, text)))
     assert search._terrain_sources(plan, "nmt.npy", None, None, [], ["filled.npy"], [(fallback, 0)],
                                    None, None, None) is None and not events
+
+
+# Step 1's strips side by side on threads (docs/search-limits/spec.md 5.6): a tiled search's area only
+
+STRIP_PASSES = (  # the strip passes of the water scene's step 1 (sources.filling, search._share_rows)
+    "near_rows.<locals>.strip", "_fill_water_rows.<locals>.sea_strip", "_fill_water_rows.<locals>.data_strip",
+    "_gaps_rows.<locals>.strip", "_fill_gaps_rows.<locals>.strip", "_fill_rows.<locals>.slopes",
+    "_fill_rows.<locals>.rings", "_fill_rows.<locals>.fill", "_StripChunks.counts.<locals>.part",
+    "fill_shore_from_surface.<locals>.strip", "shore_segments.<locals>.strip", "terrain_origins.<locals>.strip",
+    "_share_rows.<locals>.<lambda>")
+
+
+class _StripSpy:
+    """filling.imap_strips and obstacles' blocks watched: every pass's (name, threads, strips) and the names of the
+    threads the obstacles' blocks ran on."""
+
+    def __init__(self, monkeypatch):
+        import threading
+        import obstacles
+        import sources as src
+        self.calls, self.blocks, lock = [], set(), threading.Lock()
+        real, block = src.filling.imap_strips, obstacles._block
+
+        def spy(fn, parts, threads=1):
+            parts = list(parts)
+            self.calls.append((fn.__qualname__, threads, len(parts)))
+            return real(fn, parts, threads)
+
+        def watched(*args):
+            with lock:
+                self.blocks.add(threading.current_thread().name)
+            return block(*args)
+        monkeypatch.setattr(src.filling, "imap_strips", spy)
+        monkeypatch.setattr(obstacles, "_block", watched)
+
+    def passes(self) -> dict:
+        """{pass: (threads asked, most strips)}."""
+        found = {}
+        for name, threads, n in self.calls:
+            asked, most = found.get(name, (set(), 0))
+            found[name] = (asked | {threads}, max(most, n))
+        return found
+
+
+def _work_files(folder) -> dict:
+    """Every file of a work folder (not its tiles' folders): name -> sha256."""
+    import hashlib
+    out = {}
+    for path in sorted(glob.glob(os.path.join(glob.escape(str(folder)), "*"))):
+        if os.path.isfile(path):
+            with open(path, "rb") as f:
+                out[os.path.basename(path)] = hashlib.sha256(f.read()).hexdigest()
+    return out
+
+
+@pytest.mark.parametrize("threads", [1, 2, 4, 7])
+def test_a_tiled_search_of_several_strips_at_any_threads(tmp_path, monkeypatch, threads):
+    """A tiled search whose step 1 runs in many strips (strips of 16 rows: about 38 of them), with the sea, a lake,
+    gaps a fallback fills, a surface model, its shore faces and the access mark (_resume_scene's "water"), at 1, 2,
+    4 and 7 threads (--threads, which search_lines hands to prepare_data through strip_threads): every file the work
+    folder holds after step 1 and the CSV export are those of the search at one thread, byte for byte; every strip
+    pass ran at that many threads over many strips (at 1: the plain loop) and the obstacles' blocks on their pool."""
+    import obstacles
+    import search
+    import sources as src
+    params = _resume_scene(tmp_path, monkeypatch, "water")
+    monkeypatch.setattr(src.filling, "STRIP_PX", 16 * 600)  # strips of 16 rows
+    monkeypatch.setattr(obstacles, "BLOCK_ROWS", 40)
+    after_step1, prepare = {}, search.prepare_data
+
+    def watched(plan, *args, **kwargs):
+        data = prepare(plan, *args, **kwargs)
+        if kwargs.get("strips"):
+            after_step1[kwargs.get("threads")] = _work_files(plan.paths.work)
+        return data
+    monkeypatch.setattr(search, "prepare_data", watched)
+    exports = {}
+    for n in sorted({1, threads}):
+        spy = _StripSpy(monkeypatch)
+        run = _tiled_search(params.model_copy(update={"threads": n}), tmp_path / f"t{n}")
+        exports[n] = clip_runs.export_text(run)
+        passes = spy.passes()
+        assert set(STRIP_PASSES) <= set(passes), sorted(set(STRIP_PASSES) - set(passes))
+        assert all(asked == {n} for asked, _ in passes.values()), passes
+        assert all(passes[name][1] > 20 for name in STRIP_PASSES if "data_strip" not in name), passes
+        assert spy.blocks and all(name.startswith(obstacles.BLOCK_THREAD) == (n > 1) for name in spy.blocks), spy.blocks
+    assert after_step1[threads] == after_step1[1]
+    assert {"filled.npy", "mask.npy", "nmt.npy", "obstacles.npy", "water.npy"} <= set(after_step1[1])
+    assert exports[threads] == exports[1] and exports[1].count(b"\n") > 20
+
+
+def test_a_country_tile_and_one_grid_stay_on_one_thread(tmp_path, monkeypatch):
+    """Only the area of a tiled search takes threads: one grid (search_lines of a plan without tiles, whatever
+    --threads says), a plan without tiles in strips (a country tile, a profile, the warm-up's searches) and
+    prepare_data asked for 7 threads on either open no pool, the filling's or the obstacles' (both fail here);
+    the tiled search's area does (the stand-in pool's failure reaches the caller)."""
+    import obstacles
+    import search
+    import sources as src
+
+    class NoPool:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("a pool of step 1's strips was opened")
+    monkeypatch.setattr(src.filling, "ThreadPoolExecutor", NoPool)
+    monkeypatch.setattr(obstacles, "ThreadPoolExecutor", NoPool)
+    plan = _step1_scene(tmp_path, monkeypatch, "neighbour")
+    monkeypatch.setattr(src.filling, "STRIP_PX", 16 * 240)  # strips of 16 rows: 15 of them
+    monkeypatch.setattr(obstacles, "BLOCK_ROWS", 40)
+    for name, strips in (("one", False), ("country", True)):
+        work = tmp_path / name
+        os.makedirs(work)
+        single = dataclasses.replace(plan, tiles=None, paths=search.Paths(str(tmp_path), str(work)))
+        data = search.prepare_data(single, strips=strips, threads=7)
+        assert data.filled.any() and data.joined.any() and data.water.any()
+        del data
+    params = plan.params.model_copy(update={"threads": 7, "tile_size": None, "area": None,
+                                            "northing": 300000 - 120, "easting": 500000 + 120, "radius": 90})
+    paths = search.Paths(str(tmp_path / "grid"), str(tmp_path / "grid" / "work"))
+    os.makedirs(paths.work)
+    one = search.plan_search(params, paths, lambda kind, text: None)
+    assert not one.tiles
+    lines, _ = search.search_lines(one)
+    del lines
+    with pytest.raises(AssertionError, match="a pool of step 1's strips was opened"):
+        search.prepare_data(plan, strips=True, threads=2)
+
+
+def _no_strip_pools(monkeypatch):
+    """The pools of step 1's strips (sources.filling's) and of the obstacles' blocks fail when opened; strips of 8 rows
+    of 240 px and blocks of 8 rows, so that any pass handed threads above 1 would open one."""
+    import obstacles
+    import sources as src
+
+    class NoPool:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("a pool of step 1's strips was opened")
+    monkeypatch.setattr(src.filling, "ThreadPoolExecutor", NoPool)
+    monkeypatch.setattr(obstacles, "ThreadPoolExecutor", NoPool)
+    monkeypatch.setattr(src.filling, "STRIP_PX", 8 * 240)
+    monkeypatch.setattr(obstacles, "BLOCK_ROWS", 8)
+
+
+def test_the_partner_zone_stays_on_one_thread(tmp_path, monkeypatch):
+    """partner_zone (the partner mark of a tiled search's area and of a country tile) runs its near_rows at one
+    thread, also inside a threaded step 1: with the strips' pool failing it gives near() less the outline, in
+    strips of 1, 7 and 30 rows."""
+    import sources as src
+    _no_strip_pools(monkeypatch)
+    mask = np.zeros((90, 70), bool)
+    mask[20:60, 15:50] = True
+    expected = src.near(mask, 12.0, 2.0) & ~mask
+    assert expected.any()
+    for rows in (1, 7, 30):
+        out = np.lib.format.open_memmap(str(tmp_path / f"zone{rows}.npy"), mode="w+", dtype=bool, shape=mask.shape)
+        got = src.filling.partner_zone(mask, 12.0, 2.0, out, rows)
+        assert got is out and np.array_equal(np.asarray(got), expected), rows
+        del got, out
+
+
+def test_the_warm_up_stays_on_one_thread(tmp_path, monkeypatch):
+    """warmup.run (the worker's warm-up: its searches' step 1, with a surface model and so the obstacles' blocks)
+    opens no pool of step 1's strips or of the obstacles' blocks (both fail here), with strips and blocks of 8 rows."""
+    import warmup
+    _no_strip_pools(monkeypatch)
+    warmup.run(str(tmp_path / "warm"))
+
+
+def test_only_the_area_of_a_tiled_search_asks_for_threads():
+    """Every call of prepare_data in the repository's modules (search.py: one grid, the area, profile_of_line, the 3D
+    view's patch, canopy and reach; country.py: a country tile, whose Data count_tile reads; warmup.py: the warm-up's
+    searches; and every other module and tool) passes no threads but search_lines' call for the area of a tiled
+    search, so each of them runs step 1 at one thread whatever prepare_data's gate (the test above) would allow."""
+    import ast
+    asking, calls = [], 0
+    for path in sorted(glob.glob(os.path.join(REPO, "*.py")) + glob.glob(os.path.join(REPO, "tools", "*.py"))):
+        tree = ast.parse(open(path, encoding="utf-8").read())
+        functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) == "prepare_data":
+                calls += 1
+                if any(k.arg == "threads" for k in node.keywords) or len(node.args) > 5:
+                    owner = [f.name for f in functions if f.lineno <= node.lineno <= f.end_lineno][-1]
+                    asking.append((os.path.basename(path), owner, ast.unparse(node)))
+    assert calls >= 8, calls
+    assert asking == [("search.py", "search_lines",
+                       "prepare_data(plan, strips=True, threads=strip_threads(plan.params))")], asking
+    # near_rows: only prepare_data's two calls (the sea zone) hand it threads; partner_zone's call none
+    near, asking = 0, []
+    for path in sorted(glob.glob(os.path.join(REPO, "*.py")) + glob.glob(os.path.join(REPO, "sources", "*.py"))
+                       + glob.glob(os.path.join(REPO, "tools", "*.py"))):
+        tree = ast.parse(open(path, encoding="utf-8").read())
+        functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) == "near_rows":
+                near += 1
+                owner = [f.name for f in functions if f.lineno <= node.lineno <= f.end_lineno][-1]
+                if any(k.arg == "threads" for k in node.keywords) or len(node.args) > 5:
+                    asking.append((os.path.basename(path), owner))
+    assert near >= 3, near
+    assert asking == [("search.py", "prepare_data"), ("search.py", "prepare_data")], asking
+
+
+STRIP_GUARD_KERNEL = "linesearch._covered_pixels"  # a kernel of test_same_lines.KERNELS, started on a strip thread
+
+
+def test_a_tiled_step_1_of_several_strips_under_the_kernel_guard(tmp_path, monkeypatch):
+    """B3's guard (tests/test_same_lines.py: every kernel of KERNELS refuses a thread that is not the search's) over
+    a whole tiled search whose step 1 runs in many strips at 3 threads: no breach, the strip passes and the
+    obstacles' blocks ran on their pools, and the search's kernels ran (on its own thread). The guard has teeth
+    for a strip thread: a kernel started inside a strip's function is refused, named by filling.STRIP_THREAD."""
+    import importlib
+    import threading
+    import obstacles
+    import search
+    import sources as src
+    import test_same_lines as guard
+    breaches, own, wrapped = [], threading.current_thread(), {}
+    for name in guard.KERNELS:
+        module_name, _, attribute = name.partition(".")
+        module = importlib.import_module(module_name)
+        wrapped[name] = guard._NotBehind(name, getattr(module, attribute), breaches, own)
+        monkeypatch.setattr(module, attribute, wrapped[name])
+    params = _resume_scene(tmp_path, monkeypatch, "water").model_copy(update={"threads": 3})
+    monkeypatch.setattr(src.filling, "STRIP_PX", 16 * 600)
+    monkeypatch.setattr(obstacles, "BLOCK_ROWS", 40)
+    spy = _StripSpy(monkeypatch)
+    _tiled_search(params, tmp_path / "guarded")
+    assert breaches == [], breaches
+    passes = spy.passes()
+    assert set(STRIP_PASSES) <= set(passes) and all(asked == {3} for asked, _ in passes.values()), passes
+    assert spy.blocks and all(name.startswith(obstacles.BLOCK_THREAD) for name in spy.blocks), spy.blocks
+    for name in ("linesearch._pairs", "linesearch._evaluate", "terrain._window", "access._walk"):
+        assert wrapped[name].calls or wrapped[name].pool_calls, name
+    module_name, _, attribute = STRIP_GUARD_KERNEL.partition(".")
+    kernel = getattr(importlib.import_module(module_name), attribute)
+    with pytest.raises(AssertionError, match=f"{STRIP_GUARD_KERNEL} was called on the thread '{src.filling.STRIP_THREAD}_"):
+        list(src.filling.imap_strips(lambda part: kernel(), range(4), 3))
+    assert breaches and breaches[0] == (STRIP_GUARD_KERNEL, breaches[0][1])
+    assert breaches[0][1].startswith(src.filling.STRIP_THREAD + "_"), breaches
+
+
+WORKQUEUE_STRIPS = r"""
+import os, sys
+sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, os.path.join(sys.argv[1], "tests"))
+from pathlib import Path
+from _pytest.monkeypatch import MonkeyPatch
+import numba
+import obstacles, search
+import sources as src
+import test_offline as t
+mp = MonkeyPatch()
+params = t._resume_scene(Path(sys.argv[2]), mp, "water").model_copy(update={"threads": int(sys.argv[3])})
+src.filling.STRIP_PX = 16 * 600
+obstacles.BLOCK_ROWS = 40
+spy = t._StripSpy(mp)
+run = t._tiled_search(params, Path(sys.argv[2]) / "run")
+passes = spy.passes()
+assert numba.threading_layer() == "workqueue", numba.threading_layer()
+assert set(t.STRIP_PASSES) <= set(passes), sorted(passes)
+assert all(asked == {int(sys.argv[3])} for asked, _ in passes.values()), passes
+with open(os.path.join(sys.argv[2], "lines.csv"), "wb") as f:
+    f.write(t.clip_runs.export_text(run))
+print("ok workqueue", numba.get_num_threads(), len(spy.calls), sorted(spy.blocks)[:1])
+"""
+
+
+def test_a_tiled_search_of_many_strips_under_workqueue(tmp_path):
+    """The strip threads start no numba kernel with a parallel region (under numba's workqueue layer, the layer of
+    the repository's image, a second thread entering one ends the process; it does not raise): a whole tiled
+    search whose step 1 runs in about 38 strips at 7 threads (the access mark's blocks and the pair search after
+    it), in a process of its own with that layer forced and 7 numba threads: exit code 0, the layer really
+    workqueue, every strip pass at 7 threads, and the CSV export that of the same search at one thread on the
+    default layer, byte for byte."""
+    env = {**os.environ, **OFFLINE_ENV, "NUMBA_THREADING_LAYER": "workqueue", "NUMBA_NUM_THREADS": "7",
+           "PYTHONIOENCODING": "utf-8"}
+    (tmp_path / "wq").mkdir()
+    result = subprocess.run([sys.executable, "-c", WORKQUEUE_STRIPS, REPO, str(tmp_path / "wq"), "7"],
+                            cwd=os.path.join(REPO, "tests"), capture_output=True, text=True, encoding="utf-8",
+                            timeout=900, env=env)
+    assert result.returncode == 0 and "ok workqueue 7" in result.stdout, (result.returncode, result.stdout[-2000:],
+                                                                           result.stderr[-4000:])
+    env = {**os.environ, **OFFLINE_ENV, "PYTHONIOENCODING": "utf-8"}
+    env.pop("NUMBA_THREADING_LAYER", None)
+    (tmp_path / "one").mkdir()
+    script = WORKQUEUE_STRIPS.replace('assert numba.threading_layer() == "workqueue", numba.threading_layer()\n', "")
+    result = subprocess.run([sys.executable, "-c", script, REPO, str(tmp_path / "one"), "1"],
+                            cwd=os.path.join(REPO, "tests"), capture_output=True, text=True, encoding="utf-8",
+                            timeout=900, env=env)
+    assert result.returncode == 0, (result.stdout[-2000:], result.stderr[-4000:])
+    csv = [(tmp_path / name / "lines.csv").read_bytes() for name in ("wq", "one")]
+    assert csv[0] == csv[1] and csv[0].count(b"\n") > 20

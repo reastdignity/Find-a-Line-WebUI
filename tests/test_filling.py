@@ -2,6 +2,9 @@
 (sources.filling.fill_shore_from_surface): what is reached from the terrain's data edge, what
 stays for fill_water, and the masks the two steps leave."""
 
+import os
+from concurrent.futures import Future
+
 import numpy as np
 import pytest
 
@@ -425,3 +428,480 @@ def test_terrain_origins_holes_and_cap(tmp_path, monkeypatch):
     monkeypatch.setattr(filling, "FALLBACK_REGIONS_MAX", 1)
     capped = run()
     assert len(capped["regions"]) == 1 and capped["totals"]["fallback_km2"] == origins["totals"]["fallback_km2"]
+
+
+# Step 1's strips side by side (filling.imap_strips and the passes that take `threads`): every pass gives at 3
+# threads the arrays, masks, counts and outlines of one thread, on grids of several strips, and each test sees
+# through a spy on imap_strips that its passes ran on the threads asked for (a `threads` dropped on the way gives
+# equal arrays without a pool)
+
+
+def _passes(monkeypatch):
+    """A spy on filling.imap_strips: the list of (the strip function's qualified name, threads, parts) of each call."""
+    calls = []
+    real = filling.imap_strips
+
+    def spy(fn, parts, threads=1):
+        parts = list(parts)
+        calls.append((fn.__qualname__, threads, len(parts)))
+        return real(fn, parts, threads)
+
+    monkeypatch.setattr(filling, "imap_strips", spy)
+    return calls
+
+
+def _threaded(calls, *names):
+    """Every pass of a run asked for 3 threads ran on 3 threads, and each named pass at least once, over more than
+    one strip each time."""
+    assert calls and all(t == 3 for _, t, _ in calls), calls
+    for name in names:
+        runs = [n for q, _, n in calls if q == name]
+        assert runs and all(n > 1 for n in runs), (name, runs, sorted({q for q, _, _ in calls}))
+
+
+def _bits(a):
+    return np.asarray(a).view(np.uint32)
+
+
+def test_strips_come_back_in_order(monkeypatch):
+    """imap_strips yields fn's results in the parts' order whatever finishes first, on threads named strip; at one
+    thread (or one part) it is the plain loop without a pool; at most threads + 1 parts are submitted before the
+    first is taken; a worker's error is raised in the caller, the lowest failing part's, and the parts not started
+    are not computed."""
+    import threading
+    import time
+
+    def slow_first(k):  # the earlier parts finish last
+        time.sleep(0.002 * (12 - k))
+        return k, threading.current_thread().name
+
+    got = list(filling.imap_strips(slow_first, range(12), 3))
+    assert [k for k, _ in got] == list(range(12))
+    assert all(name.startswith("strip") for _, name in got)
+    with monkeypatch.context() as m:
+        m.setattr(filling, "ThreadPoolExecutor", lambda *a, **k: pytest.fail("a pool at one thread"))
+        assert [k for k, _ in filling.imap_strips(slow_first, range(5), 1)] == list(range(5))
+        assert [k for k, _ in filling.imap_strips(slow_first, [3], 4)] == [3]
+        assert list(filling.imap_strips(slow_first, [], 4)) == []
+        assert [name for _, name in filling.imap_strips(slow_first, range(3))] == [threading.current_thread().name] * 3
+    started = []
+
+    def quick(k):
+        started.append(k)
+        return k
+
+    parts = filling.imap_strips(quick, range(20), 2)
+    assert next(parts) == 0
+    time.sleep(0.2)  # the workers are idle by now: only the window was submitted
+    assert len(started) <= 3
+    assert list(parts) == list(range(1, 20))
+
+    def failing(k):
+        started.append(k)
+        if k in (4, 9):
+            raise ValueError(f"part {k}")
+        return k
+
+    started.clear()
+    with pytest.raises(ValueError, match="part 4$"):
+        list(filling.imap_strips(failing, range(40), 3))
+    assert len(started) < 40  # the pass stopped: the parts after the window never started
+
+
+class _LazyFuture(Future):
+    """A future whose part runs only when its result is asked, or when its pool ends (if not cancelled)."""
+
+    def __init__(self, fn, part):
+        super().__init__()
+        self.fn, self.part = fn, part
+
+    def run(self):
+        if self.set_running_or_notify_cancel():
+            try:
+                self.set_result(self.fn(self.part))
+            except BaseException as e:  # noqa: BLE001  (handed to the caller as a pool would)
+                self.set_exception(e)
+
+    def result(self, timeout=None):
+        if not self.done():
+            self.run()
+        return super().result(timeout)
+
+
+class _LazyPool:
+    """A stand-in for ThreadPoolExecutor without threads: every part submitted and not cancelled runs at the
+    latest when the pool ends (as shutdown(wait=True) runs the queued ones), so a missing cancel shows."""
+
+    def __init__(self, *args, **kwargs):
+        self.futures = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        for future in self.futures:
+            if not future.done():
+                future.run()
+
+    def submit(self, fn, part):
+        self.futures.append(_LazyFuture(fn, part))
+        return self.futures[-1]
+
+
+def test_strips_not_started_are_cancelled(monkeypatch):
+    """The parts submitted and not started when a part fails, or when the consumer stops, are cancelled: none of
+    them is computed after it (with threads, the queued ones; a pool without threads makes it certain)."""
+    monkeypatch.setattr(filling, "ThreadPoolExecutor", _LazyPool)
+    done = []
+
+    def part(k):
+        done.append(k)
+        if k == 0:
+            raise ValueError("part 0")
+        return k
+
+    with pytest.raises(ValueError, match="part 0$"):
+        list(filling.imap_strips(part, range(10), 3))
+    assert done == [0]  # 1, 2 and 3 were submitted
+    done.clear()
+    parts = filling.imap_strips(part, range(1, 11), 3)
+    assert next(parts) == 1
+    parts.close()
+    assert done == [1]
+
+
+def test_near_rows_the_same_on_threads(monkeypatch):
+    """near_rows in strips of 4 rows (a halo of 3) at 3 threads: near() of the whole grid, as at one thread."""
+    calls = _passes(monkeypatch)
+    rng = np.random.default_rng(3)
+    masks = (rng.random((61, 40)) < 0.02, np.zeros((61, 40), bool))
+    for threads in (1, 3):
+        calls.clear()
+        for mask in masks:
+            out = np.zeros(mask.shape, bool)
+            got = filling.near_rows(lambda r0, r1: mask[r0:r1], 3.0, 1.0, out, 4, threads=threads)
+            assert np.array_equal(got, filling.near(mask, 3.0, 1.0)), threads
+    _threaded(calls, "near_rows.<locals>.strip")
+
+
+def _gaps_case(seed=1):
+    """A terrain with gaps (one at the corner, one across strips) and a filling source with gaps of its own and a
+    misaligned patch (test_units' _gap_fill_case, smaller)."""
+    from scipy import ndimage
+    rng = np.random.default_rng(seed)
+    shape = (90, 70)
+    y, x = np.mgrid[:shape[0], :shape[1]]
+    terrain = (300 + 40 * np.sin(x / 17) * np.cos(y / 23) + 25 * (x > 40) + rng.normal(0, 0.3, shape)).astype(np.float32)
+    terrain[40:44, :] += np.linspace(0, 90, shape[1], dtype=np.float32)  # a cliff band: steep pixels
+    gaps = ndimage.binary_dilation(rng.random(shape) < 0.003, iterations=3) | (rng.random(shape) < 0.01)
+    gaps[:5, :9] = True
+    gaps[20:50, 30:34] = True  # across many strips
+    other = (terrain + 1.7 + rng.normal(0, 0.4, shape)).astype(np.float32)
+    other[rng.random(shape) < 0.03] = np.nan
+    other[60:70, 50:60] += 20
+    return terrain, gaps, other
+
+
+def _saved(tmp_path, name, array):
+    np.save(tmp_path / name, array)
+    return np.load(tmp_path / name, mmap_mode="r+")
+
+
+def test_fill_the_same_on_threads(tmp_path, monkeypatch):
+    """_fill in strips of 5 rows at 3 threads: the float32 bits and count of one thread and of the whole grid, with
+    the filling source on the whole grid and on a window of it; the histogram's passes and the last collection
+    of the selection over several rounds (small bins); its temporary mask gone without a collection."""
+    monkeypatch.setattr(filling, "SELECT_BINS", 4)
+    monkeypatch.setattr(filling, "SELECT_COLLECT", 50)
+    calls = _passes(monkeypatch)
+    terrain, gaps, other = _gaps_case()
+    start = np.where(gaps, np.nan, terrain).astype(np.float32)
+    window = (slice(10, 80), slice(5, 66))
+    for name, src_other, win in (("whole", other, None), ("window", np.ascontiguousarray(other[window]), window)):
+        reference = _saved(tmp_path, f"reference_{name}.npy", start)  # the whole grid at once
+        on_grid = other if win is None else np.full(other.shape, np.nan, np.float32)
+        if win is not None:
+            on_grid[win] = other[win]
+        count = filling._fill(reference, on_grid, gaps, 1.0, "test")
+        gaps_mm, other_mm = _saved(tmp_path, f"gaps_{name}.npy", gaps), _saved(tmp_path, f"other_{name}.npy", src_other)
+        for threads in (1, 3):
+            calls.clear()
+            grid = _saved(tmp_path, f"{name}_{threads}.npy", start)
+            got = filling._fill(grid, other_mm, gaps_mm, 1.0, "test", rows=5, window=win, work=str(tmp_path),
+                                threads=threads)
+            assert got == count and np.array_equal(_bits(grid), _bits(reference)), (name, threads)
+            assert not (tmp_path / "both.npy").exists()
+            del grid
+        _threaded(calls, "_fill_rows.<locals>.slopes", "_StripChunks.counts.<locals>.part",
+                  "_StripChunks.collect.<locals>.part", "_fill_rows.<locals>.rings", "_fill_rows.<locals>.fill")
+        del gaps_mm, other_mm
+
+
+def _water_case():
+    """The sea without data, a shore given by the data, lakes without data (one across strips), one measured, gaps
+    on land and the surface alone without data (test_units' test_fill_water_rows_as_before)."""
+    rng = np.random.default_rng(3)
+    h, w = 90, 160  # 2 m pixels: the lakes' shore buffer reaches 23 px
+    z = (rng.random((h, w)) * 30 + 2).astype(np.float32)
+    z[:, :12] = np.nan
+    z[:, 12:15] = rng.choice([0.2, 0.9, 1.1, 1.3, 4.0], (h, 3)).astype(np.float32)
+    z[5:12, 30:40] = np.nan
+    z[40:70, 20:25] = np.nan
+    z[80:88, 50:60] = np.nan
+    z[60:62, 120:122] = np.nan
+    wbm = np.zeros((h, w), np.uint8)
+    wbm[:, :13] = filling.OCEAN
+    for r, c in ((slice(4, 13), slice(29, 41)), (slice(39, 71), slice(19, 26)), (slice(79, 89), slice(49, 61)),
+                 (slice(20, 24), slice(50, 55))):
+        wbm[r, c] = filling.LAKE
+    wbm[:, 150:] = 0
+    zone = np.zeros((h, w), bool)
+    zone[:, :18] = True
+    surface = (z + 2).astype(np.float32)
+    surface[:, :12] = np.nan
+    surface[30:33, 100:102] = np.nan
+    return z, surface, wbm, zone, Grid(500000.0, 300000.0, 2.0, h, w, "EPSG:2180")
+
+
+def test_fill_water_the_same_on_threads(tmp_path, monkeypatch):
+    """fill_water in strips of 7 rows at 3 threads: the terrain's and the surface's bits, the water and the bare
+    masks of one thread (lakes across strips, dry strips left out), its lake mask gone without a collection."""
+    calls = _passes(monkeypatch)
+    z, surface, wbm, zone, grid = _water_case()
+    wbm_mm, zone_mm = _saved(tmp_path, "wbm.npy", wbm), _saved(tmp_path, "zone.npy", zone)
+    results = {}
+    for threads in (1, 3):
+        calls.clear()
+        work = tmp_path / f"t{threads}"
+        work.mkdir()
+        np.save(work / "nmt.npy", z)
+        np.save(work / "nmpt.npy", surface)
+        water = filling.fill_water(str(work / "nmt.npy"), str(work / "nmpt.npy"), grid, wbm_mm, zone_mm,
+                                   str(work / "water.npy"), sea_value=1.3, rows=7, bare_path=str(work / "bare.npy"),
+                                   threads=threads)
+        assert not (work / "lake.npy").exists()
+        results[threads] = [np.load(work / n) for n in ("nmt.npy", "nmpt.npy")] + [np.load(water),
+                                                                                 np.load(work / "bare.npy")]
+    for a, b in zip(results[1], results[3]):
+        assert a.dtype == b.dtype and np.array_equal(a.view(np.uint8), b.view(np.uint8))
+    assert results[1][2].any() and results[1][3].any()
+    _threaded(calls, "_fill_water_rows.<locals>.sea_strip", "_fill_water_rows.<locals>.data_strip")
+
+
+def _tif(path, grid, band):
+    import rasterio as rio
+    from rasterio.transform import from_origin
+    with rio.open(path, "w", driver="GTiff", width=band.shape[1], height=band.shape[0], count=1, dtype="float32",
+                  crs=grid.crs, nodata=-9999.0, transform=from_origin(grid.left, grid.top, grid.res, grid.res)) as dst:
+        dst.write(np.where(np.isnan(band), -9999.0, band).astype(np.float32), 1)
+    return str(path)
+
+
+def _local_source(tmp_path, grid, sid, terrain, surface=None):
+    """A source of local files (a fallback or a neighbour) with this terrain and surface model."""
+    import sources as src
+    credit = src.Credit(f"{sid} data", f"© {sid}", "CC BY 4.0", "https://example.org")
+    nmt = src.FileLayer(f"{sid} terrain", _tif(tmp_path / f"{sid}_t.tif", grid, terrain))
+    nmpt = None if surface is None else src.FileLayer(f"{sid} surface", _tif(tmp_path / f"{sid}_s.tif", grid, surface))
+    return src.Source(id=sid, name=f"{sid} name", description=sid, nmt=nmt, nmpt=nmpt, credits=(credit,),
+                      offline=(("pl", (49.0, 52.0, 18.0, 20.0)),))
+
+
+@pytest.fixture
+def gaps_scene(tmp_path):
+    """A grid of 100 x 100 px of 10 m: terrain at 100 m and a surface at 105 m with gaps of both, of the terrain
+    alone (across strips) and of the surface alone; its 30 western columns without data (across a border)."""
+    import grid as gd
+    import sources as src
+    grid = gd.make_grid((500000, 300000, 501000, 301000), 10, "EPSG:2180")
+    y, x = np.mgrid[:grid.height, :grid.width]
+    terrain = (100.0 + 3 * np.sin(x / 7) + 2 * np.cos(y / 5)).astype(np.float32)
+    surface = terrain + 5.0
+    terrain[:, :30] = surface[:, :30] = np.nan
+    terrain[35:45, 40:50] = surface[35:45, 40:50] = np.nan
+    terrain[20:70, 60:64] = np.nan
+    surface[75:85, 50:80] = np.nan
+    np.save(tmp_path / "nmt.npy", terrain)
+    np.save(tmp_path / "nmpt.npy", surface)
+    src.mosaic.used_data.clear()
+    yield grid, tmp_path
+    src.mosaic.used_data.clear()
+
+
+def _gap_run(tmp_path, name, fill, threads):
+    """fill(nmt, nmpt, work, threads) over copies of the scene's grids in their own folder; (every .npy left there
+    as bytes, its result, the layers credited)."""
+    import sources as src
+    work = tmp_path / name
+    work.mkdir()
+    np.save(work / "nmt.npy", np.load(tmp_path / "nmt.npy"))
+    np.save(work / "nmpt.npy", np.load(tmp_path / "nmpt.npy"))
+    src.mosaic.used_data.clear()
+    result = fill(str(work / "nmt.npy"), str(work / "nmpt.npy"), work, threads)
+    grids = {p.name: np.load(p).tobytes() for p in sorted(work.glob("*.npy"))}
+    return grids, result, [entry["layer"] for entry in src.mosaic.used_data]
+
+
+def test_fill_gaps_chain_the_same_on_threads(gaps_scene, monkeypatch):
+    """Two fallbacks in strips of 7 rows at 3 threads, each fallback's mosaics removed after its pair
+    (remove_mosaics): the grids, the masks, the counts and the credits of one thread, and no mosaic, gap mask or
+    both.npy left in the folder without a collection (every pass joined its threads before a removal)."""
+    import sources as src
+    grid, tmp = gaps_scene
+    size = (grid.height, grid.width)
+    first_terrain, first_surface = np.full(size, 130.0, np.float32), np.full(size, 140.0, np.float32)
+    first_terrain[35:45, 40:50] = first_surface[35:45, 40:50] = np.nan  # left to the second fallback
+    first = _local_source(tmp, grid, "first", first_terrain, first_surface)
+    second = _local_source(tmp, grid, "second", np.full(size, 120.0, np.float32))
+    calls = _passes(monkeypatch)
+
+    def chain(nmt, nmpt, work, threads):
+        steps = []
+        _, counts = src.fill_gaps_chain(nmt, nmpt, grid, [first, second], str(tmp / "cache"), str(work / "filled.npy"),
+                                        rows=7, steps=steps, remove_mosaics=True, threads=threads)
+        return [(s.id, n) for s, n in counts], [os.path.basename(p) for p in steps]
+
+    one = _gap_run(tmp, "one", chain, 1)
+    calls.clear()
+    three = _gap_run(tmp, "three", chain, 3)
+    _threaded(calls, "_gaps_rows.<locals>.strip", "_fill_rows.<locals>.slopes", "_StripChunks.counts.<locals>.part",
+              "_fill_rows.<locals>.rings", "_fill_rows.<locals>.fill", "_fill_gaps_rows.<locals>.strip")
+    assert one == three
+    assert sorted(one[0]) == ["filled.npy", "filled1.npy", "nmpt.npy", "nmt.npy"]  # no mosaic, gap mask, both.npy
+    assert one[1][0][0][0] == "first" and one[1][0][0][1] > 0 and one[1][0][1][0] == "second" and one[1][0][1][1] > 0
+
+
+def test_gap_chain_and_neighbours_as_the_whole_grid(gaps_scene, monkeypatch):
+    """fill_gaps_chain (two fallbacks) and fill_from_neighbours (a neighbour across the western border) in strips
+    of 7 rows (15 strips) at 1, 2, 4 and 7 threads: the terrain's and the surface's bits, the masks and the counts
+    of the whole grid at once (rows None), so a halo one row short or strips overlapping by a row, which give the
+    same wrong answer at every thread count, would show; every strip pass of the gap filling at that many threads."""
+    import sources as src
+    grid, tmp = gaps_scene
+    size = (grid.height, grid.width)
+    first_terrain, first_surface = np.full(size, 130.0, np.float32), np.full(size, 140.0, np.float32)
+    first_terrain[35:45, 40:50] = first_surface[35:45, 40:50] = np.nan
+    first = _local_source(tmp, grid, "first", first_terrain, first_surface)
+    second = _local_source(tmp, grid, "second", np.full(size, 120.0, np.float32))
+    west, west_surface = np.full(size, np.nan, np.float32), np.full(size, np.nan, np.float32)
+    west[:, :30], west_surface[:, :30] = 120.0, 126.0
+    beside = _local_source(tmp, grid, "beside", west, west_surface)
+    calls = _passes(monkeypatch)
+    kept = ("nmt.npy", "nmpt.npy", "filled.npy", "filled1.npy", "joined.npy", "joined0.npy")
+
+    def both(nmt, nmpt, work, rows, threads):
+        joined, near = filling.fill_from_neighbours(nmt, nmpt, grid, [beside], str(tmp / "cache"),
+                                                    str(work / "joined.npy"), rows=rows, threads=threads)
+        _, counts = src.fill_gaps_chain(nmt, nmpt, grid, [first, second], str(tmp / "cache"), str(work / "filled.npy"),
+                                        rows=rows, threads=threads)
+        return [(s.id, n) for s, n in near + counts]
+
+    results = {}
+    for rows, threads in ((None, 1), (7, 1), (7, 2), (7, 4), (7, 7)):
+        calls.clear()
+        grids, counts, layers = _gap_run(tmp, f"r{rows}t{threads}", lambda a, b, w, t: both(a, b, w, rows, t), threads)
+        results[rows, threads] = ({name: grids[name] for name in kept if name in grids}, counts, layers)
+        if threads > 1:
+            asked = {t for _, t, _ in calls}
+            assert asked == {threads}, calls
+            for name in ("_gaps_rows.<locals>.strip", "_fill_rows.<locals>.slopes", "_fill_rows.<locals>.fill",
+                         "_fill_rows.<locals>.rings", "_fill_gaps_rows.<locals>.strip"):
+                assert [n for q, _, n in calls if q == name] and all(n > 1 for q, _, n in calls if q == name), name
+    whole = results[None, 1]
+    assert sorted(whole[0]) == sorted(kept) and all(n > 0 for _, n in whole[1]), whole[1]
+    for key, got in results.items():
+        assert got == whole, key
+
+
+def test_fill_from_neighbours_the_same_on_threads(gaps_scene, monkeypatch):
+    """Two neighbours in strips of 7 rows at 3 threads, the first failing inside its surface's fill (a strip's
+    read of its mosaic raises on a worker): the grids, masks and counts of one thread, and with remove_mosaics no
+    neighbour's grid left once the error is handled, the failed one's too (no thread holds a view of it)."""
+    import sources as src
+    grid, tmp = gaps_scene
+    size = (grid.height, grid.width)
+    west, west_surface = np.full(size, np.nan, np.float32), np.full(size, np.nan, np.float32)
+    west[:, :30], west_surface[:, :30] = 120.0, 126.0
+    broken = _local_source(tmp, grid, "broken", west, west_surface)
+    after = _local_source(tmp, grid, "after", west + 1.0, west_surface + 2.0)
+    real_fill, real_window = filling._fill_rows, filling._window_rows
+    failed = []
+
+    def failing_fill(target, other, gaps, res, label, *args, **kwargs):
+        if "(broken name): surface" not in label:
+            return real_fill(target, other, gaps, res, label, *args, **kwargs)
+        reads = []
+
+        def window_rows(*window_args):  # a read of the mosaic after the first fails (in the slopes: nothing written)
+            reads.append(1)
+            if len(reads) > 1:
+                failed.append(__import__("threading").current_thread().name)
+                raise RuntimeError("fill failed midway")
+            return real_window(*window_args)
+        with monkeypatch.context() as m:
+            m.setattr(filling, "_window_rows", window_rows)
+            return real_fill(target, other, gaps, res, label, *args, **kwargs)
+
+    monkeypatch.setattr(filling, "_fill_rows", failing_fill)
+    calls = _passes(monkeypatch)
+
+    def neighbours(nmt, nmpt, work, threads):
+        joined, counts = filling.fill_from_neighbours(nmt, nmpt, grid, [broken, after], str(tmp / "cache"),
+                                                      str(work / "joined.npy"), rows=7, remove_mosaics=True,
+                                                      threads=threads)
+        return joined and os.path.basename(joined), [(s.id, n) for s, n in counts]
+
+    one = _gap_run(tmp, "one", neighbours, 1)
+    calls.clear()
+    failed.clear()
+    three = _gap_run(tmp, "three", neighbours, 3)
+    _threaded(calls, "_gaps_rows.<locals>.strip", "_fill_rows.<locals>.slopes", "_fill_rows.<locals>.fill")
+    assert failed and all(name.startswith("strip") for name in failed)  # at 3 threads the error came from a worker
+    assert one == three
+    assert one[1] == (None, [("after", 0)])  # broken failed after its terrain, after filled the surface only
+    assert not [n for n in one[0] if n.startswith("border") and n.endswith(("_nmt.npy", "_nmpt.npy"))]
+
+
+RUNS = ((None, 1), (7, 1), (7, 2), (7, 4), (7, 7))  # (rows, threads): the whole grid, then strips at 1-7 threads
+
+
+def test_shore_and_origins_the_same_on_threads(tmp_path, monkeypatch):
+    """shore_segments, terrain_origins and fill_shore_from_surface in strips of 3 to 7 rows at 1, 2, 4 and 7
+    threads: the same segments, totals, layers, regions, counts and masks as on the whole grid at once (a halo one
+    row short or strips overlapping by a row would differ from it at every thread count), the outlines joined in
+    the strips' order in this thread."""
+    calls = _passes(monkeypatch)
+    terrain, surface, zone = _shore_scene()
+    t, water, face = _after_filling(tmp_path, terrain, surface, zone)
+    grid = _grid(terrain.shape)
+    monkeypatch.setattr(filling, "SHORE_MIN_M", 0)
+    shore = [filling.shore_segments(str(t), str(water), str(face), grid, rows=rows and 3, threads=k)
+             for rows, k in RUNS]
+    assert all(one == shore[0] for one in shore) and len(shore[0]["segments"]) == 2
+    (tmp_path / "origins").mkdir()
+    paths, ogrid, area, wbm, ozone = _origins_scene(tmp_path / "origins")
+    origins = [filling.terrain_origins(paths["nmt"], area, ogrid, ("Own 1 m", 1.0), paths["joined"], ["Next door"],
+                                       [paths["filled"], paths["filled1"]], [("Coarse 5 m", 5.0), ("Coarser 10 m", 10.0)],
+                                       wbm=wbm, sea_zone=ozone, rows=rows, threads=k) for rows, k in RUNS]
+    assert all(one == origins[0] for one in origins) and len(origins[0]["regions"]) == 2
+    shape = (50, 70)  # test_on_a_band_of_any_shape's band: candidates in every strip
+    rng = np.random.default_rng(shape[0])
+    band = np.full(shape, np.nan, np.float32)
+    band[: shape[0] // 3] = 30.0
+    heights = rng.uniform(0.0, 40.0, shape).astype(np.float32)
+    heights[: shape[0] // 3] = 30.5
+    faces = []
+    for k, (rows, threads) in enumerate(RUNS):
+        np.save(tmp_path / f"band{k}.npy", band)
+        np.save(tmp_path / f"heights{k}.npy", heights)
+        out, n = filling.fill_shore_from_surface(str(tmp_path / f"band{k}.npy"), str(tmp_path / f"heights{k}.npy"),
+                                                 _grid(shape), np.ones(shape, bool), str(tmp_path / f"face{k}.npy"),
+                                                 rows=rows, threads=threads)
+        faces.append((np.load(out), n, _bits(np.load(tmp_path / f"band{k}.npy"))))
+    assert faces[0][1] > 0
+    for got in faces[1:]:
+        assert np.array_equal(got[0], faces[0][0]) and got[1] == faces[0][1] and np.array_equal(got[2], faces[0][2])
+    threaded = [c for c in calls if c[1] != 1]
+    assert {t for _, t, _ in threaded} == {2, 4, 7}, threaded
+    for name in ("shore_segments.<locals>.strip", "terrain_origins.<locals>.strip", "fill_shore_from_surface.<locals>.strip"):
+        assert [n for q, _, n in threaded if q == name] and all(n > 1 for q, _, n in threaded if q == name), name
