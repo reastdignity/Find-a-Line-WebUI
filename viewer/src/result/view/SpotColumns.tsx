@@ -878,14 +878,19 @@ function shiftInto(a0: number, a1: number, r0: number, r1: number, m: number): n
  *  the room under the switch and above the credits: by the least pan at the same zoom, clear of the whole bar
  *  (`padding`) where it fits there; by the least zoom out that fits only when it is longer than the room
  *  (shiftInto, the SHEET_* constants). A line out of sight before, or a map moved while the sheet moved (a drag, its
- *  glide, a zoom), is left as the person left it: a move of theirs is never undone. Where the map shows nothing under
- *  the switch (full) nothing moves and what was in sight is kept for the next stop; a line selected there counts as in
- *  sight. A line in sight before and not moved by the person then gets one end clear of the controls where none is
- *  (oneEndInView: the user's G-E a). The map column's `data-sheet-checks` counts the checks made, each once its move
- *  ended (tests wait for it). A selection made at full (P3: `drop`, the sheet on its way to half) counts as in sight,
- *  is checked at the next rest also where the sheet was already checked at half (it rose and dropped before resting),
- *  and there the person's moves are the drop's own count (since the line selected last; a selection's fit is not one):
- *  `atRest` (its fit's check) is called first at that rest, before the bring-back and the one-end step. */
+ *  glide, a zoom), is left at that rest as the person left it, and a line they took out of sight is not brought back
+ *  at a later stop. Two narrow cases are not covered: a move that ends before the room above the sheet has height is
+ *  not measured, and a P3 drop that ends at another stop takes its count of the person's moves with it, so after a
+ *  pan that kept the line in sight that stop may still bring the line back or pan one end clear. Where the map shows
+ *  nothing under the switch (full) nothing moves and what was in sight is kept for the next stop; a line selected
+ *  there counts as in sight. A line in sight before and not moved by the person then gets one end clear of the
+ *  controls where none is (oneEndInView: the user's G-E a). The map column's `data-sheet-checks` counts the checks
+ *  made, each once its move ended (tests wait for it). A selection made at full, or while the sheet still rises to it
+ *  (P3: `drop`, the sheet on its way to half), counts as in sight until that rest (meanwhile only the end of a move of
+ *  the person's is measured: `note`), is checked at the next rest also where the sheet was already checked at half
+ *  (it rose and dropped before resting), and there the person's moves are the drop's own count (since the line
+ *  selected last; a selection's fit is not one): `atRest` (its fit's check) is called first at that rest, before the
+ *  bring-back and the one-end step. */
 function useSheetKeeps(view: SpotView, map: L.Map | null, snap: Snap, col: {current: HTMLElement | null},
                        sheet: () => HTMLElement | null | undefined, covered: () => number, padding: () => Padding,
                        measured: () => Line | null, fitMeasured: (l: Line) => void, fitDue: () => boolean,
@@ -901,6 +906,7 @@ function useSheetKeeps(view: SpotView, map: L.Map | null, snap: Snap, col: {curr
     if (!l || !map) return null;
     return [map.latLngToContainerPoint([l.lat1, l.lon1]), map.latLngToContainerPoint([l.lat2, l.lon2])];
   };
+  // (above, room, inSight and roomy have a copy in tests/test_view_gaps.py, DROP_MOVES' room and seen: change both)
   /** The map's height above the sheet, px. */
   const above = (): number => map ? map.getSize().y - latest.current.covered() : 0;
   /** The room a line is brought into, px of the map's container: under the switch, above the sheet and above the
@@ -924,7 +930,13 @@ function useSheetKeeps(view: SpotView, map: L.Map | null, snap: Snap, col: {curr
   const roomy = (): boolean => { const r = room(); return r.bottom - r.top > 0; };
   useEffect(() => {
     if (!map) return;
-    const note = () => { if (roomy()) seen.current = inSight(); };
+    // (while P3's drop is pending only a move of the person's is measured (`person`): a selection made at full, or while
+    // the sheet still rises to full, counts as in sight until the drop's rest, since its fit ends with the sheet where
+    // the press found it, high in a rise, and measured there a line fitted for half would count as out of sight, so the
+    // rest's one-end step would be skipped (flaky-tests item 3); a pan or pinch of the person's is measured as before,
+    // since a drop that ends at another stop (the handle, Measure, the layers menu, Legend with no room, a star) takes
+    // its own count of the person's moves with it (the code review's F1))
+    const note = () => { const d = latest.current.drop?.(); if (roomy() && (!d || d.person)) seen.current = inSight(); };
     let row = view.selected?.row;
     const selected = () => {
       if (view.selected?.row === row) return;
@@ -1228,8 +1240,8 @@ function Phone({view, data, line, nav, back, hashOf, linkOf, view3dOf, actions, 
     return footAbove.current === null ? shifted(p, "half") : {...p, bottom: sheetAt("half", box.height) + footAbove.current};
   };
   /** The drop's sheet rests at half: the check its fits left (selectedFit's, with the controls as they stand now) for
-   *  the line selected last, only where the person has not moved the map since that selection (their move is never
-   *  undone); the drop ends. */
+   *  the line selected last, only where the person has not moved the map since that selection (a move of theirs is not
+   *  undone at this rest); the drop ends. */
   const dropRests = () => {
     const d = drop.current, l = view.selected?.line;
     drop.current = null;

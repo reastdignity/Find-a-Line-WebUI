@@ -21,8 +21,9 @@ profiles thinned to their max_points (lines of more than 205 pixels, in `wide`).
 gives the kernels arrays of the types of the formula's (float64, C order), but its default
 --max-anchor-diff-m is an int: one search of it. The first search also marks the access to the anchors
 (--access: access.py's walk and its standing ground, on the read-only memory-mapped terrain and, as the
-scenes' heights are whole metres, on the smoothed heights in memory). The searches save no run, so the sectors'
-clustering of a run at saving (grouping.ward_linkage) is compiled apart, on made-up ends. Not covered: grids of
+scenes' heights are whole metres, on the smoothed heights in memory), and once more in blocks side by side on two
+workers (access._stands_near_one, a worker thread's). The searches save no run, so the sectors' clustering of a
+run at saving (grouping.ward_linkage) is compiled apart, on made-up ends. Not covered: grids of
 2**31 pixels or more (terrain.prominence's int64 indices), compiled by the first such search.
 
 It never writes to the cache, the runs or jobs.sqlite: its data folder is a temporary folder under
@@ -125,6 +126,7 @@ def run(folder: str):
         data = search.prepare_data(plan)
         if k == 0:  # the access mark's kernels (search._access_grid, as find_lines with --access)
             data.access = search._access_grid(plan, data)
+            _access_side_by_side(plan, data)
         water, filled = _masks(paths.work, data.elevation.shape, str(k))
         for with_water, with_filled in variants:
             search.find_lines(plan, dataclasses.replace(data, water=water if with_water else None,
@@ -141,6 +143,17 @@ def run(folder: str):
         del data, water, filled
         gc.collect()  # the memory-mapped grids closed before the next plan's are written (Windows)
     _sectors()
+
+
+def _access_side_by_side(plan, data):
+    """The access grid's blocks side by side (search.access_way's way on a wide grid, 2 workers from memory), which
+    the searches above never take (one thread, a small grid): access._stands_near_one on a worker's thread, with the
+    types of a search's (each block's window a float32 copy)."""
+    import access
+
+    side = -(-max(data.elevation.shape) // 2)
+    access.access_grid(data.elevation, data.water, plan.resolution, data.filled_pixels(), alpine=True, block_px=side,
+                       workers=2)
 
 
 def _sectors():

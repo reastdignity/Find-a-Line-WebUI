@@ -71,6 +71,22 @@ Commands:
 - compare: step 1, the grid at once and the grid in blocks, the pixels that differ (and the first few, as row and
   column); --files A B compares two saved grids instead, at every pixel (--rule b) or skipping B's pixels left out
   by E and counting them (--rule a; A's own 255s counted too, none expected).
+- fixture: step 1, then the access stage's inputs saved in --fixture DIR: z.npy, water.npy, filled.npy (where the
+  search has them) and mask.npy (the search area as search._access_grid passes it; none with partner anchors), and
+  meta.json (res, shape, the budget search._access_budget gives, today's block side, whether the plan is tiled and
+  its grids memory-mapped, the line threads).
+- ways: the access stage alone on a fixture (the blocks side by side, docs/search-limits/spec.md 5.5): each way of
+  --ways in a fresh child process, one after the other: "once" (access.access_grid at once), "blocks:SIDE:N"
+  (access.block_grid, blocks of SIDE pixels, N workers) and "memory:SIDE:N" (access.access_grid's blocks from
+  memory), each with the search area as the search passes it. The child pins itself (--cores), warms the kernels up
+  (the one-thread kernel too), loads the fixture (memory-mapped and read once, as a tiled search's step 1 leaves
+  its grids; held in memory for one grid), reads the stage's start, then runs the way under the sidecar: its
+  seconds and CPU seconds, the grid-wide part (until the blocks begin) and the blocks apart (seconds, peak working
+  set and private bytes above the stage's start, sampled; the OS's lifetime peaks when the blocks begin and at the
+  end), every block's window, thread, start and seconds (through access._answers), and its grid by rule (a) against
+  the reference (--ref, default <fixture>/ref_once.npy; --save-ref: when there is none, a "once" way runs first and
+  saves it, so the order of --ways does not matter), the pixels left out and the grid's sha256. No findaline.py
+  options.
 
 Measure one command at a time under the test lock's --exclusive (docs/workflow.md): the working sets follow what else
 the machine holds.
@@ -1889,6 +1905,230 @@ def run_compare(args) -> Dict:
     return out
 
 
+# ---------------------------------------------------------------- the stage alone on a fixture (ways, fixture)
+
+FIXTURE_GRIDS = ("z", "water", "filled", "mask")  # a fixture's grids: access's inputs and the search area
+
+
+def run_fixture(args) -> Dict:
+    """fixture: step 1 of the tool's search, its access inputs saved as a fixture (FIXTURE_GRIDS as .npy, meta.json)
+    in --fixture, for `ways`."""
+    machine = set_cores(args.cores)
+    s = Search(args)
+    if not args.fixture:
+        raise SystemExit("fixture: give --fixture DIR")
+    out = {"command": "fixture", "machine": machine, "plan": s.describe(), "rule": s.rule()}
+    t0 = time.time()
+    s.step1()
+    out["step1_s"] = round(time.time() - t0, 1)
+    z, water, res, filled = s.inputs()
+    os.makedirs(args.fixture, exist_ok=True)
+    for name, arr in zip(FIXTURE_GRIDS, (z, water, filled, s.needed())):
+        if arr is None:
+            continue
+        dest = os.path.join(args.fixture, f"{name}.npy")
+        if arr.dtype == bool:
+            save_bool(dest, lambda r0, r1, a=arr: np.asarray(a[r0:r1]), arr.shape)
+        else:
+            np.save(dest, np.asarray(arr))
+    meta = {"res": res, "shape": list(z.shape), "budget": out["rule"]["budget"], "block_px": out["rule"]["block_px"],
+            "partner": s.needed() is None, "tiled": bool(s.plan.tiles), "mapped": isinstance(z, np.memmap),
+            "threads": s.search.line_threads(s.plan.params)}
+    with open(os.path.join(args.fixture, "meta.json"), "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=1)
+    out["meta"] = meta
+    del z, water, filled
+    s.close(args.keep_work)
+    return out
+
+
+def parse_way(text: str) -> Dict:
+    """A way of `ways`: "once", "blocks:SIDE:WORKERS" or "memory:SIDE:WORKERS" (SIDE in pixels)."""
+    parts = text.split(":")
+    if parts == ["once"]:
+        return {"way": "once", "block_px": None, "workers": 1, "text": text}
+    if len(parts) == 3 and parts[0] in ("blocks", "memory"):
+        return {"way": parts[0], "block_px": int(parts[1]), "workers": int(parts[2]), "text": text}
+    raise SystemExit(f"--ways: once, blocks:SIDE:WORKERS or memory:SIDE:WORKERS, not {text!r}")
+
+
+def load_fixture(folder: str, touch: bool = True) -> Tuple[Dict, Dict[str, Optional[np.ndarray]]]:
+    """A fixture's meta and grids: memory-mapped as a tiled search's step 1 leaves them (meta "mapped"), each read
+    once (its pages resident, as right after step 1); else held in memory as one grid's step 1 holds them."""
+    with open(os.path.join(folder, "meta.json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    grids = {}
+    for name in FIXTURE_GRIDS:
+        path = os.path.join(folder, f"{name}.npy")
+        if not os.path.exists(path) or (name == "mask" and meta.get("partner")):
+            grids[name] = None
+            continue
+        arr = np.load(path, mmap_mode="r")
+        if not meta.get("mapped", True):
+            arr = np.array(arr)
+        elif touch:
+            for r0, r1 in strips(*arr.shape):
+                np.asarray(arr[r0:r1]).sum()
+        grids[name] = arr
+    return meta, grids
+
+
+def warm_up_workers():
+    """The access kernels compiled or loaded before a timed way: warm_up's grids at once, and blocks side by side at
+    two workers (the one-thread kernel), on both kinds of heights."""
+    import access
+    warm_up()
+    rng = np.random.default_rng(3)
+    z = (np.cumsum(rng.normal(0, 1, (300, 300)), axis=0) * 3 + 100).astype(np.float32)
+    for zz in (z, np.round(z)):
+        access.access_grid(zz, None, 5.0, block_px=60, workers=2)
+
+
+def way_child(spec: Dict) -> Dict:
+    """One way of `ways` in this (fresh) process: the fixture loaded, the kernels warmed, the sidecar sampling, the
+    stage's start read, the way run (its parts: the grid-wide judgements, then the blocks; each block's window, its
+    thread and its seconds through access._answers), its grid compared with the reference afterwards."""
+    machine = set_cores(spec.get("cores"))
+    import access
+    warm_up_workers()
+    meta, g = load_fixture(spec["fixture"])
+    res = float(meta["res"])
+    way = parse_way(spec["way"])
+    work = spec["work"]
+    if os.path.exists(work):
+        shutil.rmtree(work)
+    os.makedirs(work)
+    marks = Marks()
+    blocks: List[Tuple[int, float, float, int]] = []  # (thread, start, end, window pixels)
+    real_answers = access._answers
+
+    def timed_answers(z, *a, **k):
+        t = time.perf_counter()
+        try:
+            return real_answers(z, *a, **k)
+        finally:
+            blocks.append((threading.get_ident(), t, time.perf_counter(), int(z.shape[0] * z.shape[1])))
+
+    def on_part(name):
+        marks.mark(name, reading=True)
+        if name == "blocks":
+            parts_at.append(time.perf_counter())
+
+    parts_at: List[float] = []
+    sidecar = Sidecar(os.path.join(spec["out"], "samples"), work)
+    proc = psutil.Process()
+    try:
+        gc.collect()
+        start = memory_now(proc)
+        cg_start = cgroup_sample()
+        p0, c0, t0 = time.perf_counter(), time.process_time(), time.time()
+        marks.mark(way["way"])
+        info = {}
+        if way["way"] != "once":
+            access._answers = timed_answers
+        try:
+            if way["way"] == "once":
+                grid = access.access_grid(g["z"], g["water"], res, g["filled"], alpine=True)
+            elif way["way"] == "memory":
+                grid = access.access_grid(g["z"], g["water"], res, g["filled"], alpine=True,
+                                          block_px=way["block_px"], workers=way["workers"], needed=g["mask"],
+                                          on_part=on_part)
+            else:
+                path = os.path.join(work, "access.npy")
+                info = access.block_grid(g["z"], g["water"], res, g["filled"], path, work, way["block_px"],
+                                         alpine=True, on_part=on_part, needed=g["mask"], workers=way["workers"])
+        finally:
+            access._answers = real_answers
+        p1, c1, t1 = time.perf_counter(), time.process_time(), time.time()
+        marks.mark("after")
+        end = memory_now(proc)
+    finally:
+        samples, listings = sidecar.stop()
+    events = [(t, label) for t, label in marks.events if t0 <= t <= t1] or [(t0, way["way"])]
+    parts = summarise(samples, listings, events, t1, start, cg_start)
+    pixels = int(meta["shape"][0]) * int(meta["shape"][1])
+    out = {"way": way, "fixture": spec["fixture"], "machine": machine, "grid_px": pixels, "res": res,
+           "budget": meta.get("budget"), "s": round(p1 - p0, 3), "cpu_s": round(c1 - c0, 3),
+           "start": start, "end": end, "parts": parts, "samples": len(samples),
+           "os_peak_rss_above_start": _above(end.get("os_peak_rss"), start.get("rss")),
+           "os_peak_private_above_start": _above(end.get("os_peak_private"), start.get("private")),
+           "readings": dict(marks.readings)}
+    whole = merge(parts, "")
+    out["peak_rss_above_start"] = whole["peak_rss_above_start"] if whole else None
+    out["peak_private_above_start"] = whole["peak_private_above_start"] if whole else None
+    if way["way"] != "once":
+        gw, bl = parts.get("grid-wide"), parts.get("blocks")
+        out["grid_wide_s"] = round(parts_at[0] - p0, 3) if parts_at else None
+        out["blocks_s"] = round(p1 - parts_at[0], 3) if parts_at else None
+        out["grid_wide_peak_rss_above_start"] = gw["peak_rss_above_start"] if gw else None
+        out["grid_wide_peak_private_above_start"] = gw["peak_private_above_start"] if gw else None
+        out["blocks_peak_rss_above_start"] = bl["peak_rss_above_start"] if bl else None
+        out["blocks_peak_private_above_start"] = bl["peak_private_above_start"] if bl else None
+        # the OS's lifetime peak when the blocks begin: the grid-wide part's own peak exactly
+        r = marks.readings.get("blocks") or {}
+        out["os_peak_rss_grid_wide_above_start"] = _above(r.get("os_peak_rss"), start.get("rss"))
+        out["os_peak_private_grid_wide_above_start"] = _above(r.get("os_peak_private"), start.get("private"))
+        base = blocks[0][1] if blocks else p0
+        out["block_list"] = [{"thread": th, "start_s": round(a - base, 3), "s": round(b - a, 3), "window_px": px}
+                             for th, a, b, px in sorted(blocks, key=lambda x: x[1])]
+        out["blocks"] = len(blocks)
+        out["threads_used"] = len({b[0] for b in blocks})
+        out["window_px_max"] = max((b[3] for b in blocks), default=0)
+        out["window_px_sum"] = sum(b[3] for b in blocks)
+        side = way["block_px"]
+        out["blocks_total"] = (-(-int(meta["shape"][0]) // side)) * (-(-int(meta["shape"][1]) // side))
+        out["left_out"] = out["blocks_total"] - len(blocks)
+        out["margin_px"] = access.margin_px(res)
+    if way["way"] == "blocks":
+        grid = np.load(os.path.join(work, "access.npy"), mmap_mode="r")
+    out["whole_metres"] = bool(access._whole_metres_rows(g["z"], g["water"], g["filled"]))
+    if spec.get("save_ref"):
+        np.save(spec["save_ref"], np.asarray(grid))
+        out["saved_ref"] = spec["save_ref"]
+    if spec.get("ref") and os.path.exists(spec["ref"]):
+        out["compare"] = compare_rule_a(np.load(spec["ref"], mmap_mode="r"), grid, g["mask"])
+    out["left_out_px"] = int(sum(int((np.asarray(grid[r0:r1]) == NOT_COMPUTED).sum())
+                                 for r0, r1 in strips(*grid.shape)))
+    h = hashlib.sha256()
+    for r0, r1 in strips(*grid.shape):
+        h.update(np.ascontiguousarray(grid[r0:r1]).tobytes())
+    out["grid_sha256"] = h.hexdigest()
+    del grid, g
+    gc.collect()
+    shutil.rmtree(work, ignore_errors=True)
+    return out
+
+
+def run_ways(args) -> Dict:
+    """ways: each way of --ways on the fixture --fixture, one fresh child process a way, one after the other."""
+    if not args.fixture or not args.ways:
+        raise SystemExit("ways: give --fixture DIR and --ways")
+    ways = [parse_way(w)["text"] for w in args.ways.split(",") if w]
+    ref = args.ref or os.path.join(args.fixture, "ref_once.npy")
+    if args.save_ref and not os.path.exists(ref):  # the reference first, so every way listed is compared
+        if "once" not in ways:
+            raise SystemExit("ways: --save-ref without a reference needs a 'once' way in --ways")
+        ways.remove("once")
+        ways.insert(0, "once")
+    out = {"command": "ways", "fixture": args.fixture, "ref": ref, "runs": []}
+    with open(os.path.join(args.fixture, "meta.json"), encoding="utf-8") as f:
+        out["meta"] = json.load(f)
+    for k, way in enumerate(ways):
+        spec = {"fixture": args.fixture, "way": way, "cores": args.cores, "out": args.out, "ref": ref,
+                "work": os.path.join(args.out, f"{args.name}-work"),
+                "save_ref": ref if args.save_ref and way == "once" and not os.path.exists(ref) else None}
+        result_path = os.path.join(args.out, f"{args.name}-{k}.child.json")
+        spec["result"] = result_path
+        code = subprocess.call([sys.executable, os.path.abspath(__file__), "_way", json.dumps(spec)])
+        if code or not os.path.exists(result_path):
+            out["runs"].append({"way": parse_way(way), "failed": code})
+            continue
+        with open(result_path, encoding="utf-8") as f:
+            out["runs"].append(json.load(f))
+        os.remove(result_path)
+    return out
+
+
 # ---------------------------------------------------------------- printing
 
 def _mb(v) -> str:
@@ -1999,6 +2239,24 @@ def print_table(out: Dict):
             print(f"{way:8} {m['kept_bytes'] / MB:8.1f} {m['write_s']:8.2f} {m['read_s']:8.2f} "
                   f"{_mb(m['peak_rss_above_start']):>7} {_mb(m['peak_private_above_start']):>8} "
                   f"{_mb(m['sampled_peak_rss_above_start']):>8} {_mb(m['sampled_peak_private_above_start']):>8}")
+    elif cmd == "fixture":
+        print(f"step 1 {out['step1_s']} s; fixture {out['meta']}")
+    elif cmd == "ways":
+        print(f"fixture {out['fixture']}: {out['meta']}")
+        print("MiB = 2^20 bytes; peaks above the stage's start, sampled (the OS's own peak beside)")
+        print(f"{'way':18} {'s':>7} {'pass s':>7} {'blk s':>7} {'cpu s':>7} {'blk':>4} {'thr':>3} {'win Mpx':>7} "
+              f"{'WS MiB':>7} {'prv MiB':>7} {'osWS':>7} {'passWS':>7} {'blkWS':>7} {'differ':>6} {'in area':>7}")
+        for r in out["runs"]:
+            if r.get("failed") is not None:
+                print(f"{r['way']['text']:18} failed ({r['failed']})")
+                continue
+            c = r.get("compare") or {}
+            print(f"{r['way']['text']:18} {r['s']:7.2f} {r.get('grid_wide_s') or '':>7} {r.get('blocks_s') or '':>7} "
+                  f"{r['cpu_s']:7.1f} {r.get('blocks', ''):>4} {r.get('threads_used', ''):>3} "
+                  f"{(r.get('window_px_max') or 0) / 1e6:7.1f} {_mb(r['peak_rss_above_start']):>7} "
+                  f"{_mb(r['peak_private_above_start']):>7} {_mb(r['os_peak_rss_above_start']):>7} "
+                  f"{_mb(r.get('grid_wide_peak_rss_above_start')):>7} {_mb(r.get('blocks_peak_rss_above_start')):>7} "
+                  f"{c.get('differ', ''):>6} {c.get('left_out_in_area', ''):>7}")
     elif cmd == "compare":
         print(f"pixels that differ: {out['differ']} of {out['pixels']}" + (f", first {out['first']}"
                                                                            if out["first"] else "")
@@ -2008,7 +2266,8 @@ def print_table(out: Dict):
 
 # ---------------------------------------------------------------- main
 
-COMMANDS = {"plan": run_plan, "stages": run_stages, "pieces": run_pieces, "masks": run_masks, "compare": run_compare}
+COMMANDS = {"plan": run_plan, "stages": run_stages, "pieces": run_pieces, "masks": run_masks, "compare": run_compare,
+            "fixture": run_fixture, "ways": run_ways}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -2045,6 +2304,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--res", type=float, default=1.0, help="masks: metres a pixel (the windows' margin)")
     p.add_argument("--work", help="masks: the folder of the children's files (default <out>/<name>-masks)")
     p.add_argument("--files", nargs=2, metavar=("A", "B"), help="compare: two saved grids (.npy)")
+    p.add_argument("--fixture", help="fixture, ways: the fixture's folder")
+    p.add_argument("--ways", help="ways: a comma list of once, blocks:SIDE:WORKERS, memory:SIDE:WORKERS")
+    p.add_argument("--ref", help="ways: the grid at once to compare with (default <fixture>/ref_once.npy)")
+    p.add_argument("--save-ref", action="store_true", help="ways: when there is no reference, the first 'once' way "
+                                                           "runs first and saves its grid as it (refused without "
+                                                           "a 'once' way), so the order of --ways does not matter")
     p.epilog = "after the tool's options: -- and findaline.py's options, with --data-dir"
     return p
 
@@ -2057,6 +2322,13 @@ def main(argv: Optional[Sequence[str]] = None) -> Dict:
     if argv[:1] == ["_mask-child"]:
         result = mask_child(argv[1], json.loads(argv[2]))
         print(json.dumps(result))
+        return result
+    if argv[:1] == ["_way"]:  # one way of `ways`, its record into the file the parent names
+        spec = json.loads(argv[1])
+        os.environ.setdefault("FINDALINE_PROGRESS", "text")
+        result = way_child(spec)
+        with open(spec["result"], "w", encoding="utf-8") as f:
+            json.dump(result, f, indent=1, default=str)
         return result
     cut = argv.index("--") if "--" in argv else len(argv)
     args = parser().parse_args(argv[:cut])

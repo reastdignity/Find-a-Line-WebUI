@@ -60,6 +60,11 @@ docs/3d-view-contract.md. Its server side lives in `search.py` (`patch_of_line`,
   every computed fetch (patch, canopy, profile, reach) goes with `computedHeaders` and through `sharelink.ts`' wait
   after a 429 (`checkBackoff`/`noteRefusal`): a new one too. The readings never leave the browser, so the privacy page names none: code that
   sends them changes it.
+- The ring test's imagery count (`tests/test_view3d_ring.py` `ASKS_STUB`) hooks every way the 3D page asks for an
+  `img/` file: an `<img>`'s `src` setter and attribute (`imagery.ts`' Loader), `fetch` (`ring.ts`' overlays through
+  3d-tiles-renderer) and `XMLHttpRequest`. A new way joins the stub: else the test fails with "an ask the stub did not
+  see", or, for an ask that writes no resource entry (a cache hit, a worker) or one of a patch tile the Loader asked
+  often, the count misses it.
 - `sharelink.ts` (no imports; the 2D and 3D bundles): `SHARE_HEADER` is `web.py`'s header, `VIEWER` is `web.VIEWER`,
   the 429 kinds are the server's rates (`profile`, `patch`, `reach`); the 2D result's `fetchProfile` (profiles and
   Measure) sends `computedHeaders` and keeps the wait, as the 3D view's fetches do.

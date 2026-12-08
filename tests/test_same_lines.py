@@ -608,7 +608,11 @@ KERNELS = ("linesearch._sector_masks", "linesearch._free_rings", "linesearch._op
            "linesearch._pairs", "linesearch._copy_buffered", "linesearch._evaluate", "linesearch._covered_pixels",
            "lineprofiles._profiles", "lineprofiles._compact", "terrain._prominence", "terrain._window",
            "terrain._min_rows", "terrain._min_cols_at", "grouping.greedy", "grouping.gather",
-           "access._walk", "access._stands_near", "grouping._ward_chain", "grouping._ward_labels")
+           "access._walk", "access._stands_near", "grouping._ward_chain", "grouping._ward_labels",
+           "access._stands_near_one")
+# The kernels the access mark's block workers call (docs/search-limits/spec.md 5.5): the guard lets them through on
+# a thread of access.py's own pool opened on the search's thread (_NotBehind), and nothing else there
+ACCESS_POOL_KERNELS = ("access._walk", "access._stands_near_one")
 # The kernels that only other kernels call: ONE tuple. The guard cannot wrap them (a kernel that calls a wrapped
 # one would not compile) and need not: they start inside a kernel of KERNELS, on its thread.
 INNER_KERNELS = (
@@ -795,13 +799,26 @@ class _NotBehind:
     the search's): the reducer's thread (Behind.THREAD), a thread of a pool opened behind the queue, whatever
     its name, and any other thread. The search's thread is the one the fixture was set up on, the test's: a
     test under the guard runs its searches there. On it the call is the kernel's, counted in `calls`.
+    The one exception (5.5): a kernel of ACCESS_POOL_KERNELS on a worker thread of the access mark's blocks, all
+    three together: the thread's name starts with access.BLOCK_THREAD and access.py's pool initialiser recorded
+    the search's thread as the pool's opener (access._WORKER.opener); such a call is counted in `pool_calls`.
     Everything else is the kernel's."""
 
     def __init__(self, name: str, kernel, breaches: list, own: threading.Thread):
         self.name, self.kernel, self.breaches, self.own, self.calls = name, kernel, breaches, own, 0
+        self.pool_calls = 0
+
+    def _access_pool(self, here: threading.Thread) -> bool:
+        import access
+        return (self.name in ACCESS_POOL_KERNELS and here.name.startswith(access.BLOCK_THREAD)
+                and getattr(access._WORKER, "opener", None) == self.own.ident)
 
     def __call__(self, *args, **kwargs):
         here = threading.current_thread()
+        if here is not self.own and self._access_pool(here):
+            with _POOL_CALLS:
+                self.pool_calls += 1
+            return self.kernel(*args, **kwargs)
         if here is not self.own:
             self.breaches.append((self.name, here.name))
             raise AssertionError(f"{self.name} was called on the thread {here.name!r}, not the search's "
@@ -812,6 +829,9 @@ class _NotBehind:
 
     def __getattr__(self, name):
         return getattr(self.kernel, name)
+
+
+_POOL_CALLS = threading.Lock()  # pool_calls counted from several workers at once
 
 
 @pytest.fixture
@@ -884,6 +904,108 @@ def test_the_kernel_guard_refuses_a_kernel_behind_the_queue(guarded_kernels):
     assert behind.failed == 1 and not _reducer_threads()
     assert guarded_kernels["breaches"][2:] == [("linesearch._covered_pixels", "a-pool-behind_0")]
     assert counts == [[4]] and kernel.calls == 1  # the kernel itself started on the search's thread only
+
+
+def test_the_kernel_guard_lets_the_access_pool_through_only(tmp_path, guarded_kernels):
+    """The guard's one exception (docs/search-limits/spec.md 5.5) and its teeth. Passes: the access grid's blocks side
+    by side (from memory and in files, 3 workers) opened on the search's thread give the grid at once, no breach,
+    and their kernels of ACCESS_POOL_KERNELS run on the pool's threads (access.BLOCK_THREAD), counted in pool_calls;
+    the parallel _stands_near only on the search's thread. Refused, each breach naming its kernel and thread: (a) a
+    thread named as the pool's but made by hand; (b) the blocks side by side opened behind samelines.Behind's queue
+    (the reducer is the pool's opener); (c) the parallel _stands_near on a thread of access.py's pool; (d) another
+    module's kernel there; (e) a thread named as the pool's whose recorded opener is another thread; (f) a thread
+    whose recorded opener is the search's but whose name is not the pool's."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import access
+    import linesearch
+    from test_access_search import _hills, _lakes
+    z = _lakes(_hills(300, 320, 5.0, 5)).astype(np.float32)
+    breaches, own = guarded_kernels["breaches"], threading.current_thread()
+    walk, one, near = (guarded_kernels[name] for name in ("access._walk", "access._stands_near_one",
+                                                          "access._stands_near"))
+    once = access.access_grid(z, None, 5.0, alpine=True)
+    assert near.calls > 0 and walk.calls > 0 and breaches == []
+    threads, real = set(), access._answers
+
+    def answers(*a, **k):
+        threads.add(threading.current_thread().name)
+        return real(*a, **k)
+
+    access._answers = answers
+    try:
+        assert np.array_equal(access.access_grid(z, None, 5.0, alpine=True, block_px=60, workers=3), once)
+        work = tmp_path / "work"
+        access.block_grid(z, None, 5.0, None, str(work / "access.npy"), str(work), 60, alpine=True, workers=3)
+        assert np.array_equal(np.array(np.load(work / "access.npy", mmap_mode="r")), once)
+    finally:
+        access._answers = real
+    assert breaches == [] and walk.pool_calls > 0 and one.pool_calls > 0 and one.calls == 0 and near.pool_calls == 0
+    assert threads and all(name.startswith(access.BLOCK_THREAD + "_") for name in threads), threads
+    passed = (walk.pool_calls, one.pool_calls)
+
+    def refused(target, name: str):
+        errors = []
+
+        def caught():
+            try:
+                target()
+            except AssertionError as error:
+                errors.append(str(error))
+
+        thread = threading.Thread(target=caught, name=name)
+        thread.start()
+        thread.join(WAIT)
+        assert not thread.is_alive() and len(errors) == 1, errors
+
+    dummy = np.zeros((2, 2), bool)
+    refused(lambda: access._walk(dummy, dummy, 5.0, 500.0), access.BLOCK_THREAD + "_0")  # (a)
+    assert breaches == [("access._walk", access.BLOCK_THREAD + "_0")]
+
+    behind = samelines.Behind(lambda part: access.access_grid(z, None, 5.0, alpine=True, block_px=60, workers=2))
+    try:  # (b)
+        behind(None)
+        with pytest.raises(AssertionError, match=f"access._walk was called on the thread '{access.BLOCK_THREAD}_"):
+            behind.close()
+    finally:
+        behind.stop()
+    assert not _reducer_threads()
+    assert breaches[1][0] == "access._walk" and breaches[1][1].startswith(access.BLOCK_THREAD + "_"), breaches
+    assert all(thread.startswith(access.BLOCK_THREAD + "_") for _, thread in breaches[1:]), breaches
+
+    def pooled(kernel_call):  # a call on a thread of access.py's own pool, opened on the search's thread
+        return lambda: access._side_by_side([0, 1], lambda block: kernel_call(), 2)
+
+    count = len(breaches)
+    with pytest.raises(AssertionError, match=f"access._stands_near was called on the thread '{access.BLOCK_THREAD}_"):
+        pooled(lambda: access._stands_near(dummy, dummy, z[:2, :2], np.zeros(1, np.int64), np.zeros(1, np.int64),
+                                           2.0, 3.0))()  # (c)
+    assert breaches[count][0] == "access._stands_near" and breaches[count][1].startswith(access.BLOCK_THREAD + "_")
+    count = len(breaches)
+    a1, a2, mask = np.array([[0, 0]]), np.array([[0, 5]]), np.ones((1, 6), dtype=bool)
+    with pytest.raises(AssertionError, match=f"linesearch._covered_pixels was called on the thread "
+                                             f"'{access.BLOCK_THREAD}_"):
+        pooled(lambda: linesearch.covered_pixels(a1, a2, mask))()  # (d)
+    assert breaches[count][0] == "linesearch._covered_pixels"
+    assert breaches[count][1].startswith(access.BLOCK_THREAD + "_"), breaches
+    other = threading.Thread(target=lambda: None)
+    other.start()
+    other.join(WAIT)
+
+    def opened_by_another():
+        access._WORKER.opener = other.ident  # (e): the name is the pool's, the opener is not the search's
+        access._walk(dummy, dummy, 5.0, 500.0)
+
+    count = len(breaches)
+    refused(opened_by_another, access.BLOCK_THREAD + "_0")
+    assert breaches[count:] == [("access._walk", access.BLOCK_THREAD + "_0")] and other.ident != own.ident
+    count = len(breaches)
+    with ThreadPoolExecutor(1, thread_name_prefix="some-pool", initializer=access._serial_worker,
+                            initargs=(own.ident,)) as pool:  # (f): the opener is the search's, the name is not
+        with pytest.raises(AssertionError, match="access._walk was called on the thread 'some-pool_0'"):
+            pool.submit(access._walk, dummy, dummy, 5.0, 500.0).result()
+    assert breaches[count:] == [("access._walk", "some-pool_0")]
+    assert (walk.pool_calls, one.pool_calls) == passed  # nothing refused was let through
 
 
 def test_option_and_its_bounds():
@@ -1145,6 +1267,55 @@ def test_no_kernel_runs_behind_the_queue(tmp_path, setting, small_parts, guarded
         assert calls[name], (name, calls)
     assert calls["linesearch._pairs"] > 10 and calls["linesearch._evaluate"] > 3, calls
     assert len(parts) > 3 and sum(parts) == plan.funnel["valid"]  # every evaluated part went through the queue
+
+
+def test_no_kernel_runs_off_the_search_thread_but_the_access_pool(tmp_path, guarded_kernels, monkeypatch):
+    """The access mark's blocks side by side under the guard (docs/search-limits/spec.md 5.3 and 5.5): a tiled
+    square-rule search with --access at 3 threads on made-up hills of 12 km at 20 m, which search.access_way sends to
+    blocks at 2 or more workers, ends without a breach, and both kernels of ACCESS_POOL_KERNELS ran on the pool's
+    threads (pool_calls; without them the search would prove nothing), the parallel _stands_near on none."""
+    import search
+    from test_access_search import _wide_params  # the scene's file and area (a function: no fixture)
+    from test_access_search import _rule_at_the_search_threads, _side_by_side_text
+    ways = []  # the rule at the search's 3 threads, not capped at numba's (CI's Tests job: 2)
+    monkeypatch.setattr(search, "access_way", _rule_at_the_search_threads(ways))
+    params = _wide_params(tmp_path, same_line_square=5, threads=3)
+    paths = search.Paths(str(tmp_path / "run"), str(tmp_path / "run" / "work"))
+    os.makedirs(paths.work)
+    plan = search.plan_search(params, paths, lambda kind, text: None)
+    assert plan.tiles and len(plan.tiles) > 1
+    lines, _ = search.search_lines(plan)
+    del lines
+    gc.collect()
+    assert len(ways) == 1 and ways[0].way in ("memory", "blocks") and ways[0].workers >= 2, _side_by_side_text(ways, 3)
+    assert guarded_kernels["breaches"] == [] and not _reducer_threads()
+    assert guarded_kernels["access._walk"].pool_calls > 0, "no walk of the blocks ran on the pool's threads"
+    assert guarded_kernels["access._stands_near_one"].pool_calls > 0
+    assert guarded_kernels["access._stands_near"].pool_calls == 0
+
+
+def test_an_untiled_search_runs_the_access_pool_only_on_its_place(tmp_path, guarded_kernels, monkeypatch):
+    """The same on the one-grid path (_access_grid from _lines): an untiled square-rule search with --access at 3
+    threads on the made-up hills, which search.access_way sends to blocks at 2 or more workers, ends without a
+    breach, both kernels of ACCESS_POOL_KERNELS ran on the pool's threads and the parallel _stands_near on none."""
+    import search
+    from test_access_search import _wide_params
+    from test_access_search import _rule_at_the_search_threads, _side_by_side_text
+    ways = []  # the rule at the search's 3 threads, not capped at numba's (CI's Tests job: 2)
+    monkeypatch.setattr(search, "access_way", _rule_at_the_search_threads(ways))
+    params = _wide_params(tmp_path, same_line_square=5, threads=3, tile_size=20000)
+    paths = search.Paths(str(tmp_path / "run"), str(tmp_path / "run" / "work"))
+    os.makedirs(paths.work)
+    plan = search.plan_search(params, paths, lambda kind, text: None)
+    assert not plan.tiles
+    lines, _ = search.search_lines(plan)
+    del lines
+    gc.collect()
+    assert len(ways) == 1 and ways[0].way in ("memory", "blocks") and ways[0].workers >= 2, _side_by_side_text(ways, 3)
+    assert guarded_kernels["breaches"] == [] and not _reducer_threads()
+    assert guarded_kernels["access._walk"].pool_calls > 0, "no walk of the blocks ran on the pool's threads"
+    assert guarded_kernels["access._stands_near_one"].pool_calls > 0
+    assert guarded_kernels["access._stands_near"].pool_calls == 0
 
 
 WORKQUEUE_SEARCH = """

@@ -23,7 +23,16 @@ about 2 s first). `bound_socket(host)` alone serves a tool that runs uvicorn in 
 (`findaline.py web --port 0`): `ChildLines` reads its lines and fails as soon as the child ends without the awaited
 one, with its exit code and its last lines, not at the deadline; it remembers the child's descendants while the child
 runs, so its stop ends them also after the child's own end. Tests import this module from tools/, as they import
-today_page and start_view; held_port.py imports nothing from tests/ (tests/test_held_port.py)."""
+today_page and start_view; held_port.py imports nothing from tests/ (tests/test_held_port.py).
+
+Windows' "no buffer space" (WSAENOBUFS, 10055; docs/known-bugs.md, flaky-tests item 4): a start that fails because
+the server's thread ended with it (asyncio's self-pipe, `socket.socketpair()`, is a loopback connection on Windows),
+or whose uvicorn lines or child's last lines name it, carries a snapshot of the PC's sockets, counts only, as a note of
+its RuntimeError, taken at the failure (tools/socket_snapshot.py, at most one per test; nothing elsewhere than on
+Windows); so does the OSError of a held port's own socket or bind (`bound_socket`). The error's own text stays as it
+was, and so does the failure: no retry. A note travels with the error: pytest prints it under the error, a JUnit file
+holds it in the failure's text, and on CI (`CI` or `BUILD_NUMBER` set) the `-rfE` summary line shows it too (pytest
+prints the whole crash message there; elsewhere that line is cut to its first line)."""
 
 import contextlib
 import logging
@@ -40,16 +49,38 @@ LAST_LINES = 20  # a failure names this many of the child's last lines
 
 
 def bound_socket(host: str = "127.0.0.1") -> socket.socket:
-    """A TCP socket bound on `host` port 0 (a free port the system picks), not listening; the caller closes it."""
-    sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM)
+    """A TCP socket bound on `host` port 0 (a free port the system picks), not listening; the caller closes it. A
+    socket or bind refused with Windows' "no buffer space" carries a snapshot as its note (no_buffer_space_note)."""
+    sock = None
     try:
+        sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM)
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: no second bind of the port, SO_REUSEADDR or not
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         sock.bind((host, 0))
-    except BaseException:
-        sock.close()
+    except BaseException as error:
+        if sock is not None:
+            sock.close()
+        no_buffer_space_note(error, error, "", "a server's port bind")
         raise
     return sock
+
+
+def no_buffer_space_note(error: BaseException, cause, text: str, where: str) -> None:
+    """When `cause` (an exception) or `text` is Windows' "no buffer space" (WSAENOBUFS, 10055: socket_snapshot.met), a
+    snapshot of the PC's sockets (counts only; at most one per test; Windows only) is added to `error` as a note,
+    which pytest prints under the error. Never raises; adds nothing when socket_snapshot cannot be imported (this
+    module imported in another way than from tools/ on the path)."""
+    try:
+        import socket_snapshot  # tools/, beside this module
+    except ImportError:
+        return
+    try:
+        if socket_snapshot.met(cause, text):
+            note = socket_snapshot.once(f"{where} met Windows' WSAENOBUFS, 10055")
+            if note:
+                error.add_note(note)
+    except Exception as failed:  # noqa: BLE001 - the error stays the start's own
+        error.add_note(f"{socket_snapshot.HEADER}: not taken ({type(failed).__name__})")
 
 
 class _ThreadLines(logging.Handler):
@@ -111,11 +142,9 @@ class HeldPort:
             deadline = time.monotonic() + wait
             while not server.started:
                 if not self.thread.is_alive() and not server.started:
-                    raise RuntimeError(f"the server on port {self.port} ended before it started: "
-                                       + self._why(lines.lines))
+                    raise self._failed("ended before it started", lines.lines)
                 if time.monotonic() >= deadline:
-                    raise RuntimeError(f"the server on port {self.port} did not start within {wait:g} s: "
-                                       + self._why(lines.lines))
+                    raise self._failed(f"did not start within {wait:g} s", lines.lines)
                 time.sleep(0.02)
         except BaseException:
             self.close()
@@ -123,6 +152,13 @@ class HeldPort:
         finally:
             log.removeHandler(lines)
         return server
+
+    def _failed(self, what: str, lines) -> RuntimeError:
+        """The start's error: what happened and why (`_why`), with a snapshot of the PC's sockets as its note when the
+        thread ended with Windows' "no buffer space" or uvicorn's lines name it (`no_buffer_space_note`)."""
+        error = RuntimeError(f"the server on port {self.port} {what}: " + self._why(lines))
+        no_buffer_space_note(error, self._ended, " ".join(lines), "a test server's start")
+        return error
 
     def _why(self, lines) -> str:
         ended = self._ended
@@ -228,13 +264,22 @@ class ChildLines:
                     tick()
                 continue
             if code is None:
-                raise RuntimeError(f"{what} not printed within {wait:g} s, the process still running; {self._last()}")
+                raise self._failed(f"{what} not printed within {wait:g} s, the process still running")
             self.join(5)  # the lines it printed just before its end
             with self._changed:
                 value = found()
             if value is not None:
                 return value
-            raise RuntimeError(f"the process ended with exit code {code} before {what}; {self._last()}")
+            raise self._failed(f"the process ended with exit code {code} before {what}")
+
+    def _failed(self, what: str) -> RuntimeError:
+        """The wait's error: what happened and the child's last lines, with a snapshot of the PC's sockets as its note
+        when those lines name Windows' "no buffer space" (no_buffer_space_note)."""
+        with self._changed:
+            last = self.lines[-LAST_LINES:]
+        error = RuntimeError(f"{what}; {self._last()}")
+        no_buffer_space_note(error, None, "\n".join(last), "a child server's start")
+        return error
 
     def _last(self) -> str:
         with self._changed:

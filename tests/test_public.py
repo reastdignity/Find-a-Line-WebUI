@@ -4557,7 +4557,8 @@ def test_numba_warm_up(tmp_path):
                "linesearch._covered_pixels", "lineprofiles._profiles", "lineprofiles._compact", "terrain._prominence",
                "terrain._window", "terrain._min_rows", "terrain._min_cols_at", "grouping.greedy",
                "grouping.gather", "grouping._ward_chain", "grouping._ward_labels", "grouping._condensed",
-               "grouping._ward_root"} - kernels
+               "grouping._ward_root", "access._walk", "access._sift_up", "access._stands_near",
+               "access._stands_near_one"} - kernels
     if missing:
         problems.append(f"not in numba's cache after the warm-up: {sorted(missing)} (cached: {sorted(kernels)})")
     assert os.listdir(data) == ["work"] and os.listdir(data / "work") == ["warmup"]

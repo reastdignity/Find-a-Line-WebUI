@@ -72,13 +72,14 @@ catalogue), `browser-tests.md`.
   `tools/today_page.py`, never by leaving the flag out. `SpotMap.ts`'s placement of the numbers (`APART_MIN`, the
   seven fractions, the 32 × 23 box, the fan's 0.82, `markSize`) has a copy in `tools/view_numbers.py`;
   `SpotView.topOnlyHides` reads the filters as `pass()` does (`test_view_link.py`'s `K.topRule`); `shoreLayer.ts` `INFO_ICON`
-  copies `ICONS.info` (`test_access_view.py`): change each pair together. The canvas also draws today's features
-  (outline, halo, other runs, a measurement), none pressable or counted.
+  copies `ICONS.info` (`test_access_view.py`); `test_view_gaps.py`'s `DROP_MOVES` `room`/`seen` copy `useSheetKeeps`'
+  `above`, `room`, `roomy`, `inSight`: change each pair together. The canvas also draws today's features (outline,
+  halo, other runs, a measurement), none pressable or counted.
 - The frame's geometry: the view's card stands on the credits (`--v-card-bottom`, `corners.ts` `onCredits`), the foot
   above it (`useFootClear`'s cover) and the canvas's `setCovered` takes its height: change the three; `useSheetKeeps`
   counts the sheet at rest only once the credits' corner stands above it. Every move goes into the bar's room, a
   selection's fit through `selectedFit`; no move's padding grows for the controls. While P3's drop runs (a selection
-  at full), `bar()` and `free()` count the sheet at half.
+  at or rising to full), `bar()` and `free()` count the sheet at half.
 - A run's name on a page is run.json's (a rename changes it there, never in the store's head): `result/load.ts`
   `fromServer` puts the listed name over the head's and `map/main.tsx` the page's `<title>` (`titleName`), which a
   rename rewrites. A place that renames, saves or deletes a run on the page calls `renamedRun` or `forgetRunList`
@@ -122,9 +123,8 @@ catalogue), `browser-tests.md`.
   `createPortal`): it changes Preact's options for the whole bundle, every input's `onChange` then listens to `input`
   events (the result's filter editor stopped reacting to a change: `tests/test_shell_c.py::test_shell_c_desktop`); a
   second tree goes in with `render` of `preact` (LayerPage's right panel). After changing `viewer/src` or
-  `locales/en.json` (the message catalogue is bundled into `app.js`): `cd viewer; npm install` (once), `npm run check`
-  (types), `npm run build` (under `tools/test_lock.py` on Windows `npm` is not found: `node build.mjs`), and commit
-  `dist/`. Users need no Node.
+  `locales/en.json` (its catalogue is bundled into `app.js`): `npm install` once, CLAUDE.md's check and build, and
+  commit `dist/`. Users need no Node.
 - **viewer/dist is committed**: the global `dist/` rule of `.gitignore` has an exception (`!viewer/dist/`), and
   `.gitattributes` marks it `-text`, so git never changes its line endings (the test compares it byte for byte with a
   fresh build). Start scripts keep their line endings (`*.sh`/`*.command` LF, `*.bat` CRLF). `build.mjs` also writes

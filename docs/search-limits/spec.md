@@ -691,7 +691,8 @@ of threads or on which thread ran which index, and the order of the found pairs 
 
 The invariant of the reducer's thread, in the words the reviews settled: **nothing behind the queue may start a
 numba kernel, parallel or not; the thread wraps the square rule's reducer and its end values only, never a sink
-handed in by a caller.** numba's workqueue layer, the one in the repository's Docker image (recorded in an image
+handed in by a caller.** No other thread starts a kernel, except the access mark's block workers, and only their
+two serial kernels (5.5). numba's workqueue layer, the one in the repository's Docker image (recorded in an image
 built from the Dockerfile on the development PC: no libgomp, no TBB), ends the process when two threads start
 parallel regions at once (exit 134 there, 3 on Windows; shown by a run). The count mode's sink calls a parallel
 kernel (`linesearch.covered_pixels`) and its lazy anchor values run terrain's: it stays on the search's thread.
@@ -771,7 +772,9 @@ the tests of heading 7, docs/performance.md, docs/code-map/search.md. The pairs:
 - **The reducer thread's first test** (`tests/test_same_lines.py`): `test_no_kernel_runs_behind_the_queue`,
   deterministic. Every numba kernel a search can call (the kernels of `linesearch`, `lineprofiles`, `terrain` and
   `grouping` that `test_numba_warm_up`'s set names, and `access.py`'s) is wrapped so that a call on a thread
-  other than the search's raises; a square-rule search of the clip in small parts ends normally with the pinned
+  other than the search's raises, with one exception: the access mark's block workers (5.5), threads named
+  `access.BLOCK_THREAD` of a pool that `access.py` opened on the search's thread, may call `access._walk` and
+  `access._stands_near_one`, and no other kernel; a square-rule search of the clip in small parts ends normally with the pinned
   lines. It fails at the first kernel call behind the queue, on any layer.
 - **The reducer thread's second test**: `test_a_square_rule_search_under_workqueue`, a subprocess with
   `NUMBA_THREADING_LAYER=workqueue`, the same search in small parts: exit code 0 and the pinned lines. On Windows
@@ -1044,14 +1047,27 @@ fifth more (blocks of 3 915 and 2 697 pixels, one at a time: 42.6 and 41.1 s aga
 build makes the rule again:
 1. it measures, with `tools/perf_access.py` on the coast, the steep square and two circles (1 km and 2 km), the
    stage's seconds and memory for 1, 2, 4 and 7 workers over at least three block sides each;
-2. it fits the prediction to those (a term per block beside the term per window pixel) and shows predicted
-   against measured for every row; the table goes into docs/performance.md;
-3. by how much a prediction must beat today's way before the rule takes the new one is not set here: the build
-   shows the table with the errors it found and proposes the margin, and the user picks it at this build's gate
-   (measure before a rule; section 8, O8). A plan the measurements do not cover keeps today's way;
+2. it fits the prediction to those and shows predicted against measured for every row; the table goes into
+   docs/performance.md. A term per block beside the term per window pixel was fitted, -0.29 to +0.07 s a block,
+   around zero with no stable sign, and left out (the user, 2026-12-06): a block costs its window's pixels, with
+   the contention and the grid-wide pass; without the term measured over predicted is 0.71 to 1.25 (median 0.91)
+   on the 75 ways measured;
+3. by how much a prediction must beat today's way before the rule takes the new one: the build showed the table
+   with the errors it found, and the user picked the margin at this build's gate (O8): 0.20
+   (`search.ACCESS_GAIN_MARGIN`; a pick as wrong as the worst measured, 1.25 times its prediction, is then not
+   slower than today). Measured were 1, 2, 4 and 7 workers on grids of 6.8 to 126 Mpx. A plan beyond that (more
+   workers, another grid size) is weighed by the same model, the contention beyond 7 workers on its last slope,
+   and was not timed against today's way (the user, 2026-12-06: as built, no bound);
 4. `tests/test_access_search.py` holds a table test of the rule (cases, threads, the way chosen), a test that no
    plan is slower by the rule's own prediction than today's way, and a test that no plan counts more than the
    search's budget.
+Also as built (the user accepted them, 2026-12-07): the work in units of one window pixel's walk on one worker,
+the contention the median over the blocks of all grids together (1.48 at 7 workers), linear between the measured
+counts; no factor for one heavy block; whether the heights are whole metres asked only where it decides the way
+(one more pass over the grid); every block counted in the prediction and the memory count, also those left out
+outside the search area; blocks from memory counted at 24 B a pixel of the grid; the candidate sides the longer
+edge split in 2 to 8 parts, a tie keeping the larger side and the fewer workers; a block's window from memory
+always a float32 copy; the warm-up's grid in blocks from memory at 2 workers.
 The rule changes seconds and memory only, never an answer.
 
 What must not change: every result byte for byte (the CSV export in all 61 runs of the evaluation; the columns
@@ -1061,12 +1077,15 @@ when the blocks are smaller: blocks whose core holds no pixel of the area are le
 (`access.NOT_COMPUTED`), and smaller blocks leave more of them out (5.6 to 31.5 million pixels on the coast
 case). Its readers are the lines' anchor pixels through `access.at` (`search._access_columns`) and each tile's
 window copy (`_tile_data`), and anchors lie in the area: nothing a run stores or a page shows comes from such a
-pixel. The set of blocks left out follows the workers; the answers do not.
+pixel. The set of blocks left out follows the block side (which the rule chooses with the workers); the answers
+do not.
 
 The invariants for every later change of `access.py`: blocks write disjoint cores; a block's answers depend on
-its window and on the grid-wide judgements made before the blocks start, never on the blocks or the threads; no
-worker thread starts a numba parallel region (the one parallel kernel, `_stands_near`, gets a one-thread twin
-that a worker thread calls); a file handle shared by workers (`_Mask`) seeks and reads under a lock; a new step
+its window and on the grid-wide judgements made before the blocks start, never on the blocks or the threads; a
+worker thread is a thread of `access.py`'s own pool (named `access.BLOCK_THREAD`, opened on the search's thread)
+and starts no numba parallel region: it calls only `_walk` and the one-thread twin `_stands_near_one`, never
+`_stands_near`. The guard of `tests/test_same_lines.py` lets those two through on such a thread and nothing else; a
+file handle shared by workers (`_Mask`) seeks and reads under a lock; a new step
 per window must release the GIL or it does not scale.
 
 **3. Data.** Stored data: none. `access.npy` is a file of the work folder; no run file holds the grid.
@@ -1079,17 +1098,22 @@ per window must release the GIL or it does not scale.
 - `access.access_grid(..., block_px=None, workers=1, needed=None)`: at once's judgements in memory, then blocks
   from memory.
 - `access._Mask`: a lock around its handle's seek and read or write.
-- `search._access_block_px(plan, workers=1)` and the rule (the prototype's `_access_way`, `_access_plan`,
+- `search._access_block_px(plan)`: unchanged, today's way on one thread. The rule is
+  `search.access_way(plan, workers=None, whole_metres=...)`, which returns the way, the block side, the workers,
+  the bytes it counts and the predicted ratio to today's way (the prototype's `_access_way`, `_access_plan`,
   `_blocks_of`, `_windows`, `_makespan`: remade as above); the workers come from
-  `search.line_threads(plan.params)`. `search._access_grid` passes the way on. `access_memory` and
-  `_check_access`: unchanged.
+  `search.line_threads(plan.params)`, else numba's threads less one. `search._access_grid` reads only it.
+  `access_memory` and `_check_access`: unchanged.
 - `warmup.py`: the warm-up makes its access grid on one thread and at once today, so it never compiles
   `_stands_near_one`: it gains a grid in blocks at two workers.
 - Not taken over: the environment switches (`FINDALINE_ACCESS_THREADS`, `FINDALINE_ACCESS_ONCE`, `C6_PASSES`),
   the `walks` arguments and `ACCESS_WALK_BYTES`, the passes side by side, `ACCESS_GAIN_MIN` as a guessed number.
 
 **5. Files and pairs.** `access.py`, `search.py` (the access functions), `warmup.py`,
-`tests/test_access_search.py`, `tests/test_same_lines.py` (one name in the kernels' tuple of 5.3),
+`tests/test_access_search.py`, `tests/test_same_lines.py` (`access._stands_near_one` in the kernels' tuple of
+5.3; the guard's exception for the access pool, `ACCESS_POOL_KERNELS`; its tests
+`test_the_kernel_guard_lets_the_access_pool_through_only`, `test_no_kernel_runs_off_the_search_thread_but_the_access_pool`
+on a tiled search and `test_an_untiled_search_runs_the_access_pool_only_on_its_place` on one grid),
 `tools/perf_access.py`, docs/performance.md ("The access grid's memory" gains the rule's table, and the budget and the
 count per case), docs/code-map/search.md. The pairs:
 - search-pipeline.md, "The access mark": "one grid per search, at once or in blocks (`access.block_grid`: the
@@ -1104,14 +1128,20 @@ count per case), docs/code-map/search.md. The pairs:
   `tests/test_access_search.py::test_warm_up_compiles_the_access_kernels`, and C5's test that no kernel runs
   behind the reducer's queue wraps it too.
 
-**6. Texts a user reads.** None new. The info line of a grid in blocks ("Access to anchors in N blocks of ... m")
-keeps its form.
+**6. Texts a user reads.** Two (the user, 2026-12-06: both kept). Blocks from memory print a new info line,
+"Access to anchors in blocks of 3837 m from memory on 4 threads" (" on N threads" only with more than one); the
+info line of a grid in blocks in files gains the threads: "Access to anchors in 19 blocks of 2425 m on 7 threads
+(the memory: 12.3 Mpx a window; 5 more blocks left out, outside the search area)". The grid made at once still
+prints nothing.
 
 **7. Tests.** Existing, unchanged: `tests/test_access_search.py` whole (among them
 `test_blocks_give_one_grids_answers`, `test_block_grid_equals_one_grid_where_the_whole_grid_decides`,
 `test_block_grid_leaves_no_scratch_file`, `test_blocks_only_where_the_area_is`, `test_a_tiled_search_in_blocks`,
 `test_blocks_sized_from_the_budget`, `test_too_wide_for_the_mark_runs_without_it`,
-`test_tiles_give_one_grids_answers`, `test_warm_up_compiles_the_access_kernels`). New:
+`test_tiles_give_one_grids_answers`, `test_warm_up_compiles_the_access_kernels`, which now also finds
+`_stands_near_one` in numba's cache). Four of them gained `threads=1`, so that they keep testing today's way, which
+the rule would replace at more threads (the user, 2026-12-06): `test_a_tiled_search_over_blocks_left_out`,
+`test_a_polygon_in_a_wide_box`, `test_blocks_from_the_free_memory`, `test_a_tiled_search_in_blocks`. New:
 - `test_side_by_side_gives_one_grids_answers` (the prototype's, without its switches): on every grid case where
   a grid-wide judgement decides, blocks at 2 and 3 workers, in files and from memory, give `access_grid`'s
   pixels, and the work folder holds the grid only.
@@ -1126,15 +1156,18 @@ keeps its form.
   `search._access_budget` of the plan; a way that would count more is never chosen.
 - `test_no_parallel_kernel_from_a_worker_thread`: with `_stands_near` wrapped to raise off the main thread, blocks
   at 3 workers pass.
-- `test_access_blocks_under_workqueue`: a subprocess with `NUMBA_THREADING_LAYER=workqueue`: a search with the
-  mark in blocks at 3 workers ends with exit code 0 and the pinned ends.
+- `test_access_blocks_under_workqueue`: a subprocess with `NUMBA_THREADING_LAYER=workqueue`: the grid's blocks at
+  3 workers, in files and from memory, end with exit code 0 and the grid at once's pixels; and
+  `test_a_search_with_access_blocks_under_workqueue`: a whole tiled search with the mark in blocks side by side at
+  3 threads under that layer ends with exit code 0, and its CSV export equals that of the same search at one
+  thread with the grid made at once, computed in the test (no stored checksum).
 - `test_a_failed_block_surfaces_and_lets_its_masks_go` (beside `test_a_failed_grid_lets_its_masks_go`).
 
 Equality proofs:
 
 | Proof | On | Threads and layer |
 |---|---|---|
-| CSV sha256 | the coast, the steep square, the circle, a 2 km circle | 1, 2, 4, 7; the default layer |
+| CSV sha256, each equal to the base's (run 2026-12-06 at every thread count) | the coast, the steep square, the circle, a 2 km circle | 1, 2, 4, 7; the default layer |
 | the access grid pixel by pixel against the grid at once, inside the area | the coast, the steep square, the circle | 2, 4, 7 workers |
 | **a whole search in the repository's Docker image (the third condition)**: CSV sha256 and seconds, without and with | the coast, the steep square | 7 and 2; workqueue |
 | regression R16 and R83 (the one entry with `--access`), R14, R13 on the real cache; the way R83 took recorded in the report | | the default |

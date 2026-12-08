@@ -8,7 +8,16 @@ own event (the fetch's rejection or answer writes the title, or a request reache
 The source checks read tests/*.py and need neither Edge nor Playwright (each is also shown on small sample sources:
 what it flags and what it lets pass); the browser tests skip without them; the guard's hooks are tested in nested
 pytest runs (`-p browser_hosts`): one whose tests feed a stand-in context (no browser needed), one with real pages
-that ask after their test's last Playwright call.
+that ask after their test's last Playwright call. Windows' "no buffer space" (`net::ERR_NO_BUFFER_SPACE`) is forced
+the same way: stand-in contexts fail requests with it, and in a real Edge page aborted scripts stand for it (the
+error's name swapped); the socket snapshot comes once with the failed test's report, never with a passed one.
+
+What a failure of the snapshot's tests prints: of a nested run's output, their asserts hold counts and yes/no only,
+and that output stays in a helper's frame (`_snapshots_run`, `_teardown_run`; its environment in `_nested`'s), out of
+what `-l` shows of the test's own. `-l` does show them when the failure is raised inside a helper (the nested run's
+timeout or crash), the environment then without secret-named variables (test_held_port's `nested_env`); also the
+real page's address in the real-request test, and `tmp_path`, which pytest prints in any failure (under the user's
+temp folder unless `--basetemp` says otherwise).
 """
 
 import ast
@@ -34,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import browser_hosts  # noqa: E402
 from browser_hosts import edge_offline  # noqa: E402
 from http_server import HttpServer  # noqa: E402
+from test_held_port import nested_env  # noqa: E402
 
 TESTS = Path(__file__).resolve().parent
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
@@ -1031,10 +1041,12 @@ def _outcomes(junit: Path) -> dict:
 
 
 def _nested(tmp_path, files: dict, workers: str, extra_env=None):
+    """`files` written into `tmp_path` and its test files run in a nested pytest with the plugin, in this process's
+    environment without secret-named variables (test_held_port's `nested_env`) and with `extra_env`: the run, its
+    outcomes by test and their texts by test."""
     for name, text in files.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_ADDOPTS", "FINDALINE_TEST_HOSTS_LOG")}
+    env = nested_env("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_ADDOPTS", "FINDALINE_TEST_HOSTS_LOG")
     env["PYTHONPATH"] = os.pathsep.join([str(TESTS), str(tmp_path)])
     env.update(extra_env or {})
     result = subprocess.run([sys.executable, "-m", "pytest", "-p", "browser_hosts", "-p", "no:cacheprovider", "-q",
@@ -1044,6 +1056,16 @@ def _nested(tmp_path, files: dict, workers: str, extra_env=None):
     outcomes = _outcomes(tmp_path / "junit.xml")
     return (result, {name: kind for name, (kind, _) in outcomes.items()},
             {name: " ".join(t) for name, (_, t) in outcomes.items()})
+
+
+def _tally(result) -> dict:
+    """A nested run's output in counts only, for an assert's message: its exit code, its lines, its internal errors
+    and the numbers of its last line ("2 failed, 1 passed in 0.5s"). The output itself holds paths (the tracebacks
+    into tests/), and a message that is a string is printed whole."""
+    last = (result.stdout.strip().splitlines() or [""])[-1]
+    return {"exit code": result.returncode, "lines": len((result.stdout + result.stderr).splitlines()),
+            "internal errors": (result.stdout + result.stderr).count("INTERNALERROR"),
+            **{word: int(n) for n, word in re.findall(r"(\d+) (passed|failed|errors?|skipped|warnings?)\b", last)}}
 
 
 @pytest.mark.parametrize("workers", ["0", "2"])
@@ -1266,3 +1288,337 @@ def test_the_guard_judges_a_real_page_by_when_it_asked(tmp_path, engine):
     assert "asked by a page of test_live.py::test_late_a, after that test ended" in text["test_late_b"]
     assert "127.0.0.2" in text["test_exit_without_close"] and "asked by a page of this test" in \
         text["test_exit_without_close"]
+
+
+# --- Windows' "no buffer space": the socket snapshot of a failed request --------------------------------------------
+
+# Stand-in contexts whose requests fail as Playwright's would (a request with `failure` and `resource_type`), now or
+# at the context's next call (cookies(), as the sync API hands events over); SNAPSHOT=stand-in replaces the real
+# snapshot by a counted text (every system), SNAPSHOT=real keeps it (Windows)
+SNAPSHOTS = '''
+import itertools
+import os
+
+import pytest
+
+import browser_hosts
+
+socket_snapshot = browser_hosts._socket_snapshot()
+if os.environ["SNAPSHOT"] == "stand-in":
+    socket_snapshot.WINDOWS = True
+    _taken = itertools.count(1)
+    socket_snapshot.take = lambda why: f"STAND-IN SNAPSHOT {next(_taken)}: {why}"
+NO_BUFFER_SPACE = "net::ERR_NO_BUFFER_SPACE"
+
+
+class Context:
+    browser = None
+
+    def __init__(self):
+        self.listeners, self.queue = {}, []
+
+    def on(self, event, listener):
+        self.listeners.setdefault(event, []).append(listener)
+
+    def cookies(self):
+        queue, self.queue = self.queue, []
+        for failure, kind in queue:
+            self.fail(failure, kind)
+        return []
+
+    def fail(self, failure, kind="script"):
+        for listener in self.listeners.get("requestfailed", []):
+            listener(type("Request", (), {"url": "http://127.0.0.1:9/app.js", "failure": failure,
+                                          "resource_type": kind})())
+
+
+def made():
+    context = Context()
+    browser_hosts.watch(context)
+    return context
+
+
+@pytest.fixture(scope="module")
+def shared():
+    return made()
+
+
+@pytest.fixture
+def broken():
+    made().fail(NO_BUFFER_SPACE, "document")
+    raise RuntimeError("the page never loaded")
+
+
+def test_misses_its_script():
+    page = made()
+    page.fail(NO_BUFFER_SPACE)
+    page.fail(NO_BUFFER_SPACE, "fetch")
+    assert False, "the view never drew"
+
+
+def test_other_failure_takes_none():
+    made().fail("net::ERR_NAME_NOT_RESOLVED", "image")
+    assert False, "its own failure"
+
+
+def test_passes_with_one():
+    made().fail(NO_BUFFER_SPACE)
+
+
+def test_handed_over_at_the_report():
+    page = made()
+    page.queue.append((NO_BUFFER_SPACE, "script"))
+    assert False, "failed before its next Playwright call"
+
+
+def test_shared_page(shared):
+    shared.fail(NO_BUFFER_SPACE, "fetch")
+    assert False, "the answer never came"
+
+
+def test_fails_at_setup(broken):
+    pass
+
+
+class Gone(Context):
+    def cookies(self):
+        raise RuntimeError("Target page, context or browser has been closed")
+
+
+def test_gone_at_the_report():
+    page = Gone()
+    browser_hosts.watch(page)
+    page.queue.append((NO_BUFFER_SPACE, "script"))
+    assert False, "the browser was gone"
+
+
+def test_last_passes():
+    pass
+'''
+
+FAILURE_HEADER = re.compile(r"^_{2,} (?:ERROR at \w+ of )?(test_\w+) _{2,}$")
+
+
+def _sections(stdout: str) -> dict:
+    """{test name: the text of its failure or error section} of a run's output."""
+    found, name = {}, None
+    for line in stdout.splitlines():
+        header = FAILURE_HEADER.match(line)
+        if header:
+            name = header.group(1)
+            found[name] = ""
+        elif line.startswith("==="):  # ERRORS, FAILURES, the summaries
+            name = None
+        elif name:
+            found[name] += line + "\n"
+    return found
+
+
+@pytest.mark.parametrize("workers, snapshot", [("0", "stand-in"), ("2", "stand-in"), ("0", "real")])
+def test_a_failed_request_s_snapshot_comes_with_the_failure(tmp_path, workers, snapshot):
+    """In a nested run (`-p browser_hosts -rfE`, alone and under xdist): a context's request that fails with
+    net::ERR_NO_BUFFER_SPACE gives its test's failure a section holding a snapshot of the PC's sockets, once (the test's
+    second such failure takes none), also when the event is handed over only by the fetch before the report (a test
+    that failed before its next Playwright call), for a module's shared context and for a fixture that fails at the
+    setup. Every test fails or passes as it would have: its own error is the failure; another failure text takes
+    none; a test that passes shows nothing; a context whose browser is gone when the report fetches its events (the
+    usual state after a crash) leaves the test's failure as it is, without a snapshot and without an internal error.
+    With the real snapshot (Windows only) each section is its text, counts only, no address."""
+    if snapshot == "real" and os.name != "nt":
+        pytest.skip("the snapshot is Windows'")
+    kinds, tally, seen = _snapshots_run(tmp_path, workers, snapshot)
+    assert kinds == {"test_misses_its_script": ["failure"], "test_other_failure_takes_none": ["failure"],
+                     "test_passes_with_one": [], "test_handed_over_at_the_report": ["failure"],
+                     "test_shared_page": ["failure"], "test_fails_at_setup": ["error"],
+                     "test_gone_at_the_report": ["failure"], "test_last_passes": []}, tally
+    with_one = ("test_misses_its_script", "test_handed_over_at_the_report", "test_shared_page", "test_fails_at_setup")
+    expected = {"internal errors": 0, "the view's failure": True, "the setup's error": True,
+                "the gone browser's failure": True,
+                "snapshots by test": {"test_misses_its_script": 1, "test_other_failure_takes_none": 0,
+                                      "test_handed_over_at_the_report": 1, "test_shared_page": 1,
+                                      "test_fails_at_setup": 1, "test_gone_at_the_report": 0},
+                "snapshots in all": 4, "a script's why": True, "a document's why": True,
+                "under the section's heading": dict.fromkeys(with_one, True)}
+    if snapshot == "real":
+        expected.update(counted=dict.fromkeys(with_one, True), addresses=dict.fromkeys(with_one, 0))
+    assert seen == expected
+
+
+def _snapshots_run(tmp_path, workers: str, snapshot: str) -> tuple:
+    """test_a_failed_request_s_snapshot_comes_with_the_failure's nested run: its outcomes by test, its tally (`_tally`)
+    and what the test asserts on. The run's output and its sections stay in this frame (the environment in
+    `_nested`'s), so a failure of the test's asserts (with `-l`, every local of the test's frame) shows none of them."""
+    result, kinds, text = _nested(tmp_path, {"test_snapshots.py": SNAPSHOTS}, workers, {"SNAPSHOT": snapshot})
+    sections = _sections(result.stdout)
+    marker = "STAND-IN SNAPSHOT " if snapshot == "stand-in" else "socket snapshot at "
+    snaps = {name: section.partition("- socket snapshot (Windows' no buffer space, WSAENOBUFS) -")[2]
+             for name, section in sections.items() if marker in section}
+    # counts and yes/no only: the run's output holds paths (the tracebacks into tests/), the real snapshot this PC's
+    seen = {"internal errors": (result.stdout + result.stderr).count("INTERNALERROR"),
+            "the view's failure": "the view never drew" in text.get("test_misses_its_script", ""),
+            "the setup's error": "the page never loaded" in text.get("test_fails_at_setup", ""),
+            "the gone browser's failure": "the browser was gone" in text.get("test_gone_at_the_report", ""),
+            "snapshots by test": {name: section.count(marker) for name, section in sections.items()},
+            "snapshots in all": result.stdout.count(marker),
+            "a script's why": "ERR_NO_BUFFER_SPACE on a request of a page, a script" in sections.get(
+                "test_misses_its_script", ""),
+            "a document's why": "ERR_NO_BUFFER_SPACE on a request of a page, a document" in sections.get(
+                "test_fails_at_setup", ""),
+            "under the section's heading": {name: marker in snap for name, snap in snaps.items()}}
+    if snapshot == "real":
+        seen["counted"] = {name: "\n  TCP by state: " in snap for name, snap in snaps.items()}
+        seen["addresses"] = {name: len(re.findall(r"\d+\.\d+\.\d+\.\d+|::", snap)) for name, snap in snaps.items()}
+    return kinds, _tally(result), seen
+
+
+# A page's request that fails with "no buffer space" during its test's teardown: the event comes at the guard's
+# teardown flush, after pytest removed PYTEST_CURRENT_TEST; the fixture's page also asks an outside host then, so the
+# guard fails the teardown and its report is printed. The stand-in snapshot names the key once() took.
+TEARDOWN_KEY = '''
+import itertools
+
+import pytest
+
+import browser_hosts
+
+socket_snapshot = browser_hosts._socket_snapshot()
+socket_snapshot.WINDOWS = True
+_taken = itertools.count(1)
+socket_snapshot.take = lambda why: f"STAND-IN SNAPSHOT {next(_taken)} key={socket_snapshot._last}"
+NO_BUFFER_SPACE = "net::ERR_NO_BUFFER_SPACE"
+
+
+class Request:
+    def __init__(self, url, failure=None):
+        self.url, self.failure, self.resource_type = url, failure, "fetch"
+
+
+class Context:
+    browser = None
+
+    def __init__(self):
+        self.listeners, self.queue = {}, []
+
+    def on(self, event, listener):
+        self.listeners.setdefault(event, []).append(listener)
+
+    def cookies(self):
+        queue, self.queue = self.queue, []
+        for event, value in queue:
+            for listener in self.listeners.get(event, []):
+                listener(value)
+        return []
+
+    def fail_now(self, url):
+        for listener in self.listeners.get("requestfailed", []):
+            listener(Request(url, NO_BUFFER_SPACE))
+
+
+@pytest.fixture
+def page():
+    context = Context()
+    browser_hosts.watch(context)
+    yield context
+    context.queue.append(("request", Request("https://outside.example.org/x")))
+    context.queue.append(("requestfailed", Request("http://127.0.0.1:9/late.js", NO_BUFFER_SPACE)))
+
+
+def test_a_call_and_teardown(page):
+    page.fail_now("http://127.0.0.1:9/a.js")
+    assert False, "the view never drew"
+
+
+def test_b_teardown_only(page):
+    pass
+'''
+
+BLOCK_HEADER = re.compile(r"^_{2,} (?:ERROR at (setup|teardown) of )?(test_\w+) _{2,}$")
+# TEARDOWN_KEY's blocks, as `_blocks` keys them: (phase, test name)
+A_CALL, A_DOWN, B_DOWN = (("call", "test_a_call_and_teardown"), ("teardown", "test_a_call_and_teardown"),
+                          ("teardown", "test_b_teardown_only"))
+
+
+def _blocks(stdout: str) -> dict:
+    """{(phase, test name): text} of a run's ERRORS and FAILURES blocks (the phase "call" for a failure)."""
+    found, key = {}, None
+    for line in stdout.splitlines():
+        header = BLOCK_HEADER.match(line)
+        if header:
+            key = (header.group(1) or "call", header.group(2))
+            found[key] = ""
+        elif line.startswith("==="):
+            key = None
+        elif key:
+            found[key] += line + "\n"
+    return found
+
+
+@pytest.mark.parametrize("workers", ["0", "2"])
+def test_a_snapshot_at_the_teardown_is_its_test_s_own(tmp_path, workers):
+    """A failed request handed over by the guard's teardown flush, when pytest has already removed
+    PYTEST_CURRENT_TEST, is keyed by its own test (browser_hosts' `_current`): a test that had its snapshot in its call
+    takes no second one at its teardown, and the next test, whose only such failure comes at its teardown, gets its
+    own under its teardown's error. Before, both went to one key, None: a second snapshot for the first test, none for
+    the next (the code review's probe, finding 3)."""
+    kinds, tally, seen = _teardown_run(tmp_path, workers)
+    assert kinds == {"test_a_call_and_teardown": ["error", "failure"], "test_b_teardown_only": ["error"]}, tally
+    assert seen == {"internal errors": 0, "snapshots by block": {A_CALL: 1, A_DOWN: 0, B_DOWN: 1},
+                    "the call's own failure": True, "the guard names the host": True,
+                    "the call's snapshot is its test's": True, "the teardown's snapshot is its test's": True,
+                    "snapshots in all": 2}
+
+
+def _teardown_run(tmp_path, workers: str) -> tuple:
+    """test_a_snapshot_at_the_teardown_is_its_test_s_own's nested run: its outcomes by test, its tally (`_tally`) and
+    what the test asserts on. The run's output and its blocks stay in this frame (the environment in `_nested`'s), so a
+    failure of the test's asserts (with `-l`, every local of the test's frame) shows none of them."""
+    result, kinds, _ = _nested(tmp_path, {"test_teardown_key.py": TEARDOWN_KEY}, workers)
+    blocks = _blocks(result.stdout)
+    # counts and yes/no only: the run's output holds paths (the tracebacks into tests/)
+    seen = {"internal errors": (result.stdout + result.stderr).count("INTERNALERROR"),
+            "snapshots by block": {key: block.count("STAND-IN SNAPSHOT") for key, block in blocks.items()},
+            "the call's own failure": "the view never drew" in blocks.get(A_CALL, ""),
+            "the guard names the host": "outside.example.org" in blocks.get(B_DOWN, ""),
+            "the call's snapshot is its test's": "STAND-IN SNAPSHOT 1 key=test_teardown_key.py::"
+                                                 "test_a_call_and_teardown" in blocks.get(A_CALL, ""),
+            "the teardown's snapshot is its test's": "STAND-IN SNAPSHOT 2 key=test_teardown_key.py::"
+                                                     "test_b_teardown_only" in blocks.get(B_DOWN, ""),
+            "snapshots in all": result.stdout.count("STAND-IN SNAPSHOT")}
+    return kinds, _tally(result), seen
+
+
+def test_a_real_failed_request_reaches_the_snapshot(page_server, monkeypatch):
+    """A real page's failed requests reach the listener (Chromium's own event, through the launch's wrapper and the
+    context's listener). Playwright's abort codes give no ERR_NO_BUFFER_SPACE, so the page's two scripts are aborted
+    as refused (`route.abort("connectionrefused")`: net::ERR_CONNECTION_REFUSED) and the listener looks for that text
+    here (NO_BUFFER_SPACE set to it): one snapshot (a stand-in) is kept for the test's report, the second failure takes
+    none."""
+    _playwright_or_skip("chromium")
+    from playwright.sync_api import sync_playwright
+    socket_snapshot = browser_hosts._socket_snapshot()
+    taken = []
+    monkeypatch.setattr(socket_snapshot, "WINDOWS", True)
+    monkeypatch.setattr(socket_snapshot, "_last", socket_snapshot._NOT_YET)
+    monkeypatch.setattr(socket_snapshot, "take", lambda why: taken.append(why) or "STAND-IN SNAPSHOT")
+    monkeypatch.setattr(browser_hosts, "NO_BUFFER_SPACE", "ERR_CONNECTION_REFUSED")
+    page_server.add("/two.html", b'<!doctype html><title>waiting</title><script src="/a.js"></script>'
+                                 b'<script src="/b.js"></script>', "text/html")
+    failed = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True)
+        try:
+            context = browser.new_context()
+            context.route("**/*.js", lambda route: route.abort("connectionrefused"))
+            context.on("requestfailed", lambda request: failed.append(request.failure))
+            page = context.new_page()
+            page.goto(page_server.url("/two.html"))
+            end = time.monotonic() + 20
+            while len(failed) < 2:  # each call hands the events over
+                assert time.monotonic() < end, len(failed)
+                page.evaluate("1")
+        finally:
+            browser.close()
+    assert failed == ["net::ERR_CONNECTION_REFUSED"] * 2
+    assert taken == ["Edge's ERR_NO_BUFFER_SPACE on a request of a page, a script"]
+    assert browser_hosts._snapshots == ["STAND-IN SNAPSHOT"]
+    browser_hosts._snapshots.clear()

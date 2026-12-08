@@ -43,6 +43,17 @@ waiting. Only this PC answers; no test can come to depend on an outside host (th
   the last test is printed at the session's end. Nothing is dropped, except in the cases of "Not covered".
 - **`take()`**: forgets what the running test's pages asked; only tests/test_browser_hosts.py may call it (the
   source check pins it), to assert what its own pages asked.
+- **Windows' "no buffer space"** (docs/known-bugs.md, flaky-tests item 4: now and then Windows refuses one new
+  loopback connection with WSAENOBUFS, and Edge fails one request to the test's own server with
+  `net::ERR_NO_BUFFER_SPACE`; the page then misses a script or an answer and a later wait times out): every watched
+  context also gets a `requestfailed` listener (one, shared with the measuring log), which takes a snapshot of the
+  PC's sockets at that event (tools/socket_snapshot.py: counts only, at most one per test, Windows only) and keeps
+  it; a failed report of the test carries it as a section ("socket snapshot ..."), printed under the failure. Before
+  a failed report is made the events are fetched (`flush()`), so an event still in Playwright's queue is not missed.
+  No retry: the test fails as it would have. tools/held_port.py does the same for a test server's start (a note of
+  its error). The section is in pytest's log (also from an xdist worker), not in a JUnit file (pytest writes only
+  the captured output there: tools/flaky_repeat.py's `run-<i>.log` holds it, its `.xml` not), and `--tb=line`,
+  `--tb=no` or a `--show-capture` other than `all` hide it.
 
 Not covered:
 - Playwright's own HTTP client (`page.request`, `context.request`, `playwright.request`): the driver's, not a
@@ -61,6 +72,11 @@ Not covered:
 - A test marked xfail (pytest reports the guard's teardown error as the expected failure: the source check keeps
   the marker out of browser test files), and a finalizer that calls pytest.skip (the teardown is reported skipped;
   the guard's message is a note on the skip that the report does not show).
+- The socket snapshot where no listener is: headless Edge's command lines, Playwright's own HTTP client, the event
+  loop `sync_playwright()` makes (its self-pipe is a loopback connection too), a test's own HTTP client, a test
+  server other than held_port's (tests/http_server.py's `HttpServer`, refused at its bind or its start), and a
+  failure event that comes after the test's last report (its snapshot is dropped with the test); and WebKit's
+  failures, whose text is not Chromium's (none seen: the four failures were Edge's and Python's).
 
 Without Playwright (CI's jobs without the `ui` group, the Linux container) `install()` imports nothing and does
 nothing.
@@ -188,6 +204,7 @@ def begin(nodeid: str) -> None:
 def end() -> None:
     global _current
     _found.pop(_current, None)
+    _snapshots.clear()  # a socket snapshot of a test that passed: nobody reads it
     _current = None
 
 
@@ -287,15 +304,60 @@ def _log(event: str, owner: str, url: str, **extra) -> None:
 
 
 def watch(context) -> None:
-    """The guard's listener on a public BrowserContext (and the measuring log's, when it is asked for)."""
+    """The guard's listener on a public BrowserContext, the listener of its failed requests (Windows' "no buffer
+    space": no_buffer_space) and the measuring log's, when it is asked for."""
     owner = SHARED if (_current is None or (_scopes and _scopes[-1] in WIDE_SCOPES)) else _current
     key = id(context)
     _live[key] = (context, owner, threading.get_ident())
     context.on("close", lambda _: _live.pop(key, None))
     context.on("request", lambda request: (record(owner, request.url), _log("request", owner, request.url)))
+    context.on("requestfailed", lambda request: (no_buffer_space(request),
+                                                 _log("failed", owner, request.url, failure=request.failure)))
     if os.environ.get("FINDALINE_TEST_HOSTS_LOG"):
         context.on("response", lambda response: _log("response", owner, response.url, status=response.status))
-        context.on("requestfailed", lambda request: _log("failed", owner, request.url, failure=request.failure))
+
+
+# --- Windows' "no buffer space": a snapshot of the PC's sockets --------------------------------------------------
+
+TOOLS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools")
+NO_BUFFER_SPACE = "ERR_NO_BUFFER_SPACE"  # Chromium's failure text for Windows' WSAENOBUFS (10055) on a connection
+_snapshots: List[str] = []  # the snapshot taken during the test running, until a failed report of it carries it
+
+
+def _socket_snapshot():
+    """tools/socket_snapshot.py, the one module object tools/held_port.py also imports (tools/ appended to the path
+    when it is not there: searched last, so it hides no other module)."""
+    if TOOLS not in sys.path:
+        sys.path.append(TOOLS)
+    import socket_snapshot
+    return socket_snapshot
+
+
+def no_buffer_space(request) -> None:
+    """A watched context's request failed: on `net::ERR_NO_BUFFER_SPACE` a snapshot of the PC's sockets is taken at
+    once (tools/socket_snapshot.py: counts only, at most one per test, keyed by `_current`, which stays the test's
+    through its teardown; Windows only) and kept for the test's failed report (pytest_runtest_makereport); one taken
+    while no test runs goes to stderr. The request's URL is not named
+    (it holds the server's address and port), only its kind. Never raises: a listener's error would reach the
+    Playwright call that handed the event over."""
+    try:
+        if NO_BUFFER_SPACE not in (request.failure or ""):
+            return
+        what = getattr(request, "resource_type", "")
+    except Exception:  # noqa: BLE001 - not a failure this listener can read: not its business
+        return
+    try:  # keyed by this module's own test (pytest has removed PYTEST_CURRENT_TEST by the teardown's flush)
+        text = _socket_snapshot().once("Edge's ERR_NO_BUFFER_SPACE on a request of a page"
+                                       + (f", a {what}" if isinstance(what, str) and what.isalpha() else ""),
+                                       test=_current)
+    except Exception as error:  # noqa: BLE001
+        text = f"socket snapshot: not taken ({type(error).__name__})"
+    if not text:
+        return
+    if _current is None:
+        print(f"browser_hosts: between two tests: {text}", file=sys.stderr)
+    else:
+        _snapshots.append(text)
 
 
 # --- WebKit's refusing proxy ---------------------------------------------------------------------------------------
@@ -427,6 +489,21 @@ def pytest_runtest_protocol(item, nextitem):
 def pytest_fixture_setup(fixturedef, request):
     with fixture_scope(fixturedef.scope):
         return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """A failed setup, call or teardown carries the test's socket snapshot (no_buffer_space), if one was taken, as a
+    section of its report, printed under the failure (also from an xdist worker), once. Before the report is made the
+    pages' events are fetched (flush(): a failure event may still wait in Playwright's queue, as a test that failed
+    before its next Playwright call leaves it), only after a failure and while a context is open."""
+    if call.excinfo is not None and _live:
+        flush()
+    report = yield
+    if report.failed and _snapshots:
+        report.sections.append(("socket snapshot (Windows' no buffer space, WSAENOBUFS)", "\n".join(_snapshots)))
+        _snapshots.clear()
+    return report
 
 
 @pytest.hookimpl(wrapper=True)
