@@ -28,20 +28,22 @@ jobs:
   # hangs costs its ceiling of 300 s, the watchdog's margin of 60 s and Playwright's exit of about 33 s, three of them
   # about 20 min, plus the steps before them, so pytest ends by itself and prints its failures and durations; the
   # launch's own tests follow in a step of their own (below), which the job's limit may cut. The view3d part's limit of
-  # 40 min: its slowest measured job took 19.6 min and three hung launches as above are about 20 min more, which the
-  # limit holds by under a minute; with more of them, or a slower exit, the limit cuts pytest, which then prints
-  # neither its failures nor its durations. From 2026-12-02 to 2026-12-06 the ring's part did not decide the run's
-  # result (continue-on-error)
+  # 45 min: its slowest measured job took 19.6 min and three hung launches as above are about 20 min more, which
+  # leaves about five minutes (40 min held them by under a minute); with more of them the limit cuts pytest, which
+  # then prints neither its failures nor its durations. From 2026-12-02 to 2026-12-06 the ring's part did not decide
+  # the run's result (continue-on-error)
   tests:
     name: ${{ matrix.part }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         include:
+          # 60: the part took 41 to 43 minutes in six of eleven runs, and a run at 98 % with nothing failed was cut at
+          # 45 (CI 48032625514, 2026-12-08); its last 5 to 10 minutes are two tests of tests/test_sample_estimate.py
           - os: ubuntu-latest
             part: tests
             pytest: -n 4 --dist loadfile
-            timeout: 45
+            timeout: 60
           # 60: the part took 37 to 44 minutes, and a run at 97 % with nothing failed was cut at 45 (CI
           # 47056837372, 2026-12-03)
           - os: windows-latest
@@ -59,7 +61,7 @@ jobs:
             pytest: -n 0 -rA -o python_files=test_view3d*.py --ignore=tests/test_view3d_ring.py
             groups: --group tui --group ui
             edge_seconds: 300
-            timeout: 40
+            timeout: 45
           - os: windows-latest
             part: view3d ring
             pytest: -n 0 -rA tests/test_view3d_ring.py

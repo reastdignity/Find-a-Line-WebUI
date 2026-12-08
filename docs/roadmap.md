@@ -2184,7 +2184,7 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
   `--dump-dom` harness on the hosted runners; its three launches go through Playwright in real time
   (`tests/edge_real.py`). The `view3d` job showed the same stall (73 of 87 jobs green up to 2026-12-05); after two
   runs on CI (47838628342 of 2026-12-07, 48010347740 of 2026-12-08) its launches go the same way
-  (`test_view3d.real_dom`), the part installs the `ui` group and has a limit of 40 min: docs/known-bugs.md, "How it
+  (`test_view3d.real_dom`), the part installs the `ui` group and has a limit of 45 min: docs/known-bugs.md, "How it
   ended". The cause of the stall under the harness was not found.
 - **The profile card's own Playwright test has no ceiling** (task ring-stall, 2026-12-08; the user: "A roadmap entry,
   file as measured"). `tests/test_view3d_profile.py::test_view3d_card_text_whole` starts its own Playwright Edge and

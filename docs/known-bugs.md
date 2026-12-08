@@ -943,7 +943,7 @@ Found in the reviews and checks of store wave 4's first deploy (`main` 1b1f2f15,
   Playwright tests of the part's other files (keyboard, layout, link, loading unit, press, profile sizes, touch: 32
   tests) ran on CI for the first time and passed in all 8 copies, their 4 WebKit cases skipped; jobs 12.6 to
   19.6 min. Both runs together: 480 of 480 launches passed, the slowest 52.5 s. The job's launches go through the
-  ring's launch now (`test_view3d.real_dom`); the part installs the `ui` group and has a limit of 40 min. Two
+  ring's launch now (`test_view3d.real_dom`); the part installs the `ui` group and has a limit of 45 min. Two
   differences from the harness: a page is exactly the size asked; the launches that pass no motion preference run
   with "no preference" (under the harness they took the runner's "reduce"), and the narrow bar's fit under reduced
   motion is a test case of its own now. Since 2026-12-07 the ring's job decides the run again (and `vps.sh update`
