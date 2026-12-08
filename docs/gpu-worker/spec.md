@@ -37,9 +37,11 @@ line-volume task's decisions (docs/roadmap.md, "Decisions", "Country layer"), wh
   up the library's state on that day and stops with a report if it has changed.
 - 2026-12-08, how the count reaches the card: "Count path only (Recommended)": one keyword handed down from the
   country count to the line evaluation; searches, the web worker and the tools cannot reach the card.
-- 2026-12-08, a card that fails mid-run: "Fall back to the CPU (Recommended)": the part is counted on the CPU,
-  that worker stays on the CPU for the rest of the run, said in the log, the tile's record and the run's last
-  line. A failed self-check is different: wrong results never fall back silently, the run refuses the card.
+- 2026-12-08, a card that fails mid-run. The question: "what happens when the card fails in the middle of a
+  country run (a driver reset, the card's memory full, a launch over its time limit)? In every option a failed
+  self-check is different: wrong results never fall back silently, the run refuses the card." The answer: "Fall
+  back to the CPU (Recommended)": the part is counted on the CPU, that worker stays on the CPU for the rest of
+  the run, said in the log, the tile's record and the run's last line.
 - 2026-12-08, NVIDIA's licence: "pyproject and docs (Recommended)": a comment beside the dependency group and a
   sentence in the docs; not `NOTICE`, not the About page.
 - 2026-12-08, an audit of the group in the CI: "No audit of the group (Recommended)".
@@ -150,7 +152,9 @@ tile without the key was counted on the CPU. Nothing built from the tiles takes 
   kernels are (`.claude/rules/line-test.md`: its indices from `_fetch_add`, its lanes as the last argument): a
   line's anchors, steps, length, the sag table's indices and weights, and the zone steps, with `_evaluate`'s own
   expressions and the existing `_interp` and `_zone_steps`. `log` and `hypot` differ in the last bit on the card,
-  and they are per line, not per pixel.
+  and they are per line, not per pixel. Its one caller is a plain function `linesearch.line_setup` beside it,
+  which makes the arrays and calls the kernel with `_lanes()` last; `cardeval`, `country._warm_up` and the tests
+  call that function. Its grain is a constant of its own (`SETUP_GRAIN`; `EVAL_GRAIN`'s value to start with).
 - **`tools/card_compare.py`**: `tiles` compares two tile files array by array (`countcube.load_tile`); `lines`
   runs the CPU's kernel and the card on the same input into separate arrays and compares every value by its 64
   bits, with a negative control (the walk built with plain multiply and add must show differences).
@@ -188,7 +192,9 @@ What the existing tests do when they meet the new modules (read on 2026-12-08, n
   calls it once. The card's kernel compiles in each worker (0.5 to 0.6 s, and the library caches nothing: the
   spike's gate 3 report).
 - `tests/test_units.py::test_the_parallel_kernels_deal_from_the_counter` holds for `_evaluate` (the call's text
-  stays) and gains `_line_setup` among its kernels.
+  stays) and gains `_line_setup` among its kernels, with `found.shape[0]` and `SETUP_GRAIN`. The test looks for
+  the kernel's calls in `linesearch.py`'s own source and wants at least one, each ending with `_lanes()`: that
+  is `linesearch.line_setup`'s call.
 
 New, without a card (they run in the CI):
 - The walk's one source built with numba's `njit` inside the test (never as a module attribute) with plain
