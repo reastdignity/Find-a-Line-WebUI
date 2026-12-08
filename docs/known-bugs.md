@@ -932,10 +932,23 @@ Found in the reviews and checks of store wave 4's first deploy (`main` 1b1f2f15,
   ring's three launches open the page through Playwright in the installed Edge in real time (`tests/edge_real.py`,
   with a watchdog that ends only the launch's own processes): 48 of 48 launches on CI took 10 to 86 s (two probe
   rounds), while the unchanged test ended under 300 s in 28 of 66 launches of the four rounds' runs. The cause
-  under the harness was not found. The other 3D page tests keep the harness (the `view3d` job stalls now and then
-  too: 73 of 87 jobs green). Since 2026-12-07 the ring's job decides the run again (and `vps.sh update` counts it),
-  with a ceiling of 300 s per launch and a limit of 30 min, and runs `tests/test_edge_real.py` after it, in a step
-  of its own.
+  under the harness was not found. The `view3d` job showed the same stall (73 of 87 jobs green up to 2026-12-05).
+  Two runs on CI measured the ring's cure for it. The first, CI 47838628342 (2026-12-07), held 16 jobs: in the 8
+  with the seven files' launches through Playwright, 8 of 8 jobs were green, 240 of 240 launches passed, the
+  slowest 50.5 s, none over 100 s, jobs 9.1 to 12.0 min; in the 8 with the unchanged tests under the harness, 6
+  jobs were green, 1 failed and 1 was cancelled at its 45 min limit, 216 of the 222 launches that ran passed and 6
+  were cut at the 300 s ceiling, 12 launches took over 100 s, in 4 of the 8 jobs, jobs 6.4 to 45.2 min. The
+  second run, CI 48010347740 (2026-12-08), ran the `view3d` part as it is now in 8 copies: 8 of 8 jobs green, each
+  `116 passed, 4 skipped`; the seven files' 240 of 240 launches passed, the slowest 52.5 s, none over 100 s; the
+  Playwright tests of the part's other files (keyboard, layout, link, loading unit, press, profile sizes, touch: 32
+  tests) ran on CI for the first time and passed in all 8 copies, their 4 WebKit cases skipped; jobs 12.6 to
+  19.6 min. Both runs together: 480 of 480 launches passed, the slowest 52.5 s. The job's launches go through the
+  ring's launch now (`test_view3d.real_dom`); the part installs the `ui` group and has a limit of 45 min. Two
+  differences from the harness: a page is exactly the size asked; the launches that pass no motion preference run
+  with "no preference" (under the harness they took the runner's "reduce"), and the narrow bar's fit under reduced
+  motion is a test case of its own now. Since 2026-12-07 the ring's job decides the run again (and `vps.sh update`
+  counts it), with a ceiling of 300 s per launch and a limit of 30 min, and runs `tests/test_edge_real.py` after
+  it, in a step of its own.
 - **Four tests failed once under round 5's loaded full runs on this PC and pass alone** (none in item 5's path; the
   first two passed 3 of 3 alone on the stack and on `main` a86b86e8): `test_web::test_basic_form_sea_cliffs_fills_the_limit`
   (twice; the limit's box and the map view's read before it differ by about 400 m north to south);

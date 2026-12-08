@@ -34,8 +34,9 @@ monitoring of the VPS and the app (phases 1 to 4 built: `deploy/monitoring/`, `m
   `python tests/regression.py` (real searches, see docs/regression-tests.md; its temporary folder is removed unless a
   test differs or `--keep`). `tests/test_viewer.py` is skipped without Node and `npm install` in `viewer/`,
   `tests/test_area_download_tui.py` without the group `tui` (`uv sync --group tui`; CI has it), the tests that drive a
-  browser through Playwright without the group `ui` (the ring's three launches and tests/test_edge_real.py's
-  browser tests among them; the ring's launches fail instead where `CI` is set). Failures that are known and not a
+  browser through Playwright without the group `ui` (the 3D page tests' launches, the ring's and the seven files'
+  through `test_view3d.real_dom`, and tests/test_edge_real.py's browser tests among them; those launches fail
+  instead where `CI` is set). Failures that are known and not a
   regression (five float-exact kernel and warp tests on macOS): [docs/known-bugs.md](docs/known-bugs.md).
 - The suite in parallel processes (pytest-xdist, a dev dependency): `pytest -n 8 --dist loadfile` runs each test file
   whole on one worker, in its order, so module fixtures are built once per file as in one process. Under the test lock
@@ -60,8 +61,9 @@ monitoring of the VPS and the app (phases 1 to 4 built: `deploy/monitoring/`, `m
   `python - <<EOF` scripts break easily (write the script with the Write tool instead; a Python string with `\n`
   written through a heredoc can land in the file as a real line break). A script of a session run through the Bash
   tool has its output in a pipe, so in cp1250: a "²" or "→" stops it with a `UnicodeEncodeError`
-  (`PYTHONIOENCODING=utf-8` in front of it, or `progress.utf8_output()`). Headless Edge started from the Bash tool
-  (Git Bash) prints an empty page: run pytest's browser tests (and anything else starting Edge) from PowerShell. Stop
+  (`PYTHONIOENCODING=utf-8` in front of it, or `progress.utf8_output()`). Headless Edge's dump-dom command line
+  started from the Bash tool (Git Bash) prints an empty page (a Playwright launch of tests/test_view3d.py ran there):
+  run pytest's browser tests (and anything else starting Edge) from PowerShell. Stop
   only test browsers: filter `msedge.exe` by the `--user-data-dir` of the test (PowerShell
   `Get-CimInstance Win32_Process`), never all Edge processes of the user.
 
