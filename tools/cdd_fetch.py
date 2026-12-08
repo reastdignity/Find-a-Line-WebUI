@@ -197,10 +197,12 @@ list, what changed; then it fetches only that.
   it missing. The row's words: "damaged as served: <why>" when its check was "fetched" (the bytes as CNIG sent them,
   hashed from the stream: the fetch does not ask it again for that version, --retry-served does), else "damaged:
   <why>" (adopted, kept, or "decoded" before: bytes whose verdict changed since are not shown to be the server's). A
-  fetched file whose header GDAL cannot read (decode "skipped", no header, the error "header: ..." with GDAL's "not
-  recognized as being in a supported file format") is "damaged as served: header unreadable" too; any other
-  "header:" error (a file held open while scanned, GDAL out of memory, a CRS call), any other "skipped" and "unread"
-  change nothing. A torn last line of done.jsonl is closed before the first row (`_repair`; spain-adopt --link and
+  fetched file whose header cannot be read for its own sake (decode "skipped", no header, the error "header: ..."
+  with GDAL's "not recognized as being in a supported file format", a libtiff "<Function>:" message such as
+  "TIFFReadDirectory:Failed to read directory at offset N", or "Cannot open TIFF file with ...") is "damaged as
+  served: header unreadable" too; a "header:" error of the environment (no such file, permission, a file in use, out
+  of memory, an I/O error; a missing codec or a CRS call match neither), any other "skipped" and "unread" change
+  nothing. A torn last line of done.jsonl is closed before the first row (`_repair`; spain-adopt --link and
   spain-restore --apply too). A line whose sha256 is not the
   row's: when the file's size and time are still the line's, the bytes at the path are not the row's: moved to
   `<id>.unrecorded.tif` and a damaged row with was_sha256 null (undescribed, not shown damaged: a fetch of the
@@ -2850,20 +2852,34 @@ def spain_adopt(args, scrub, log):
     return work()
 
 
-_UNREADABLE = "not recognized as being in a supported file format"  # GDAL's words for bytes it cannot open
+# What raster_inventory writes after "header:" when a TIFF's own header or directory is damaged (GDAL 3.12.2, scanned
+# in memory and from disk, 2026-12-08): GDAL's "'<name>' not recognized as being in a supported file format." (an IFD
+# offset of 0; the one real case's line), libtiff's "<Function>:<message>" ("TIFFReadDirectory:Failed to read
+# directory at offset N" for a zeroed, cut, random or misplaced IFD, "TIFFReadDirectory:Cannot handle zero number of
+# tiles", "TIFFFetchNormalTag:Incompatible type for ...", "_TIFFVSetField:<name>: Bad value 0 for ...") and GTiff's
+# "Cannot open TIFF file with SampleFormat=... and BitsPerSample=...".
+_UNREADABLE = re.compile(r"not recognized as being in a supported file format|(?:^|: )_?TIFF[A-Za-z]+:|"
+                         r"Cannot open TIFF file with ")
+# The environment's words, never the file's (checked first): a file gone or held open while it was scanned (from
+# disk), no permission, memory (Python's or GDAL's), an I/O error. "Cannot open TIFF file due to missing codec" (a GDAL
+# built without it) and a CRS call's error match neither list: no verdict either.
+_NOT_THE_FILES = re.compile(r"no such file|permission denied|access is denied|being used by another process|"
+                            r"out of memory|outofmemory|cannot allocate|failed to allocate|memory allocation|"
+                            r"i/o error|input/output error|too many open files", re.I)
 
 
 def _check_damage(line, served):
     """Why spain-check finds the bytes of an inventory line damaged, or None: their first 16 bytes zero or a failed
-    decode (`_inventory_problem`'s words), and for bytes as CNIG served them (`served`) also a header GDAL cannot
-    read (decode "skipped", no header, the error "header: ..." with GDAL's "not recognized as being in a supported
-    file format"): "header unreadable". Any other "header:" error (a file held open while it was scanned, GDAL out of
-    memory, a CRS call) and any other "skipped" is no verdict."""
+    decode (`_inventory_problem`'s words), and for bytes as CNIG served them (`served`) also a header that cannot be
+    read for the file's own sake (decode "skipped", no header, the error "header: ..." matching `_UNREADABLE`, GDAL's
+    or libtiff's words, and none of `_NOT_THE_FILES`): "header unreadable". A "header:" error of the environment (a
+    file gone or held open while scanned, GDAL out of memory, a missing codec, a CRS call) and any other "skipped" is
+    no verdict."""
     if line.get("magic") == "zeros" or line.get("decode") == "failed":
         return (_inventory_problem(line) or ("failed", "decode failed"))[1]
     error = str(line.get("error") or "")
     if served and line.get("decode") == "skipped" and line.get("header") is None and error.startswith("header:") \
-            and _UNREADABLE in error:
+            and _UNREADABLE.search(error) and not _NOT_THE_FILES.search(error):
         return "header unreadable"
     return None
 

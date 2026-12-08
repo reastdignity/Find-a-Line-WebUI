@@ -194,9 +194,11 @@ the magic stays a failed file); `spain-check` marks rows decoded (with `checked`
 damaged from an inventory of the area (a sha256 not the row's, the line still current, moves the file to
 `.unrecorded`, `was_sha256` null; a damaged file moved to `old/` before its row, so tools/mirror_tiles.py's
 `Fetched("spain", collection=...)` counts it missing; a move that fails is that file's error, exit 1; `_check_damage`:
-a failed decode or zeros, and for a fetched file a header GDAL cannot read (`_UNREADABLE`, its "not recognized as being
-in a supported file format"; another "header:" error is no verdict), is "damaged as served" at once when the row's
-check is "fetched" (the bytes as CNIG sent them: not asked again, `--retry-served` asks), "damaged" in an adopted,
+a failed decode or zeros, and for a fetched file a header unreadable for its own sake (`_UNREADABLE`: GDAL's "not
+recognized as being in a supported file format", libtiff's "<Function>:" messages such as "TIFFReadDirectory:Failed to
+read directory", GTiff's "Cannot open TIFF file with"; never with `_NOT_THE_FILES`: no such file, permission, a file in
+use, out of memory, an I/O error; a missing codec or a CRS call is no verdict), is "damaged as served" at once when
+the row's check is "fetched" (the bytes as CNIG sent them: not asked again, `--retry-served` asks), "damaged" in an adopted,
 kept or earlier "decoded" row; a kept row found whole is left as it is). spain-check, spain-adopt `--link` and
 spain-restore `--apply` close a torn last line of done.jsonl (`_repair`) before their first row. `spain-restore` (once,
 after a round whose fetch moved held copies to `old/` for versions CNIG served damaged; `--inventory` repeatable, the

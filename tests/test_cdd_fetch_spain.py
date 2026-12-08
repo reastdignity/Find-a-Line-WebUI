@@ -10,6 +10,7 @@ import itertools
 import json
 import os
 import re
+import struct
 import urllib.parse
 import urllib.request
 
@@ -2396,3 +2397,135 @@ def test_no_cookie_goes_into_an_https_request(spain, cookies):
         spain.base).netloc)
     assert len(handlers) == 1 and handlers[0].https_request(request) is request
     assert request.has_header("Cookie") is cookies
+
+
+# the re-review of the fix round (G1, G3)
+
+def damaged_geotiffs(folder):
+    """(a valid tiled DEFLATE GeoTIFF's bytes, {kind: a copy whose header or directory (IFD) is damaged one way})."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "good.tif"
+    values = np.random.default_rng(3).normal(500.0, 50.0, (96, 128)).astype("float32")
+    with rasterio.open(path, "w", driver="GTiff", width=128, height=96, count=1, dtype="float32", crs="EPSG:25830",
+                       transform=from_origin(400000, 4500000, 0.5, 0.5), nodata=-32767.0, tiled=True,
+                       blockxsize=64, blockysize=64, compress="deflate") as ds:
+        ds.write(values, 1)
+    body = path.read_bytes()
+    ifd = struct.unpack("<I", body[4:8])[0]
+    count = struct.unpack("<H", body[ifd:ifd + 2])[0]
+    end = ifd + 2 + 12 * count + 4
+
+    def entry(tag, value=None, kind=None):
+        """The IFD with one tag's value (or every tag's type) replaced."""
+        data = bytearray(body)
+        for k in range(count):
+            at = ifd + 2 + 12 * k
+            t, typ, n, val = struct.unpack("<HHII", bytes(data[at:at + 12]))
+            if tag is None or t == tag:
+                data[at:at + 12] = struct.pack("<HHII", t, kind if kind is not None else typ, n,
+                                               value if value is not None else val)
+        return bytes(data)
+    return body, {
+        "IFD zeroed": body[:ifd] + bytes(end - ifd) + body[end:],
+        "IFD beyond the end": body[:4] + struct.pack("<I", len(body) + 4096) + body[8:],
+        "IFD cut": body[:ifd + 2 + 12 * (count // 2)],
+        "0xff after the magic": b"II*\x00\x08\x00\x00\x00" + b"\xff" * 400,
+        "IFD offset 0": body[:4] + bytes(4) + body[8:],
+        "width 0": entry(256, value=0),
+        "tag types": entry(None, kind=0xFF),
+        "samples 0": entry(277, value=0),
+        "bits 99": entry(258, value=99)}
+
+
+def test_a_header_unreadable_as_the_scan_writes_it_is_damaged_as_served(spain, tmp_path, capsys):
+    """G1: GeoTIFFs whose header or directory is damaged, fetched as CNIG would serve them, scanned by
+    tools/raster_inventory.py itself: each line spain-check gets says "header: ..." in GDAL's or libtiff's words, and
+    each file is damaged as served. Errors of the environment (a file gone after its hashing, as the scan writes it;
+    a missing codec, as the scan writes it; permission and memory, written by hand) change nothing."""
+    pytest.importorskip("rasterio")
+    import raster_inventory as ri
+    good, damaged = damaged_geotiffs(tmp_path / "make")
+    names = {kind: "MDT50CM-ETRS89-H30-0458-5-%d-COB3-V1.tif" % i for i, kind in enumerate(damaged, 1)}
+    env = {kind: "MDT50CM-ETRS89-H30-0458-6-%d-COB3-V1.tif" % i for i, kind in enumerate(
+        ("gone", "codec", "permission", "libtiff memory", "GDAL memory"), 1)}
+    whole = "MDT50CM-ETRS89-H30-0458-7-1-COB3-V1.tif"
+    out = fetched_area(spain, tmp_path, list(names.values()) + list(env.values()) + [whole])
+    for kind, name in names.items():
+        spain.files[name] = damaged[kind]
+    for name in list(env.values()) + [whole]:
+        spain.files[name] = good
+    codec = bytearray(good)  # a compression code GDAL has no codec for
+    ifd = struct.unpack("<I", codec[4:8])[0]
+    for k in range(struct.unpack("<H", codec[ifd:ifd + 2])[0]):
+        at = ifd + 2 + 12 * k
+        if struct.unpack("<H", codec[at:at + 2])[0] == 259:
+            codec[at + 8:at + 12] = struct.pack("<I", 60000)
+    spain.files[env["codec"]] = bytes(codec)
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    rel = {name: "mdt50-h30/045/" + name for name in list(names.values()) + list(env.values()) + [whole]}
+    sha = {name: hashlib.sha256(spain.files[name]).hexdigest() for name in rel}
+    scanned = tmp_path / "scan.jsonl"
+    ri.scan(str(area(out)), str(scanned), log=lambda text: None, include=["*.tif"])
+    lines = ri.read_inventory(str(scanned))
+    for name in names.values():
+        line = lines[rel[name]]
+        assert line["decode"] == "skipped" and line["header"] is None and line["error"].startswith("header: "), line
+    assert lines[rel[env["codec"]]]["error"].startswith("header: ") and "missing codec" in lines[rel[env["codec"]]][
+        "error"]
+    gone = tmp_path / "gone"  # the same bytes elsewhere, gone between their hashing and their open (from disk)
+    gone.mkdir()
+    (gone / env["gone"]).write_bytes(good)
+    real = ri._read_and_hash
+
+    def then_gone(path, nbytes, in_memory, stop):
+        found = real(path, nbytes, in_memory, stop)
+        os.remove(path)
+        return found
+    ri._read_and_hash = then_gone
+    try:
+        gone_line = ri.inspect_file(ri.list_files(str(gone))[0], in_memory=False)
+    finally:
+        ri._read_and_hash = real
+    assert gone_line["error"] == "header: %s: No such file or directory" % env["gone"], gone_line["error"]
+    hand = {  # in libtiff's own form too: its "<Function>:" prefix must not make them the file's
+        "permission": "header: %s: TIFFOpen: %s: Permission denied" % (rel[env["permission"]], rel[env["permission"]]),
+        "libtiff memory": "header: %s: _TIFFCheckMalloc: Failed to allocate memory for to read TIFF directory (0 "
+                          "elements of 12 bytes each)" % rel[env["libtiff memory"]],
+        "GDAL memory": "header: %s: CPLE_OutOfMemoryError: Out of memory allocating 1073741824 bytes" % rel[
+            env["GDAL memory"]]}
+    check = [lines[rel[name]] for name in names.values()] + [lines[rel[whole]], lines[rel[env["codec"]]],
+                                                             dict(gone_line, name=rel[env["gone"]])]
+    check += [dict(lines[rel[env[kind]]], decode="skipped", header=None, blocks=None, values=None, error=text)
+              for kind, text in hand.items()]
+    capsys.readouterr()
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "check.jsonl", check))) == 0
+    assert "decoded 1, decoded before 0, kept 0, damaged 0, damaged as served %d, not decoded %d" % (
+        len(names), len(env)) in capsys.readouterr().out
+    ledger = cf.spain_ledger(str(area(out)))
+    for kind, name in names.items():
+        row = ledger[name[:-4]]
+        assert row["check"] == "damaged as served: header unreadable", (kind, lines[rel[name]]["error"])
+        assert row["was_sha256"] == sha[name] and not (area(out) / rel[name]).exists()
+    for kind, name in env.items():  # the environment's: no verdict, the file held as it was
+        assert ledger[name[:-4]]["check"] == "fetched" and (area(out) / rel[name]).exists(), kind
+    assert ledger[whole[:-4]]["check"] == "decoded"
+
+
+def test_a_held_copy_at_the_path_without_a_journal_line_is_never_taken(spain, tmp_path, capsys):
+    """G3: case 1 ("damaged as served") with the held copy's very bytes at the id's path, put there by anything but
+    this restore (no journal line): never adopted, reported; the copy in old/ stays."""
+    out, source, inventories = displaced(spain, tmp_path)
+    item_id, path = H30[0][:-4], area(out) / "mdt50-h30" / "045" / H30[0]
+    old = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % item_id)
+    path.write_bytes(old.read_bytes())  # the same bytes, a file of its own
+    ledger = (area(out) / "done.jsonl").read_bytes()
+    capsys.readouterr()
+    assert run(out, *restore_args(inventories), "--apply") == 0
+    said = capsys.readouterr().out
+    assert "not restored, another file at its path (not overwritten): 1 (%s)" % item_id in said
+    assert "restored 0 held copies as kept rows: none" in said
+    assert (area(out) / "done.jsonl").read_bytes() == ledger and not os.path.exists(area(out) / "restore.jsonl")
+    assert os.path.samefile(old, source / H30[0]) and path.read_bytes() == old.read_bytes()
