@@ -224,6 +224,34 @@ def test_reach_errors(clip_data, tmp_path):
     assert error.value.code == "patch_too_large"
 
 
+def test_the_profile_reach_canopy_and_patch_stay_on_one_thread(clip_data, tmp_path, monkeypatch):
+    """The profile of a line, the reach of an anchor, the trees of the 3D view and its terrain patch prepare their
+    grids at one thread (docs/search-limits/spec.md 5.6: only a tiled search's area takes step 1's strips side by
+    side): with the pools of step 1's strips and of the obstacles' blocks failing, and strips and blocks of 8 rows
+    so that any pass handed threads above 1 would open one, each returns, the run with its surface model and the
+    obstacle rule (the obstacles' blocks run)."""
+    import obstacles
+    import sources as src
+
+    class NoPool:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("a pool of step 1's strips was opened")
+    monkeypatch.setattr(src.filling, "ThreadPoolExecutor", NoPool)
+    monkeypatch.setattr(obstacles, "ThreadPoolExecutor", NoPool)
+    monkeypatch.setattr(src.filling, "STRIP_PX", 8 * 240)
+    monkeypatch.setattr(obstacles, "BLOCK_ROWS", 8)
+    data, meta, fixed, other = clip_data
+    meta = with_surface(meta, "mark")
+    profile = search.profile_of_line(meta, paths_in(data, tmp_path, "profile"), fixed, other)
+    assert profile["min"] and profile["min_nmpt"]
+    reach, _ = search.reach_of_anchor(meta, paths_in(data, tmp_path, "reach"), fixed, other, fixed, 1)
+    assert reach["valid"] > 0
+    canopy, _ = search.canopy_of_line(meta, paths_in(data, tmp_path, "canopy"), fixed, other, 2)
+    assert canopy["cells"] > 0
+    patch, _ = search.patch_of_line(meta, paths_in(data, tmp_path, "patch"), fixed, other, step=2)
+    assert patch["width"] == canopy["width"]
+
+
 def test_reach_framing_and_redact(clip_data, tmp_path):
     """web.patch_body frames the reach as the patch (uint32 N, the meta, the deflated values) after checking the
     sha256; the public site's Redact leaves the mask alone."""
