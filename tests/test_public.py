@@ -3599,6 +3599,18 @@ def test_names_paths_and_profiles(run_people, clip_run, tmp_path, account_settin
                         ("memory.current", "1000"), ("cpu.max", "400000 100000")):
         (cgroup / name).write_text(value)
     assert not jb.warn_without_cgroup(str(cgroup))
+    # cgroup v2 with one of the two limits: the warning names what is sized from the whole machine
+    for name, memory, cpu, sized in (("memory-only", "8000000000", "max 100000", ": threads are sized"),
+                                     ("cpu-only", "max", "400000 100000", ": tiles are sized")):
+        one = tmp_path / name
+        one.mkdir()
+        for file, value in (("cgroup.controllers", "cpu memory"), ("memory.max", memory), ("memory.current", "1000"),
+                            ("cpu.max", cpu)):
+            (one / file).write_text(value)
+        assert jb.warn_without_cgroup(str(one)), name
+        err = capsys.readouterr().err
+        assert "no memory or CPU limit of the container found" in err and sized in err, (name, err)
+        assert "tiles and threads are" not in err, (name, err)
 
 
 def test_disk_and_download_quota_in_the_worker(tmp_path, monkeypatch):
