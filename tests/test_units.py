@@ -2294,10 +2294,10 @@ def _bits(a):
     return np.asarray(a).view(np.uint32)
 
 
-@pytest.mark.parametrize("threads", [1, 3])
+@pytest.mark.parametrize("threads", [1, 2, 3, 4, 7])
 def test_near_rows_as_near(threads):
     """near_rows gives near() of the whole grid for any strip height (a halo of n rows), also at the
-    grid's edges, for empty and full masks and n of 0 (a copy); its strips side by side on 3 threads too."""
+    grid's edges, for empty and full masks and n of 0 (a copy); its strips side by side on 2 to 7 threads too."""
     rng = np.random.default_rng(11)
     for shape in ((1, 7), (37, 53), (64, 20)):
         masks = [np.zeros(shape, bool), np.ones(shape, bool), rng.random(shape) < 0.05, rng.random(shape) < 0.4]
@@ -2310,10 +2310,12 @@ def test_near_rows_as_near(threads):
                     assert got is out and np.array_equal(got, expected), (shape, metres, res, rows)
 
 
-def test_median_of_rows_is_np_median(monkeypatch):
+@pytest.mark.parametrize("threads", [1, 2, 3, 4, 7])
+def test_median_of_rows_is_np_median(monkeypatch, threads):
     """The overall offset of _fill in strips (filling._median_of: a selection on the float32 bit
     patterns, read chunk by chunk) is np.median of the values held whole: odd and even counts,
-    ties, negative values, -0.0, the extremes, and the histogram refined over several rounds."""
+    ties, negative values, -0.0, the extremes, and the histogram refined over several rounds; the strips' chunks
+    side by side (_StripChunks, the pass that takes threads) at 1 to 7 threads give the same value."""
     rng = np.random.default_rng(5)
     cases = [rng.normal(0, 3, n).astype(np.float32) for n in (1, 2, 3, 4, 1000, 100001)]
     cases.append(np.round(rng.normal(0, 3, 5000), 1).astype(np.float32))  # many ties
@@ -2334,8 +2336,8 @@ def test_median_of_rows_is_np_median(monkeypatch):
                 assert keys.n == len(values)
                 got = src.filling._median_of(lambda: iter(parts), keys)
                 assert got == float(np.median(values)), (len(values), chunk, small)
-                if len(parts) <= 200:  # the strips' chunks side by side (_StripChunks at 3 threads): the same value
-                    chunks = src.filling._StripChunks(lambda part: part, parts, 3)
+                if len(parts) <= 200:  # the strips' chunks side by side (_StripChunks at `threads`): the same value
+                    chunks = src.filling._StripChunks(lambda part: part, parts, threads)
                     assert src.filling._median_of(chunks, keys) == got, (len(values), chunk, small)
     keys = src.filling._keys(np.array([-np.inf, -1e38, -2.0, -0.0, 0.0, 1e-45, 2.0, np.inf], np.float32))
     assert np.all(np.diff(keys) > 0)  # the keys follow the values
@@ -2444,13 +2446,13 @@ def _gap_fill_case(seed):
     return terrain, gaps, other
 
 
-@pytest.mark.parametrize("threads", [1, 3])
+@pytest.mark.parametrize("threads", [1, 2, 3, 4, 7])
 @pytest.mark.parametrize("seed", [0, 1, 2, 3, 4])
 def test_fill_rows_as_before(seed, tmp_path, threads):
     """_fill in strips of rows fills every gap with the float32 bits of _fill on the whole grid
     (test_gap_fill_as_before's reference): any strip height, also the filling source known on a
     window of the grid only (a neighbour's, NaN outside), the same count; its temporary mask gone; its strip
-    passes side by side on 3 threads too."""
+    passes side by side on 2 to 7 threads too."""
     terrain, gaps, other = _gap_fill_case(seed)
     shape = terrain.shape
     whole = _memmap(tmp_path, "whole.npy", np.where(gaps, np.nan, terrain).astype(np.float32))
@@ -2475,11 +2477,13 @@ def test_fill_rows_as_before(seed, tmp_path, threads):
         assert count == expected and np.array_equal(_bits(grid), _bits(whole_w)), rows
 
 
-@pytest.mark.parametrize("threads", [1, 3])
+@pytest.mark.parametrize("threads", [1, 2, 3, 4, 7])
 def test_fill_water_rows_as_before(tmp_path, threads):
     """fill_water in strips of rows: the same terrain and surface bits, the same water mask, for any
     strip height (lakes crossing strips, a lake measured, the sea given by the data, a provider's
-    constant), and the bare mask of the pixels filled; its strip passes side by side on 3 threads too."""
+    constant), and the bare mask of the pixels filled; its strip passes side by side on 2 to 7 threads too.
+    A gap on the last row of a strip (row 25: strips of 1 and 13 rows end there) lies exactly n rows (the
+    shore buffer, 23 px) above a lake's first row: the sea and lake pass sees it only with its whole halo."""
     from grid import Grid
     rng = np.random.default_rng(3)
     H, W = 90, 160  # 2 m pixels: the lakes' shore buffer (SHORE_BUFFER) reaches 23 px
@@ -2491,10 +2495,11 @@ def test_fill_water_rows_as_before(tmp_path, threads):
     z[80:88, 50:60] = np.nan
     z[60:62, 120:122] = np.nan  # a gap on land, away from any lake: stays without data
     z[2:4, 20:22] = np.nan  # no data at the edge of a lake's shore buffer
+    z[25, 156] = np.nan  # no data exactly n = 23 rows above the measured lake below (rows 48-50): a strip's last row
     wbm = np.zeros((H, W), np.uint8)
     wbm[:, :13] = src.OCEAN
     for r, c in ((slice(4, 13), slice(29, 41)), (slice(39, 71), slice(19, 26)), (slice(79, 89), slice(49, 61)),
-                 (slice(20, 24), slice(50, 55))):  # the last a lake the data measured
+                 (slice(20, 24), slice(50, 55)), (slice(48, 51), slice(154, 159))):  # the last two measured lakes
         wbm[r, c] = src.LAKE
     sea_zone = np.zeros((H, W), bool)
     sea_zone[:, :18] = True
@@ -2511,6 +2516,7 @@ def test_fill_water_rows_as_before(tmp_path, threads):
                                          sea_zone, str(tmp_path / "water_w.npy"), sea_value=sea_value))
         filled_w = np.load(str(tmp_path / "nmt_w.npy"))
         assert water_w[:, :12].all() and water_w[40:70, 20:25].all() and water_w[20:24, 50:55].all()
+        assert water_w[25, 156] and not np.isnan(filled_w[25, 156])  # within the lake's shore buffer: filled
         assert np.isnan(filled_w).sum() == 4 and np.isnan(np.load(str(tmp_path / "nmpt_w.npy"))).sum() == 4 + 6
         for rows in (1, 5, 13, H, 200):
             nmt, nmpt = _memmap(tmp_path, "nmt_s.npy", z), _memmap(tmp_path, "nmpt_s.npy", surface)
@@ -2527,13 +2533,13 @@ def test_fill_water_rows_as_before(tmp_path, threads):
             assert not os.path.exists(tmp_path / "lake.npy")
 
 
-@pytest.mark.parametrize("threads", [1, 3])
+@pytest.mark.parametrize("threads", [1, 2, 3, 4, 7])
 def test_fill_water_rows_dry_strips(tmp_path, monkeypatch, threads):
     """fill_water in strips leaves out the dry strips (no sea zone in them, no lake within SHORE_BUFFER of
     them) and gives the whole grid's values: the sea in the top rows only, a lake measured and one without
     data in the middle, gaps on land in every row (they stay without data), and a grid with no water at all,
     whose water and bare masks stay all False and whose elevation is never read for the water with data; its
-    strip passes side by side on 3 threads too (the calls counted under a lock)."""
+    strip passes side by side on 2 to 7 threads too (the calls counted under a lock)."""
     import threading
     from grid import Grid
     rng = np.random.default_rng(5)
