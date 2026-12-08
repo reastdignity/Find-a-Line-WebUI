@@ -2059,7 +2059,7 @@ def test_a_held_copy_is_restored_only_whole_and_never_over_a_file(spain, tmp_pat
         os.remove(old)  # the hard link only: the user's copy keeps its bytes
         old.write_bytes(tiff(3000, "other " + H30[0]))
         why = "its copy in old/ is not its row's bytes"
-    elif trouble.startswith("held line"):
+    elif trouble in ("held line failed", "held line skipped"):
         line = inventory_line(H30[0], source / H30[0], failed=1, header=HELD_HEADER) if trouble.endswith("failed") \
             else inventory_line(H30[0], source / H30[0], decode="skipped", header=HELD_HEADER,
                                 error="decode given up (out of memory): not the file's, read again by the next scan")
