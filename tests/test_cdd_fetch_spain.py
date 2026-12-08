@@ -6,6 +6,7 @@ made up; a few real file names of CNIG's public products serve as examples."""
 import datetime
 import errno
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -181,22 +182,24 @@ def texts_of(folder):
 
 
 def inventory_line(name, path, decode=None, sparse=0, failed=0, magic="tiff", sha=None, checked=4, checksum=0,
-                   messages=()):
+                   messages=(), **given):
     """A line of raster_inventory.py's format 1, version 2, built by hand; `decode` derived as the contract says
-    unless given."""
+    unless given; `given` (header, error ...) replaces fields."""
     with open(path, "rb") as f:
         body = f.read()
     st = os.stat(path)
     if decode is None:
         decode = "failed" if failed or checksum else "sparse" if sparse else "ok"
-    return {"v": 2, "name": name, "bytes": len(body),
-            "mtime": datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "magic": magic, "sha256": sha or hashlib.sha256(body).hexdigest(), "header": None,
-            "open_messages": list(messages),
-            "blocks": {"total": 4, "sparse": sparse, "failed": failed, "checked": checked, "checksum": checksum,
-                       "zero": 0},
-            "values": {"min": 1.0, "max": 2.0, "valid_share": 1.0, "zero_share": 0.0},
-            "decode": decode, "error": "block 3: bad data" if decode == "failed" else None, "seconds": 0.1}
+    return dict({"v": 2, "name": name, "bytes": len(body),
+                 "mtime": datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).strftime(
+                     "%Y-%m-%dT%H:%M:%SZ"),
+                 "magic": magic, "sha256": sha or hashlib.sha256(body).hexdigest(), "header": None,
+                 "open_messages": list(messages),
+                 "blocks": {"total": 4, "sparse": sparse, "failed": failed, "checked": checked, "checksum": checksum,
+                            "zero": 0},
+                 "values": {"min": 1.0, "max": 2.0, "valid_share": 1.0, "zero_share": 0.0},
+                 "decode": decode, "error": "block 3: bad data" if decode == "failed" else None, "seconds": 0.1},
+                **given)
 
 
 def unread_line(name):
@@ -1014,9 +1017,9 @@ def test_check_marks_decoded_and_damaged(spain, tmp_path):
     first = ledger[H30[0][:-4]]  # "sparse" with the row's sha256: decoded, as the server gave it
     assert first["check"] == "decoded" and first["sha256"] == sha[H30[0]] and first["blocks_sparse"] == 1
     assert first["verified"] is False and first["checked"]
-    second = ledger[H30[1][:-4]]
+    second = ledger[H30[1][:-4]]  # a fetched file: its bytes as CNIG sent them, damaged as served at once (S25)
     assert second["sha256"] is None and second["was_sha256"] == sha[H30[1]]
-    assert second["check"] == "damaged: decode failed (2 blocks do not decode; block 3: bad data)"
+    assert second["check"] == "damaged as served: decode failed (2 blocks do not decode; block 3: bad data)"
     assert ledger[H30[2][:-4]]["check"] == "fetched"  # "skipped": nothing changes
     assert not paths[H30[1]].exists()
     assert (area(out) / "old" / "mdt50-h30" / "045" / ("%s.1001-0-00.damaged.tif" % H30[1][:-4])).read_bytes() == \
@@ -1041,10 +1044,12 @@ def test_check_marks_decoded_and_damaged(spain, tmp_path):
     assert (area(out) / "old" / "mdt50-h30" / "045" / ("%s.unrecorded.tif" % H30[2][:-4])).read_bytes() == \
         tiff(3000, "changed on disk")  # never filed under the row's version
     spain.files[H30[1]] = tiff(3000, "good " + H30[1])
-    assert run(out, "spain-fetch", "--pause", "0") == 0  # the damaged ones fetched again
+    assert run(out, "spain-fetch", "--pause", "0") == 0  # the unrecorded one fetched again, the served one not
     ledger = cf.spain_ledger(str(area(out)))
-    assert ledger[H30[1][:-4]]["sha256"] == hashlib.sha256(spain.files[H30[1]]).hexdigest()
+    assert ledger[H30[1][:-4]]["sha256"] is None
     assert ledger[H30[2][:-4]]["sha256"] == hashlib.sha256(spain.files[H30[2]]).hexdigest()
+    assert run(out, "spain-fetch", "--pause", "0", "--retry-served") == 0  # on the user's word
+    assert cf.spain_ledger(str(area(out)))[H30[1][:-4]]["sha256"] == hashlib.sha256(spain.files[H30[1]]).hexdigest()
 
 
 def test_a_move_that_fails_in_check_is_that_files_error(spain, tmp_path, monkeypatch, capsys):
@@ -1523,6 +1528,7 @@ def test_spains_commands_stop_on_a_held_lock_unless_no_lock(spain, tmp_path, mon
     commands = [("spain-lists", "--import", str(answer), "--taken", "2026-11-21T10:00:00Z"),
                 ("spain-adopt", "--inventory", str(inventory), "--from", str(source), "--list", lists, "--link"),
                 ("spain-plan", "--allow-gone", "9"), ("spain-check", "--inventory", str(check)),
+                ("spain-restore", "--inventory", str(check), "--apply"),
                 ("spain-fetch", "--pause", "0", "--limit", "0")]
     for command in commands:
         assert run(out, *command) == cf.EXIT_LOCKED, command[0]
@@ -1756,3 +1762,350 @@ def test_adopt_records_a_file_under_the_newest_list_its_bytes_fit(spain, tmp_pat
     assert report["changed"] == 1 and report["same"] == 2
     assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
     assert [path.rsplit("/", 1)[-1] for _, path, _ in spain.log] == [reissued]  # only the re-issued file
+
+
+# held copies and damaged served ones: spain-check's "damaged as served" (S25), spain-restore's kept row (S23)
+
+HEADER = {"crs": "EPSG:25830", "width": 10, "height": 10, "res": [0.5, -0.5], "origin": [458000.0, 4479000.0],
+          "dtype": "float32", "bands": 1, "nodata": -9999.0, "area_or_point": "Area", "compression": "DEFLATE",
+          "predictor": 3, "tiled": True, "block": [256, 256], "overviews": [], "bigtiff": False, "datetime": None,
+          "software": None}
+HELD_HEADER = dict(HEADER, crs="EPSG:3042")  # the held copy's older CRS code (CNIG re-encoded them as 258xx)
+FAILED = "decode failed (1 blocks do not decode; block 3: bad data)"
+CHECKED = {"failed": H30[0], "zeros": H30[1], "header": H30[2], "memory": "MDT50CM-ETRS89-H30-0459-1-2-COB3-V1.tif",
+           "decoded": "MDT50CM-ETRS89-H30-0458-3-3-COB3-V1.tif"}
+ADOPTED = "MDT50CM-ETRS89-H30-0458-4-4-COB3-V1.tif"
+
+
+class Killed(Exception):
+    """A kill between two steps, made by a test."""
+
+
+@pytest.fixture
+def ticking(monkeypatch):
+    """cf.now() a minute later at every call, from 2030: a row and a failure of one run never share a second, and an
+    adopted file's time (its time on disk) is earlier than both."""
+    start, calls = datetime.datetime(2030, 1, 1, tzinfo=datetime.timezone.utc), itertools.count()
+    monkeypatch.setattr(cf, "now", lambda: (start + datetime.timedelta(minutes=next(calls))).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def tree(folder):
+    """Every folder and file below `folder`: None for a folder, (size, mtime_ns, bytes) for a file."""
+    found = {}
+    for root, dirs, files in os.walk(folder):
+        for name in dirs:
+            found[os.path.relpath(os.path.join(root, name), folder)] = None
+        for name in files:
+            path = os.path.join(root, name)
+            with open(path, "rb") as f:
+                found[os.path.relpath(path, folder)] = (os.stat(path).st_size, os.stat(path).st_mtime_ns, f.read())
+    return found
+
+
+def restore_args(inventories):
+    return ["spain-restore"] + [part for inventory in inventories for part in ("--inventory", str(inventory))]
+
+
+def displaced(spain, tmp_path, served_header=HEADER, held_header=HELD_HEADER):
+    """The round of 2026-12 (S23): H30[0] adopted (a hard link to the user's copy) under CNIG's id 1000; a new list
+    names id 2000; spain-fetch moves the held copy to old/ and fetches bytes that spain-check finds failed: damaged as
+    served. (out, source, [the download's inventory, the area's])."""
+    out, source = adopted(spain, tmp_path)
+    spain.files[H30[0]] = tiff(3000, "served " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    path = area(out) / "mdt50-h30" / "045" / H30[0]
+    check = write_inventory(tmp_path / "area.jsonl", [
+        inventory_line("mdt50-h30/045/" + H30[0], path, failed=1, header=served_header)])
+    assert run(out, "spain-check", "--inventory", str(check)) == 0
+    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["check"] == "damaged as served: " + FAILED
+    download = write_inventory(tmp_path / "download.jsonl", [
+        inventory_line(H30[0], source / H30[0], header=held_header)])
+    return out, source, [download, check]
+
+
+def refused(spain, tmp_path):
+    """H30[0] fetched under CNIG's id 1000; a new list names 2000; spain-fetch moves the held file to old/ and CNIG
+    serves a body of zeros: a content refusal after the row, nothing at the path, the last row whole. (out, an
+    inventory of old/)."""
+    out = fetched_area(spain, tmp_path, H30[:1])
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    spain.actions[H30[0]] = ["zeros"]
+    assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == 0
+    assert rows(area(out) / "failed.jsonl")[-1]["error"] == "not the expected file (its first 8 bytes are zero)"
+    held = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % H30[0][:-4])
+    return out, write_inventory(tmp_path / "old.jsonl", [
+        inventory_line("old/mdt50-h30/045/" + held.name, held, header=HEADER)])
+
+
+def test_check_marks_a_fetched_files_damage_as_served_at_once(spain, tmp_path, capsys):
+    """S25: damage found in a file as CNIG sent it (a failed decode, zeros, a header that cannot be read) is "damaged
+    as served", was_sha256 the row's sha256, the file moved aside first; an adopted file and one decoded before keep
+    "damaged"; a decode given up for memory changes nothing. A second fetch asks none of the served ones,
+    --retry-served each once."""
+    out, source = tmp_path / "out", tmp_path / "src"
+    source.mkdir()
+    fetched = list(CHECKED.values())
+    add(spain, fetched + [ADOPTED])
+    (source / ADOPTED).write_bytes(spain.files[ADOPTED])
+    assert keep(tmp_path, out, listing(spain, fetched + [ADOPTED]), "2026-11-20T10:00:00Z") == 0
+    lists = rows(area(out) / "lists.jsonl")[0]["file"]
+    adopt = write_inventory(tmp_path / "inv.jsonl", [inventory_line(ADOPTED, source / ADOPTED)])
+    assert run(out, "spain-adopt", "--inventory", str(adopt), "--from", str(source), "--list", lists, "--link") == 0
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    names = dict(CHECKED, adopted=ADOPTED)
+    paths = {key: area(out) / "mdt50-h30" / "045" / name for key, name in names.items()}
+    rel = {key: "mdt50-h30/045/" + name for key, name in names.items()}
+    sha = {key: hashlib.sha256(path.read_bytes()).hexdigest() for key, path in paths.items()}
+    first = write_inventory(tmp_path / "first.jsonl", [inventory_line(rel["decoded"], paths["decoded"])])
+    assert run(out, "spain-check", "--inventory", str(first)) == 0
+    assert cf.spain_ledger(str(area(out)))[names["decoded"][:-4]]["check"] == "decoded"
+    lines = [inventory_line(rel["failed"], paths["failed"], failed=1),
+             inventory_line(rel["zeros"], paths["zeros"], magic="zeros", decode="skipped",
+                            error="the first 16 bytes are zero: no TIFF header"),
+             inventory_line(rel["header"], paths["header"], decode="skipped",
+                            error="header: '%s' not recognized as being in a supported file format" % rel["header"]),
+             inventory_line(rel["memory"], paths["memory"], decode="skipped",  # no header either: out of memory
+                            error="decode given up (out of memory): not the file's, read again by the next scan"),
+             inventory_line(rel["decoded"], paths["decoded"], failed=1),
+             inventory_line(rel["adopted"], paths["adopted"], failed=1)]
+    capsys.readouterr()
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "check.jsonl", lines))) == 0
+    assert "kept 0, damaged 2, damaged as served 3, not decoded 1" in capsys.readouterr().out
+    ledger = cf.spain_ledger(str(area(out)))
+    served = {"failed": FAILED, "zeros": "its first 16 bytes are zero", "header": "header unreadable"}
+    for key, why in served.items():
+        row = ledger[names[key][:-4]]
+        assert row["check"] == "damaged as served: " + why and row["sha256"] is None, key
+        assert row["was_sha256"] == sha[key] and not paths[key].exists()
+        aside = list((area(out) / "old" / "mdt50-h30" / "045").glob(names[key][:-4] + ".*.damaged.tif"))
+        assert [p.read_bytes() for p in aside] == [spain.files[names[key]]]  # moved aside first
+    assert ledger[names["memory"][:-4]]["check"] == "fetched" and paths["memory"].exists()
+    for key in ("decoded", "adopted"):  # bytes whose verdict changed, or not as CNIG sent them: damaged
+        row = ledger[names[key][:-4]]
+        assert row["check"] == "damaged: " + FAILED and row["was_sha256"] == sha[key] and not paths[key].exists()
+    for key in ("decoded", "adopted"):
+        spain.files[names[key]] = tiff(3000, "good " + names[key])
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0  # the served ones are not asked
+    assert sorted(p.rsplit("/", 1)[-1] for _, p, _ in spain.log[asked:]) == sorted([names["decoded"], ADOPTED])
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0", "--retry-served") == 0  # on the user's word: each once
+    assert sorted(p.rsplit("/", 1)[-1] for _, p, _ in spain.log[asked:]) == sorted(names[key] for key in served)
+    ledger = cf.spain_ledger(str(area(out)))
+    assert all(ledger[names[key][:-4]]["check"] == "fetched" and ledger[names[key][:-4]]["retried"] for key in served)
+
+
+def test_restore_reports_then_puts_the_held_copy_back_as_kept(spain, tmp_path, capsys):
+    """S23: the user's held copy (an adopted hard link) moved to old/ for a version CNIG served damaged goes back to
+    its path by a rename and is recorded under the listed version; without --apply nothing in the area changes."""
+    out, source, inventories = displaced(spain, tmp_path, served_header=dict(HEADER, nodata=None))
+    item_id, path = H30[0][:-4], area(out) / "mdt50-h30" / "045" / H30[0]
+    old = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % item_id)
+    assert os.path.samefile(old, source / H30[0]) and not path.exists()
+    assert run(out, "spain-restore", "--inventory", str(tmp_path / "none.jsonl")) == cf.EXIT_ERROR
+    before = tree(area(out))
+    capsys.readouterr()
+    assert run(out, *restore_args(inventories)) == 0
+    said = capsys.readouterr().out
+    assert "would restore 1 held copies as kept rows: older heights 1" in said
+    assert "  older heights: 1 (%s)" % item_id in said
+    assert tree(area(out)) == before  # a report: nothing made, moved or written, no log file either
+    assert run(out, *restore_args(inventories), "--apply") == 0
+    assert "restored 1 held copies as kept rows: older heights 1" in capsys.readouterr().out
+    assert os.path.samefile(path, source / H30[0]) and not old.exists()  # renamed back: nothing copied
+    row = cf.spain_ledger(str(area(out)))[item_id]
+    assert row == {"id": item_id, "collection": "mdt50-h30", "path": "mdt50-h30/045/" + H30[0],
+                   "sha256": hashlib.sha256((source / H30[0]).read_bytes()).hexdigest(), "size": 3000,
+                   "version": "2000:0.00", "kept_version": "1000:0.00",
+                   "served_sha256": hashlib.sha256(spain.files[H30[0]]).hexdigest(), "etag": None,
+                   "last_modified": None, "fetched": row["fetched"],
+                   "check": "kept: older heights; the served copy is damaged (%s)" % FAILED, "adopted": True}
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", row["fetched"])
+    ledger = (area(out) / "done.jsonl").read_bytes()
+    assert run(out, *restore_args(inventories), "--apply") == 0  # a second run does nothing
+    assert (area(out) / "done.jsonl").read_bytes() == ledger
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked  # held in the listed version
+    assert run(out, "spain-fetch", "--pause", "0", "--retry-served") == 0 and len(spain.log) == asked
+    capsys.readouterr()
+    assert run(out, "spain-diff") == 0
+    c = json.loads((area(out) / "diff.json").read_text(encoding="utf-8"))["collections"]["mdt50-h30"]
+    assert (c["kept"], c["same"], c["changed"], c["served"], c["damaged"], c["mib_to_fetch"]) == (1, 0, 0, 0, 0, 0)
+    assert run(out, "status") == 0 and "held: 1 files, 0.0 GB (1 adopted, 1 kept)" in capsys.readouterr().out
+
+
+def test_mirror_tiles_reads_a_kept_row_as_the_listed_versions_input(spain, tmp_path):
+    import mirror_tiles as mt
+    out, source, inventories = displaced(spain, tmp_path)
+
+    def resolve():
+        found = mt.Resolved()
+        rasters = mt._resolve_fetched(mt.Fetched("spain", collection="mdt50-h30"), str(out), found, set())
+        return [(os.path.basename(p), sha) for p, _, sha in rasters], found.missing, found.complete
+
+    assert resolve() == ([], ["%s (recorded, but its file is gone)" % H30[0][:-4]], False)  # damaged as served
+    assert run(out, *restore_args(inventories), "--apply") == 0
+    sha = hashlib.sha256((source / H30[0]).read_bytes()).hexdigest()
+    assert resolve() == ([(H30[0], sha)], [], True)  # the held bytes, the input of version 2000
+    assert manifest_version(out, H30[0]) == cf.spain_ledger(str(area(out)))[H30[0][:-4]]["version"] == "2000:0.00"
+
+
+OLDER = "kept: older heights; the served copy is damaged (%s)" % FAILED
+
+
+@pytest.mark.parametrize("served, text", [
+    (HEADER, "kept: the served copy is damaged (%s)" % FAILED),  # the CRS code alone differs: never compared
+    (dict(HEADER, nodata=None), OLDER), (dict(HEADER, width=11), OLDER), (dict(HEADER, height=9), OLDER),
+    (dict(HEADER, res=[0.5, -0.25]), OLDER), (dict(HEADER, origin=[458000.5, 4479000.0]), OLDER),
+    (dict(HEADER, dtype="float64"), OLDER),
+    (None, "kept: the served copy failed (%s); headers not compared" % FAILED)])
+def test_the_kept_check_compares_the_two_copies_headers(spain, tmp_path, served, text):
+    out, source, inventories = displaced(spain, tmp_path, served_header=served)
+    assert run(out, *restore_args(inventories), "--apply") == 0
+    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["check"] == text
+
+
+@pytest.mark.parametrize("error, when, kept", [
+    (None, None, True),  # the fetch's own line: a content refusal after the row
+    ("not the expected file (it starts b'<!DO')", None, True),  # an error page answered with 200
+    ("HTTP 500", None, False),  # an outage's answer
+    ("slower than 20 kB/s for 300 s", None, False),  # a slow file
+    ("the body broke off: ConnectionResetError (3 times)", None, False),
+    (None, "2029-12-31T23:00:00Z", False),  # a content refusal older than the row
+    ("no line", None, False)])  # a kill after the move, or an outage (no failed file)
+def test_a_copy_moved_aside_is_kept_only_after_a_content_refusal(spain, tmp_path, ticking, capsys, error, when,
+                                                                 kept):
+    out, inventory = refused(spain, tmp_path)
+    failed = rows(area(out) / "failed.jsonl")
+    if error == "no line":
+        os.remove(area(out) / "failed.jsonl")
+    else:
+        failed[-1].update({k: v for k, v in (("error", error), ("time", when)) if v is not None})
+        (area(out) / "failed.jsonl").write_text("".join(json.dumps(r) + "\n" for r in failed), encoding="utf-8")
+    item_id, path = H30[0][:-4], area(out) / "mdt50-h30" / "045" / H30[0]
+    old = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % item_id)
+    body, ledger = old.read_bytes(), (area(out) / "done.jsonl").read_bytes()
+    capsys.readouterr()
+    assert run(out, "spain-restore", "--inventory", str(inventory), "--apply") == 0
+    said = capsys.readouterr().out
+    if not kept:  # reported, never kept: CNIG may serve it whole
+        assert "restored 0 held copies as kept rows: none" in said
+        assert re.search(r"not restored, file missing under an older version, [^:]+: 1 \(%s\)" % item_id, said)
+        assert (area(out) / "done.jsonl").read_bytes() == ledger and old.read_bytes() == body and not path.exists()
+        return
+    row = cf.spain_ledger(str(area(out)))[item_id]
+    assert path.read_bytes() == body and not old.exists()
+    assert row["check"] == "kept: the served copy failed (%s); headers not compared" % (
+        error or "not the expected file (its first 8 bytes are zero)")
+    assert (row["sha256"], row["version"], row["kept_version"], row["served_sha256"]) == (
+        hashlib.sha256(body).hexdigest(), "2000:0.00", "1000:0.00", None)
+    assert "adopted" not in row  # as the copy's row had it
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked
+
+
+def test_the_held_copy_is_the_newest_whole_row_of_bytes_not_found_damaged():
+    a, b = "a" * 64, "b" * 64
+    rows_ = [{"sha256": a, "version": "1"}, {"sha256": b, "version": "2"},
+             {"sha256": None, "was_sha256": b, "check": "damaged as served: x"}]
+    assert cf._held_copy(rows_)["sha256"] == a  # the damaged fetched copy's own whole row never counts
+    assert cf._held_copy(rows_[:2])["sha256"] == b  # the last row whole: itself
+    assert cf._held_copy([{"sha256": a}, {"sha256": None, "was_sha256": a, "check": "damaged: x"}]) is None
+    assert cf._held_copy([{"sha256": None, "was_sha256": None, "check": "damaged: x"}]) is None
+
+
+@pytest.mark.parametrize("trouble", ["old copy of other bytes", "held line failed", "held line skipped",
+                                     "no held line", "a file at the path"])
+def test_a_held_copy_is_restored_only_whole_and_never_over_a_file(spain, tmp_path, capsys, trouble):
+    out, source, (download, check) = displaced(spain, tmp_path)
+    item_id, path = H30[0][:-4], area(out) / "mdt50-h30" / "045" / H30[0]
+    old = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % item_id)
+    inventories = [download, check]
+    if trouble == "old copy of other bytes":
+        os.remove(old)  # the hard link only: the user's copy keeps its bytes
+        old.write_bytes(tiff(3000, "other " + H30[0]))
+        why = "its copy in old/ is not its row's bytes"
+    elif trouble.startswith("held line"):
+        line = inventory_line(H30[0], source / H30[0], failed=1, header=HELD_HEADER) if trouble.endswith("failed") \
+            else inventory_line(H30[0], source / H30[0], decode="skipped", header=HELD_HEADER,
+                                error="decode given up (out of memory): not the file's, read again by the next scan")
+        inventories[0] = write_inventory(tmp_path / "download2.jsonl", [line])
+        why = "its held copy's inventory line does not decode"
+    elif trouble == "no held line":
+        inventories = [check]
+        why = "no inventory line for its held copy"
+    else:
+        path.write_bytes(tiff(3000, "stray " + H30[0]))
+        why = "another file at its path (not overwritten)"
+    before = tree(area(out))
+    capsys.readouterr()
+    assert run(out, *restore_args(inventories), "--apply") == 0
+    said = capsys.readouterr().out
+    assert "restored 0 held copies as kept rows: none" in said and "not restored, %s: 1 (%s)" % (why, item_id) in said
+    after = tree(area(out))
+    for state in (before, after):  # the lock run's own files
+        state.pop("fetch.log", None)
+        state.pop("fetch.lock", None)
+    assert after == before
+
+
+@pytest.mark.parametrize("then", ["rerun", "other bytes at the path"])
+@pytest.mark.parametrize("kind", ["damaged as served", "content refusal"])
+def test_a_kill_between_the_rename_and_the_kept_row_is_completed_by_a_rerun(spain, tmp_path, monkeypatch, ticking,
+                                                                            capsys, kind, then):
+    if kind == "damaged as served":
+        out, source, inventories = displaced(spain, tmp_path)
+    else:
+        out, inventory = refused(spain, tmp_path)
+        inventories = [inventory]
+    item_id, path = H30[0][:-4], area(out) / "mdt50-h30" / "045" / H30[0]
+    old = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % item_id)
+    body, ledger = old.read_bytes(), (area(out) / "done.jsonl").read_bytes()
+    real, kills = cf._append_jsonl, []
+
+    def killed(file, row):
+        if "kept_version" in row and not kills:
+            kills.append(row)
+            raise Killed()
+        return real(file, row)
+    monkeypatch.setattr(cf, "_append_jsonl", killed)
+    assert run(out, *restore_args(inventories), "--apply") == cf.EXIT_ERROR
+    assert kills and path.read_bytes() == body and not old.exists()  # renamed, then the kill: no row
+    assert (area(out) / "done.jsonl").read_bytes() == ledger
+    if then != "rerun":
+        os.remove(path)
+        path.write_bytes(tiff(3000, "other " + H30[0]))
+    capsys.readouterr()
+    assert run(out, *restore_args(inventories), "--apply") == 0
+    said = capsys.readouterr().out
+    last = cf.spain_ledger(str(area(out)))[item_id]
+    if then != "rerun":  # no other file at a path is ever taken
+        assert "not restored, another file at its path (not overwritten): 1" in said and not cf._kept(last)
+        assert (area(out) / "done.jsonl").read_bytes() == ledger and path.read_bytes() == tiff(3000, "other " + H30[0])
+        return
+    assert "at their path already (a restore stopped before its row): 1 (%s)" % item_id in said
+    assert last == dict(kills[0], fetched=last["fetched"]) and last["sha256"] == hashlib.sha256(body).hexdigest()
+
+
+def test_check_leaves_a_kept_row_and_marks_its_damage_as_not_served(spain, tmp_path, capsys):
+    """A kept row's bytes decoded when spain-restore kept them: a check that finds them whole leaves the kept text
+    (spain-diff counts it); one that finds them failed gives "damaged" (the held copy is not as CNIG served it)."""
+    out, source, inventories = displaced(spain, tmp_path)
+    assert run(out, *restore_args(inventories), "--apply") == 0
+    item_id, rel = H30[0][:-4], "mdt50-h30/045/" + H30[0]
+    path, row = area(out) / rel, cf.spain_ledger(str(area(out)))[H30[0][:-4]]
+    whole = write_inventory(tmp_path / "whole.jsonl", [inventory_line(rel, path, header=HELD_HEADER)])
+    capsys.readouterr()
+    assert run(out, "spain-check", "--inventory", str(whole)) == 0
+    assert "decoded 0, decoded before 0, kept 1, damaged 0" in capsys.readouterr().out
+    assert cf.spain_ledger(str(area(out)))[item_id] == row
+    bad = write_inventory(tmp_path / "bad.jsonl", [inventory_line(rel, path, failed=1)])
+    assert run(out, "spain-check", "--inventory", str(bad)) == 0
+    last = cf.spain_ledger(str(area(out)))[item_id]
+    assert last["check"] == "damaged: " + FAILED and last["was_sha256"] == row["sha256"] and not path.exists()
+    aside = area(out) / "old" / "mdt50-h30" / "045" / ("%s.2000-0-00.damaged.2.tif" % item_id)
+    assert os.path.samefile(aside, source / H30[0])
