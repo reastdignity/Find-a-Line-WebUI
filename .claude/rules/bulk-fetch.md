@@ -53,9 +53,9 @@ into a mirror dataset is `providers.md` (`tools/mirror_tiles.py`), publishing it
   expression): the tool speaks the protocol from three facts (docs/mirror-hosting/updates.md).
 - **Requests to CNIG**: one list GET per JNLP (CNIG's https host, no redirect) and one GET per file, files only from
   `ftpcdd.cnig.es` (http or https); no HEAD in the tool and Java's headers (the user's decisions of 2026-12-04; one
-  small HEAD test from a script on their word of 2026-12-05, updates.md); Portugal's
-  and Wallonia's stay https only with the project's name (`test_the_real_addresses_hosts_and_headers`). A real
-  request to CNIG only on the user's word.
+  small HEAD test from a script on their word of 2026-12-05, updates.md); no cookie sent back (`Http(cookies=False)`,
+  `test_a_cookie_the_*_host_sets_is_never_sent_back`); Portugal's and Wallonia's stay https only with the project's
+  name (`test_the_real_addresses_hosts_and_headers`). A real request to CNIG only on the user's word.
 - **The inventory never writes under the folder it scans**: `GDAL_SETTINGS` (no `.aux.xml`), `out_refusal` (an
   `--out` inside the folder by any spelling, or a symbolic link). The user's download may be their only copy.
 - **List sizes are approximate** (MiB with two decimals) and CNIG corrects them in batches: never compare a list's

@@ -571,16 +571,18 @@ class Http:
     UnsafeLogin before it is sent; every cookie value is masked. `asking`: the host of the request under way (a
     NetworkDown names it). No proxy: the tool connects directly. `headers`: those every request carries (by default
     the User-Agent AGENT); `hosts`: when given, the only (scheme, host) pairs asked, redirects included, whatever
-    SCHEMES says (Spain: CNIG's two hosts); `redirects`: False refuses every redirect (BadFile)."""
+    SCHEMES says (Spain: CNIG's two hosts); `redirects`: False refuses every redirect (BadFile); `cookies`: False
+    keeps no jar's handler, so a cookie an answer sets is never sent back (Spain: the contract's two headers only)."""
 
-    def __init__(self, scrub, headers=None, hosts=None, redirects=True):
+    def __init__(self, scrub, headers=None, hosts=None, redirects=True, cookies=True):
         self.scrub = scrub
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.OpenerDirector()
-        for handler in (urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(),
-                        urllib.request.HTTPDefaultErrorHandler(), _Redirects(self),
-                        urllib.request.HTTPErrorProcessor(), urllib.request.HTTPCookieProcessor(self.jar),
-                        _Gate(self)):
+        handlers = [urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(),
+                    urllib.request.HTTPDefaultErrorHandler(), _Redirects(self), urllib.request.HTTPErrorProcessor()]
+        if cookies:
+            handlers.append(urllib.request.HTTPCookieProcessor(self.jar))
+        for handler in handlers + [_Gate(self)]:
             self.opener.add_handler(handler)
         self.opener.addheaders = list((headers or {"User-Agent": AGENT}).items())
         self.hosts = set(hosts) if hosts is not None else None
@@ -1909,7 +1911,8 @@ def spain_lists(args, scrub, log):
 
     def run():
         failed = 0
-        http = Http(scrub, SPAIN_HEADERS, {_host(SPAIN_LIST_URL)}, redirects=False) if args.jnlp else None
+        http = (Http(scrub, SPAIN_HEADERS, {_host(SPAIN_LIST_URL)}, redirects=False, cookies=False)
+                if args.jnlp else None)
         kept = {row.get("sha256") for row in _spain_list_rows(area, log)}
         for number, path in enumerate(sources, 1):
             what = "%s %d of %d" % ("JNLP" if args.jnlp else "list", number, len(sources))  # never its path
@@ -2481,7 +2484,7 @@ def spain_fetch(args, scrub, log):
             log("%d files no longer listed are not held whole and cannot be fetched: %s%s" % (
                 len(lost), ", ".join(lost[:5]), ", ..." if len(lost) > 5 else ""), error=True)
         job = SpainJob(area, items, log, args.retry_served)
-        code = fetch_run(job, args, Http(scrub, SPAIN_HEADERS, SPAIN_FILE_HOSTS), log)
+        code = fetch_run(job, args, Http(scrub, SPAIN_HEADERS, SPAIN_FILE_HOSTS, cookies=False), log)
         if job.troubles:
             log("%d paths refused by the guard or moves that failed (each that file's error):%s" % (
                 len(job.troubles), "".join("\n  " + text for _, text in job.troubles[:20])), error=True)

@@ -27,8 +27,8 @@ H30 = ["MDT50CM-ETRS89-H30-0458-2-8-COB3-V1.tif", "MDT50CM-ETRS89-H30-0458-2-7-C
 class SpainFake(Fake):
     """CNIG as the tool meets it: GET /CentroDescargas/generarFichero.do?codLicencia=<id> answers `list_body` (or a
     fault: `list_action`), GET /ftp/.../<name> a file of `files` with Content-Length, Last-Modified, ETag and
-    Content-Type image/tiff (faults by `actions[name]`: zeros, page, short, nolength, elsewhere, 500, stop). Every
-    method is logged (HEAD, PUT, DELETE, OPTIONS, PATCH answer 404)."""
+    Content-Type image/tiff (faults by `actions[name]`: zeros, page, short, nolength, elsewhere, cookie, 500,
+    stop). Every method is logged (HEAD, PUT, DELETE, OPTIONS, PATCH answer 404)."""
 
     def __init__(self):
         super().__init__()
@@ -69,6 +69,8 @@ class SpainFake(Fake):
             elif action == "echo":  # a list that names the id itself
                 self.send(h, 200, body + ("%s/ftp/MDT/x-%s.tif|0.01|1\r\n" % (self.base, code)).encode(),
                           {"Content-Type": "text/plain"})
+            elif action == "cookie":  # the list with a session cookie set
+                self.send(h, 200, body, {"Content-Type": "text/plain", "Set-Cookie": "JSESSIONID=list1; Path=/"})
             else:
                 self.send(h, 200, body, {"Content-Type": "text/plain;charset=UTF-8"})
         elif method == "GET" and path.startswith("/ftp/"):
@@ -91,6 +93,8 @@ class SpainFake(Fake):
                 h.close_connection = True
             elif action == "elsewhere":
                 self.send(h, 302, headers={"Location": self.other + path})
+            elif action == "cookie":  # the file with a cookie set
+                self.send(h, 200, body, dict(headers, **{"Set-Cookie": "served=%s; Path=/" % name[:8]}))
             elif action == "ok":
                 self.send(h, 200, body, headers)
             else:
@@ -304,6 +308,17 @@ def test_a_jnlp_asks_for_its_list_once_with_javas_headers(spain, tmp_path):
     assert re.fullmatch(r"\d{8}T\d{6}Z-1\.list", kept[0]["file"])
     stored = (area(tmp_path / "out") / "lists" / kept[0]["file"]).read_bytes()
     assert stored == spain.list_body and kept[0]["sha256"] == hashlib.sha256(stored).hexdigest()
+
+
+def test_a_cookie_the_list_host_sets_is_never_sent_back(spain, tmp_path):
+    """The contract's two headers only: two JNLPs in one run, each answer sets a cookie, neither request carries
+    one."""
+    add(spain, H30)
+    spain.list_body = listing(spain, H30)
+    spain.list_action = "cookie"
+    run(tmp_path / "out", "spain-lists", "--jnlp", str(jnlp(tmp_path / "in1")), str(jnlp(tmp_path / "in2")))
+    asked = [h for p, h in spain.headers if p == "/CentroDescargas/generarFichero.do"]
+    assert len(asked) == 2 and not [h for h in asked if "cookie" in h]
 
 
 def test_the_list_is_asked_at_the_tools_own_address(spain, tmp_path):
@@ -876,6 +891,17 @@ def test_fetch_gets_every_file_with_plain_gets_and_records_it(spain, tmp_path):
     asked = len(spain.log)
     assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked  # nothing left: no request
     assert json.load(open(area(out) / "status.json", encoding="utf-8"))["state"] == "finished"
+
+
+def test_a_cookie_the_file_host_sets_is_never_sent_back(spain, tmp_path):
+    """Every file's answer sets a cookie; the files are fetched and no request carries one."""
+    out = fetched_area(spain, tmp_path)
+    for name in H30:
+        spain.actions[name] = ["cookie"]
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    assert {r["id"] for r in rows(area(out) / "done.jsonl")} == {n[:-4] for n in H30}
+    files = [h for p, h in spain.headers if p.startswith("/ftp/")]
+    assert len(files) == 3 and not [h for h in files if "cookie" in h]
 
 
 @pytest.mark.parametrize("action", ["short", "zeros", "nolength", "elsewhere", "500"])
