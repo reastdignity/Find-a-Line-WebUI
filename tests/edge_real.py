@@ -18,6 +18,7 @@ its page go through the wrappers that tests/browser_hosts.py installs (registere
 import html
 import importlib.util
 import os
+import re
 import threading
 import time
 from typing import Dict, List, Optional, Sequence
@@ -102,18 +103,20 @@ def _end_profile(argument: str, seconds: float = 10.0, scans: int = 10) -> None:
 
 def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 800), label: str = "",
               margin: float = 60.0, reduced_motion: Optional[str] = None) -> str:
-    """The page's HTML once each element of `selectors` (ids, in this order) is attached. `seconds` is one ceiling
-    from the call's start for the page's load and all the selectors; at it the browser is closed and TimeoutError
-    raised, saying which element was missing. A watchdog bounds the calls that have no timeout of their own (the
-    page's content, the evaluate, the close): at `seconds` + `margin` it kills this launch's own msedge processes,
-    and whatever fails after it fired counts as the ceiling. Its own are those that carry the `--user-data-dir=` of
-    the browser process this launch started: Playwright gives each launch a profile folder of its own and Edge hands
-    that argument to every process of the browser. Not the process tree: its walks were slow under load, missed late
-    processes and took other browsers' children. A miss leaves a process alive, never ends another (the user's Edge
-    runs on this PC); a launch whose Edge cannot be identified runs without the watchdog's bound (a hung call then
-    lasts until the job's limit) and its line says so. One line `EDGE-REAL <label>: ...` (seconds from the call's
-    start; no URL) in every case. Its own sync Playwright: no call from a test holding one open in the same thread
-    (Playwright refuses; 2026-12-06). `reduced_motion` ("reduce" or "no-preference") is the page's
+    """The page's HTML once each element of `selectors` (ids, in this order) is attached. Where the page keeps
+    `window.CSP_VIOLATIONS` (test_web.CSP_STUB), the HTML's one `<pre id="csp">` holds that list as read after the
+    HTML, whether or not the stub had written its own snapshot yet; a page without it comes back as it is. `seconds`
+    is one ceiling from the call's start for the page's load and all the selectors; at it the browser is closed and
+    TimeoutError raised, saying which element was missing. A watchdog bounds the calls that have no timeout of their
+    own (the page's content, the evaluate, the close): at `seconds` + `margin` it kills this launch's own msedge
+    processes, and whatever fails after it fired counts as the ceiling. Its own are those that carry the
+    `--user-data-dir=` of the browser process this launch started: Playwright gives each launch a profile folder of its
+    own and Edge hands that argument to every process of the browser. Not the process tree: its walks were slow under
+    load, missed late processes and took other browsers' children. A miss leaves a process alive, never ends another
+    (the user's Edge runs on this PC); a launch whose Edge cannot be identified runs without the watchdog's bound (a
+    hung call then lasts until the job's limit) and its line says so. One line `EDGE-REAL <label>: ...` (seconds from
+    the call's start; no URL) in every case. Its own sync Playwright: no call from a test holding one open in the same
+    thread (Playwright refuses; 2026-12-06). `reduced_motion` ("reduce" or "no-preference") is the page's
     prefers-reduced-motion, Playwright's own setting in place of Edge's --force-prefers-(no-)reduced-motion; None
     passes nothing (Playwright's default, which its docs give as no-preference)."""
     start, since = time.monotonic(), time.time()
@@ -164,13 +167,18 @@ def page_html(url: str, seconds: float, selectors: Sequence[str], window=(1200, 
                         timed_out = True
                     if not timed_out:
                         dom = page.content()
-                        # test_web.CSP_STUB writes <pre id="csp"> after 30 s of page time, which here are 30 real
-                        # seconds: before that the page's list is read and written as the stub would, so that
-                        # test_web._violations(dom) reads the same either way
-                        if '<pre id="csp">' not in dom:
-                            listed = page.evaluate("() => JSON.stringify(window.CSP_VIOLATIONS || null)")
-                            if listed is not None and listed != "null":
-                                dom += '<pre id="csp">' + html.escape(listed, quote=False) + "</pre>"
+                        # test_web.CSP_STUB writes <pre id="csp"> once, 30 s after the page started, which here are 30
+                        # real seconds: a launch longer than that would return the list of its first 30 s. So the
+                        # page's live list is read and stands in the DOM's <pre id="csp">: the stub's element's content
+                        # replaced, or the element appended where the stub has not written it yet (escaped as
+                        # test_web._violations undoes it); a page without the list is returned as it is. The DOM is
+                        # read first, the list after it: the list only grows, so it holds every violation up to the
+                        # DOM's read and those that came between the two reads; the other order would lose those
+                        listed = page.evaluate("() => JSON.stringify(window.CSP_VIOLATIONS || null)")
+                        if listed is not None and listed != "null":
+                            element = '<pre id="csp">' + html.escape(listed, quote=False) + "</pre>"
+                            stub = re.search(r'<pre id="csp">.*?</pre>', dom, re.S)  # as test_web._violations reads
+                            dom = dom + element if stub is None else dom[:stub.start()] + element + dom[stub.end():]
                 except Exception:
                     if not fired.is_set():
                         raise
