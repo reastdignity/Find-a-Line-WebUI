@@ -85,9 +85,6 @@ changing it, `tools/coverage_data.py`), `search-pipeline.md` (step 1).
   download address is read through our own ranges (`Windows(ranged=True)`). A server may answer an error as an HTML
   page with HTTP 206 and the page's own Content-Range (Estonia's): check the TIFF magic (`ranges.NotTiff`,
   `Download(tiff_only=True)`), never cache it.
-- **WCS services differ** (axes, multipart parts, formats, size limits, answers beyond the extent: docs/data-sources.md,
-  section 5): `WcsTiles` clips a request to the DescribeCoverage extent (Malta's 404); a `missing` tile at the edge of a
-  country's data deserves suspicion.
 - **Patched names** (`_get`, `_sleep` of `sources.net`, `country_code` of `sources.choose`, `DOWNLOAD_THREADS` of
   `sources.layer`): call and patch them through their module (`net._get(...)`,
   `monkeypatch.setattr(src.net, "_get", ...)`), never import them by name; the package does not re-export them, so a
@@ -146,20 +143,20 @@ changing it, `tools/coverage_data.py`), `search-pipeline.md` (step 1).
   high land next to water is normal. A layer's floor (`Layer.floor_of(path)`, default `nodata_below`) and its
   `height_offset` apply in `build_mosaic`, never when a tile is written (cached and fresh tiles give one grid);
   `check_source`'s file checks read tiles raw.
+- A new strip pass decides threaded or not: it takes `threads` (through `imap_strips`) only when a strip reads rows
+  within its halo of grids the pass does not write, writes only its own rows, returns what is merged in the strips'
+  order or free of order (whole-number sums, minimum, maximum), calls no GDAL and nothing that holds the GIL, and
+  starts no progress bar; a threaded pass gets a test against the whole grid on a grid of several strips at 1, 2, 4
+  and 7 threads; a serial one goes with its reason into docs/search-limits/spec.md, 5.6's list.
 - **A grid smaller than its outline**: `grid.area_shape` may be more than the grid (a country layer's tile carries the
   whole country's outline, `search.tile_grid`; a border tile's footprint, cube-v2's `reach_shape`, reaches beyond its
   box), so whatever picks data tiles, index tiles or cells under an outline also stays within the grid's box
   (`tilings.cells_under`'s `within`, `cached.index_tiles`; without it every tile of Slovakia opened the whole
   country's files: docs/data-sources.md, section 5). A test of such code takes grids inside, across and outside the outline
   (`tests/test_units.py::test_tilings_within_the_grids_box`).
-- **Updates** (`update.py`): a dataset that can change needs a TTL (`cache.TTL_DAYS`, `Layer.ttl_days` from `/live` in
-  the folder) and a way back from its path to its tile (`Layer.tile_of`), otherwise `cache update` skips it. A new
-  OSM theme: `osm.md`.
 
 ## Verifying changes
 
-- Cache update code: a scratch `--data-dir`, `checked_at` aged by hand in its `index.sqlite`, then `cache status` /
-  `cache update` (see the regression doc).
 - New download code: a scratch cache (`tests/regression.py --cold --cache <temp>/cache`, or a scratch `--data-dir`),
   so the real cache is not touched.
 - New data source or download path: `uv run tools/check_source.py <id> --lat .. --lon .. --data-dir <scratch>` (the

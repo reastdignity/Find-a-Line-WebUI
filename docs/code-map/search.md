@@ -18,6 +18,13 @@ else the app started as `web` runs it (`web.main(open_path=)`), never a second a
 Home), `Jobs.delete_run` per old run with a jobs.sqlite (the folder alone without), the leftovers `runs/index.html`
 and `findaline_map.html`, runs.js rewritten where it exists
 
+- `--no-plot` is required when running without a desktop session (the matplotlib window blocks). `--yes` skips the
+  confirmation questions; without a terminal they default to "no".
+- Long runs: start them in the background and wait for the notification. Each search has its own `work/<id>/` (a web
+  job `work/jobs/<job>/<phase>`, removed when the job ends or is killed) and downloads write unique `.part` files (the
+  worker deletes those older than a day), so searches may overlap, but tests run one after another (each search uses
+  all cores).
+
 ## `params.py`
 
 `SearchParams` (pydantic: fields, help, groups, validation) and `CliOptions`; argparse is generated from them; the
@@ -87,7 +94,12 @@ divides, the worker's shared memory budget, never a search's) with the grids are
 of every line, `WARD_SPOT_BYTES` x min(lines, `mapping.SECTOR_WARD_SPOTS`)² for the sectors' clustering at saving (4 B:
 up to 400 MB for sorting the spots into sectors, all of it from 10 000 lines on); `lines_fitting`,
 its one inversion, names the lines that fit in the refusals and the warning; also the tile size and `memory_warning`
-at the worker's start; `tile_core_size`: a tile's core from `TILE_MEMORY_SHARE` of the budget at `PIXEL_BYTES` per
+at the worker's start;
+`cgroup_limits` reads a container's memory and CPU limits from cgroup v2, and where v2's `cpu.max` is absent cgroup
+v1's CPU quota (`cpu.cfs_quota_us` / `cpu.cfs_period_us`, in `cpu` or `cpu,cpuacct`), never v1's memory
+(`jobs.warn_without_cgroup` warns then); `line_threads` and `strip_threads` follow its CPUs (`strip_threads` at most
+`STRIP_THREADS_MAX`);
+`tile_core_size`: a tile's core from `TILE_MEMORY_SHARE` of the budget at `PIXEL_BYTES` per
 pixel, at most `TILE_PX_MAX` pixels whatever the memory), off by default, so the CLI and the regression checksums are
 unchanged; F7: `find_valid_lines(check=_early_check(...))` stops at `lines_max` (with
 limits) or `Plan.memory` (for every user) after the first evaluated part over it (`Plan.early_stop`:
@@ -98,12 +110,22 @@ on one table, in place (`line_coordinates`: `mapping.coordify` in `COORDINATE_PA
 their pixel columns (`LineTable.without_pixels`; `search_lines` takes them out of every tile it loads, of tile files
 written before too) and `search_lines` runs step 1 once on the whole grid for a tiled search
 (`prepare_data(strips=True)`: the area's grids memory-mapped in the work folder, the operations in strips of rows
-(`filling.STRIP_PX`, `rows=`), the gap offsets, the lake levels and the border gaps the area's, `Data.tile_terrain`
+(`filling.STRIP_PX`, `rows=`), the independent strips side by side on `prepare_data(threads=)` (since 2026-12-08,
+docs/search-limits/spec.md 5.6: `strip_threads`, the line search's threads or `usable_cpus` (the process's affinity)
+less one, at most `STRIP_THREADS_MAX`, feeds the strip passes through `filling.imap_strips`, `_share_rows`'s counts
+and `obstacle_surface`'s blocks; `_terrain_sources` hands them on; one grid, a country tile, a profile, the
+canopy, the reach, the 3D patch, `partner_zone` and the warm-up at one thread, a plain loop without a pool:
+`tests/test_offline.py::test_only_the_area_of_a_tiled_search_asks_for_threads`,
+`test_a_tiled_search_of_several_strips_at_any_threads`, `test_a_tiled_search_of_many_strips_under_workqueue`,
+`test_a_tiled_step_1_of_several_strips_under_the_kernel_guard`), the gap offsets, the lake levels and the border gaps
+the area's, `Data.tile_terrain`
 the histogram of each tile's core (`_core_window` on the unfilled terrain, so the tiles' `.terrain.npz` and resuming
 stay as they were), the area's grids made again on resume and removed after the last tile, `_remove_grids`; step 1's
 own grids, `OWN_GRIDS`, each removed after its last reader: the fallbacks' and neighbours' mosaics by the gap filling
 (`remove_mosaics`), `wbm.npy` after the water filling or, without it, after the sea zone and the statistics, `nmpt.npy`
-after `obstacle_surface` where `obstacles.npy` stands in for it; `_remove_own_grids` at the end tries to remove any
+after `obstacle_surface` where `obstacles.npy` stands in for it, and since 2026-12-08 each neighbour's mask
+(`joined<n>.npy`) after their union and the partner mark and each later fallback's (`filled<n>.npy`) after their
+union and the terrain sources (`_remove_steps`; the unions stay); `_remove_own_grids` at the end tries to remove any
 left and logs whether it went or a view still holds it: `test_a_tiled_step_1_leaves_only_what_later_steps_read`,
 `test_the_fall_back_says_what_happened_to_a_grid_it_finds`; the search pipeline's rule named, before 2026-12-04, every
 file of that folder, moved here word for word: "the area's grids of step 1 (`nmt.npy`, `nmt.member<k>.npy`,
@@ -241,10 +263,16 @@ keeps the key, nothing built from the tiles does. Read by `tests/regression.py` 
 Search areas (`Circle`, `Polygon`): grid bounds, mask, shapes for maps and orthophoto; `from_spec` builds `--area`
 (coast, cliffs, file, osm:name)
 
+- **Named areas are land**: Nominatim's `osm:Gozo` is the island only (no islets, no sea). `--within osm:<name>`
+  therefore selects the coastline/cliffs within `--max-length` of it (`area._near`) instead of clipping to it.
+
 ## `grid.py`
 
 Working grid (metric CRS: the source's, or the UTM zone of the centre, `Source.local_crs`: NAD83 / UTM for the USA,
 `nad83_utm_crs`; edges on the source's pixel edges, `Source.grid_origin`)
+
+- Grid snapping and the circle mask make results sensitive to the exact centre: a centre 0.4 m away changes a few
+  lines at the edge.
 
 ## `helpers.py`
 
@@ -283,7 +311,12 @@ Which pixels of the surface model are obstacles (trees, buildings) and not the t
 keeps the surface only where it stands more than `MIN_HEIGHT` (1 m) above the terrain's `envelope` (the highest
 terrain within `RADIUS` = 2 pixels, `scipy.ndimage.maximum_filter`), the terrain elsewhere and on `bare` pixels (water
 filled where the terrain had no data), NaN without surface data; blocks of rows with a halo (`bare` may be
-memory-mapped: a tiled search's `bare.npy` of `fill_water`); `RULE` (what a search applies and run.json records),
+memory-mapped: a tiled search's `bare.npy` of `fill_water`); with `threads` (a tiled search's `strip_threads`) the
+blocks run side by side on a pool of its own (threads named `BLOCK_THREAD`, at most threads + 1 blocks submitted,
+each block reading its halo and writing only its rows; at one thread a plain loop without a pool; `out` never over
+the terrain or `bare`, over the surface only pixel for pixel, `_same_pixels`:
+`tests/test_obstacles.py::test_obstacle_surface_the_same_on_threads`,
+`test_obstacle_surface_refuses_out_over_elevation_or_bare`, `test_obstacle_surface_into_its_own_surface`); `RULE` (what a search applies and run.json records),
 `reach`, `is_obstacle`, `slope_degrees` (as `helpers.find_significant_slopes`), `wall` (a wider envelope near steep
 terrain: measured, not used); chosen with tools/obstacle_study.py (docs/roadmap.md); `tests/test_obstacles.py` (grids
 made from a fine surface: terrain at the pixel's centre, surface its highest point)
@@ -514,6 +547,9 @@ labelled "" for the rest of the process, which a listener that follows the bars 
 part; step 1's other bars: "area coverage", "sea mask (world file|coastline)", "shore zone", "terrain statistics",
 "border gaps (<neighbour>)", "gap filling (<source>): terrain|surface", "surface coverage", "partner zone" and
 "partner territories" (the count mode across a border only) (none of them in `jobs.STAGE_KEYS`)
+
+- Without a terminal, progress is printed as `[Download] ...` / `[Compute] ...` lines every 10 s;
+  `FINDALINE_PROGRESS=bars|text` forces a mode.
 
 ## `warmup.py`
 

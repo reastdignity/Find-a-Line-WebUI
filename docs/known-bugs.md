@@ -205,7 +205,9 @@ clean both times.
   2026-12-04: the next section.
 - `tests/test_view_parity.py::test_details_and_profile` (the search form's warnings at 58296f90): "KB8: the focus
   handed to the line before: not reached in 30000 ms" (`Page.wait_for_function` timed out). The cause is not found:
-  run it alone before calling a failure of it a regression.
+  run it alone before calling a failure of it a regression. On 2026-12-08 it failed once in a one-process full suite
+  at 2 numba threads and once in 20 runs alone, on a branch that changes nothing of the result view (step 1's strips
+  side by side), and passed 15 times of 15 alone on `main`'s tree in the same hour.
 
 ## The disk notice's recorder saw nothing now and then (mended 2026-12-04)
 
@@ -1950,6 +1952,12 @@ without a shape, by 2 km). Near 180° that box crosses it: a circle 300 m from 1
 made for it); if it answers with an error, `auto` at such an Alaskan place always ends in the stop "USGS's index did not answer". Older
 than wave B-3 for OPR's 2 km rule; since B-3 the 1 m member asks it too. `ALASKA_BOX` (-180 to -129.9) keeps the
 Aleutians beyond 180° (east longitudes) out of `alaska`. Found by wave B-3's code review 4 (2026-12-02), by reading; not fixed.
+
+## Under cgroup v1 the worker reads no memory limit
+
+The worker sizes its searches' tiles and budgets from cgroup v2's `memory.max`; on a cgroup v1 host it reads
+only the CPU quota (since 2026-12-08) and plans for the machine's free memory, and `jobs.warn_without_cgroup` says
+so at its start. Not a regression: the public worker needs cgroup v2 (docs/deployment.md).
 
 ## The search limits task: found on the way, none fixed (2026-12-03)
 

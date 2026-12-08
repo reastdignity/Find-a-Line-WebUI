@@ -583,7 +583,7 @@ next step after this session". Nothing started.
 - **First step:** a wide box in the worker's container under a slot's limit, to see what happens today; then the
   choice among the candidates.
 
-### The public site's search limits (the user, 2026-11-28; specified 2026-12-03, six builds open)
+### The public site's search limits (the user, 2026-11-28; specified 2026-12-03, the six builds built; the limits still open)
 The task checks the limits of `settings.PUBLIC` against measurements and looks for what would raise them. Decided
 so far by the user: `anchors_max` 3 → 6 million (2026-11-29) and `area_km2_max` 50 → 100 km² (2026-11-30;
 docs/performance.md, "The public site's `anchors_max`" and "The public site's `area_km2_max`"). Open from both: a
@@ -602,7 +602,8 @@ search is passed only by one that ranks ahead of it then, a search of a user wit
 computing, so only while its own user has another one downloading or computing, or one added earlier), and three
 slots return with it. Its first values (1.0 GB, 125 bytes a pixel) are
 asked again once the storage question (direct I/O) is settled ("Set them after direct I/O").
-**Specified, not built** (2026-12-03): [search-limits/spec.md](search-limits/spec.md), six builds in a fixed order.
+**Specified** (2026-12-03) **and built**: [search-limits/spec.md](search-limits/spec.md), six builds in a fixed order,
+each measured in docs/performance.md.
 **In beside the builds** (the user, 2026-12-05): the worker's `GLIBC_TUNABLES: glibc.malloc.hugetlb=1` in
 compose.yaml, transparent huge pages for the memory glibc hands out (docs/performance.md, "Huge pages for the
 worker's own memory").
@@ -610,6 +611,10 @@ worker's own memory").
 the constant, 1 104 B a kept line on a 1.5 km circle with 885 851 kept lines (docs/performance.md, "The pair
 search's own schedule and the reducer's thread"); the constant is measured with its own tool
 (`tools/perf_slot_memory.py`) on several shapes before `lines_max` is asked again.
+**Open after C9's build** (step 1's strips side by side, docs/performance.md, "Step 1's strips side by side on
+threads"; the user, 2026-12-08, "Tests now, text after B5"): the worker's start-up warning says "no memory or CPU
+limit of the container found" on a cgroup v2 host also when only one of the two is missing
+(`jobs.warn_without_cgroup`; its tests pin the wording as it is): to reword as a small change of its own.
 **Kept for later, the user's choices of 2026-12-03** (the specification's sections 8 and 9 have the reasons): a
 search handing back the memory of the files it has written as it goes ("Keep for later": looked at only after
 the build that removes step 1's own files is measured on the server); `box_mpx_max` and the budget's two values

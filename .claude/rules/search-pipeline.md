@@ -47,6 +47,12 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   `_open_run` also takes a second key (`_search_keys`): a sag search at 3 m resumes a run hashed before migration 17
   of jobs.sqlite (the default's int 3, a float 3.0 since) and rewrites its `progress.json` with today's key;
   `_search_hash` itself stays for every request (it seeds the 2 % sample), pinned by `tests/test_search_findings.py`.
+- Step 1's strips run side by side only through `sources.filling.imap_strips` (the obstacles' blocks: their own
+  pool, `obstacles.BLOCK_THREAD`) and only in the area's own step 1: `prepare_data(threads=)` with strips and a plan
+  with tiles (`search.strip_threads`, feeding the strip passes, `_share_rows` and the obstacle blocks: at most
+  `STRIP_THREADS_MAX`, also with a larger `--threads`); one grid, a country tile, a profile, the canopy, the reach,
+  the 3D patch, `partner_zone` and the warm-up stay at one thread (`tests/test_offline.py`'s
+  `test_only_the_area_of_a_tiled_search_asks_for_threads` and the tests with the strips' pools failing).
 - A compute slot's budget (`search.slot_memory`) reserves the quick lane's largest grid (`MAX_MEASURED_PX` squared,
   `memory_needed`) and `DOWNLOAD_PROCESS_BYTES` per download slot (with GDAL's cache of ranges,
   `sources.net.RANGE_CACHE_BYTES`): a change of what the quick lane or a download process may hold changes these. With
@@ -59,7 +65,10 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   `prepare_data`) or step 2 per pixel or per anchor (`helpers.find_significant_slopes`, `terrain.py`) is measured
   again with it. Since 2026-11-04 step 1 of a tiled search runs once on the whole grid in strips
   (`prepare_data(strips=True)`): its memory no longer follows the tile but the area, about 23 B per pixel of the area
-  of RSS on Windows (docs/performance.md, "Step 1's memory per area, as the search's rule had it"); a change of
+  of RSS on Windows (docs/performance.md, "Step 1's memory per area, as the search's rule had it") plus the share
+  of each strip thread beyond the first: about 85 MB measured (the slopes pass's heap from 1 to 2 threads, +85 MB on
+  a band, +84 on the coast; about 21 B per pixel of a strip, `filling.STRIP_PX`, computed), at most `STRIP_THREADS_MAX`
+  threads: about 0.55 GB measured on the coast at 8 threads (+527 to +559 MB); a change of
   what the strips hold (`filling.STRIP_PX`) or of the full-grid arrays of step 1 is measured again
   with `tools/perf_profile.py`; it sizes the tiles (`tile_core_size` with `TILE_MEMORY_SHARE` and `TILE_PX_MAX`), the
   quick lane's reserve of `slot_memory` and the refusals of lines, and public-site.md's `GRID_MPX_MAX` row and
@@ -112,10 +121,6 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
 
 ## Pitfalls
 
-- **Named areas are land**: Nominatim's `osm:Gozo` is the island only (no islets, no sea). `--within osm:<name>`
-  therefore selects the coastline/cliffs within `--max-length` of it (`area._near`) instead of clipping to it.
-- Grid snapping and the circle mask make results sensitive to the exact centre: a centre 0.4 m away changes a few
-  lines at the edge.
 - **Memory-mapped files on Windows**: a written page goes to the disk when the last view that wrote it closes, within
   seconds, also for a file deleted soon after; a view kept open until just before the delete writes nothing (4 grids
   of 150 MB: 600 MB against 2, with `flush` 600 MB too). So a temporary grid is deleted right after its view closes
@@ -139,24 +144,17 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   unless `--no-worker`), `worker` (jobs.py: the worker as its own process),
   `country run|status|profile|build|compare <id>` (country.py: the country layer, below; `country worker` is started
   by `run`).
-- `--no-plot` is required when running without a desktop session (the matplotlib window blocks). `--yes` skips the
-  confirmation questions; without a terminal they default to "no".
-- Long runs: start them in the background and wait for the notification. Each search has its own `work/<id>/` (a web
-  job `work/jobs/<job>/<phase>`, removed when the job ends or is killed) and downloads write unique `.part` files (the
-  worker deletes those older than a day), so searches may overlap, but tests run one after another (each search uses
-  all cores).
 - Data folder (`--data-dir`, `FINDALINE_DATA`, default the repo): `cache/`, `runs/`, `work/`, `countries/<id>/` (the
   country layer: `country.json`, `area.geojson`, `manifest.sqlite`, `run.lock`, `logs/`, `tiles/<band>/<name>.npz`,
   `cube/`, `compare.json`; the tiles' grids in `work/country-<id>/<band>-<name>/`, removed after each tile); a tiled
   search's work folder holds until the last tile the area's grids a tile or the access mark reads (`nmt.npy`,
-  `nmt.member<k>.npy`, `obstacles.npy` or `nmpt.npy`, `water.npy`, `covered.npy`, `filled*.npy`, `joined*.npy`, `mask.npy`,
-  `access.npy`); step 1's own (`search.OWN_GRIDS`) and its temporaries (`sea.npy`, `lake.npy`, `*_gaps.npy` ...) go after
+  `nmt.member<k>.npy`, `obstacles.npy` or `nmpt.npy`, `water.npy`, `covered.npy`, `filled.npy`, `joined.npy`, `mask.npy`,
+  `access.npy`); step 1's own (`search.OWN_GRIDS`, with each neighbour's and later fallback's mask, `joined<n>.npy`,
+  `filled<n>.npy`) and its temporaries (`sea.npy`, `lake.npy`, `*_gaps.npy` ...) go after
   their last reader (`test_a_tiled_step_1_leaves_only_what_later_steps_read`), and each tile's copies in `tile<k>/` while it is computed; layout and index in
   `cache.py`. `country run` from a worktree needs `--data-dir` of the real data folder (the worktree's own cache is
   empty). A cache without the current `cache/LAYOUT` is refused (decided for the cache layout: no migration code, the
   user moves or deletes the folders by hand).
-- Without a terminal, progress is printed as `[Download] ...` / `[Compute] ...` lines every 10 s;
-  `FINDALINE_PROGRESS=bars|text` forces a mode.
 
 ## Verifying changes
 
