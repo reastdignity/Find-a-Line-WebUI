@@ -2193,22 +2193,21 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
   (`test_view3d.real_dom`), the part installs the `ui` group and has a limit of 45 min: docs/known-bugs.md, "How it
   ended". The cause of the stall under the harness was not found.
 - **The profile card's own Playwright test has no ceiling** (task ring-stall, 2026-12-08; the user: "A roadmap entry,
-  file as measured"). `tests/test_view3d_profile.py::test_view3d_card_text_whole` starts its own Playwright Edge and
-  runs on CI with the `ui` group; `EDGE_SECONDS` bounds a `page_html` launch, not this test. It opens six pages one
-  after another (desktop, phone, phone held sideways; the clip's first and longest line), each wait with its own
-  timeout (90 s for the view's ready mark, 30 s for each later wait, Playwright's default for the load and the
-  clicks), with no ceiling over the whole test and no watchdog: an `evaluate` or a close that hangs lasts until the
-  job's limit. It passed in all 24 jobs of the two runs. The Playwright tests of the part's other files (keyboard,
-  layout, link, loading unit, press, profile sizes, touch), on CI with the group too, have no ceiling over a test
-  either. Open: a bound.
+  file as measured", then "-v on the two 3D parts"): closed without a ceiling. A test that drives its own Playwright
+  browser (`tests/test_view3d_profile.py::test_view3d_card_text_whole`, and the Playwright tests of the keyboard,
+  layout, link, loading unit, press, profile sizes and touch files) has a timeout on each wait and none over the
+  whole test: an `evaluate` or a close that hangs lasts until the job's limit. No such hang was seen on CI. What was
+  looked at: pytest's `faulthandler_timeout` prints every thread's stack after N seconds, but for a test waiting in
+  Playwright only the event loop's (the test's own line sits in a suspended greenlet); pytest-timeout ends the whole
+  pytest process on Windows (no summary, no later test); a watchdog of our own in the launch wrappers was not built.
+  CI's two 3D parts run with `-vv` (one level of verbose beside the step's `-q`): a test's name is printed when it
+  starts, so a job cut at its limit names the test that hung.
 - **Content-Security-Policy violations after the page's snapshot** (task ring-stall, 2026-12-08; the user: "A roadmap
-  entry"). `tests/test_web.py` `CSP_STUB` records every violation and after 30 s of page time (real seconds in a
-  `page_html` launch) writes the list as it stands into `<pre id="csp">`; `tests/edge_real.py` `page_html` reads
-  `window.CSP_VIOLATIONS` itself only when that element is not there yet. So a launch whose result comes later than
-  30 s returns the list of its first 30 s: a violation between then and the result goes unseen. On CI those are
-  chiefly the two long launches of `tests/test_view3d_point.py` and the ring's (up to 86 s), now and then another
-  (`test_view3d_only_valid_lines[full]` in 2 of the 8 jobs of CI 47838628342). The harness had the same blind
-  spot. A fix belongs in `page_html` and changes the ring's measured path too. Open: the fix with its own run on CI.
+  entry", then "Build the fix"): done. `tests/test_web.py` `CSP_STUB` writes the list of violations into
+  `<pre id="csp">` once, 30 s after the page started; `tests/edge_real.py` `page_html` now reads the page's live list
+  after the page's HTML and puts it into that element, so a launch longer than 30 s (the two long launches of
+  `tests/test_view3d_point.py`, the ring's on CI) returns the violations of its whole length
+  (`tests/test_edge_real.py`). The harness's tests keep the snapshot.
 - **`test_view3d.UNTIL_JS`'s helpers for virtual time** (task ring-stall, 2026-12-08; not built with the move). While
   a poll waits for its frame a small file keeps loading (which held the virtual time) and a guard timer 1 virtual ms
   ahead is armed (so that what leaked between two loads stopped there); in real time neither does anything useful.
