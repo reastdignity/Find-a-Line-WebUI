@@ -5267,9 +5267,9 @@ rotated orders. Medians without -> with, the spread of the unchanged runs in bra
   25.61 -> 25.42 s, CPU 185.39 -> 184.89; the steep square 127.53 -> 127.10 s, step 1 11.19 -> 11.16 s.
 - **CPU seconds** (reported, the specification's second condition): the coast +4.8 % (+9.0 s), the border case
   +7.2 % (+6.0 s), the steep square and the circle no change. They follow the strips' threads (with the strips at
-  one thread the coast's are −0.3 %). The criteria named about a quarter of step 1's CPU seconds as the share to
-  expect; read against step 1's CPU at one thread (26.4 s) that is 6.6 s, against +9.0 s measured: told to the user
-  at the gate.
+  one thread the coast's are −0.3 %). The specification's figure (5.6, "Its cost in CPU", indicative) was step 1
+  32.0 → 39.0 CPU seconds on the coast and a whole coast search 193 → 200; measured here +9.0 s on the whole search,
+  said to the user at the gate.
 - **The first measurement** (2026-12-07, the build's earlier code abc7b6a9 against the same base, two batches of
   three pairs pooled; a GPU sampler of another task ran beside these batches, both sides alike): the coast 63.66 ->
   55.91 s (2.15), step 1 25.34 -> 18.58 s, CPU 186.22 -> 195.64; the steep square 123.65 -> 121.37 s (5.61), step 1
@@ -5278,8 +5278,9 @@ rotated orders. Medians without -> with, the spread of the unchanged runs in bra
   finding anchors 0.0215 -> 0.0225 s; with two searches at once the steep square's step 2 (below). The user
   (2026-12-08): "Find the cause first", so the final batches carry the third side. None of the three single-search
   rows came back: 15.70 -> 15.71 s (0.26), 0.0600 -> 0.0580 s and 0.0230 -> 0.0210 s (0.0010).
-- **Eight rows of the final batch fail the spread by 2 to 80 ms**, in stages the build does not touch, none in two
-  cases; the user passed them (2026-12-08, "They pass"), with the two rows above that did not come back: the
+- **Eight rows of the final batch fail the spread by 2 to 80 ms**, in stages the build does not touch; no row
+  fails twice in the same case, but two kinds of row recur: the free-rings kernel's call statistics (two cases, by
+  different statistics) and finding anchors (the circle in the first measurement, the coast now). The user passed them (2026-12-08, "They pass"), with the two rows above that did not come back: the
   circle's "step other" 0.0610 -> 0.0630 s (0.0020), its `view_columns` 0.0521 -> 0.0540 s (0.0013) and its
   free-rings kernel's median call 0.1018 -> 0.1062 s (0.0002; its six calls together 0.5696 -> 0.5616 s); the
   coast's finding anchors 0.8450 -> 0.8570 s (0.0070); the steep square's free-rings kernel's largest call 0.1662 ->
@@ -5317,8 +5318,8 @@ not shown by these parts: on the coast it takes nothing, on the steep square 0.6
 ### Two searches at once
 
 The steep square beside the coast, started together in one Linux container of 7 CPUs, each with 7 threads, the
-repository's image built from each commit, the exclusive lane. Three batches, all of them named here (the user,
-2026-12-08: "with the numbers of all three batches"):
+repository's image built from each commit, the exclusive lane. Three batches, all of them named here with their
+numbers, as the user's answer "They pass" (2026-12-08) was offered:
 - **The first measurement** (2026-12-07, abc7b6a9 against the base; four pairs, then four more; the other task's
   GPU sampler beside them, both sides alike). Over eight pairs the steep square 160.64 -> 159.69 s (22.74), the coast
   88.18 -> 86.23 s (27.13); CPU seconds 609.49 -> 614.31 and 157.69 -> 166.98. The steep square's step 2 24.61 ->
@@ -5386,13 +5387,14 @@ repository's image built from each commit, the exclusive lane. Three batches, al
   threads; the CSV export dfe5bbfd and the funnel equal.
 - **A real chain of two fallbacks** (the user asked for one): Squamish, source `canada`, an area 5.4 km wide and
   2.2 km high in 5 strips (the fifth of 2 rows) and 18 tiles of 1 000 m; the second fallback, MRDEM-30, fills land in
-  5 of 5 strips, the first, HRDEM at 2 m, 14 325 pixels, no neighbour. Step 1 equal to the base's at 1, 2, 4 and 7
+  5 of 5 strips, the first, HRDEM at 2 m, 14 325 pixels; the neighbour fills none. Step 1 equal to the base's at 1, 2, 4 and 7
   threads (every file but the numbered masks the build removes, `filled1.npy` and `joined0.npy`); the whole
   search's CSV export equal in all five runs (b9075f2c, 22 039 lines kept, the same funnel). For it 13.4 MB of
   NRCan's HRDEM blocks were fetched on the user's word (Open Government Licence – Canada 2.0, no key, no cost).
-- The three reference cases at `--threads` 1, 2, 4, 7, 8 and 16 (16 takes 8 strip threads, and its step 1 equals
-  8's): step 1's files and parts equal to the base's; the CSV export and the funnel equal at 1, 2, 4, 7 and 16 (the
-  circle 6e6cebd5, the coast dfe5bbfd, the steep square 64bd6a05). In the repository's image (Linux): step 1's files
+- The final code (18b54ef1): the coast's and the steep square's step 1 files and parts equal to the base's at
+  `--threads` 1, 2, 4, 7, 8 and 16 (16 takes 8 strip threads, and its step 1 equals 8's); the CSV export and the
+  funnel of the three reference cases equal at 1, 2, 4, 7 and 16 (the circle 6e6cebd5, the coast dfe5bbfd, the steep
+  square 64bd6a05). In the repository's image (Linux): step 1's files
   equal at 1 and 7 threads for the coast and the steep square.
 
 ## Huge pages for the worker's own memory (2026-12-05, the search limits task)
