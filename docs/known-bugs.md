@@ -1176,13 +1176,24 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   answer coming after every event the page sent before it (40 of 40 in WebKit on a quiet PC), and in WebKit the page's
   events and that answer may come from different processes. If it recurs: measure a round trip through each open
   WebKit page after `cookies()` (`page.evaluate("0")` with a short timeout).
-- **A nested pytest run's environment in three test files is the whole of the test's** (found 2026-12-07 by flaky-tests
-  item 4's fourth review round): test_browser_trace.py's own `_nested` (it drops only the page keys),
-  test_test_lock_parallel.py and test_flaky_repeat.py. A failure raised while such a run is made or read prints that
-  environment with `-l` (`subprocess.run`'s `env`, a caller's local), a service key among it on a PC that sets one.
-  test_held_port.py's `nested_env`, used by test_held_port.py and test_browser_hosts.py, leaves out every variable
-  whose name holds KEY, TOKEN, SECRET or PASSW. The older tests of test_browser_hosts.py give a nested run's whole
-  output as their assert message, so a failure prints its paths (the home folder among them).
+- **A child process's environment in the tests** (found 2026-12-07 by flaky-tests item 4's fourth review round; the
+  nested pytest runs mended 2026-12-08 in wave 4): every nested pytest run of test_held_port.py,
+  test_browser_hosts.py, test_browser_trace.py, test_test_lock_parallel.py and test_flaky_repeat.py gets its
+  environment from test_held_port.py's `nested_env`, which leaves out every variable whose name holds KEY, TOKEN,
+  SECRET or PASSW; a value a test plants on purpose (test_flaky_repeat's made-up ESRI_API_KEY, test_browser_trace's
+  stand-in key) is added after it. Measured at `-l -vv` with a made-up value in a variable named like a key and each
+  helper made to fail inside itself (a missing JUnit file, a timeout of 0.01 s, a failed assert in
+  test_test_lock_parallel's wrapper test, whose environment is the test's own local): the value printed 1, 2, 2, 1
+  and 1 times before, 0 after. Those failures still print the rest of the environment (paths that name the user, the
+  PC's name). Left as they are (the user's choice, 2026-12-08): about 60 places in 37 files of tests/ start a child
+  (findaline.py, a tool, a server) with the whole environment (`dict(os.environ, …)`, `os.environ.copy()`,
+  `**os.environ`), so a failure raised in such a call, a timeout, prints it with `-l`;
+  `test_test_lock_parallel.py::test_threads_of_the_workers` and test_test_lock.py (about :1074) hold
+  `tools/test_lock.py`'s `_environment(...)`, the whole environment, as a local, so a failed assert prints it; and
+  tools/flaky_repeat.py's `child_env` drops only its `DROPPED` names, so a failure inside `fr.main` in
+  test_flaky_repeat.py's three tests that call it in the test's own process prints the rest at `-l`. Before a run at
+  `-l` or `-vv`, remove every secret-named variable from the process. The older tests of test_browser_hosts.py give a
+  nested run's whole output as their assert message, so a failure prints its paths (the home folder among them).
 - `test_view3d.py::test_view3d_draws_the_line[phone]` failed once in a loaded full run (2026-11-27) and passed alone;
   `test_view3d_keyboard.py::test_view3d_slider_shows_the_focus[webkit]` waited out its 120 s for READY once beside a
   heavy full pytest (2026-12-06) and passed alone. Neither cause was looked for.

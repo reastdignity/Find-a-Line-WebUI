@@ -2,7 +2,13 @@
 `-n MODE_WORKERS[mode] --dist loadfile` added after the word pytest) unless the caller chose; its kind,
 estimates and peaks apart from serial runs', its workers' threads, the slots a shared one counts and
 keeps reserved while it waits (later one-slot commands pass it only in time), and the wrapper making
-a real full pytest parallel (its own queue in tmp_path)."""
+a real full pytest parallel (its own queue in tmp_path).
+
+What a failure of the wrapper test prints: its nested runs' environment is a local of the test itself, so
+`-l` shows it at any failure of that test (a failed assert as well as a nested run's timeout, then
+also as `subprocess.run`'s `env`): this process's environment without secret-named variables
+(test_held_port's `nested_env`: paths that name the user, the PC's name), with the queue's folder, its
+poll, OUT and the simulated memory planted. Its asserts' messages give the nested runs' output (paths)."""
 
 import os
 import sqlite3
@@ -15,6 +21,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 
 import test_lock as tl  # noqa: E402
+from test_held_port import nested_env  # noqa: E402
 
 TOOL = os.path.join(REPO, "tools", "test_lock.py")
 PY = r"C:\x\.venv\Scripts\python.exe"
@@ -202,10 +209,9 @@ def test_the_wrapper_runs_a_full_pytest_in_parallel(tmp_path):
             "    open(out, 'w').write(os.environ['NUMBA_NUM_THREADS'])\n", encoding="utf-8")
     out = tmp_path / "out"
     out.mkdir()
-    env = dict(os.environ, FINDALINE_TEST_LOCK_DIR=str(tmp_path / "locks"), FINDALINE_TEST_LOCK_POLL="0.05",
-               OUT=str(out))
-    for name in ("PYTEST_ADDOPTS", "PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT"):  # not this run's own,
-        env.pop(name, None)                                                               # when it is a worker
+    # without secret-named variables, and without the three that are not this run's own when it is a worker
+    env = nested_env("PYTEST_ADDOPTS", "PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT")
+    env.update(FINDALINE_TEST_LOCK_DIR=str(tmp_path / "locks"), FINDALINE_TEST_LOCK_POLL="0.05", OUT=str(out))
     pytest_command = ["--", sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
     command = [sys.executable, TOOL, "run", "--expect", "60", *pytest_command]
     # The runner first: once a run is in the history its own (small) peak is the estimate
