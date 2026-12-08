@@ -1,7 +1,8 @@
 """tools/flaky_repeat.py: a scratch test file outside the repository run by the tool in its own pytest processes (the
 count, the evidence kept and removed, "not run", --until-fail, the child's environment), its load processes (there
 while a run goes, gone after the tool ended, failed, was interrupted or killed) and its refusals. Offline, no
-browser; every load process is found by its mark and none is left."""
+browser; every load process is found by its mark and none is left. The tool's environment comes from `_env`
+(no secret-named variable of this process; its docstring says what a failure inside a run of the tool prints)."""
 
 import contextlib
 import json
@@ -21,6 +22,7 @@ TOOL = os.path.join(REPO, "tools", "flaky_repeat.py")
 sys.path.insert(0, os.path.join(REPO, "tools"))
 
 import flaky_repeat as fr  # noqa: E402
+from test_held_port import nested_env  # noqa: E402
 
 SENTINEL = "sentinel-value-never-printed-5c1e"
 
@@ -83,7 +85,13 @@ def _counted(tmp_path, fail: set, extra: str = "", test: str = "") -> str:
 
 
 def _env(**extra) -> dict:
-    env = dict(os.environ, ESRI_API_KEY=SENTINEL + "-esri", PYTEST_XDIST_WORKER=SENTINEL + "-w",
+    """The tool's environment in these tests: this process's without secret-named variables (test_held_port's
+    `nested_env`), then the planted ones: a made-up ESRI_API_KEY and xdist worker (SENTINEL: the tool removes them
+    and never prints a value), PYTHONIOENCODING, and `extra`. Planted after the filter, so the made-up key reaches the
+    tool. It goes straight to the tool's process (`_tool`, `_held`): `-l` shows it when a failure is raised while
+    that process is made or awaited (`_tool`'s timeout), as `subprocess.run`'s `env`: paths that name the user, the
+    PC's name and the sentinel, never a variable of this process whose name looks like a secret's."""
+    env = dict(nested_env(), ESRI_API_KEY=SENTINEL + "-esri", PYTEST_XDIST_WORKER=SENTINEL + "-w",
                PYTEST_XDIST_WORKER_COUNT="97", PYTHONIOENCODING="utf-8")
     env.update(extra)
     return env
