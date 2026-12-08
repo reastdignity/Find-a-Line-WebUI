@@ -2180,14 +2180,30 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
 
 ## To check
 - **The other 3D page tests under the dump-dom harness** (task ring-stall, 2026-12-06; the user: "Ring only, view3d
-  measured after"). CI's ring job stalled because its page's wait nearly stopped under headless Edge's `--dump-dom`
-  harness on the hosted runners; its three launches now go through Playwright in real time (`tests/edge_real.py`;
-  docs/known-bugs.md, "How it ended"). The `view3d` job keeps the harness and stalls now and then too (73 of 87 jobs
-  green up to 2026-12-05). Open: a probe round on CI with the `view3d` tests through Playwright beside the
-  unchanged ones (as the ring's rounds 2 and 4), then the user's decision with its numbers. The probe branch
-  `ring-stall-probe` holds the launch's timeline for that round in its history: `tests/edge_timeline.py`, last in
-  the commit before the one whose subject begins "PROBE, not for merge: round 4" (round 4's tree is without it).
-  The cause of the stall under the harness was not found.
+  measured after"): done. CI's ring job stalled because its page's wait nearly stopped under headless Edge's
+  `--dump-dom` harness on the hosted runners; its three launches go through Playwright in real time
+  (`tests/edge_real.py`). The `view3d` job showed the same stall (73 of 87 jobs green up to 2026-12-05); after two
+  runs on CI (47838628342 of 2026-12-07, 48010347740 of 2026-12-08) its launches go the same way
+  (`test_view3d.real_dom`), the part installs the `ui` group and has a limit of 40 min: docs/known-bugs.md, "How it
+  ended". The cause of the stall under the harness was not found.
+- **The profile card's own Playwright test has no ceiling** (task ring-stall, 2026-12-08; the user: "A roadmap entry,
+  file as measured"). `tests/test_view3d_profile.py::test_view3d_card_text_whole` starts its own Playwright Edge and
+  runs on CI with the `ui` group; `EDGE_SECONDS` bounds a `page_html` launch, not this test. It opens six pages one
+  after another (desktop, phone, phone held sideways; the clip's first and longest line), each wait with its own
+  timeout (90 s for the view's ready mark, 30 s for each later wait, Playwright's default for the load and the
+  clicks), with no ceiling over the whole test and no watchdog: an `evaluate` or a close that hangs lasts until the
+  job's limit. It passed in all 24 jobs of the two runs. Open: a bound.
+- **Content-Security-Policy violations after the page's snapshot** (task ring-stall, 2026-12-08; the user: "A roadmap
+  entry"). `tests/test_web.py` `CSP_STUB` records every violation and after 30 s of page time (real seconds in a
+  `page_html` launch) writes the list as it stands into `<pre id="csp">`; `tests/edge_real.py` `page_html` reads
+  `window.CSP_VIOLATIONS` itself only when that element is not there yet. So a launch whose result comes later than
+  30 s returns the list of its first 30 s: a violation between then and the result goes unseen. On CI that are the
+  two long launches of `tests/test_view3d_point.py` and the ring's (up to 86 s). The harness had the same blind
+  spot. A fix belongs in `page_html` and changes the ring's measured path too. Open: the fix with its own run on CI.
+- **`test_view3d.UNTIL_JS`'s helpers for virtual time** (task ring-stall, 2026-12-08; not built with the move). While
+  a poll waits for its frame a small file keeps loading (which held the virtual time) and a guard timer 1 virtual ms
+  ahead is armed (so that what leaked between two loads stopped there); in real time neither does anything useful.
+  Removing them changes every page script's wait, so it needs its own measurement on CI. Open: that measurement.
 - **Figures of the user's docs that nobody re-measured when the README was split** (2026-11-28; the user: "Keep, and list them for a later check"). Each stands as it was written:
   1. docs/data.md, *Notes per country*: on steep rock South Tyrol's 2.5 m surface model stands metres above its terrain model, so most lines there are marked as over trees or buildings (the regression entry R30 can tell).
   2. docs/data.md, *Notes per country*: England's surveys newer than the LIDAR Composite exist only as 5 km archives.

@@ -57,13 +57,10 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   `FavouritesPage.tsx`, `LayerPage.tsx` and `KitResult.tsx`. (2) Virtual time moves on only while the page is idle, and
   `requestAnimationFrame` runs in real time: a page that animates all the time (the coverage globe's spin, on a busy
   machine) freezes it with every `setTimeout`-polled wait, so the test hangs until msedge's 180 s (await such a view
-  with a `MutationObserver` and leave it); a page whose first frame never comes inside a plain timer's budget (the 3D
-  view's mesh build and the ring's rAF-scheduled tile queue) is waited for by `test_view3d.UNTIL_JS`: polls that each
-  span one of the browser's own animation frames while a small file keeps loading (which holds the virtual time) and a
-  1 virtual-ms guard timer bounds what leaks between two loads, so a wait counts frames and never virtual time (a
-  pause of t ms is t / 100 frames; the page's and a poll's frame callbacks run in the same frame), with
-  `VIRTUAL_BUDGET` only a ceiling and `EDGE_SECONDS` the real-time hang guard (`FINDALINE_EDGE_SECONDS`: CI's own per
-  job); "settled" means ten polls with no frame drawn and none pending. (3) A `--user-data-dir` under a long path
+  with a `MutationObserver` and leave it); `test_view3d.UNTIL_JS`'s polls each span one animation frame, so a wait
+  counts frames (a pause of t ms is t / 100 frames), written for the harness, while the 3D pages now run in real time
+  (below); `EDGE_SECONDS` (`FINDALINE_EDGE_SECONDS`) is a launch's ceiling; "settled" means ten polls with no frame
+  drawn and none pending. (3) A `--user-data-dir` under a long path
   (pytest's `--basetemp` in a deep scratchpad) makes Edge exit in 0.1 s with an empty DOM (the profile passes
   MAX_PATH): keep `--basetemp` short (`C:\fal\<name>`). (4) A
   test that measures a rate limiter takes the time each granted permit carries (`SQLiteBucket.put`,
@@ -76,9 +73,8 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   (`pytest tests/test_band_study.py tests/test_count_mode.py`), and fix the code that leaves the state
   (`progress.bars()`), not the test that meets it. (6) Every 3D page test (`tests/test_view3d*.py`, tag
   `history/flaky-3d2`) waits through `test_view3d.UNTIL_JS` (`until`, `settledOn`; `_with_until`), never through a
-  copy of its own: under `--dump-dom` animation frames come in real time while timers run in virtual time, so a wait
-  counted in virtual ms, or "a virtual second without a frame", let a frame the page had asked for come later (up to
-  6.7 virtual seconds measured at load). A synthetic drag starts only after the page settled: the handles are placed
+  copy of its own: measured under the harness, a wait counted in virtual ms let a frame the page had asked for come
+  later (up to 6.7 virtual seconds at load). A synthetic drag starts only after the page settled: the handles are placed
   when a frame is drawn and trail the line by one frame, and a drag from their earlier place lands elsewhere
   (`test_view3d_only_valid_lines` passed only while a frame lagged). `test_view3d_lines_from_a_point[phone]` missed
   once in 18 runs under load (the page's first script, `stubs.js`, apparently never ran): add access logging to the
@@ -143,9 +139,12 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   page's scripts, records script elements and fetch/XHR of runs.js and reports a list only when it ran to its end.
   Resource timing and the test server both miss a second load (memory cache). A page that loads runs.js another way
   (`import()`, a `src` set after insertion, preload) needs the stub to follow.
-- **The ring page in real time** (2026-12-06, task ring-stall): `tests/test_view3d_ring.py` opens its page through
-  Playwright in the installed Edge (`tests/edge_real.py`), because its wait nearly stopped under the dump-dom harness
-  on CI's runners; Edge's switches and SwiftShader on the harness did not help: do not move it back, do not try
-  switches again. CI's ring part installs `ui` and runs tests/test_edge_real.py after it. The other 3D page tests still
-  use the harness. Its watchdog knows the launch's processes by
-  Playwright's per-launch `--user-data-dir`, never by the process tree (slow under load, missed late processes).
+- **The 3D pages in real time** (task ring-stall; the ring's 2026-12-06): the ring's launches
+  (`tests/test_view3d_ring.py`, directly) and the seven files' (through `test_view3d.real_dom`) open their pages
+  through Playwright in the installed Edge (`tests/edge_real.py`), because their waits nearly stopped under the
+  dump-dom harness on CI's runners; switches and SwiftShader did not help: do not move one back, do not try switches
+  again. CI's two 3D parts install `ui`; the ring's runs tests/test_edge_real.py after it. The page is exactly the
+  window asked; a launch gets Playwright's "no preference" for reduced motion unless the test passes one, while CI's
+  runner reports "reduce" (a test of a reduced-motion look passes `reduced_motion="reduce"`). Its watchdog knows the
+  launch's processes by Playwright's per-launch `--user-data-dir`, never by the process tree (slow under load, missed
+  late processes).

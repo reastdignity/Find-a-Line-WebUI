@@ -4,7 +4,7 @@ reduced; view3d/main.ts `mb`, fetchPatch's `say`): a MB is 10^6 bytes, so a patc
 
 Playwright's Edge over the local app on a thread (test_web's `_server`) with the clip's run, offline; an init script
 stands in for the patch's request (download.ts' XMLHttpRequest), which never ends: the page stays at its download
-stage and never draws, so no wait counts its frames (test_view3d.UNTIL_JS is for the --dump-dom tests; the Playwright
+stage and never draws, so no wait counts its frames (test_view3d.UNTIL_JS is for the real_dom launches; the Playwright
 tests of the 3D page wait with wait_for_function, as this one). Run from PowerShell (.claude/rules/browser-tests.md)."""
 
 import os

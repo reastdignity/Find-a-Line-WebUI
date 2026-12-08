@@ -18,15 +18,18 @@ concurrency:
 jobs:
   # Windows in three parts on three runners (2 cores, 4 threads each). Its 3D view page tests (tests/test_view3d*.py,
   # headless Edge drawing WebGL in software) run one at a time: on 2026-11-14 they took 40 min serially and over 64 min
-  # on 4 workers, the ring's three of them about 32 min of the 40 (one past 900 s), all else 4-105 s each; the rest of
-  # the suite on 4 workers about 25 min. Linux runs the whole suite on 4 workers (it has no Edge: those tests skip).
-  # The ring's part opens its page through Playwright in real time (tests/edge_real.py, the ui group) since 2026-12-06:
-  # under the dump-dom harness its wait nearly stopped on these runners (docs/known-bugs.md). Its launches took 10 to
-  # 86 s in 48 launches on CI. Its limit of 30 min: a launch that hangs costs its ceiling of 300 s, the watchdog's
-  # margin of 60 s and Playwright's exit of about 33 s, three of them about 20 min, plus the steps before them, so
-  # pytest ends by itself and prints its failures and durations; the launch's own tests follow in a step of their own
-  # (below), which the job's limit may cut. From 2026-12-02 to 2026-12-06 the part did not decide the run's result
-  # (continue-on-error)
+  # on 4 workers, the ring's three of them about 32 min of the 40 (one past 900 s), all else 4-105 s each, all under
+  # the dump-dom harness; the rest of the suite on 4 workers about 25 min. Linux runs the whole suite on 4 workers (it
+  # has no Edge: those tests skip). Both 3D parts open their pages through Playwright in real time (tests/edge_real.py,
+  # the ui group): under the dump-dom harness their waits nearly stopped on these runners (docs/known-bugs.md). The
+  # ring's part since 2026-12-06: its launches took 10 to 86 s in 48 launches on CI. The view3d part's launches: 480 of
+  # 480 passed, the slowest 52.5 s (CI 47838628342 and 48010347740); its job took 12.6 to 19.6 min in 8 jobs (CI
+  # 48010347740). The ring's limit of 30 min: a launch that hangs costs its ceiling of 300 s, the watchdog's margin of
+  # 60 s and Playwright's exit of about 33 s, three of them about 20 min, plus the steps before them, so pytest ends by
+  # itself and prints its failures and durations; the launch's own tests follow in a step of their own (below), which
+  # the job's limit may cut. The view3d part's limit of 40 min: its slowest measured job took 19.6 min, and three hung
+  # launches as above are about 20 min more, so its pytest too ends by itself and prints its failures and durations. From
+  # 2026-12-02 to 2026-12-06 the ring's part did not decide the run's result (continue-on-error)
   tests:
     name: ${{ matrix.part }} (${{ matrix.os }})
     strategy:
@@ -43,15 +46,17 @@ jobs:
             part: tests
             pytest: -n 4 --dist loadfile --ignore-glob=tests/test_view3d*.py
             timeout: 60
+          # Both 3D parts open their pages through Playwright in real time (tests/edge_real.py) with the runner's own
+          # Edge (channel msedge: no `playwright install`, which is also why the tests' WebKit cases skip there, on
+          # purpose): each part installs the ui group, which holds Playwright; without it the launches fail on CI
+          # (edge_real.need_playwright). With the group the Playwright tests of the other test_view3d*.py files run in
+          # the view3d part too (34 tests of seven files, CI 48010347740). -rA prints each passed launch's EDGE-REAL line
           - os: windows-latest
             part: view3d
-            pytest: -n 0 -o python_files=test_view3d*.py --ignore=tests/test_view3d_ring.py
+            pytest: -n 0 -rA -o python_files=test_view3d*.py --ignore=tests/test_view3d_ring.py
+            groups: --group tui --group ui
             edge_seconds: 300
-            timeout: 30
-          # The ring page runs through Playwright in real time (tests/edge_real.py, since 2026-12-06: its wait under
-          # the dump-dom harness nearly stopped on these runners), with the runner's own Edge (channel msedge: no
-          # `playwright install`): the part installs the ui group, which holds Playwright; without it the ring's
-          # launches fail on CI. -rA prints each passed launch's EDGE-REAL line
+            timeout: 40
           - os: windows-latest
             part: view3d ring
             pytest: -n 0 -rA tests/test_view3d_ring.py
@@ -85,7 +90,7 @@ jobs:
         with:
           python-version: "3.15"
 
-      # The groups: tui everywhere, the ring's part also ui (its matrix field `groups`)
+      # The groups: tui everywhere, the two 3D parts also ui (their matrix field `groups`)
       - name: Python dependencies
         run: uv sync --frozen ${{ matrix.groups || '--group tui' }}
 
@@ -128,12 +133,13 @@ jobs:
 
       # What the runner is, in the 3D parts: under the dump-dom harness the ring's Edge tests took 75-170 s on some
       # hosted runners and over 1 500 s on others of the same image, with the search before them no slower
-      # (docs/known-bugs.md, the runs of 2026-11-23; the ring left the harness on 2026-12-06, the view3d part uses it).
-      # The CPU, the memory, Edge's version, and what Edge draws WebGL with and how fast (.github/webgl-report.html,
-      # Edge with the tests' flags but their virtual time; twice: the first start is the cold one). It only prints,
-      # and the step's failure never fails the job. Its time counts against the job's limit, so it is bounded: an
-      # Edge that has not ended after 15 s is stopped with its processes (about 40 s at most for the step, a few
-      # seconds on a runner where Edge answers)
+      # (docs/known-bugs.md, the runs of 2026-11-23; the ring left the harness on 2026-12-06, the other 3D page tests
+      # left it too). The CPU, the memory, Edge's version, and what Edge draws WebGL with and how fast
+      # (.github/webgl-report.html, read by the step's own headless Edge with --disable-gpu, a 1200 x 800 window and
+      # --dump-dom without a virtual time budget, not the tests' launch; twice: the first start is the cold one). It
+      # only prints, and the step's failure never fails the job. Its time counts against the job's limit, so it is
+      # bounded: an Edge that has not ended after 15 s is stopped with its processes (about 40 s at most for the step,
+      # a few seconds on a runner where Edge answers)
       - name: Runner and Edge
         if: startsWith(matrix.part, 'view3d')
         continue-on-error: true
@@ -176,9 +182,11 @@ jobs:
       # tests are listed at the end (where the job's time goes). The tests parts run the files in 4 processes
       # (pytest-xdist, a file whole on one worker: the hosted runners have 4 threads), each with 2 threads of numba,
       # OpenMP, BLAS and GDAL (one process took about 45 min on Windows on 2026-11-13, 4 x 3 locally about 11 min).
-      # FINDALINE_EDGE_SECONDS: the real-time ceiling of one 3D page test's Edge run (tests/test_view3d.py), so a run
-      # that never ends costs minutes, not the job: view3d 300 (its slowest took 105 s), the ring 300 (through
-      # Playwright, tests/edge_real.py: its slowest of 48 on CI took 86 s)
+      # FINDALINE_EDGE_SECONDS: the real-time ceiling of one 3D page launch through tests/edge_real.py's page_html
+      # (tests/test_view3d.py EDGE_SECONDS), so a launch that never ends costs minutes, not the job: view3d 300 (the
+      # launches of test_view3d.real_dom: its slowest of 480 on CI took 52.5 s; the files' own Playwright tests and the
+      # profile card's test keep their own timeouts, which it does not bound), the ring 300 (its slowest of 48 on CI
+      # took 86 s)
       - name: Tests
         env:
           NUMBA_NUM_THREADS: "2"
