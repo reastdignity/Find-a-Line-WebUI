@@ -182,8 +182,9 @@ damaged, served, missing, same, kept, `held_misfit`, case clashes of the lists a
 `spain-plan` (manifest.jsonl, held files no longer listed kept as `gone`, refused beyond `--allow-gone` and always on a case
 clash); `spain-fetch` (`SpainJob`, `SpainRun`: plain GETs of CNIG's file server only, http allowed there, a rename that
 fails that file's error (`trouble`, cleared when a later attempt fetches it; the `.part` it left removed first),
-Content-Length and TIFF magic checked, ETag and Last-Modified into done.jsonl; a file at the path moved to `old/`
-first, under its row's version only when its sha256 is the row's, else `.unrecorded`; `SpainJob.place`: bytes equal
+Content-Length and TIFF magic checked, ETag and Last-Modified into done.jsonl; a file at the path hashed first: a held
+whole copy (the sha256 of the id's whole last row) stays and the new version goes to `new/` (check first, below),
+any other file to `old/` as `.unrecorded`; `SpainJob.place`: bytes equal
 to the last damaged row's `was_sha256` (non-null only for bytes shown damaged: "failed", "zeros", a fetched file's
 unreadable header) are not kept and give a
 "damaged as served" row, not asked again until the manifest's version changes or `--retry-served`, which records
@@ -219,10 +220,29 @@ whose newest journal line has no kept row yet and only with that line's sha256 (
 a kill before the rename moves the copy again). The report names every zero-start candidate and every id not restored
 with its reason; "no held copy" only for an id with an older whole row, the rest apart. A kept row (`_kept`) is
 whole, so held: spain-fetch and `--retry-served` do not ask it, spain-diff and status count it as kept, mirror_tiles
-reads it as the listed version's input. `_CookiesNotSent` (Spain's `Http(cookies=False)`) adds no cookie to an http
-or https request while its jar still learns them.
+reads it as the listed version's input. Check first, then replace (the user's S24, wave 2b): `SpainJob.address`
+routes a held whole copy's new version to `new/<collection>/<folder>/<id>.<version tag>.tif` (`_free_name`: `.2`,
+`.3`; the download goes there through the `Job.into` hook), `SpainJob._wait` renames it in and appends its
+incoming.jsonl row ("waiting"; no done row, so the held copy and its row stay; `SpainRun` does not ask the id again
+for that version, `--retry-served` neither); `_spain_incoming` reads the rows by their new/ path (the last holds),
+`spain_waiting` gives {(id, version): row} to the fetch, spain-diff ("waiting", not "changed", nothing to fetch),
+status ("waiting for its check") and spain-restore (left to spain-check, reported apart). spain-check's held pass
+skips new/ names, ids whose waiting copy left new/ (a promote under way) and a line of the bytes a taken copy
+replaced; then `_check_waiting`: a copy of the listed version whose line (by its new/ name, its sha256) decodes takes
+the path in four steps ((1) the held file to `old/` under its version, (2) the copy in, (3) a "decoded" done row,
+`_promoted_row`, with the copy's ETag, Last-Modified and `fetched`, (4) the state "taken"); a damaged one goes to
+`old/` as `.damaged`, then a kept row (`_kept_or_served`: `_record_kept`, `served_sha256` the copy's, `_kept_check`
+against the held copy's own line by sha256) or, with no held copy left, a "damaged as served" row, then the state
+"kept" or "damaged"; a copy of a version the manifest no longer names (a newer list came before the check) goes
+unjudged to `old/` as `.stale` (state "stale"), other bytes than its row's as `.unrecorded`, one found nowhere is
+"missing"; without a line, a decode, or manifest.jsonl it still waits (named). A rerun after a kill between two steps completes
+them: the copy's row already the last (only the state), the copy at the id's path (hashed: its row from a decoding
+line of its bytes) or in `old/` as `.damaged` (hashed: its kept or damaged row). incoming.jsonl's torn last line is
+closed (`_repair`) by the fetch and spain-check; only a `.tif.part` in new/ is ever removed (the fetch's queue).
+`_CookiesNotSent` (Spain's `Http(cookies=False)`) adds no cookie to an http or https request while its jar still
+learns them.
 `Http(headers=, hosts=, redirects=, cookies=)`, `download(meta=, need_length=)` and the `Job` hooks (`new_run`, `queue`,
-`place`, `served_zeros`: never for them) serve Spain without changing Portugal's or Wallonia's paths. How a round runs on real data:
+`into`, `place`, `served_zeros`: never for them) serve Spain without changing Portugal's or Wallonia's paths. How a round runs on real data:
 docs/mirror-hosting/updates.md. Secrets are masked in every output (`Scrub`);
 `tests/test_cdd_fetch.py` runs it against a fake CDD, `tests/test_cdd_fetch_spain.py` against a fake CNIG.
 

@@ -943,18 +943,124 @@ def test_a_stopped_fetch_continues(spain, tmp_path):
     assert {r["id"] for r in rows(area(out) / "done.jsonl")} == {n[:-4] for n in H30}
 
 
-def test_a_changed_version_moves_the_held_file_to_old_first(spain, tmp_path):
+def waiting_copy(spain, tmp_path, size=3000, sizes=None):
+    """H30[0] fetched under CNIG's id 1000; a new list names 2000 (`sizes`: its size texts); spain-fetch fetches the
+    new version beside the held whole copy, into new/ (check first, S24). (out, the held bytes, the new path below
+    the area of the waiting copy)."""
     out = fetched_area(spain, tmp_path, H30[:1])
     assert run(out, "spain-fetch", "--pause", "0") == 0
-    old_body = spain.files[H30[0]]
-    spain.files[H30[0]] = tiff(3100, "new " + H30[0])
-    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    held = spain.files[H30[0]]
+    spain.files[H30[0]] = tiff(size, "new " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000, sizes=sizes), "2026-12-01T10:00:00Z") == 0
     assert run(out, "spain-plan") == 0
     assert run(out, "spain-fetch", "--pause", "0") == 0
-    moved = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % H30[0][:-4])
-    assert moved.read_bytes() == old_body
-    assert (area(out) / "mdt50-h30" / "045" / H30[0]).read_bytes() == spain.files[H30[0]]
-    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["version"] == "2000:0.00"
+    waiting = "new/mdt50-h30/045/%s.%s.tif" % (H30[0][:-4], cf._version_tag(manifest_version(out, H30[0])))
+    assert rows(area(out) / "incoming.jsonl")[-1]["path"] == waiting
+    return out, held, waiting
+
+
+def resolve_spain(out):
+    """tools/mirror_tiles.py's view of the area's mdt50-h30: ([(file name, its path below the area, sha256)],
+    missing, complete)."""
+    import mirror_tiles as mt
+    found = mt.Resolved()
+    rasters = mt._resolve_fetched(mt.Fetched("spain", collection="mdt50-h30"), str(out), found, set())
+    return ([(os.path.basename(p), os.path.relpath(p, area(out)).replace(os.sep, "/"), sha) for p, _, sha in rasters],
+            found.missing, found.complete)
+
+
+class Steps:
+    """Every rename and every appended row of a command, in order (`moves`: (source, target) below the area;
+    `rows`: (file name, row)); `kill(test)` raises Killed at the first step the test names (a kill between two
+    steps)."""
+
+    def __init__(self, monkeypatch, out):
+        self.events, self.base, self.killer = [], str(area(out)), None
+        real_move, real_append = cf._move, cf._append_jsonl
+
+        def below(path):
+            return os.path.relpath(path, self.base).replace(os.sep, "/")
+
+        def move(area_, source, target):
+            event = ("move", below(source), below(target))
+            if self.killer and self.killer(event):
+                self.killer = None
+                raise Killed()
+            real_move(area_, source, target)
+            self.events.append(event)
+
+        def append(path, row):
+            event = ("row", os.path.basename(path), row)
+            if self.killer and self.killer(event):
+                self.killer = None
+                raise Killed()
+            real_append(path, row)
+            self.events.append(event)
+        monkeypatch.setattr(cf, "_move", move)
+        monkeypatch.setattr(cf, "_append_jsonl", append)
+
+
+def test_a_changed_version_moves_the_held_file_to_old_first(spain, tmp_path, monkeypatch):
+    """Check first, then replace (S24): a new version of a held whole file is fetched into new/ beside it, the held
+    file untouched and its row still the last, and mirror_tiles sees the area as before the fetch; spain-check with an
+    inventory covering new/ then moves the held file to old/ first, the new copy to the path, writes its done row and
+    then the incoming state, in that order; a second check with the same inventory (its line of the path is of the
+    held bytes, of the same size and time as the new ones) changes nothing."""
+    out = fetched_area(spain, tmp_path, H30[:1])
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    held = spain.files[H30[0]]
+    item_id, rel = H30[0][:-4], "mdt50-h30/045/" + H30[0]
+    path = area(out) / rel
+    spain.files[H30[0]] = tiff(3000, "new " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    before, ledger, seen = os.stat(path), (area(out) / "done.jsonl").read_bytes(), resolve_spain(out)
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1
+    waiting = "new/mdt50-h30/045/%s.2000-0-00.tif" % item_id
+    after = os.stat(path)
+    assert (after.st_ino, after.st_mtime_ns, after.st_size) == (before.st_ino, before.st_mtime_ns, before.st_size)
+    assert path.read_bytes() == held and (area(out) / "done.jsonl").read_bytes() == ledger  # its row still the last
+    assert (area(out) / waiting).read_bytes() == spain.files[H30[0]] and not (area(out) / "old").exists()
+    sha = hashlib.sha256(spain.files[H30[0]]).hexdigest()
+    row = rows(area(out) / "incoming.jsonl")[0]
+    assert row == {"id": item_id, "collection": "mdt50-h30", "path": waiting, "target": rel, "sha256": sha,
+                   "size": 3000, "version": "2000:0.00", "etag": '"%s"' % sha[:16], "last_modified": MTIME,
+                   "fetched": row["fetched"], "state": "waiting"}
+    assert resolve_spain(out) == seen  # the held copy's row, as before the fetch; nothing of new/
+    assert seen == ([], ["%s (a newer version in the manifest)" % item_id], False)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1  # a second fetch: nothing
+    os.utime(area(out) / waiting, ns=(after.st_atime_ns, after.st_mtime_ns))  # the same size and time as the held
+    lines = [inventory_line(rel, path), inventory_line(waiting, area(out) / waiting, sparse=1, checked=3)]
+    inventory = write_inventory(tmp_path / "area.jsonl", lines)
+    steps = Steps(monkeypatch, out)
+    assert run(out, "spain-check", "--inventory", str(inventory)) == 0
+    moves = [e[1:] for e in steps.events if e[0] == "move"]
+    order = [e[:2] if e[0] == "move" else ("row", e[1], e[2].get("sha256")) for e in steps.events]
+    assert order[-4:] == [("move", "mdt50-h30/045/" + H30[0]), ("move", waiting), ("row", "done.jsonl", sha),
+                          ("row", "incoming.jsonl", sha)]
+    assert moves == [(rel, "old/mdt50-h30/045/%s.1000-0-00.tif" % item_id), (waiting, rel)]
+    assert (area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % item_id)).read_bytes() == held
+    assert path.read_bytes() == spain.files[H30[0]] and not (area(out) / waiting).exists()
+    last = cf.spain_ledger(str(area(out)))[item_id]
+    assert last == {"id": item_id, "collection": "mdt50-h30", "path": rel, "sha256": sha, "size": 3000,
+                    "version": "2000:0.00", "etag": row["etag"], "last_modified": MTIME, "fetched": row["fetched"],
+                    "check": "decoded", "checked": last["checked"], "blocks_sparse": 1, "verified": False}
+    assert rows(area(out) / "incoming.jsonl")[-1] == dict(row, state="taken",
+                                                          checked=rows(area(out) / "incoming.jsonl")[-1]["checked"])
+    assert resolve_spain(out) == ([(H30[0], rel, sha)], [], True)  # the new copy: the listed version's input
+    state = files_of(out)
+    assert run(out, "spain-check", "--inventory", str(inventory)) == 0  # the same inventory again: nothing changes
+    assert files_of(out) == state
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1
+
+
+def files_of(out):
+    """`tree` of the area without the lock run's own files (fetch.log, fetch.lock) and status.json."""
+    found = tree(area(out))
+    for name in ("fetch.log", "fetch.lock", "status.json"):
+        found.pop(name, None)
+    return found
 
 
 def adopted(spain, tmp_path, decode="ok"):
@@ -990,6 +1096,7 @@ def test_a_damaged_adopted_file_is_replaced_and_its_source_keeps_its_bytes(spain
     assert path.read_bytes() == spain.files[H30[0]] and not os.path.samefile(path, source / H30[0])
     assert stamps(source) == before and len(spain.log) == 1
     assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["check"] == "fetched"
+    assert not (area(out) / "new").exists()  # no whole copy was held: fetched to its path, as before check first
 
 
 def test_a_changed_version_of_an_adopted_file_leaves_its_source(spain, tmp_path):
@@ -998,7 +1105,11 @@ def test_a_changed_version_of_an_adopted_file_leaves_its_source(spain, tmp_path)
     spain.files[H30[0]] = tiff(3000, "v2 " + H30[0])
     assert keep(tmp_path, out, listing(spain, H30[:1], start=3000), "2026-12-01T10:00:00Z") == 0
     assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
-    assert stamps(source) == before
+    path, waiting = area(out) / "mdt50-h30" / "045" / H30[0], "new/mdt50-h30/045/%s.3000-0-00.tif" % H30[0][:-4]
+    assert stamps(source) == before and os.path.samefile(path, source / H30[0])  # the held link stays while it waits
+    inventory = write_inventory(tmp_path / "new.jsonl", [inventory_line(waiting, area(out) / waiting)])
+    assert run(out, "spain-check", "--inventory", str(inventory)) == 0  # decoded whole: it takes the link's place
+    assert stamps(source) == before and path.read_bytes() == spain.files[H30[0]]
     assert os.path.samefile(area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % H30[0][:-4]),
                             source / H30[0])
 
@@ -1109,7 +1220,7 @@ def test_a_file_at_a_path_with_no_row_is_never_recorded(spain, tmp_path):
     assert [r["size"] for r in done] == [3000] and done[0]["check"] == "fetched" and len(spain.log) == 1
     assert path.read_bytes() == spain.files[H30[0]]
     unrecorded = area(out) / "old" / "mdt50-h30" / "045" / ("%s.unrecorded.tif" % H30[0][:-4])
-    assert unrecorded.read_bytes() == spain.files[H30[0]][:700]
+    assert unrecorded.read_bytes() == spain.files[H30[0]][:700] and not (area(out) / "new").exists()
 
 
 def test_a_kill_between_the_rename_and_its_row_files_nothing_under_the_old_version(spain, tmp_path):
@@ -1132,6 +1243,7 @@ def test_a_kill_between_the_rename_and_its_row_files_nothing_under_the_old_versi
     assert sorted(os.listdir(old)) == sorted(["%s.1000-0-00.tif" % H30[0][:-4], "%s.unrecorded.tif" % H30[0][:-4]])
     last = cf.spain_ledger(str(area(out)))[H30[0][:-4]]
     assert last["version"] == "2000:0.00" and last["check"] == "fetched" and len(spain.log) == asked + 1
+    assert not (area(out) / "new").exists()  # bytes no whole row describes: never a held copy to wait beside
 
 
 def test_damaged_bytes_served_again_are_asked_once_per_version(spain, tmp_path, capsys):
@@ -1809,14 +1921,23 @@ def restore_args(inventories):
     return ["spain-restore"] + [part for inventory in inventories for part in ("--inventory", str(inventory))]
 
 
+def moved_aside_as_the_round_did(out, name=H30[0], version="1000:0.00"):
+    """What the round's tool (d80026e0) did before asking a new version of a held whole file: the held copy moved to
+    old/ under its row's version (the tool of wave 2b leaves it and fetches into new/); the id is then "recorded,
+    file missing" and fetched straight to its path."""
+    cf._aside(str(area(out)), "mdt50-h30/045/" + name, version, "", lambda *a, **k: None)
+
+
 def displaced(spain, tmp_path, served_header=HEADER, held_header=HELD_HEADER):
     """The round of 2026-12 (S23): H30[0] adopted (a hard link to the user's copy) under CNIG's id 1000; a new list
-    names id 2000; spain-fetch moves the held copy to old/ and fetches bytes that spain-check finds failed: damaged as
-    served. (out, source, [the download's inventory, the area's])."""
+    names id 2000; spain-fetch (the round's tool) moves the held copy to old/ and fetches bytes that spain-check finds
+    failed: damaged as served. (out, source, [the download's inventory, the area's])."""
     out, source = adopted(spain, tmp_path)
     spain.files[H30[0]] = tiff(3000, "served " + H30[0])
     assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
-    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    assert run(out, "spain-plan") == 0
+    moved_aside_as_the_round_did(out)
+    assert run(out, "spain-fetch", "--pause", "0") == 0
     path = area(out) / "mdt50-h30" / "045" / H30[0]
     check = write_inventory(tmp_path / "area.jsonl", [
         inventory_line("mdt50-h30/045/" + H30[0], path, failed=1, header=served_header)])
@@ -1832,13 +1953,14 @@ REFUSALS = {"zeros": "not the expected file (its first 8 bytes are zero)",  # do
 
 
 def refused(spain, tmp_path, action="zeros"):
-    """H30[0] fetched under CNIG's id 1000; a new list names 2000; spain-fetch moves the held file to old/ and CNIG
-    serves a body of zeros (or an error page answered with 200): a content refusal after the row, nothing at the
-    path, the last row whole. (out, an inventory of old/)."""
+    """H30[0] fetched under CNIG's id 1000; a new list names 2000; spain-fetch (the round's tool) moves the held file
+    to old/ and CNIG serves a body of zeros (or an error page answered with 200): a content refusal after the row,
+    nothing at the path, the last row whole. (out, an inventory of old/)."""
     out = fetched_area(spain, tmp_path, H30[:1])
     assert run(out, "spain-fetch", "--pause", "0") == 0
     assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
     assert run(out, "spain-plan") == 0
+    moved_aside_as_the_round_did(out)
     spain.actions[H30[0]] = [action]
     assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == 0
     assert rows(area(out) / "failed.jsonl")[-1]["error"] == REFUSALS[action]
@@ -2293,11 +2415,12 @@ def test_a_damaged_row_not_shown_to_be_served_is_no_candidate(spain, tmp_path, c
     assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
     assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
     item_id, rel = H30[0][:-4], "mdt50-h30/045/" + H30[0]
-    path = area(out) / rel
-    whole = write_inventory(tmp_path / "ok.jsonl", [inventory_line(rel, path, header=HEADER)])
+    path, waiting = area(out) / rel, "new/mdt50-h30/045/%s.2000-0-00.tif" % item_id
+    whole = write_inventory(tmp_path / "ok.jsonl", [inventory_line(waiting, area(out) / waiting, header=HEADER)])
+    assert run(out, "spain-check", "--inventory", str(whole)) == 0  # decoded whole: it takes the held copy's place
+    assert cf.spain_ledger(str(area(out)))[item_id]["check"] == "decoded"
     bad = write_inventory(tmp_path / "bad.jsonl", [inventory_line(rel, path, failed=1, header=HEADER)])
-    assert run(out, "spain-check", "--inventory", str(whole)) == 0 and run(out, "spain-check", "--inventory",
-                                                                            str(bad)) == 0
+    assert run(out, "spain-check", "--inventory", str(bad)) == 0
     assert cf.spain_ledger(str(area(out)))[item_id]["check"] == "damaged: " + FAILED
     download = write_inventory(tmp_path / "download.jsonl", [inventory_line(H30[0], source / H30[0], header=HEADER)])
     ledger = (area(out) / "done.jsonl").read_bytes()
@@ -2545,3 +2668,364 @@ def test_a_held_copy_at_the_path_without_a_journal_line_is_never_taken(spain, tm
     assert "restored 0 held copies as kept rows: none" in said
     assert (area(out) / "done.jsonl").read_bytes() == ledger and not os.path.exists(area(out) / "restore.jsonl")
     assert os.path.samefile(old, source / H30[0]) and path.read_bytes() == old.read_bytes()
+
+
+# check first, then replace (S24, wave 2b): a new version of a held whole file waits in new/ for spain-check
+
+def sha_of(body):
+    return hashlib.sha256(body).hexdigest()
+
+
+def files_below(folder):
+    return sorted(os.path.relpath(os.path.join(root, name), folder).replace(os.sep, "/")
+                  for root, _, files in os.walk(folder) for name in files)
+
+
+DAMAGE = {"failed": {"failed": 1},
+          "zeros": {"magic": "zeros", "decode": "skipped", "error": "the first 16 bytes are zero: no TIFF header"},
+          "header": {"decode": "skipped", "error": "header: 'x.tif' not recognized as being in a supported file format"}}
+
+
+@pytest.mark.parametrize("damage, served_header, text", [
+    ("failed", dict(HEADER, nodata=None), "kept: older heights; the served copy is damaged (%s)" % FAILED),
+    ("failed", HEADER, "kept: the served copy is damaged (%s)" % FAILED),  # the CRS code alone differs
+    ("zeros", None, "kept: the served copy failed (its first 16 bytes are zero); headers not compared"),
+    ("header", None, "kept: the served copy failed (header unreadable); headers not compared")])
+def test_a_damaged_waiting_copy_never_displaces_the_held_copy(spain, tmp_path, capsys, damage, served_header, text):
+    """S24: a copy that waited and is damaged (a failed decode, zeros, a header unreadable: bytes as CNIG served them)
+    goes to old/ as .damaged; the held copy stays at its path, untouched, recorded under the listed version as kept
+    (served_sha256 the copy's, "older heights" when the two copies' headers differ), the state "kept"; neither a
+    second fetch nor --retry-served asks it, and mirror_tiles reads the held copy as the listed version's input."""
+    out, held, waiting = waiting_copy(spain, tmp_path)
+    item_id, rel = H30[0][:-4], "mdt50-h30/045/" + H30[0]
+    path, served = area(out) / rel, spain.files[H30[0]]
+    before = os.stat(path)
+    line = inventory_line(waiting, area(out) / waiting, header=served_header, **DAMAGE[damage])
+    inventory = write_inventory(tmp_path / "area.jsonl", [inventory_line(rel, path, header=HELD_HEADER), line])
+    capsys.readouterr()
+    assert run(out, "spain-check", "--inventory", str(inventory)) == 0
+    assert "copies waiting in new/: taken 0, kept 1, damaged 0, stale 0, unrecorded 0, missing 0; still waiting 0" in \
+        capsys.readouterr().out
+    after = os.stat(path)
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns) and path.read_bytes() == held
+    aside = "old/mdt50-h30/045/%s.2000-0-00.damaged.tif" % item_id
+    assert (area(out) / aside).read_bytes() == served and not (area(out) / waiting).exists()
+    last = cf.spain_ledger(str(area(out)))[item_id]
+    assert last == {"id": item_id, "collection": "mdt50-h30", "path": rel, "sha256": sha_of(held), "size": 3000,
+                    "version": "2000:0.00", "kept_version": "1000:0.00", "served_sha256": sha_of(served),
+                    "etag": None, "last_modified": None, "fetched": last["fetched"], "check": text}
+    state = rows(area(out) / "incoming.jsonl")[-1]
+    assert (state["state"], state["old"], state["sha256"]) == ("kept", aside, sha_of(served))
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked
+    assert run(out, "spain-fetch", "--pause", "0", "--retry-served") == 0 and len(spain.log) == asked
+    assert resolve_spain(out) == ([(H30[0], rel, sha_of(held))], [], True)
+    capsys.readouterr()
+    assert run(out, "spain-diff") == 0
+    c = json.loads((area(out) / "diff.json").read_text(encoding="utf-8"))["collections"]["mdt50-h30"]
+    assert (c["kept"], c["waiting"], c["changed"]) == (1, 0, 0)
+
+
+@pytest.mark.parametrize("held_line, copy_line", [("failed", "failed"), ("failed", "ok")])
+def test_a_waiting_copy_whose_held_copy_is_found_damaged_too(spain, tmp_path, held_line, copy_line):
+    """The held copy's own line fails in the same check (its row "fetched": damaged as served, moved to old/ first):
+    nothing whole is left to keep, so a damaged copy gets a "damaged as served" row of its version (the fetch does not
+    ask it again) and a whole one takes the empty path."""
+    out, held, waiting = waiting_copy(spain, tmp_path)
+    item_id, rel = H30[0][:-4], "mdt50-h30/045/" + H30[0]
+    path, served = area(out) / rel, spain.files[H30[0]]
+    lines = [inventory_line(rel, path, failed=1),
+             inventory_line(waiting, area(out) / waiting, **({"failed": 1} if copy_line == "failed" else {}))]
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "a.jsonl", lines))) == 0
+    old = area(out) / "old" / "mdt50-h30" / "045"
+    assert (old / ("%s.1000-0-00.damaged.tif" % item_id)).read_bytes() == held
+    last, state = cf.spain_ledger(str(area(out)))[item_id], rows(area(out) / "incoming.jsonl")[-1]
+    if copy_line == "failed":
+        assert (old / ("%s.2000-0-00.damaged.tif" % item_id)).read_bytes() == served and not path.exists()
+        assert (last["sha256"], last["was_sha256"], last["version"], last["check"]) == (
+            None, sha_of(served), "2000:0.00", "damaged as served: " + FAILED)
+        assert state["state"] == "damaged" and not any(cf._kept(r) for r in rows(area(out) / "done.jsonl"))
+        asked = len(spain.log)
+        assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked
+    else:
+        assert path.read_bytes() == served and (last["check"], last["sha256"]) == ("decoded", sha_of(served))
+        assert state["state"] == "taken"
+
+
+KILLS = {  # (the step a kill stops before, as Steps sees it); what is done before it
+    "held aside": lambda e, rel, new: e[0] == "move" and e[2] == rel,  # promote (1) done, (2) not
+    "moved in": lambda e, rel, new: e[0] == "row" and e[1] == "done.jsonl" and e[2].get("sha256") == new,  # (2)
+    "row written": lambda e, rel, new: e[0] == "row" and e[1] == "incoming.jsonl",  # (3) done, (4) not
+    "damaged aside": lambda e, rel, new: e[0] == "row" and e[1] == "done.jsonl" and "kept_version" in e[2],  # keep (1)
+    "kept row written": lambda e, rel, new: e[0] == "row" and e[1] == "incoming.jsonl"}  # keep (2) done, (3) not
+
+
+@pytest.mark.parametrize("killed, then", [("held aside", "rerun"), ("held aside", "scan again"),
+                                          ("moved in", "rerun"), ("moved in", "scan again"),
+                                          ("moved in", "other bytes at the path"), ("row written", "rerun"),
+                                          ("damaged aside", "rerun"), ("kept row written", "rerun")])
+def test_a_kill_between_two_steps_is_completed_by_a_rerun(spain, tmp_path, monkeypatch, killed, then):
+    """A kill between any two steps of a promote ((1) the held copy to old/, (2) the copy to the path, (3) its done
+    row, (4) its state) or of a keep ((1) the copy to old/ as damaged, (2) the kept row, (3) its state): a rerun with
+    the same inventory, or one scanned after the kill, completes the steps; nothing is lost, every row is written
+    once, and a file at the path that is not the copy's bytes is never adopted."""
+    out, held, waiting = waiting_copy(spain, tmp_path)
+    item_id, rel = H30[0][:-4], "mdt50-h30/045/" + H30[0]
+    path, new = area(out) / rel, spain.files[H30[0]]
+    keeping = killed.startswith(("damaged", "kept"))
+    copy_line = inventory_line(waiting, area(out) / waiting, header=HEADER, **({"failed": 1} if keeping else {}))
+    inventory = write_inventory(tmp_path / "area.jsonl", [inventory_line(rel, path, header=HELD_HEADER), copy_line])
+    steps = Steps(monkeypatch, out)
+    steps.killer = lambda e: KILLS[killed](e, rel, sha_of(new))
+    assert run(out, "spain-check", "--inventory", str(inventory)) == cf.EXIT_ERROR and steps.killer is None
+    other = tiff(3000, "other " + H30[0])
+    if then == "other bytes at the path":
+        path.unlink()
+        path.write_bytes(other)
+    elif then == "scan again":  # every file of the area as it is now, scanned whole
+        inventory = write_inventory(tmp_path / "again.jsonl", [inventory_line(name, area(out) / name)
+                                                               for name in files_below(area(out))
+                                                               if name.endswith(".tif")])
+    assert run(out, "spain-check", "--inventory", str(inventory)) == 0
+    done, states = rows(area(out) / "done.jsonl"), [r["state"] for r in rows(area(out) / "incoming.jsonl")]
+    old = area(out) / "old" / "mdt50-h30" / "045"
+    assert not [name for name in files_below(area(out)) if name.startswith("new/")]
+    if then == "other bytes at the path":  # the copy is gone (replaced by hand): never taken, the fetch asks again
+        assert states == ["waiting", "missing"] and path.read_bytes() == other
+        assert not [r for r in done if r.get("sha256") in (sha_of(new), sha_of(other))]
+        assert (old / ("%s.1000-0-00.tif" % item_id)).read_bytes() == held
+        asked = len(spain.log)
+        assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1
+        assert path.read_bytes() == new and (old / ("%s.unrecorded.tif" % item_id)).read_bytes() == other
+        return
+    if keeping:
+        assert states == ["waiting", "kept"] and path.read_bytes() == held
+        assert (old / ("%s.2000-0-00.damaged.tif" % item_id)).read_bytes() == new
+        assert len([r for r in done if cf._kept(r)]) == 1 and cf._kept(done[-1])
+        assert files_below(old) == ["%s.2000-0-00.damaged.tif" % item_id]
+    else:
+        assert states == ["waiting", "taken"] and path.read_bytes() == new
+        assert (old / ("%s.1000-0-00.tif" % item_id)).read_bytes() == held
+        assert files_below(old) == ["%s.1000-0-00.tif" % item_id]  # nothing filed as unrecorded
+        assert len([r for r in done if r.get("sha256") == sha_of(new)]) == 1
+        assert done[-1]["check"] == "decoded" and done[-1]["version"] == "2000:0.00"
+
+
+def geotiff(path, seed):
+    """A small tiled DEFLATE GeoTIFF (rasterio), its bytes."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_origin
+    path.parent.mkdir(parents=True, exist_ok=True)
+    values = np.random.default_rng(seed).normal(500.0, 50.0, (96, 128)).astype("float32")
+    with rasterio.open(path, "w", driver="GTiff", width=128, height=96, count=1, dtype="float32", crs="EPSG:25830",
+                       transform=from_origin(400000, 4500000, 0.5, 0.5), nodata=-32767.0, tiled=True,
+                       blockxsize=64, blockysize=64, compress="deflate") as ds:
+        ds.write(values, 1)
+    return path.read_bytes()
+
+
+def test_a_whole_copy_as_the_scan_writes_it_takes_the_held_files_place(spain, tmp_path):
+    """The area with its new/ scanned by tools/raster_inventory.py itself: the waiting copy's line decodes, and
+    spain-check puts it in the held file's place (verified: every block's checksum passed)."""
+    pytest.importorskip("rasterio")
+    import raster_inventory as ri
+    held, new = geotiff(tmp_path / "make" / "held.tif", 1), geotiff(tmp_path / "make" / "new.tif", 2)
+    out, item_id, rel = tmp_path / "out", H30[0][:-4], "mdt50-h30/045/" + H30[0]
+    spain.files[H30[0]] = held
+    assert keep(tmp_path, out, listing(spain, H30[:1]), "2026-11-20T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    first = cf._version_tag(manifest_version(out, H30[0]))  # 1000 and the list's size text of the held copy
+    spain.files[H30[0]] = new
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0 and run(out, "spain-fetch", "--pause", "0") == 0
+    waiting = "new/mdt50-h30/045/%s.%s.tif" % (item_id, cf._version_tag(manifest_version(out, H30[0])))
+    scanned = tmp_path / "scan.jsonl"
+    ri.scan(str(area(out)), str(scanned), log=lambda text: None, include=["*.tif"])
+    lines = ri.read_inventory(str(scanned))
+    assert set(lines) == {rel, waiting} and lines[waiting]["decode"] == "ok" and lines[waiting]["sha256"] == sha_of(new)
+    assert run(out, "spain-check", "--inventory", str(scanned)) == 0
+    last = cf.spain_ledger(str(area(out)))[item_id]
+    assert (area(out) / rel).read_bytes() == new and (last["check"], last["verified"]) == ("decoded", True)
+    assert (area(out) / "old" / "mdt50-h30" / "045" / ("%s.%s.tif" % (item_id, first))).read_bytes() == held
+    assert rows(area(out) / "incoming.jsonl")[-1]["state"] == "taken"
+
+
+def test_a_part_left_in_new_by_a_kill_is_removed_and_nothing_else_there(spain, tmp_path, capsys):
+    """The next fetch removes a .tif.part a kill left in new/; a file there without an incoming row (a kill between its
+    rename and its row) and anything else stay as they are, and the new copy takes the next free name."""
+    out = fetched_area(spain, tmp_path, H30[:1])
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    item_id = H30[0][:-4]
+    spain.files[H30[0]] = tiff(3000, "new " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    folder = area(out) / "new" / "mdt50-h30" / "045"
+    folder.mkdir(parents=True)
+    stray, part = folder / ("%s.2000-0-00.tif" % item_id), folder / ("%s.2000-0-00.tif.part" % item_id)
+    stray.write_bytes(tiff(3000, "stray " + H30[0]))
+    part.write_bytes(b"II*\x00 cut by a kill")
+    (folder / "notes.part").write_bytes(b"not the fetch's")
+    kept = {name: (area(out) / name).read_bytes() for name in files_below(area(out)) if name.startswith("new/")
+            and not name.endswith(".tif.part")}
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1
+    assert not part.exists() and all((area(out) / name).read_bytes() == body for name, body in kept.items())
+    waiting = "new/mdt50-h30/045/%s.2000-0-00.2.tif" % item_id  # the name was taken
+    assert (area(out) / waiting).read_bytes() == spain.files[H30[0]]
+    assert rows(area(out) / "incoming.jsonl")[-1]["path"] == waiting
+    assert files_below(area(out) / "new") == sorted(["mdt50-h30/045/%s.2000-0-00.tif" % item_id,
+                                                     "mdt50-h30/045/%s.2000-0-00.2.tif" % item_id,
+                                                     "mdt50-h30/045/notes.part"])
+    lines = [inventory_line("new/mdt50-h30/045/" + stray.name, stray)]
+    capsys.readouterr()
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "a.jsonl", lines))) == 0
+    said = capsys.readouterr().out
+    assert "files in new/ without an incoming row (never taken; a kill between their rename and their row?): 1" in said
+    assert "still waiting, no inventory line (the inventory must cover new/): 1 (%s)" % item_id in said
+    assert stray.exists() and rows(area(out) / "incoming.jsonl")[-1]["state"] == "waiting"
+
+
+def test_a_copy_waiting_for_a_version_no_longer_listed_goes_to_old_unjudged(spain, tmp_path, capsys):
+    """Point 3 (a newer list came before the check): the fetch asks the listed version into new/ under its own name;
+    spain-check moves the copy of the version no longer listed to old/ as .stale without judging it (its failed line
+    makes no kept row), and puts the listed one in place. No copy is deleted."""
+    out, held, waiting = waiting_copy(spain, tmp_path)
+    item_id, rel = H30[0][:-4], "mdt50-h30/045/" + H30[0]
+    second, third = spain.files[H30[0]], tiff(3000, "v3 " + H30[0])
+    spain.files[H30[0]] = third
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=3000), "2026-12-05T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    assert run(out, "spain-diff") == 0
+    c = json.loads((area(out) / "diff.json").read_text(encoding="utf-8"))["collections"]["mdt50-h30"]
+    assert (c["changed"], c["waiting"]) == (1, 0)  # its copy waits for a version no longer listed
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1
+    listed = "new/mdt50-h30/045/%s.3000-0-00.tif" % item_id
+    assert (area(out) / listed).read_bytes() == third and (area(out) / waiting).read_bytes() == second
+    lines = [inventory_line(rel, area(out) / rel), inventory_line(waiting, area(out) / waiting, failed=1),
+             inventory_line(listed, area(out) / listed)]
+    capsys.readouterr()
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "a.jsonl", lines))) == 0
+    assert "taken 1, kept 0, damaged 0, stale 1" in capsys.readouterr().out
+    old = area(out) / "old" / "mdt50-h30" / "045"
+    assert (old / ("%s.2000-0-00.stale.tif" % item_id)).read_bytes() == second
+    assert (old / ("%s.1000-0-00.tif" % item_id)).read_bytes() == held and (area(out) / rel).read_bytes() == third
+    states = {r["path"]: r for r in rows(area(out) / "incoming.jsonl")}
+    assert states[waiting]["state"] == "stale" and states[waiting]["old"] == "old/mdt50-h30/045/%s.2000-0-00.stale.tif" \
+        % item_id and states[listed]["state"] == "taken"
+    assert not any(cf._kept(r) or r.get("was_sha256") == sha_of(second) for r in rows(area(out) / "done.jsonl"))
+    assert cf.spain_ledger(str(area(out)))[item_id]["version"] == "3000:0.00"
+
+
+def test_a_waiting_id_is_counted_apart_until_its_check(spain, tmp_path, capsys):
+    """spain-diff and status count an id whose copy waits as "waiting" (not changed, nothing to fetch); spain-check
+    with an inventory that does not cover new/ leaves the copy waiting and names it."""
+    out, held, waiting = waiting_copy(spain, tmp_path, sizes={H30[0]: "5000.00"})
+    item_id, rel = H30[0][:-4], "mdt50-h30/045/" + H30[0]
+    capsys.readouterr()
+    assert run(out, "spain-diff") == 0
+    printed = capsys.readouterr().out
+    c = json.loads((area(out) / "diff.json").read_text(encoding="utf-8"))["collections"]["mdt50-h30"]
+    assert (c["waiting"], c["changed"], c["same"], c["mib_to_fetch"]) == (1, 0, 0, 0)
+    assert "waiting: a copy of the listed version waiting in new/ for its check" in printed
+    assert run(out, "status") == 0
+    printed = capsys.readouterr().out
+    assert re.search(r"mdt50-h30\s+0 of\s+1 files held,\s+0\.0 GB left by the list's sizes, 1 waiting for its check",
+                     printed), printed
+    assert "; waiting for its check (spain-check): 1" in printed
+    state = files_of(out)
+    lines = [inventory_line(rel, area(out) / rel)]  # the area without new/
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "a.jsonl", lines))) == 0
+    said = capsys.readouterr().out
+    assert "still waiting, no inventory line (the inventory must cover new/): 1 (%s)" % item_id in said
+    after = files_of(out)
+    assert [r["state"] for r in rows(area(out) / "incoming.jsonl")] == ["waiting"]
+    assert {k: v for k, v in after.items() if k != "done.jsonl"} == {k: v for k, v in state.items() if k != "done.jsonl"}
+    os.rename(area(out) / "manifest.jsonl", tmp_path / "manifest.jsonl")  # no manifest: no version to judge it by
+    lines = [inventory_line(waiting, area(out) / waiting)]
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "b.jsonl", lines))) == 0
+    assert "still waiting, no manifest.jsonl (spain-plan): 1 (%s)" % item_id in capsys.readouterr().out
+    assert [r["state"] for r in rows(area(out) / "incoming.jsonl")] == ["waiting"] and (area(out) / waiting).exists()
+
+
+def test_a_torn_last_line_of_incoming_is_closed_before_a_row_is_appended(spain, tmp_path):
+    """F5 for incoming.jsonl: the fetch's waiting row and spain-check's state each start on a line of their own."""
+    out = fetched_area(spain, tmp_path, H30[:1])
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    spain.files[H30[0]] = tiff(3000, "new " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    incoming = area(out) / "incoming.jsonl"
+    torn = b'{"id": "%s", "path": "new/mdt50-h30/045/x' % H30[1][:-4].encode()
+    incoming.write_bytes(torn)
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked  # its waiting row is read
+    waiting = cf._read_jsonl(str(incoming))[-1]["path"]
+    with open(incoming, "ab") as f:
+        f.write(torn)
+    lines = [inventory_line(waiting, area(out) / waiting)]
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "a.jsonl", lines))) == 0
+    assert cf._read_jsonl(str(incoming))[-1]["state"] == "taken"
+    assert incoming.read_bytes().count(torn + b"\n") == 2  # closed, never mended
+
+
+def test_a_waiting_copy_whose_bytes_changed_is_never_put_in_place(spain, tmp_path, capsys):
+    """A line of other bytes than the copy's row: from before the file changed (its size not the file's), the copy
+    still waits; of the file as it is now, the bytes in new/ are not the ones fetched: moved to old/ as .unrecorded,
+    the state "unrecorded", the held copy stays, and the fetch asks the version again."""
+    out, held, waiting = waiting_copy(spain, tmp_path)
+    item_id, rel, copy = H30[0][:-4], "mdt50-h30/045/" + H30[0], area(out) / waiting
+    older = dict(inventory_line(waiting, copy), sha256="b" * 64, bytes=17)
+    capsys.readouterr()
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "a.jsonl", [older]))) == 0
+    assert "still waiting, its line is of other bytes, from before the file changed: 1 (%s)" % item_id in \
+        capsys.readouterr().out
+    assert copy.exists() and [r["state"] for r in rows(area(out) / "incoming.jsonl")] == ["waiting"]
+    other = tiff(3000, "other " + H30[0])
+    copy.write_bytes(other)
+    assert run(out, "spain-check", "--inventory", str(write_inventory(tmp_path / "b.jsonl", [
+        inventory_line(waiting, copy)]))) == 0
+    unrecorded = area(out) / "old" / "mdt50-h30" / "045" / ("%s.unrecorded.tif" % item_id)
+    assert unrecorded.read_bytes() == other and not copy.exists() and (area(out) / rel).read_bytes() == held
+    assert rows(area(out) / "incoming.jsonl")[-1]["state"] == "unrecorded"
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1  # asked again, into new/
+    assert copy.read_bytes() == spain.files[H30[0]] and rows(area(out) / "incoming.jsonl")[-1]["state"] == "waiting"
+
+
+def test_restore_leaves_a_waiting_id_to_spain_check(spain, tmp_path, monkeypatch, ticking, capsys):
+    """A copy waits after CNIG served a zero start for its version, and a check was killed after the held copy went to
+    old/: the id now looks like restore's case 2 (whole under an older version, nothing at its path, a zero start after
+    its row and the plan), but spain-restore leaves it (reported apart); the rerun of spain-check puts the copy in."""
+    out = fetched_area(spain, tmp_path, H30[:1])
+    assert run(out, "spain-fetch", "--pause", "0") == 0
+    item_id, rel = H30[0][:-4], "mdt50-h30/045/" + H30[0]
+    held, new = spain.files[H30[0]], tiff(3000, "new " + H30[0])
+    spain.files[H30[0]] = new
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    spain.actions[H30[0]] = ["zeros"]
+    assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == 0
+    assert rows(area(out) / "failed.jsonl")[-1]["error"] == REFUSALS["zeros"] and (area(out) / rel).read_bytes() == held
+    assert run(out, "spain-fetch", "--pause", "0") == 0  # served whole now: it waits
+    waiting = "new/mdt50-h30/045/%s.2000-0-00.tif" % item_id
+    inventory = write_inventory(tmp_path / "area.jsonl", [inventory_line(rel, area(out) / rel, header=HEADER),
+                                                          inventory_line(waiting, area(out) / waiting)])
+    steps = Steps(monkeypatch, out)
+    steps.killer = lambda e: KILLS["held aside"](e, rel, sha_of(new))
+    assert run(out, "spain-check", "--inventory", str(inventory)) == cf.EXIT_ERROR and steps.killer is None
+    old = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % item_id)
+    assert old.read_bytes() == held and not (area(out) / rel).exists()
+    ledger = (area(out) / "done.jsonl").read_bytes()
+    capsys.readouterr()
+    assert run(out, "spain-restore", "--inventory", str(inventory), "--apply", "--json", str(tmp_path / "r.json")) == 0
+    said = capsys.readouterr().out
+    report = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
+    assert report["waiting"] == [item_id] and report["restored"] == {} and report["zero_starts"] == []
+    assert "a copy of the listed version waits in new/ for its check (spain-check settles it): 1 (%s)" % item_id in said
+    assert (area(out) / "done.jsonl").read_bytes() == ledger and old.read_bytes() == held
+    assert not (area(out) / rel).exists() and not os.path.exists(area(out) / "restore.jsonl")
+    assert run(out, "spain-check", "--inventory", str(inventory)) == 0
+    assert (area(out) / rel).read_bytes() == new and cf.spain_ledger(str(area(out)))[item_id]["check"] == "decoded"
