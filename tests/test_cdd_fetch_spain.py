@@ -1825,17 +1825,21 @@ def displaced(spain, tmp_path, served_header=HEADER, held_header=HELD_HEADER):
     return out, source, [download, check]
 
 
-def refused(spain, tmp_path):
+REFUSALS = {"zeros": "not the expected file (its first 8 bytes are zero)",  # download()'s words for the two
+            "page": "not the expected file (it starts b'<!DO')"}  # answers refused by their first bytes
+
+
+def refused(spain, tmp_path, action="zeros"):
     """H30[0] fetched under CNIG's id 1000; a new list names 2000; spain-fetch moves the held file to old/ and CNIG
-    serves a body of zeros: a content refusal after the row, nothing at the path, the last row whole. (out, an
-    inventory of old/)."""
+    serves a body of zeros (or an error page answered with 200): a content refusal after the row, nothing at the
+    path, the last row whole. (out, an inventory of old/)."""
     out = fetched_area(spain, tmp_path, H30[:1])
     assert run(out, "spain-fetch", "--pause", "0") == 0
     assert keep(tmp_path, out, listing(spain, H30[:1], start=2000), "2026-12-01T10:00:00Z") == 0
     assert run(out, "spain-plan") == 0
-    spain.actions[H30[0]] = ["zeros"]
+    spain.actions[H30[0]] = [action]
     assert run(out, "spain-fetch", "--pause", "0", "--retries", "0") == 0
-    assert rows(area(out) / "failed.jsonl")[-1]["error"] == "not the expected file (its first 8 bytes are zero)"
+    assert rows(area(out) / "failed.jsonl")[-1]["error"] == REFUSALS[action]
     held = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % H30[0][:-4])
     return out, write_inventory(tmp_path / "old.jsonl", [
         inventory_line("old/mdt50-h30/045/" + held.name, held, header=HEADER)])
@@ -1969,17 +1973,17 @@ def test_the_kept_check_compares_the_two_copies_headers(spain, tmp_path, served,
     assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["check"] == text
 
 
-@pytest.mark.parametrize("error, when, kept", [
-    (None, None, True),  # the fetch's own line: a content refusal after the row
-    ("not the expected file (it starts b'<!DO')", None, True),  # an error page answered with 200
-    ("HTTP 500", None, False),  # an outage's answer
-    ("slower than 20 kB/s for 300 s", None, False),  # a slow file
-    ("the body broke off: ConnectionResetError (3 times)", None, False),
-    (None, "2029-12-31T23:00:00Z", False),  # a content refusal older than the row
-    ("no line", None, False)])  # a kill after the move, or an outage (no failed file)
-def test_a_copy_moved_aside_is_kept_only_after_a_content_refusal(spain, tmp_path, ticking, capsys, error, when,
-                                                                 kept):
-    out, inventory = refused(spain, tmp_path)
+@pytest.mark.parametrize("action, error, when, kept", [
+    ("zeros", None, None, True),  # the fetch's own line: a content refusal after the row
+    ("page", None, None, True),  # an error page answered with 200: refused by its first bytes too
+    ("zeros", "HTTP 500", None, False),  # an outage's answer
+    ("zeros", "slower than 20 kB/s for 300 s", None, False),  # a slow file
+    ("zeros", "the body broke off: ConnectionResetError (3 times)", None, False),
+    ("zeros", None, "2029-12-31T23:00:00Z", False),  # a content refusal older than the row
+    ("zeros", "no line", None, False)])  # a kill after the move, or an outage (no failed file)
+def test_a_copy_moved_aside_is_kept_only_after_a_content_refusal(spain, tmp_path, ticking, capsys, action, error,
+                                                                 when, kept):
+    out, inventory = refused(spain, tmp_path, action)
     failed = rows(area(out) / "failed.jsonl")
     if error == "no line":
         os.remove(area(out) / "failed.jsonl")
@@ -1999,13 +2003,43 @@ def test_a_copy_moved_aside_is_kept_only_after_a_content_refusal(spain, tmp_path
         return
     row = cf.spain_ledger(str(area(out)))[item_id]
     assert path.read_bytes() == body and not old.exists()
-    assert row["check"] == "kept: the served copy failed (%s); headers not compared" % (
-        error or "not the expected file (its first 8 bytes are zero)")
+    assert row["check"] == "kept: the served copy failed (%s); headers not compared" % REFUSALS[action]
     assert (row["sha256"], row["version"], row["kept_version"], row["served_sha256"]) == (
         hashlib.sha256(body).hexdigest(), "2000:0.00", "1000:0.00", None)
     assert "adopted" not in row  # as the copy's row had it
     asked = len(spain.log)
     assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked
+
+
+@pytest.mark.parametrize("served", ["no line", "no header"])
+def test_a_served_copy_without_a_header_is_named_in_the_report(spain, tmp_path, capsys, served):
+    """Without the area's inventory (or its header) the check cannot say "older heights": the report says so before
+    --apply writes the rows for good."""
+    out, source, (download, check) = displaced(spain, tmp_path, served_header=None if served == "no header" else
+                                               dict(HEADER, nodata=None))
+    item_id = H30[0][:-4]
+    capsys.readouterr()
+    assert run(out, *restore_args([download] if served == "no line" else [download, check])) == 0
+    said = capsys.readouterr().out
+    assert "would restore 1 held copies as kept rows: the served copy failed 1" in said
+    note = "no inventory line of the served copy (an inventory of the area missing?)" if served == "no line" else \
+        "the served copy's line has no header"
+    assert "of them, headers not compared, %s: 1 (%s)" % (note, item_id) in said
+    if served == "no line":
+        assert run(out, *restore_args([download, check])) == 0
+        assert "would restore 1 held copies as kept rows: older heights 1" in capsys.readouterr().out
+
+
+def test_restore_finds_the_held_copy_under_a_taken_name(spain, tmp_path):
+    """_aside adds .2, .3 when a name in old/ is taken: the held copy is looked for there too, by its sha256."""
+    out, source, inventories = displaced(spain, tmp_path)
+    item_id, path = H30[0][:-4], area(out) / "mdt50-h30" / "045" / H30[0]
+    folder = area(out) / "old" / "mdt50-h30" / "045"
+    os.rename(folder / ("%s.1000-0-00.tif" % item_id), folder / ("%s.1000-0-00.2.tif" % item_id))
+    (folder / ("%s.1000-0-00.tif" % item_id)).write_bytes(tiff(3000, "another copy " + H30[0]))
+    assert run(out, *restore_args(inventories), "--apply") == 0
+    assert os.path.samefile(path, source / H30[0]) and cf._kept(cf.spain_ledger(str(area(out)))[item_id])
+    assert (folder / ("%s.1000-0-00.tif" % item_id)).read_bytes() == tiff(3000, "another copy " + H30[0])
 
 
 def test_the_held_copy_is_the_newest_whole_row_of_bytes_not_found_damaged():

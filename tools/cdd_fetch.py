@@ -175,8 +175,9 @@ list, what changed; then it fetches only that.
   then takes the path by a rename: an adopted hard link's source keeps its bytes. Damaged as served: a fetched file
   whose sha256 is the was_sha256 of the id's last damaged row is not kept (the damaged bytes are already in old/ or
   under --from); its row is `sha256: null, was_sha256, check "damaged as served: <why>"`, and the id is not asked
-  again until the manifest names another version of it. Only a non-null was_sha256 does this, and only "failed"
-  and "zeros" bytes get one (at adopt or at check): bytes merely undescribed by a row never do. A false "failed"
+  again until the manifest names another version of it. Only a non-null was_sha256 does this, and only bytes shown
+  damaged get one ("failed" and "zeros" at adopt or at check, a fetched file's unreadable header at check): bytes
+  merely undescribed by a row never do. A false "failed"
   verdict is undone by `--retry-served`: every id whose last row is "damaged as served" is asked again and what
   comes is recorded as "fetched" whatever its sha256 (`"retried": true`); spain-check then judges it like any
   fetched file. A file served with its first 8 bytes zero and a Content-Length whose id's last row says its first

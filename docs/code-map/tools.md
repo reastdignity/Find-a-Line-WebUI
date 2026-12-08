@@ -184,7 +184,8 @@ clash); `spain-fetch` (`SpainJob`, `SpainRun`: plain GETs of CNIG's file server 
 fails that file's error (`trouble`, cleared when a later attempt fetches it; the `.part` it left removed first),
 Content-Length and TIFF magic checked, ETag and Last-Modified into done.jsonl; a file at the path moved to `old/`
 first, under its row's version only when its sha256 is the row's, else `.unrecorded`; `SpainJob.place`: bytes equal
-to the last damaged row's `was_sha256` (non-null only for "failed" and "zeros" bytes) are not kept and give a
+to the last damaged row's `was_sha256` (non-null only for bytes shown damaged: "failed", "zeros", a fetched file's
+unreadable header) are not kept and give a
 "damaged as served" row, not asked again until the manifest's version changes or `--retry-served`, which records
 what comes as fetched with `"retried": true`; `SpainJob.served_zeros`: a `ZeroStart` answer (first 8 bytes zero,
 nothing written) with a Content-Length, of an id whose last row says its first bytes were zero, gives such a row at
