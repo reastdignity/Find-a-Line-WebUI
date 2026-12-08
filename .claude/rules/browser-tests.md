@@ -52,7 +52,10 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   its synchronous first render, but Preact runs `useEffect` only after the next frame (or ~35 ms of page time): a
   subscription that must not miss an event (`hashchange` in `AppC`, once added after the paint, so a "New search"
   clicked at once changed the hash unseen and the page stayed on Home) goes in `useLayoutEffect`, and a test that
-  reads state an effect sets waits for it (`ProfileDock`'s "Computing…" before its chart: `[aria-busy]`); the same
+  reads state an effect sets waits for it (`ProfileDock`'s "Computing…" before its chart: `[aria-busy]`); the effects
+  that set what such a subscription relies on go with it (`useSearch`: the map's mode, an edit's first view, whose fit
+  calls `invalidateSize()` first, as Leaflet's size is still the one before the commit), and a test pins it by firing
+  the event from a `MutationObserver` the moment the element appears (`test_web.py`'s `FIRST_CLICK`: no timing); the same
   hashchange-in-`useEffect` pattern is left in `map/main.tsx` (hit by `test_view_link.py`'s `test_map_page` and `test_share_page`),
   `FavouritesPage.tsx`, `LayerPage.tsx` and `KitResult.tsx`. (2) Virtual time moves on only while the page is idle, and
   `requestAnimationFrame` runs in real time: a page that animates all the time (the coverage globe's spin, on a busy

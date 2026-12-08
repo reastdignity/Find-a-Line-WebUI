@@ -5,14 +5,22 @@ environment it stays off and says so, naming the variable, never its value; a tr
 test's outcome.
 
 The switch's reading, the keys and the files' names are tested here; the hooks in nested pytest runs with the plugin
-(`-p browser_hosts`, the pattern of tests/test_browser_hosts.py: the child's environment without the xdist worker's
-variables and without the page keys, with the switch set or removed explicitly, as the outer run may be traced
-itself). One nested run feeds stand-in contexts (no browser: it runs everywhere, alone and under xdist), some of
-whose tracing calls raise, and a stand-in key (a made-up value); one drives real pages in Edge (skipped without Edge
-or Playwright), a test per way a context ends, each failing mid-way on a Playwright call that carries a marker of its
-own, which is then looked for in the trace's zip. The scratch tests' sources take Playwright's start, launches and
-page from this file (start(), launch(), persistent(), PAGE), so that their strings hold no Playwright code that
-tests/test_browser_hosts.py's source checks cannot read. Every page they open is this PC's.
+(`-p browser_hosts`, the pattern of tests/test_browser_hosts.py: the child's environment without secret-named
+variables (test_held_port's `nested_env`), without the xdist worker's variables and without the page keys, with the
+switch set or removed explicitly, as the outer run may be traced itself). One nested run feeds stand-in contexts (no
+browser: it runs everywhere, alone and under xdist), some of whose tracing calls raise, and a stand-in key (a made-up
+value); one drives real pages in Edge (skipped without Edge or Playwright), a test per way a context ends, each
+failing mid-way on a Playwright call that carries a marker of its own, which is then looked for in the trace's zip.
+The scratch tests' sources take Playwright's start, launches and page from this file (start(), launch(),
+persistent(), PAGE), so that their strings hold no Playwright code that tests/test_browser_hosts.py's source checks
+cannot read. Every page they open is this PC's.
+
+What a failure prints: the asserts' messages give a nested run's whole output (paths into tests/, the home folder
+among them), and pytest prints `tmp_path` in any failure. The nested run's environment stays in `_nested`'s frame,
+out of what `-l` shows of a test's own; `-l` shows it when the failure is raised inside `_nested` (the nested run's
+timeout, a JUnit file it did not write), as `_nested`'s local and as `subprocess.run`'s `env`: this process's
+environment without secret-named variables (paths that name the user, the PC's name), with what `_nested` plants
+(PYTHONPATH, the switch, TRACE_LOG, and a key test's made-up key or ring URL).
 """
 
 import json
@@ -27,6 +35,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import browser_trace  # noqa: E402
+from test_held_port import nested_env  # noqa: E402
 
 TESTS = Path(__file__).resolve().parent
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
@@ -334,13 +343,14 @@ def _captured(junit: Path) -> dict:
 
 
 def _nested(tmp_path, files: dict, workers: str, traced: bool, extra_env=None):
-    """A nested pytest run of `files` with the plugin, the switch on or off, no page key in its environment unless
-    `extra_env` gives one: (result, outcomes, the inner basetemp). Its JUnit file holds each test's captured stderr."""
+    """A nested pytest run of `files` with the plugin, the switch on or off, in this process's environment without
+    secret-named variables (test_held_port's `nested_env`) and without a page key, then `extra_env` (which may plant
+    one): (result, outcomes, the inner basetemp). Its JUnit file holds each test's captured stderr."""
     for name, text in files.items():
         (tmp_path / name).write_text(text, encoding="utf-8")
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_ADDOPTS",
-                        "FINDALINE_TEST_HOSTS_LOG", browser_trace.VARIABLE) and k.upper() not in HELD}
+    env = {k: v for k, v in nested_env("PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT", "PYTEST_ADDOPTS",
+                                       "FINDALINE_TEST_HOSTS_LOG", browser_trace.VARIABLE).items()
+           if k.upper() not in HELD}
     env["PYTHONPATH"] = os.pathsep.join([str(TESTS), str(tmp_path)])
     if traced:
         env[browser_trace.VARIABLE] = "1"
