@@ -2018,8 +2018,38 @@ def test_the_held_copy_is_the_newest_whole_row_of_bytes_not_found_damaged():
     assert cf._held_copy([{"sha256": None, "was_sha256": None, "check": "damaged: x"}]) is None
 
 
+def test_restore_leaves_an_id_whose_list_moved_on_to_the_fetch(spain, tmp_path, capsys):
+    """A damaged row of a version the manifest no longer names is no candidate: the fetch asks the new version."""
+    out, source, inventories = displaced(spain, tmp_path)
+    spain.files[H30[0]] = tiff(3000, "v3 " + H30[0])
+    assert keep(tmp_path, out, listing(spain, H30[:1], start=3000), "2026-12-05T10:00:00Z") == 0
+    assert run(out, "spain-plan") == 0
+    ledger = (area(out) / "done.jsonl").read_bytes()
+    capsys.readouterr()
+    assert run(out, *restore_args(inventories), "--apply") == 0
+    assert "restored 0 held copies as kept rows: none" in capsys.readouterr().out
+    assert (area(out) / "done.jsonl").read_bytes() == ledger
+    asked = len(spain.log)
+    assert run(out, "spain-fetch", "--pause", "0") == 0 and len(spain.log) == asked + 1
+    assert cf.spain_ledger(str(area(out)))[H30[0][:-4]]["version"] == "3000:0.00"
+
+
+def test_a_move_that_fails_in_restore_is_that_files_error(spain, tmp_path, monkeypatch, capsys):
+    out, source, inventories = displaced(spain, tmp_path)
+    old = area(out) / "old" / "mdt50-h30" / "045" / ("%s.1000-0-00.tif" % H30[0][:-4])
+    ledger = (area(out) / "done.jsonl").read_bytes()
+
+    def held_open(area_, src, target):
+        raise PermissionError(13, "The process cannot access the file because it is being used")
+    monkeypatch.setattr(cf, "_move", held_open)
+    capsys.readouterr()
+    assert run(out, *restore_args(inventories), "--apply") == cf.EXIT_ERROR
+    assert "1 held copies could not be restored" in capsys.readouterr().err
+    assert (area(out) / "done.jsonl").read_bytes() == ledger and os.path.samefile(old, source / H30[0])
+
+
 @pytest.mark.parametrize("trouble", ["old copy of other bytes", "held line failed", "held line skipped",
-                                     "no held line", "a file at the path"])
+                                     "held lines disagree", "no held line", "a file at the path"])
 def test_a_held_copy_is_restored_only_whole_and_never_over_a_file(spain, tmp_path, capsys, trouble):
     out, source, (download, check) = displaced(spain, tmp_path)
     item_id, path = H30[0][:-4], area(out) / "mdt50-h30" / "045" / H30[0]
@@ -2034,6 +2064,10 @@ def test_a_held_copy_is_restored_only_whole_and_never_over_a_file(spain, tmp_pat
             else inventory_line(H30[0], source / H30[0], decode="skipped", header=HELD_HEADER,
                                 error="decode given up (out of memory): not the file's, read again by the next scan")
         inventories[0] = write_inventory(tmp_path / "download2.jsonl", [line])
+        why = "its held copy's inventory line does not decode"
+    elif trouble == "held lines disagree":  # the same bytes failed in another scan: not shown whole
+        inventories.append(write_inventory(tmp_path / "download2.jsonl", [
+            inventory_line("copy/" + H30[0], source / H30[0], failed=1, header=HELD_HEADER)]))
         why = "its held copy's inventory line does not decode"
     elif trouble == "no held line":
         inventories = [check]
