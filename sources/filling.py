@@ -81,8 +81,9 @@ def imap_strips(fn: Callable, parts: Iterable, threads: int = 1) -> Iterable:
     """fn(part) of each part, yielded in the parts' order. threads 1 (or one part): the plain loop, no pool.
     More: on a pool of that many threads with at most threads + 1 parts submitted and not yet taken (the memory
     of that many strips' results at once). A worker's error is raised here when its part's turn comes (the
-    lowest failing part's), the parts not started are cancelled. Every pass takes it to its end, so the pool's
-    threads are joined before the pass returns and no view a strip's function made outlives it."""
+    lowest failing part's): the parts submitted by then (at most threads + 1 at any time) may still start and
+    run to their end, the others are cancelled, and none is submitted later. Every pass takes it to its end, so
+    the pool's threads are joined before the pass returns and no view a strip's function made outlives it."""
     parts = list(parts)
     n = min(threads, len(parts))
     if n <= 1:

@@ -103,8 +103,9 @@ def obstacle_surface(elevation: np.ndarray, surface: np.ndarray, res: float, out
     threads > 1 computes the blocks side by side on that many threads (a tiled search's step 1):
     a block reads elevation and surface within its halo and bare at its own rows, and writes only
     its own rows of out, so the result is the same at any thread count. 1 (the default) is the
-    plain loop, without a pool. A block's error stops the pass: no block is started after it, and
-    the error of the lowest failing block is the one raised.
+    plain loop, without a pool. A block's error stops the pass when its turn comes: the blocks
+    submitted by then (at most threads + 1 at any time) may still start and run to their end, none is
+    submitted later, and the error of the lowest failing block is the one raised.
 
     out may not share memory with elevation (a block would read rows of its halo that another
     block has written: wrong at one thread, and different at every run on threads) nor with bare
