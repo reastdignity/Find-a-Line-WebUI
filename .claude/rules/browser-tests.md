@@ -57,9 +57,9 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   `FavouritesPage.tsx`, `LayerPage.tsx` and `KitResult.tsx`. (2) Virtual time moves on only while the page is idle, and
   `requestAnimationFrame` runs in real time: a page that animates all the time (the coverage globe's spin, on a busy
   machine) freezes it with every `setTimeout`-polled wait, so the test hangs until msedge's 180 s (await such a view
-  with a `MutationObserver` and leave it); `test_view3d.UNTIL_JS`'s polls each span one animation frame and nothing
-  else, so a wait counts frames (a pause of t ms is t / 100 frames); `EDGE_SECONDS` (`FINDALINE_EDGE_SECONDS`) is
-  a launch's ceiling; "settled": ten polls with no frame drawn and none pending. (3) A `--user-data-dir` under a long path
+  with a `MutationObserver` and leave it); `test_view3d.UNTIL_JS`'s poll is one animation frame and then 100 ms, so
+  a wait counts frames (a pause of t ms is t / 100 frames); `EDGE_SECONDS` (`FINDALINE_EDGE_SECONDS`) is a launch's
+  ceiling; "settled": ten polls with no frame drawn and none pending. (3) A `--user-data-dir` under a long path
   (pytest's `--basetemp` in a deep scratchpad) makes Edge exit in 0.1 s with an empty DOM (the profile passes
   MAX_PATH): keep `--basetemp` short (`C:\fal\<name>`). (4) A
   test that measures a rate limiter takes the time each granted permit carries (`SQLiteBucket.put`,
@@ -72,11 +72,11 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   (`pytest tests/test_band_study.py tests/test_count_mode.py`), and fix the code that leaves the state
   (`progress.bars()`), not the test that meets it. (6) Every 3D page script (`tests/test_view3d*.py`, tag
   `history/flaky-3d2`) waits through `test_view3d.UNTIL_JS` (`until`, `settledOn`; `_with_until`), never a copy of its
-  own (one counting virtual ms let an asked frame come up to 6.7 s late under the harness). A synthetic drag starts
-  only after the page settled: the handles are placed when a frame is drawn and trail the line by one frame, and a
-  drag from their earlier place lands elsewhere (`test_view3d_only_valid_lines` passed only while a frame lagged).
-  `test_view3d_lines_from_a_point[phone]` missed once in 18 runs under load (the page's first script, `stubs.js`,
-  apparently never ran): add access logging to the test server's static files if it recurs.
+  own (one counting virtual ms let an asked frame come up to 6.7 virtual seconds late under the harness). A synthetic
+  drag starts only after the page settled: the handles are placed when a frame is drawn and trail the line by one
+  frame, and a drag from their earlier place lands elsewhere (`test_view3d_only_valid_lines` passed only while a frame
+  lagged). `test_view3d_lines_from_a_point[phone]` missed once in 18 runs under load (the page's first script,
+  `stubs.js`, apparently never ran): add access logging to the test server's static files if it recurs.
 - **Full runs are parallel** (pytest-xdist under the test lock and in CI, 2026-11-14): a module's tests stay on one
   worker in their order, but which modules share a process and come first changes from run to run, and the machine is
   loaded: a test that waits a fixed time for a page, or reads a rate limiter's clock, fails now and then (waits for
@@ -145,4 +145,5 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   window asked; a launch gets Playwright's "no preference" for reduced motion unless the test passes one, while CI's
   runner reports "reduce" (a test of a reduced-motion look passes `reduced_motion="reduce"`). `page_html` returns the
   whole launch's CSP violations and writes a `screenshot` (`FAL_SHOT`, `FINDALINE_RING_SHOT`). Its watchdog knows the
-  launch's processes by Playwright's per-launch `--user-data-dir`, never by the process tree.
+  launch's processes by Playwright's per-launch `--user-data-dir`, never by the process tree (slow under load, missed
+  late processes).

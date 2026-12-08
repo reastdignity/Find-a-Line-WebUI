@@ -57,7 +57,7 @@ jobs:
           # (keyboard, layout, link, loading unit, press, profile sizes, touch) run there too: 32 tests, CI 48010347740.
           # -rA prints each passed launch's EDGE-REAL line. -vv (with the step's -q: one level of verbose) prints a
           # test's name when it starts, so a job cut at its limit names the test that was running (the cut job of CI
-          # 47838628342, hung in a harness launch, ended on that name and pytest's summary). A test driving its own
+          # 47838628342, cut during a harness launch, ended on that name and pytest's summary). A test driving its own
           # Playwright browser has no ceiling over it; a hang inside Playwright was not seen yet
           - os: windows-latest
             part: view3d
