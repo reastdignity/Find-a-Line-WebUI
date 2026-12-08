@@ -5591,3 +5591,172 @@ readings are above the constant's 900 B (docs/roadmap.md).
   the network blocked: the same status, lines and anchors in every cluster, and every array of the lines and
   anchors captured (412 with lines, 607 without, 5 failed with the error `no_source` in both; 2 402 421 lines,
   10 313 471 anchors).
+
+## The pair search's pixel walks on a graphics card (2026-12-06 to 12-08: a spike, nothing built)
+
+The question (docs/roadmap.md, S-50), asked for the country layer's count: can the pixel walks of the pair search
+run on a graphics card with the results unchanged, and what does a heavy tile gain? A spike answered it in four
+gates and three extras, on branches that never merge (`gpu-spike`, `gpu-spike-e2`: local, not pushed). `main` holds
+none of its code; this section is its record. The reports, scripts and logs:
+`local/gpu-spike-2026-12-06/` (`gate1/` to `gate4/`, `e1/`, `e2-runs/`, `gap/`).
+
+The development PC only (12 cores / 24 threads). Its graphics card is a mid-range NVIDIA consumer card with 16 GB,
+which also drives the desktop; it reports its double-precision speed as 1/64 of its single-precision speed, and
+that ratio decides most of what follows. The kernels were written with numba-cuda-mlir 0.6.1 (Apache-2.0; its CUDA
+runtime wheels under NVIDIA's own licence, free of charge), installed into a scratch environment beside the
+project's locked packages and never into `uv.lock`. numba-cuda 0.30.4, tried first, compiled no kernel with the
+lock's NumPy 2.5.4.
+
+### How it was measured
+
+- Slovakia's two heaviest tiles, of opposite character, with the surface model and the ladder, at main's defaults
+  (fall zone 6 m): L1 is ruled by the walks of valid lines, L2 by the screen that rejects pairs.
+
+  | Tile | Grid | Pairs checked | Lines found | Found of checked | Tile s, CPU only (four runs) | CPU s |
+  | --- | --- | ---: | ---: | ---: | ---: | ---: |
+  | L1 E-350000_N-1190000 | 4872², 3 m | 1.26 bn | 387 M | 31 % | 434 to 456 (mean 446) | 6 943 |
+  | L2 E-360000_N-1200000 | 6124², 5 m | 3.07 bn | 161 M | 5 % | 310 to 328 (mean 318) | 4 973 |
+
+- One tile of a scratch copy of `countries/slovakia`, counted by the real path (`country.TileWork.count`), alone
+  under the exclusive lock, the cache a junction to the real one, a dead proxy in the run's environment, numba's
+  cache warm. One run per figure unless said; the four CPU-only runs of a tile spread by 5 %.
+- A tile's result: every array of the tile (`countcube.load_tile`) against an untimed run of the same tile on the
+  same commit. The country's stored tiles were counted at a fall zone of 3 m and are no reference at today's
+  default.
+- A kernel's result: a compare mode runs the CPU's kernel and the card on the same input into separate arrays and
+  compares them call by call: `_evaluate`'s arrays by their 64 bits, `_line_ok`'s pass or fail pair by pair.
+  Negative controls on a lighter tile (one multiply-add left as it was; a kernel made stricter or looser on
+  purpose) showed that the comparison fails when it should. A separate reviewer read the comparison of each walk
+  before its heavy runs.
+
+### Where a heavy tile's time goes on the CPU (24 threads, wall seconds)
+
+| Part | Could move to a card | L1 s | L1 % | L2 s | L2 % |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Step 1 (the tile's data) | no | 8.8 | 2.0 | 11.8 | 3.7 |
+| Free directions | no | 2.6 | 0.6 | 3.0 | 1.0 |
+| The pair enumeration in `_pairs` | no | 20.9 | 4.7 | 64.6 | 20.5 |
+| `_line_ok`'s walks (the screen; indicative) | yes | 102.8 | 23.0 | 76.3 | 24.3 |
+| `_evaluate` (the walk of the passing pairs) | yes | 192.1 | 43.1 | 105.0 | 33.4 |
+| `_covered_pixels` (the water walk) | yes | 10.4 | 2.3 | 5.7 | 1.8 |
+| numpy around `_evaluate` | no | 30.5 | 6.8 | 13.1 | 4.1 |
+| Anchors' values, end values, border sides | no | 24.3 | 5.4 | 12.7 | 4.1 |
+| `countcube.TileCounter` (one thread) | no | 44.7 | 10.0 | 17.7 | 5.6 |
+| The rest | no | 9.1 | 2.0 | 4.7 | 1.5 |
+| **Could move** | | **305.3** | **68.4** | **186.9** | **59.4** |
+
+- In CPU seconds the movable share is larger: 89 % (L1) and 71 % (L2).
+- The ceiling for a tile alone on 24 threads, with a card that took no time at all: 3.2 times (L1) and 2.5 times
+  (L2) shorter; with `_evaluate` and the water walk only, 1.8 and 1.5 times.
+- What a card must beat: 24 threads walk about 0.85 bn pixels of `_evaluate` a second.
+- The enumeration is by a second pass with the line test switched off; "`_line_ok`'s walks" is the difference and
+  indicative (the enumeration alone has less memory traffic).
+
+### Equal results on the card
+
+- **Fused multiply-add is the one obstacle.** The card's compiler joins a multiply and an add into one rounded
+  operation, the CPU's kernels do not, and numba-cuda-mlir 0.6.1 has no switch for it (upstream issue
+  NVIDIA/numba-cuda-mlir#486, open on 2026-12-07). Two remedies gave the CPU's bits: compiling without optimisation
+  (`opt_level=0`: a side effect, and slower), or writing every multiply-add with NVIDIA's rounded operations
+  (`libdevice.dmul_rn`, `dadd_rn`: documented, the same speed). The spike took the rewrite (the user's choice).
+- **`log` and `hypot` differ on the card** in the last bit. What uses them is per line, not per pixel: it stayed on
+  the CPU (`_evaluate`'s per-line set-up), or went into one table per tile over the pairs' offsets (the screen).
+- **`_evaluate` on the card gives the CPU's bits**: 0 differing values in 387 048 206 lines of L1 and 161 150 572
+  lines of L2 (7.1 bn float64 values).
+- **`_line_ok` on the card gives the CPU's decision**: 0 differing in 1 261 142 360 pairs of L1 and 3 066 793 498
+  of L2, neither stricter nor looser. The margins behind the decision were compared bit for bit on one pair in 256
+  only (16.9 M pairs, 0 differing).
+- Every tile of every run equals its reference in every array.
+- Both tiles take one branch (the sag model with its table, float32 grids, a surface, a ladder of two zones, end
+  zone 5 m, lift 2 m). The formula limit, float64 grids and the other rules are equal only in synthetic tests.
+- The order in which the pair search hands its parts to the counter does not change a tile (the parts reversed and
+  shuffled give every array), so a card may return them in its own order.
+
+### Seconds: one process
+
+"Gate 3" has `_evaluate` on the card; "gate 4" also the screen: a copy of `_pairs` lists the checked pairs (the
+enumeration stays on the CPU), the card answers pass or fail for each, and the passing pairs go on to gate 3's
+kernel.
+
+| Tile | numba threads | CPU only | Gate 3 | Gate 4 | CPU s: CPU only, gate 3, gate 4 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| L1 | 24 | 446 | 343.4 (1.30 times shorter) | 326.9 (1.36 times) | 6 943, 2 582, 1 113 |
+| L2 | 24 | 318 | 254.6 (1.25 times) | 251.9 (1.26 times) | 4 973, 2 616, 1 686 |
+| L1 | 4 | not measured | 750.5 | 437.7 | not measured, 2 296, 893 |
+| L2 | 4 | not measured | 547.7 | 357.7 | not measured, 1 778, 900 |
+
+- **On 24 threads the screen on the card adds nothing that the runs can show**: L2's pair search did not move
+  (135.1 s to 135.7 s), and L1's 16 s is one run against one run inside the CPU-only runs' spread. On float64 this
+  card walks the screen about as fast as 24 threads do (78 s and 65 s of launches against about 103 s and 76 s).
+- **On 4 threads it does**: the pair search falls from 454 s to 162 s (L1) and from 392 s to 229 s (L2). A run
+  alone on 4 threads moves by about 20 % with where the system places its threads, so these are soft.
+- With both walks on the card the CPU side of the pair search is at its floor: the listing costs what the
+  enumeration alone costs (21.8 s and 64.0 s on 24 threads), and the transfers are small (4 bytes a pair up, 1
+  down).
+- One process keeps the card busy for 15 to 19 % of a run at gate 3 and for 40 to 46 % at gate 4.
+
+### Seconds: four processes at once
+
+The heavy L1 tile in each of four processes started together, 4 numba threads each, one card:
+
+| Layout | Tile s a process | Against CPU only | CPU s a process | The card's mean load |
+| --- | ---: | --- | ---: | ---: |
+| CPU only | 1 641 to 1 652 | | 6 059 to 6 095 | |
+| Gate 3: `_evaluate` on the card | 796 to 813 | 2.04 times shorter | 2 296 to 2 334 | 39 % |
+| Gate 4: both walks on the card | 840 to 850 | 1.95 times shorter | 1 327 to 1 347 | 87 % |
+
+- **Several processes can share the card**, and that is where it pays: four workers get four heavy tiles through in
+  half the time.
+- **With four workers the screen on the card gives no gain over gate 3**: the card is full (a process's launches
+  take 3.3 to 3.4 times their seconds alone), while the four processes keep about 6 of their 16 CPU threads busy.
+  That gate 4 is slower is not shown (one run each, a day apart).
+- Four identical tiles started together do the same work at the same moments, so this is the pessimistic side; the
+  heavy L2 tile and two or three workers were not run in this layout.
+
+### The card beside the runs
+
+- **Launches are kept short**, because the card also draws the desktop and Windows resets a display driver that
+  does not answer for 2 s: a launch is sized for about 0.1 to 0.25 s. In gate 4's six single runs (33 419
+  launches) none took over 0.5 s; under four-way sharing the longest wall was 0.83 s, which holds the wait for the
+  other processes.
+- **A rested card is slower.** Between launches the card drops to a low clock, and the next launch runs slower:
+  up to 6 times for the same launch after a rest of 3 s. For the float64 kernels the effect on a run's seconds is
+  small (the same kernel twice in a row: 38.3 s and 38.2 s); it ruled the float32 trial below.
+- Card memory: about 1 GB a process beside the desktop's 5.5 to 5.9 GB.
+
+### Float32 on the card (measured, not result-preserving)
+
+`_evaluate`'s kernel in float32 has launches 2.4 times (L1) and 1.5 times (L2) shorter in a run of its own, yet a
+whole tile hardly gains. It loses 0.002 to 0.004 % of the lines, puts 0.013 to 0.019 % into another bin, and about
+2 % of a heavy tile's rows get another count. It would be a re-baseline of the cube, not an optimisation. Not taken.
+
+### What it means
+
+- **The results can stay as they are**: both walks give the CPU's results on the card, at the price of a rewrite
+  of every multiply-add and of a second copy of the line test to keep in step.
+- **The gain is bound by the card's double-precision speed.** A heavy tile alone: 1.25 to 1.36 times shorter. Four
+  workers sharing the card: about 2 times on the heavy tile. A whole country run: about 1.25 to 1.4 times, *est.*
+  (no country run was made: arithmetic that takes the pair search as about 55 % of a run's tile hours, itself an
+  estimate).
+- **`_evaluate` is the part worth moving.** The screen on the card helps only where a worker is short of CPU
+  threads and the card has room; with several workers on this card it has none.
+- Step 1, the enumeration, the numpy around the kernel and the counter stay on the CPU: with the walks gone they
+  are what a heavy tile waits for.
+
+### Not measured
+
+A whole band or country; the heavy L2 tile, or two or three workers, in the shared layout; a CPU-only run on 4
+threads alone; `_covered_pixels` on the card; a float32 screen; another card (one with full-speed double precision
+would move the bound); Linux; the public server, which has no graphics card.
+
+### What a build would have to keep up
+
+- A twin of the line test for the card (`.claude/rules/line-test.md`: the kernels may pass too much, never too
+  little; `helpers.evaluate_line` decides), compared with the CPU's by a test of its own.
+- Tests that skip without a card: the CI has none.
+- A second library for kernels, numba-cuda-mlir, young (0.6.1) and without a switch for fused multiply-add, and
+  NVIDIA's runtime wheels under their own licence.
+- The launch rule (the display's 2 s), the card's memory per worker, and a rule for which worker may use the card.
+
+The user's decision of 2026-12-08: the result is worth a build plan for a GPU worker. The plan is a task of its
+own (docs/roadmap.md, S-50); nothing is built yet.
