@@ -78,7 +78,7 @@ is fetched again.
 that server ignores Range, so a broken file starts again from zero; the size must equal the list's (a different
 Content-Length stops that file before its body is read). `status` prints every area: files and bytes done and left,
 the last error, the time left at the measured rate (Spain's: held (adopted, kept), wanted, left by the lists' sizes,
-waiting for their check, the newest list's time; no request).
+waiting for spain-check, the newest list's time; no request).
 
 Spain (`downloads/spain/`, the area): CNIG publishes MDT02/MDS02 (2 m) and MDT50CM/MDS50CM (0.5 m) as tens of
 thousands of GeoTIFF sheets, and the 0.5 m models change (a definitive V2 replaces a provisional V1 region by region,
@@ -118,19 +118,24 @@ list, what changed; then it fetches only that.
   path (the new/ name), target (the id's path), sha256, size, version, etag, last_modified, fetched, state
   "waiting"}; a later row of a path holds); done.jsonl gets no row, so the held copy and its row stay as they were
   (mirror_tiles, which reads the rows' paths and never new/, reports the id as "a newer version in the manifest" until
-  the copy is taken or the held copy kept) and the id is not asked again for that version.
-  `spain-check` with an inventory that covers new/ (see below) puts a copy that decodes in the held file's place
-  ((1) the held file to old/ under its version, (2) the copy to the path, (3) a "decoded" done row with the copy's
-  ETag, Last-Modified and `fetched`, (4) the state "taken"), keeps the held copy for a damaged one ((1) the copy to
-  old/ as `.damaged`, (2) a kept row, see spain-restore, `served_sha256` the copy's, (3) the state "kept"), and a
-  rerun after a kill between any two steps completes them. The other states: "damaged" (a damaged copy with no held
-  copy left to keep: a "damaged as served" row of its version), "stale" (a copy of a version the manifest no longer
-  names: a newer list came before the check; moved to old/ as `<id>.<version tag>.stale.tif` unjudged, never put in
-  place or deleted, while the fetch asks the listed version into new/ under its own name), "unrecorded" (other bytes
-  than its row's in new/: moved to old/ as `.unrecorded`), "missing" (found nowhere): after these the fetch asks the
-  version again. An id with no held whole copy (new, recorded with its file missing, damaged, or other bytes at its
-  path) is fetched straight to its path, as before. Nothing but a `.tif.part` in new/ is ever removed (by the next
-  fetch, after a kill).
+  the copy is taken or the held copy kept). An id with a copy waiting, of any version (a promote or keep begun and
+  not finished included), is not asked by the fetch at all, whatever the manifest names now: it is logged and
+  counted "waiting for spain-check" until spain-check has settled every copy of it.
+  `spain-check` with an inventory that covers new/ (see below) puts a copy that decodes, its bytes hashed again, in
+  the held file's place ((1) the held file to old/ under its own version, (2) the copy to the path, (3) a "decoded"
+  done row with the copy's ETag, Last-Modified and `fetched`, (4) the state "taken"), keeps the held copy for a
+  damaged one when the held copy's own line in the same inventory decodes ((1) the copy to old/ as `.damaged`, (2) a
+  kept row, see spain-restore, `served_sha256` the copy's, (3) the state "kept"), and a rerun after a kill between
+  any two steps completes them. The other states: "damaged" (a damaged copy with no held copy at the path: a "damaged
+  as served" row of its version), "stale" (a copy of a version the manifest no longer names: a newer list came
+  before the check; moved to old/ as `<id>.<version tag>.stale.tif` unjudged, never put in place or deleted; the
+  fetch asks the listed version once it is settled), "unrecorded" (other bytes than its row's in new/: moved to old/
+  as `.unrecorded`), "missing" (found nowhere): after these the fetch asks the version again. A kept row's bytes are
+  filed in old/ under their own version (its `kept_version`, which a second keep passes on), never the listed one it
+  was kept for. An id with no held whole copy (new, recorded with its file missing, damaged, or other bytes at its
+  path) and no copy waiting is fetched straight to its path, as before. Nothing but a `.tif.part` in new/ is ever
+  removed (by the next fetch, after a kill); the queue walks new/ only for that, and no command reads a file in new/
+  as a held file.
 - Every rename, link and removal of the area's files (the rasters, old/, new/, lists/, the manifest, the .part files)
   passes `_guard`: its paths must lie below the area's own folder, compared by identity (os.path.samefile on each
   folder above, after realpath), never the area itself; `_move` (the one rename of a raster) never goes over an
@@ -175,7 +180,8 @@ list, what changed; then it fetches only that.
   files' bytes fit the new size within its rounding, +-0.005 MiB), superseded (held, its sheet listed with a higher
   release), gone (held, not listed, no higher release), damaged, served (damaged as served for the listed version),
   missing (recorded, file missing), same, kept (held, a kept row of the listed version: not fetched), waiting (not
-  held in the listed version, a copy of it waiting in new/ for its check: not fetched, not "changed"), held_misfit
+  held in the listed version, a copy of it, any version, waiting in new/ for spain-check: not fetched until spain-check
+  has settled it, not "changed"), held_misfit
   (same, its bytes not fitting the size text; a report only); per
   product the sheets with V1 only, V2 only, both; twins, unreadable names, the files not wanted, ids of the lists
   and the ledger that differ only by case, the MiB to fetch (new, changed, damaged, missing).
@@ -193,8 +199,8 @@ list, what changed; then it fetches only that.
   held whole copy) it stays, and the new version is fetched beside it into new/ (check first, above; the version
   tag: every character of the version that is not a letter or digit written `-`); else it is moved by a rename to
   `old/<collection>/<folder>/<id>.unrecorded.tif` (`.2`, `.3` when a name is taken) and the new file takes the path
-  by a rename. An adopted hard link's source keeps its bytes either way. A copy of the manifest's version waiting in
-  new/ is not asked again (--retry-served neither). Damaged as served: a fetched file
+  by a rename. An adopted hard link's source keeps its bytes either way. An id with a copy of any version waiting in
+  new/ is not asked ("waiting for spain-check"; --retry-served neither). Damaged as served: a fetched file
   whose sha256 is the was_sha256 of the id's last damaged row is not kept (the damaged bytes are already in old/ or
   under --from); its row is `sha256: null, was_sha256, check "damaged as served: <why>"`, and the id is not asked
   again until the manifest names another version of it. Only a non-null was_sha256 does this, and only bytes shown
@@ -231,22 +237,28 @@ list, what changed; then it fetches only that.
   `<id>.unrecorded.tif` and a damaged row with was_sha256 null (undescribed, not shown damaged: a fetch of the
   same bytes records them as fetched); else the line is older than the file and nothing
   changes (counted), as for a line of the bytes a copy that waited replaced (an id whose last row is a taken copy's)
-  and for an id whose waiting copy has left new/ (a promote under way: the waiting pass settles it). A move that
-  fails (a file held open) is that file's error: no row, the check goes on, exit 1. Then the copies waiting in new/
-  (check first, above), in the order they were fetched; the inventory must cover new/ (names
-  `new/<collection>/<folder>/<id>.<version tag>.tif`), and its line of a copy is found by that name: decode "ok" or
-  "sparse" with the row's sha256 puts the copy in place, a verdict of damage (as above, for bytes as CNIG served
-  them) keeps the held copy: a kept row whose check compares the copy's header with the held copy's own line (found
-  by sha256 in the same inventory: "older heights" as spain-restore says; "headers not compared" without one). A copy
-  without a line, with a decode not done, or with a line of other bytes from before the file changed still waits
-  (counted, named); a line of other bytes with the file unchanged since the scan: "unrecorded". Without
-  manifest.jsonl a copy waits (no version to judge it by). After a kill: an id whose last row is the copy's gets
-  only its state; a copy no longer in new/ is looked for at the id's path (hashed; its row from a decoding line of
-  its bytes, by sha256), then in old/ as `.damaged` (hashed; its kept or damaged row), else it is "missing". The
-  files in new/ without an incoming row (a kill between their rename and their row) are counted, never taken.
+  and for an id whose waiting copy has left new/ and whose path holds that copy's bytes (hashed: a promote stopped
+  after its rename; the waiting pass settles it; anything else at the path is judged as usual). A kept row's bytes
+  found damaged go to old/ under their own version (`kept_version`). A move that fails (a file held open) is that
+  file's error: no row, the check goes on, exit 1. Then the copies waiting in new/ (check first, above), in the order
+  they were fetched; the inventory must cover new/ (names `new/<collection>/<folder>/<id>.<version tag>.tif`) and,
+  for a keep, the held copy too: its line of a copy is found by that name: decode "ok" or "sparse" with the row's
+  sha256, and the copy's bytes hashed again still that sha256, puts the copy in place; a verdict of damage (as above,
+  for bytes as CNIG served them) keeps the held copy when a line of the held copy's bytes (by sha256, in the same
+  inventory) decodes: a kept row whose check compares the copy's header with that line's ("older heights" as
+  spain-restore says). Without such a line, or with the held file not settled by this check (held open), the copy
+  still waits; a held copy whose line says damaged has been moved aside by the held pass, so the copy is "damaged as
+  served". A copy without a line, with a decode not done, with a line of other bytes from before the file changed,
+  or whose bytes changed since the scan still waits (counted, named); a line of other bytes with the file unchanged
+  since the scan: "unrecorded". Without manifest.jsonl a copy waits (no version to judge it by). After a kill: an id
+  whose last row is the copy's gets only its state; a copy no longer in new/ is looked for at the id's path (hashed;
+  its row from a decoding line of its bytes, by sha256), then in old/ as `.damaged` (hashed; its kept or damaged
+  row), as `.stale` (its sha256) or `.unrecorded` (its line's other bytes) (only its state, with that old path), else
+  it is "missing". The files in new/ without an incoming row (a kill between their rename and their row) are
+  counted, never taken.
 - `spain-restore --inventory FILE [--inventory FILE ...] [--apply] [--json FILE]` (the user's decision of
   2026-12-08, once after the round whose fetch moved held copies aside for versions CNIG served damaged): a held
-  copy back at its path as a kept row. An id whose copy of the listed version waits in new/ is left to spain-check
+  copy back at its path as a kept row. An id with a copy waiting in new/ (any version) is left to spain-check
   (reported apart). A candidate is a manifest id not held in its version whose last row is
   "damaged as served" for that version (a "damaged:" row, adopted bytes or bytes decoded before, is not shown to be
   what CNIG served: never a candidate), or whole under an older version with nothing at its path and its newest
@@ -256,12 +268,14 @@ list, what changed; then it fetches only that.
   page, an empty body, any other start, a kill, an outage, a slow file or an older line leaves the same state:
   reported, never kept, as CNIG may serve it whole. Its held copy: the newest whole row (the last included) whose
   sha256 is no later row's was_sha256 (the damaged fetched copy's own row never counts), its bytes in old/ where
-  `_aside` filed them under that row's version (`<id>.<version tag>.tif`, then `.2`, `.3`; hashed again), and an
+  `_aside` filed them under that row's own version (`<id>.<version tag>.tif`, then `.2`, `.3`; hashed again; a kept
+  row's `kept_version`, the running tool's rows' version), and an
   inventory line of those bytes (by sha256; the inventories are read each alone, never merged by name) decoding "ok"
   or "sparse", none "failed" or zeros. Per id: the copy hashed; a line appended to restore.jsonl (the restore
   journal: {id, from (the old/ path), to (the id's path), sha256, version (the manifest's), time}); the copy renamed
   to the id's path (`_move`: guarded, never over a file); then the kept row appended (`_record_kept`): {id,
-  collection, path, sha256, size, version (the manifest's), kept_version (the copy's), served_sha256 (the damaged
+  collection, path, sha256, size, version (the manifest's), kept_version (the copy's own: a kept row passes its
+  kept_version on), served_sha256 (the damaged
   served copy's, or null), etag and last_modified null, fetched (when kept), check, adopted as the copy's row had
   it}. Its check compares the two copies' inventory headers (by sha256; the served copy's by the damaged row's
   was_sha256): "kept: older heights; the served copy is damaged (<why>)" when they differ in width, height, dtype or
@@ -2183,12 +2197,17 @@ def _spain_incoming(area, log=None):
 
 
 def spain_waiting(area, log=None):
-    """{(id, version): the row} of the copies waiting in new/ for their check (their path's newest row "waiting"): the
-    fetch does not ask such an id again for that version, spain-diff and status count it apart, spain-restore leaves it
-    to spain-check, and its held copy and its row stay as they are until spain-check has decoded the new one whole
-    (mirror_tiles meanwhile reports the id as "a newer version in the manifest")."""
-    return {(row["id"], row.get("version")): row for row in _spain_incoming(area, log).values()
-            if row["state"] == "waiting"}
+    """{id: [its rows]} of the ids with a copy waiting for spain-check (its path's newest row "waiting"), of any
+    version: a promote or keep begun and not finished stays "waiting" too. Such an id is not asked by the fetch at
+    all, whatever the manifest names now, until spain-check has settled every copy of it (F1 of the review);
+    spain-diff and status count it apart, spain-restore leaves it to spain-check; its held copy and its row stay as
+    they are until spain-check has decoded a copy whole (mirror_tiles meanwhile reports the id as "a newer version in
+    the manifest")."""
+    found = {}
+    for row in _spain_incoming(area, log).values():
+        if row["state"] == "waiting":
+            found.setdefault(row["id"], []).append(row)
+    return found
 
 
 def _served(row, version):
@@ -2204,6 +2223,14 @@ def _kept(row):
     """Whether a row is a kept row (`_record_kept`): whole, a held copy recorded under a version CNIG served damaged.
     Held like any whole row; spain-diff and status count it apart."""
     return bool(row) and bool(row.get("sha256")) and str(row.get("check") or "").startswith("kept: ")
+
+
+def _own_version(row):
+    """The version a whole row's bytes were recorded under: a kept row's `kept_version` (its `version` is the listed
+    one they were kept for, never theirs), else its `version`. A kept row's `kept_version` and the old/ name its bytes
+    are filed under follow it, and spain-restore looks a held copy up by it (for the running tool's rows, never kept
+    rows, it is their version)."""
+    return row.get("kept_version") if _kept(row) and row.get("kept_version") else row.get("version")
 
 
 def _held_key(item_id, row):
@@ -2227,7 +2254,8 @@ def _fits(size, mib):
 def spain_compare(area, log=None):
     """The current lists against the ledger (spain-diff): (report, ids by collection and category). A kept row of the
     listed version is "kept", not "same"; of another listed version "changed" like any held file. An id not held in
-    the listed version whose copy of it waits in new/ for its check is "waiting" (not fetched; not "changed")."""
+    the listed version with a copy (of any version) waiting in new/ for spain-check is "waiting" (the fetch does not ask
+    it until spain-check has settled it; not "changed")."""
     current = spain_current(area, log)
     wanted, twins, _, best = spain_wanted(current["entries"])
     by_id = {entry["id"]: entry for entry in wanted}
@@ -2253,9 +2281,9 @@ def spain_compare(area, log=None):
         if not collection:
             continue
         entry = by_id.get(item_id)
-        if entry is not None and (item_id, spain_version(entry)) in waiting and not (
+        if entry is not None and item_id in waiting and not (
                 item_id in held and row.get("version") == spain_version(entry)):
-            put(collection, "waiting", item_id)  # its copy waits in new/ for spain-check: not fetched again
+            put(collection, "waiting", item_id)  # a copy waits in new/ for spain-check: not fetched until it settles
         elif not row.get("sha256"):
             if entry is not None and _served(row, spain_version(entry)):
                 put(collection, "served", item_id)  # damaged as served: not asked again for this version
@@ -2343,7 +2371,7 @@ def spain_diff(args, scrub, log):
                             + ("\n  ..." if len(found) > 20 else "")))
     print("served: damaged as served (not asked again for this version); missing: recorded, file missing; kept: a "
           "held copy kept under the listed version, its served copy damaged (spain-restore; not fetched); waiting: "
-          "a copy of the listed version waiting in new/ for its check (spain-check; not fetched); misfit: held and "
+          "a copy waiting in new/ for spain-check (not fetched until spain-check has settled it); misfit: held and "
           "the same, its bytes not fitting the size text")
     print("to fetch (new, changed, damaged, missing): %.0f MiB by the lists' sizes" % report["mib_to_fetch"])
     diff = os.path.join(area, "diff.json")
@@ -2439,9 +2467,9 @@ class SpainRun(Run):
     """Spain's run state: an item is done (nothing left to ask for it) when it is held in the manifest's version
     (its last ledger row whole, of that version, and its file at its path: the ledger alone never holds a file; a
     kept row of spain-restore so too, also with --retry-served, which asks only "damaged as served" ids), when a copy
-    of that version waits in new/ for its check (its incoming row; also with --retry-served), or when its last row says
-    CNIG served damaged bytes for that version; a done row is format 2's (sha256, ETag, Last-Modified, check
-    "fetched")."""
+    of it (of any version: a promote or keep begun and not finished included) waits in new/ for spain-check (also with
+    --retry-served; "waiting for spain-check", whatever the manifest names now), or when its last row says CNIG
+    served damaged bytes for that version; a done row is format 2's (sha256, ETag, Last-Modified, check "fetched")."""
 
     def __init__(self, job, log):
         super().__init__(job, log)
@@ -2455,8 +2483,9 @@ class SpainRun(Run):
             row = job.ledger.get(item["id"])
             if item["id"] in held and row.get("version") == item["version"]:
                 self.done[item["id"]] = row
-            elif (item["id"], item["version"]) in waiting:  # check first: its copy waits for spain-check
-                self.done[item["id"]] = waiting[(item["id"], item["version"])]
+            elif item["id"] in waiting:  # check first: a copy of it waits for spain-check, of any version (F1)
+                self.done[item["id"]] = {"id": item["id"], "size": waiting[item["id"]][-1].get("size"),
+                                         "waiting": [row["path"] for row in waiting[item["id"]]]}  # in memory only
                 job.waiting.append(item["id"])
             elif _served(row, item["version"]):
                 job.served.append(item["id"])
@@ -2532,8 +2561,9 @@ class SpainJob(Job):
             log("damaged as served (%s): %d" % (
                 "asked again: --retry-served" if self.retry_served else
                 "not asked again until the manifest names another version", len(self.served)))
-        if self.waiting:
-            log("waiting for its check in new/ (spain-check; not asked again): %d" % len(self.waiting))
+        if self.waiting:  # a copy of them waits in new/ (or a promote or keep stopped): not asked until spain-check
+            log("waiting for spain-check (a copy in new/; not asked until spain-check settles it): %d (%s%s)" % (
+                len(self.waiting), ", ".join(self.waiting[:5]), ", ..." if len(self.waiting) > 5 else ""))
         seen, fresh, again = set(), [], []
         for item in self.items:
             if item["id"] in run.done or item["id"] in seen:
@@ -3042,9 +3072,14 @@ def spain_check(args, scrub, log):
         ledger = {item_id: rows[-1] for item_id, rows in history.items()}
         incoming = _spain_incoming(area, log)
         waiting = [row for row in incoming.values() if row["state"] == "waiting"]
-        # a copy that left new/ while it waits: a promote or a keep stopped by a kill (or the copy lost); its id's
-        # path may hold the new bytes under the held row, so the held files' pass leaves it to the waiting pass
-        moving = {w["id"] for w in waiting if not os.path.lexists(os.path.join(area, *w["path"].split("/")))}
+        # a copy that left new/ while it waits: a promote or a keep stopped by a kill (or the copy lost); when its
+        # id's path holds the copy's bytes (hashed) under the held row, the held files' pass leaves it to the waiting
+        # pass; anything else at the path (the held copy of a keep under way) is judged as usual
+        moving = {}
+        for w in waiting:
+            if not os.path.lexists(os.path.join(area, *w["path"].split("/"))):
+                moving.setdefault(w["id"], set()).add(w["sha256"])
+        troubled = set()  # ids whose held file this pass could not settle: no keep for their copies in this run
         copies = {}  # id -> the sha256s of its copies that waited (took its path, or wait to)
         for row in incoming.values():
             if row["state"] in ("waiting", "taken"):
@@ -3061,11 +3096,19 @@ def spain_check(args, scrub, log):
             if item_id is None:
                 counts["not held"] += 1
                 continue
-            if item_id in moving:
-                continue
             row, blocks = ledger[item_id], line.get("blocks") or {}
             evidence = {"checked": now(), "blocks_sparse": blocks.get("sparse"), "verified": _verified(line)}
             path = os.path.join(area, *name.split("/"))
+            if item_id in moving:
+                try:
+                    at_path = _sha256(path)
+                except OSError as error:  # that file's error: the waiting pass keeps nothing for it in this run
+                    troubled.add(item_id)
+                    errors.append("%s: not read (%s: %s)" % (item_id, type(error).__name__, error))
+                    log(errors[-1], error=True)
+                    continue
+                if at_path in moving[item_id]:  # a promote stopped after (2): the waiting pass writes its row
+                    continue
             served = row.get("check") == "fetched"  # as the server sent them (S25); not "decoded", adopted or kept
             if line.get("sha256") != row["sha256"] and row["sha256"] in copies.get(item_id, ()) and \
                     line.get("sha256") in {r.get("sha256") for r in history[item_id][:-1]}:
@@ -3092,9 +3135,10 @@ def spain_check(args, scrub, log):
                 kind, was = ("damaged", row["sha256"]) if why else (None, None)
             if kind is not None:
                 try:  # moved first: mirror_tiles skips a row without a sha256, so the file must not stay at its path
-                    if os.path.lexists(path):
-                        _aside(area, name, row.get("version"), kind, log)
+                    if os.path.lexists(path):  # a kept row's bytes under their own version (kept_version)
+                        _aside(area, name, _own_version(row), kind, log)
                 except (OSError, Unsafe) as error:  # that file's error: no damaged row, the check goes on
+                    troubled.add(item_id)
                     errors.append("%s: not moved (%s: %s)" % (item_id, type(error).__name__, error))
                     log(errors[-1], error=True)
                     continue
@@ -3121,7 +3165,7 @@ def spain_check(args, scrub, log):
         log("check: %s; held files without an inventory line: %d" % (
             ", ".join("%s %d" % kv for kv in counts.items()), unseen))
         if waiting:
-            _check_waiting(area, waiting, ledger, inventory, log, errors)
+            _check_waiting(area, waiting, ledger, inventory, log, errors, troubled)
         strays = sorted(name for name in inventory if name.startswith("new/") and name not in incoming)
         if strays:
             log("files in new/ without an incoming row (never taken; a kill between their rename and their row?): "
@@ -3163,9 +3207,9 @@ def _promoted_row(area, w, line):
 def _kept_or_served(area, w, last, line, lines, log):
     """The row of a damaged waiting copy, already moved to old/: a kept row (`_record_kept`: the held copy under the
     copy's version, `served_sha256` its sha256, the check `_kept_check` of the copy's header against the held copy's
-    own line, by sha256) when the id is held (its last row whole, its file at its path), else a "damaged as served"
-    row of that version (was_sha256 the copy's: nothing whole to keep, and the fetch does not ask it again).
-    (state, row)."""
+    own line, by sha256) when the id is held (its last row whole, its file at its path; the caller has seen that line
+    decode: `unkept`), else a "damaged as served" row of that version (was_sha256 the copy's: nothing whole to keep,
+    and the fetch does not ask it again). (state, row)."""
     why, target = _check_damage(line, True), os.path.join(area, *w["target"].split("/"))
     if last.get("sha256") and os.path.isfile(target):
         item = {"id": w["id"], "collection": w.get("collection"), "path": w["target"], "version": w.get("version")}
@@ -3185,30 +3229,37 @@ def _kept_or_served(area, w, last, line, lines, log):
     return state, row
 
 
-def _check_waiting(area, waiting, ledger, inventory, log, errors):
+def _check_waiting(area, waiting, ledger, inventory, log, errors, troubled=()):
     """spain-check's pass over the copies waiting in new/ (incoming rows "waiting"; check first, the user's S24),
-    after the held files' pass (`ledger`: every id's last row as that pass left it). A copy of the version the manifest
-    names, with an inventory line (by its name in new/) of its sha256:
-    - decoding as spain-check accepts a fetched file ("ok" or "sparse"): it takes the held file's place in four steps,
-      (1) the file at the id's path to old/ (under its row's version when its sha256 is the last row's, else
-      `.unrecorded`), (2) the copy to the path, (3) a "decoded" done row (`_promoted_row`), (4) the state "taken";
+    after the held files' pass (`ledger`: every id's last row as that pass left it; `troubled`: the ids whose held
+    file it could not settle). A copy of the version the manifest names, with an inventory line (by its name in new/)
+    of its sha256:
+    - decoding as spain-check accepts a fetched file ("ok" or "sparse"), and its bytes hashed again still its row's
+      (else it waits, reported): it takes the held file's place in four steps, (1) the file at the id's path to old/
+      (under its own version, `_own_version`, when its sha256 is the last row's, else `.unrecorded`), (2) the copy to
+      the path, (3) a "decoded" done row (`_promoted_row`), (4) the state "taken";
     - damaged (`_check_damage` for bytes as CNIG served them: a failed decode, zeros, a header unreadable): (1) the
       copy to old/ as `<id>.<version tag>.damaged.tif`, (2) a kept row, or a "damaged as served" row when no held
-      copy is there to keep (`_kept_or_served`), (3) the state "kept" or "damaged". The held copy never moves;
+      copy is at the path (`_kept_or_served`), (3) the state "kept" or "damaged". The held copy never moves. It is
+      kept only on its own verdict: a line of its bytes in the same inventory decoding (as spain-restore requires;
+      a line of it saying damaged has made the held pass move it aside, so the copy is "damaged as served"); without
+      such a line, or while the held pass could not settle it (its file held open), the copy still waits (`unkept`);
     - no line, a line of other bytes from before the file changed, or a decode not done ("skipped"): it still waits
       (counted, named); a line of other bytes whose file is unchanged since the scan: the copy to old/ as
       `.unrecorded`, the state "unrecorded" (the fetch asks the version again).
     A copy of a version the manifest no longer names (a newer list came first; the id gone or superseded) is never
     judged or put in place: it goes to old/ as `<id>.<version tag>.stale.tif`, the state "stale" (never deleted; the
-    held copy stays, and the fetch asks the listed version into new/ under its own name). A rerun after a kill between
-    any two steps completes them whatever the manifest says now: an id whose last row is the copy's (decoded with its
-    sha256, kept with it as served_sha256, damaged as served with it as was_sha256) gets only its state; a copy still
-    in new/ whose held file has left the path (its last row whole: a kill after (1)) is judged for its own version as
-    above, never "stale" (put in place when whole, the newer listed version then fetched beside it into new/; when
-    damaged, no held copy is there to keep: "damaged as served"); a copy no longer in new/ whose bytes are at the id's
-    path (hashed) gets its row (3) from a decoding line of its bytes and its state; one in old/ as `.damaged` (hashed)
-    gets its kept or damaged row and its state; one found nowhere is "missing" (the fetch asks it again). A move that
-    fails is that copy's error (no row, no state, exit 1). Without manifest.jsonl only those reruns are done."""
+    held copy stays; the fetch, which asks no id with a copy waiting, asks the listed version once it is settled). A
+    rerun after a kill between any two steps completes them whatever the manifest says now: an id whose last row is
+    the copy's (decoded with its sha256, kept with it as served_sha256, damaged as served with it as was_sha256) gets
+    only its state; a copy still in new/ whose held file has left the path (its last row whole: a kill after (1)) is
+    judged for its own version as above, never "stale" (put in place when whole, the newer listed version then fetched
+    beside it into new/; when damaged, no held copy is there to keep: "damaged as served"); a copy no longer in new/
+    whose bytes are at the id's path (hashed) gets its row (3) from a decoding line of its bytes and its state; one in
+    old/ as `.damaged` (hashed) gets its kept or damaged row and its state; one in old/ as `.stale` (its sha256) or
+    `.unrecorded` (its line's other bytes) gets only its state, with that old path; one found nowhere is "missing" (the
+    fetch asks it again). A move that fails is that copy's error (no row, no state, exit 1). Without manifest.jsonl
+    only those reruns are done."""
     lines = {}
     for line in inventory.values():
         if _sha_ok(line.get("sha256")):
@@ -3218,6 +3269,19 @@ def _check_waiting(area, waiting, ledger, inventory, log, errors):
                 and isinstance(row.get("id"), str)} if os.path.exists(path) else None
     counts = {state: 0 for state in ("taken", "kept", "damaged", "stale", "unrecorded", "missing")}
     still = {}  # why a copy still waits -> its ids
+
+    def unkept(item_id, last, target):
+        """Why a damaged copy cannot be settled in this run although a held copy is at the id's path, or None: the
+        held copy is kept only on its own verdict (a line of its bytes in this inventory decoding, as spain-restore
+        requires), and not while the held files' pass could not settle it (its file held open)."""
+        if not (last.get("sha256") and os.path.isfile(target)):
+            return None  # no held copy at the path: nothing to keep ("damaged as served")
+        if item_id in troubled:
+            return "damaged; its held file could not be settled in this check (its error above)"
+        if _decoding_line(lines, last["sha256"]) is None:
+            return "damaged; no line of its held copy decodes in this inventory (scan the whole area)"
+        return None
+
     for w in waiting:
         item_id, sha, version = w["id"], w["sha256"], w.get("version")
         copy, target = os.path.join(area, *w["path"].split("/")), os.path.join(area, *w["target"].split("/"))
@@ -3240,15 +3304,24 @@ def _check_waiting(area, waiting, ledger, inventory, log, errors):
                         ledger[item_id], state = _promoted_row(area, w, line), "taken"
                 else:
                     aside = _old_copy(area, w["target"], version, sha, "damaged")[0]
+                    other = (inventory.get(w["path"]) or {}).get("sha256")  # the line of other bytes it was moved for
                     if aside is not None and damaged:  # moved to old/ as damaged (1): its row (2)
-                        state, ledger[item_id] = _kept_or_served(area, w, last, damaged[0], lines, log)
-                        more = {"old": aside}
+                        why = unkept(item_id, last, target)
+                        if why is None:
+                            state, ledger[item_id] = _kept_or_served(area, w, last, damaged[0], lines, log)
+                            more = {"old": aside}
                     elif aside is not None:
                         why = "in old/ as damaged, no inventory line of its bytes saying so"
-                    else:
-                        state = "missing"
-                        log("%s: its copy %s is neither in new/, nor at its path, nor in old/: the fetch asks it "
-                            "again" % (item_id, w["path"]), error=True)
+                    else:  # moved as stale (its sha256) or as unrecorded (its line's other bytes): only its state
+                        found, kind = _old_copy(area, w["target"], version, sha, "stale")[0], "stale"
+                        if found is None and _sha_ok(other) and other != sha:
+                            found, kind = _old_copy(area, w["target"], None, other, "unrecorded")[0], "unrecorded"
+                        if found is not None:
+                            state, more = kind, {"old": found}
+                        else:
+                            state = "missing"
+                            log("%s: its copy %s is neither in new/, nor at its path, nor in old/: the fetch asks it "
+                                "again" % (item_id, w["path"]), error=True)
             elif manifest is None and not started:
                 why = "no manifest.jsonl (spain-plan)"
             elif not started and ((manifest.get(item_id) or {}).get("gone") or
@@ -3269,14 +3342,18 @@ def _check_waiting(area, waiting, ledger, inventory, log, errors):
                     state, more = "unrecorded", {"old": _aside(area, w["target"], None, "unrecorded", log,
                                                                source=w["path"])}
             elif _check_damage(inventory[w["path"]], True):
-                more = {"old": _aside(area, w["target"], version, "damaged", log, source=w["path"])}  # (1)
-                state, ledger[item_id] = _kept_or_served(area, w, last, inventory[w["path"]], lines, log)  # (2)
+                why = unkept(item_id, last, target)  # the held copy is kept only on its own verdict
+                if why is None:
+                    more = {"old": _aside(area, w["target"], version, "damaged", log, source=w["path"])}  # (1)
+                    state, ledger[item_id] = _kept_or_served(area, w, last, inventory[w["path"]], lines, log)  # (2)
             elif inventory[w["path"]].get("decode") not in ("ok", "sparse"):
                 why = "not decoded (%s)" % inventory[w["path"]].get("decode")
+            elif _sha256(copy) != sha:  # the copy as it is now, not only as scanned: nothing moves for other bytes
+                why = "its bytes in new/ are not its row's and its line's (changed since the scan): not put in place"
             else:
-                if os.path.lexists(target):  # (1) the held copy to old/: under its version only when it is its bytes
+                if os.path.lexists(target):  # (1) the held copy to old/: under its own version when it is its bytes
                     if last.get("sha256") and os.path.isfile(target) and _sha256(target) == last["sha256"]:
-                        _aside(area, w["target"], last.get("version"), "", log)
+                        _aside(area, w["target"], _own_version(last), "", log)
                     else:
                         _aside(area, w["target"], None, "unrecorded", log)
                 _move(area, copy, target)  # (2)
@@ -3331,12 +3408,13 @@ def _kept_check(why, served, held):
 
 def _record_kept(area, item, copy, size, served, check):
     """Appends the kept row, the one writer of it (format 2): the held copy's bytes (`copy`: their whole row) recorded
-    under the version the manifest names now (`kept_version` the version they were recorded under), `served_sha256`
-    the damaged served copy's (null when none was kept), no ETag or Last-Modified, `fetched` when kept, "adopted" as
-    the copy's row had it. Whole, so held like any row: spain-fetch and --retry-served do not ask it, mirror_tiles reads
-    it as the input of the listed version. The row."""
+    under the version the manifest names now (`kept_version` the version they were recorded under, `_own_version`: a
+    copy that is itself a kept row passes its own kept_version on), `served_sha256` the damaged served copy's (null
+    when none was kept), no ETag or Last-Modified, `fetched` when kept, "adopted" as the copy's row had it. Whole, so
+    held like any row: spain-fetch and --retry-served do not ask it, mirror_tiles reads it as the input of the listed
+    version. The row."""
     row = {"id": item["id"], "collection": item["collection"], "path": item["path"], "sha256": copy["sha256"],
-           "size": size, "version": item["version"], "kept_version": copy.get("version"), "served_sha256": served,
+           "size": size, "version": item["version"], "kept_version": _own_version(copy), "served_sha256": served,
            "etag": None, "last_modified": None, "fetched": now(), "check": check}
     if "adopted" in copy:
         row["adopted"] = copy["adopted"]
@@ -3457,7 +3535,7 @@ def spain_restore(args, scrub, log):
             item_id, last = item["id"], ledger.get(item["id"])
             if last is None or (item_id in held and last.get("version") == item["version"]):
                 continue  # never recorded (fetched as new), or held in the manifest's version
-            if (item_id, item["version"]) in waiting:  # its copy waits in new/: spain-check settles it (S24)
+            if item_id in waiting:  # a copy of it waits in new/: spain-check settles it first (S24)
                 report["waiting"].append(item_id)
                 continue
             path, rows = os.path.join(area, *item["path"].split("/")), history[item_id]
@@ -3511,7 +3589,7 @@ def spain_restore(args, scrub, log):
                         reasons.setdefault("another file at its path (not overwritten)", []).append(item_id)
                         continue
                 else:
-                    source, problem = _old_copy(area, item["path"], copy.get("version"), copy["sha256"])
+                    source, problem = _old_copy(area, item["path"], _own_version(copy), copy["sha256"])
                     if source is None:
                         reasons.setdefault(problem, []).append(item_id)
                         continue
@@ -3570,7 +3648,7 @@ def spain_restore(args, scrub, log):
             log("apart: damaged as served, never held under another version (nothing to put back): %s" % some(
                 report["never_held"]))
         if report["waiting"]:
-            log("apart: a copy of the listed version waits in new/ for its check (spain-check settles it): %s" % some(
+            log("apart: a copy waits in new/ for spain-check, which settles the id first: %s" % some(
                 report["waiting"]))
         if report["stopped"]:
             log("a restore stopped before its row (restore.jsonl), the id no longer a candidate: %s" % listed(
@@ -3603,16 +3681,16 @@ def _spain_status(area):
         g[0] += 1
         if (held.get(row.get("id")) or {}).get("version") == row.get("version") and row.get("id") in held:
             g[1] += 1
-        elif (row.get("id"), row.get("version")) in waiting:  # fetched: waits in new/ for its check
+        elif row.get("id") in waiting:  # a copy waits in new/: not asked until spain-check settles it
             g[4] += 1
         else:
             g[2] += row.get("list_mib") or 0
     lines = ["  %-11s %7d of %7d files held, %8.1f GB left by the list's sizes%s%s" % (
-        name, h, wanted, left * SPAIN_MIB / 1e9, ", %d waiting for its check" % wait if wait else "",
+        name, h, wanted, left * SPAIN_MIB / 1e9, ", %d waiting for spain-check" % wait if wait else "",
         ", %d no longer listed" % gone if gone else "")
         for name, (wanted, h, left, gone, wait) in sorted(groups.items(), key=lambda kv: str(kv[0]))]
     lines.append("  held: %d files, %.1f GB (%d adopted, %d kept); damaged: %d; damaged as served: %d; recorded, "
-                 "file missing: %d; waiting for its check (spain-check): %d" % (
+                 "file missing: %d; waiting for spain-check (a copy in new/): %d" % (
                      len(held), sum(r.get("size") or 0 for r in held.values()) / 1e9,
                      sum(1 for r in held.values() if r.get("adopted")), sum(1 for r in held.values() if _kept(r)),
                      len(ledger) - len(held) - len(missing) - served, served, len(missing), len(waiting)))

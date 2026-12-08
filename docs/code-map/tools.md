@@ -223,22 +223,32 @@ whole, so held: spain-fetch and `--retry-served` do not ask it, spain-diff and s
 reads it as the listed version's input. Check first, then replace (the user's S24, wave 2b): `SpainJob.address`
 routes a held whole copy's new version to `new/<collection>/<folder>/<id>.<version tag>.tif` (`_free_name`: `.2`,
 `.3`; the download goes there through the `Job.into` hook), `SpainJob._wait` renames it in and appends its
-incoming.jsonl row ("waiting"; no done row, so the held copy and its row stay; `SpainRun` does not ask the id again
-for that version, `--retry-served` neither); `_spain_incoming` reads the rows by their new/ path (the last holds),
-`spain_waiting` gives {(id, version): row} to the fetch, spain-diff ("waiting", not "changed", nothing to fetch),
-status ("waiting for its check") and spain-restore (left to spain-check, reported apart). spain-check's held pass
-skips new/ names, ids whose waiting copy left new/ (a promote under way) and a line of the bytes a taken copy
-replaced; then `_check_waiting`: a copy of the listed version whose line (by its new/ name, its sha256) decodes takes
-the path in four steps ((1) the held file to `old/` under its version, (2) the copy in, (3) a "decoded" done row,
-`_promoted_row`, with the copy's ETag, Last-Modified and `fetched`, (4) the state "taken"); a damaged one goes to
-`old/` as `.damaged`, then a kept row (`_kept_or_served`: `_record_kept`, `served_sha256` the copy's, `_kept_check`
-against the held copy's own line by sha256) or, with no held copy left, a "damaged as served" row, then the state
-"kept" or "damaged"; a copy of a version the manifest no longer names (a newer list came before the check) goes
-unjudged to `old/` as `.stale` (state "stale"), other bytes than its row's as `.unrecorded`, one found nowhere is
-"missing"; without a line, a decode, or manifest.jsonl it still waits (named). A rerun after a kill between two steps completes
-them: the copy's row already the last (only the state), the copy at the id's path (hashed: its row from a decoding
-line of its bytes) or in `old/` as `.damaged` (hashed: its kept or damaged row). incoming.jsonl's torn last line is
-closed (`_repair`) by the fetch and spain-check; only a `.tif.part` in new/ is ever removed (the fetch's queue).
+incoming.jsonl row ("waiting"; no done row, so the held copy and its row stay). While a copy waits, tools/mirror_tiles.py
+(which reads only the manifest's paths and the done rows, never new/) reports the id as "a newer version in the
+manifest": not an input until spain-check takes the copy or keeps the held one. `_spain_incoming` reads the rows by
+their new/ path (the last holds); `spain_waiting` gives {id: rows} of the ids with a copy waiting, of any version (a
+promote or keep begun and not finished included): `SpainRun` asks no such id at all ("waiting for spain-check",
+logged and counted; `--retry-served` neither), spain-diff counts it "waiting" (not "changed", nothing to fetch),
+status "waiting for spain-check", spain-restore leaves it (reported apart). spain-check's held pass skips new/ names,
+an id whose waiting copy left new/ only when its path holds that copy's bytes (hashed: a promote stopped after its
+rename), and a line of the bytes a taken copy replaced; it files a damaged kept row's bytes under their own version
+(`_own_version`: `kept_version`), and the ids whose file it could not move are `troubled`. Then `_check_waiting`: a
+copy of the listed version whose line (by its new/ name, its sha256) decodes, its bytes hashed again, takes the path
+in four steps ((1) the held file to `old/` under its own version, (2) the copy in, (3) a "decoded" done row,
+`_promoted_row`, with the copy's ETag, Last-Modified and `fetched`, (4) the state "taken"); a damaged one, when a line
+of the held copy's bytes in the same inventory decodes (`unkept`; else it waits, as for a troubled id), goes to
+`old/` as `.damaged`, then a kept row (`_kept_or_served`: `_record_kept`, `served_sha256` the copy's, `kept_version`
+the held bytes' own, passed on by a kept row, `_kept_check` against the held copy's line) or, with no held copy at the
+path (the held pass moved it aside as damaged), a "damaged as served" row, then the state "kept" or "damaged"; a copy
+of a version the manifest no longer names (a newer list came before the check) goes unjudged to `old/` as `.stale`
+(state "stale"), other bytes than its row's as `.unrecorded`, one found nowhere is "missing"; without a line, a
+decode, or manifest.jsonl, or with bytes changed since the scan, it still waits (named). A rerun after a kill between
+two steps completes them: the copy's row already the last (only the state), the copy at the id's path (hashed: its
+row from a decoding line of its bytes), in `old/` as `.damaged` (hashed: its kept or damaged row), as `.stale` (its
+sha256) or `.unrecorded` (its line's other bytes; only the state, with that old path). spain-restore looks a held
+copy up in `old/` by `_own_version` too (the running tool's rows are never kept rows: their version). incoming.jsonl's
+torn last line is closed (`_repair`) by the fetch and spain-check; the queue walks new/ only to remove a `.tif.part`
+left by a kill, and no command reads a file in new/ as a held file.
 `_CookiesNotSent` (Spain's `Http(cookies=False)`) adds no cookie to an http or https request while its jar still
 learns them.
 `Http(headers=, hosts=, redirects=, cookies=)`, `download(meta=, need_length=)` and the `Job` hooks (`new_run`, `queue`,
