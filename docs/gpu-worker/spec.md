@@ -92,9 +92,9 @@ run's last line. The caller's arrays are untouched until the card's result is co
 fresh zeros for a line of fewer than two steps), so the CPU starts from what it would have had.
 
 **A failed self-check** refuses the card (the question's words, which the user's answer stands under: "wrong
-results never fall back silently, the run refuses the card"). This file's reading, not yet the user's: the run stops before it counts a tile, with the
-difference named; a worker started again in the middle of a run whose self-check fails stops the run the same
-way. The other reading is in section 12.
+results never fall back silently, the run refuses the card"). This file's reading, not yet the user's: the run
+stops before it counts a tile, with the difference named; a worker started again in the middle of a run whose
+self-check fails stops the run the same way. The other reading is in section 12.
 
 **Screens:** none. The texts are the option's help, the worker's log lines and the run's last line.
 
