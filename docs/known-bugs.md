@@ -134,23 +134,41 @@ a "New folder" naming, as the picker's other ways out do, and the name typed sta
 (the user's choice; `tests/test_view_details.py::test_remove_ends_the_naming_of_a_new_folder`, desktop and phone: 10
 of 10 failed on the old bundle, 0 of 10 on the fix). Playwright tests: on a PC with the `ui` group, not on CI.
 
-## `test_search_panel_on_a_phone` fails under a full pytest
+## The search panel's tests lost their click on the map now and then (mended 2026-12-08)
 
-`tests/test_web.py::test_search_panel_on_a_phone` sometimes fails in a parallel full pytest with `KeyError: 'phone'`
-(seen 2026-11-15 and 2026-11-16 on several trees of the line-volume task, also on a tree without the task's page
-changes); alone it passed 3 of 3. The cause is not found. Run it alone before calling a failure of it a
-regression.
+`tests/test_web.py`'s `test_search_panel`, `test_search_panel_estimate_rate` and `test_search_panel_on_a_phone`
+failed now and then in loaded full runs on this PC (2026-11-15 and 16: `KeyError: 'phone'`, a "timeout") and on
+GitHub's windows-latest runners (CI runs 47656850828 and 47764164185, 2026-12-06 and 07: `test_search_panel`'s
+"timeout", its page still at "Select the centre of the search: click the map.", each time beside another of them on
+the same worker, with a "timeout" or `KeyError: 'phone'`). Each fires a click on the place map as soon as the panel is
+in the page. The panel took the map's clicks in an effect of `useSearch` (`place.onPoint`, `useEffect`), which Preact
+runs after the panel's first frame or 35 ms of page time; until then a click went to the place map's no-op. Under the
+dump-dom harness frames come in real time while the test polls every 100 ms of virtual time, so a poll due within
+those 35 ms clicked before the handler and set no centre; a user's click in that moment was dropped the same way.
+Three hooks of `useSearch` are now `useLayoutEffect` (the user's choices), in this order: the map's click handlers,
+the map's mode and an edit's first view (its drawn area, its centre, a box limit's fit), so a click from the panel's
+first frame meets the form's mode and view (`.claude/rules/browser-tests.md`, point 1); the handlers alone let a click
+in an edit's first frame set a centre the map then left, or a marker over Area (the code review's finding).
 
-## `test_search_panel_estimate_rate` timed out once in a full pytest
+`test_search_panel_first_click`, `_editing_a_point` and `_editing_an_area` pin it: a MutationObserver clicks the
+moment the panel appears, with no wait or timer. On the old bundle each failed 10 of 10 cases (the area edit only by
+its drawing tools missing at the click), on the handlers-only bundle the two edits 10 of 10, on the mend 0 of 30.
+Forced by holding the panel's answers until 10 ms before a poll: the old bundle failed 32 of 45 cases, then 15 of 30,
+each a click before the handler or in its ms; the mend 0 of 30 (40 ms after a poll: 0 of 30 on each). The same hold on
+`tests/test_shell_c.py`'s new search failed 5 of 10 on the old bundle and 0 of 10 on the mend.
+`test_search_panel_modes` clicks no map and never failed.
 
-In the first full pytest of the evening of 2026-11-16, `tests/test_web.py::test_search_panel_estimate_rate` (headless
-Edge) timed out once, with other sessions running under the test lock; alone it passed 4 of 4.
-
-On GitHub's windows-latest runners `test_search_panel` failed twice with "timeout" in its result, its page still at
-"Select the centre of the search: click the map.", each time beside another of these tests on the same worker:
-`test_search_panel_estimate_rate`, also "timeout", in CI run 47656850828 (2026-12-06; the same tree passed in
-another run), and `test_search_panel_on_a_phone` with `KeyError: 'phone'` in CI run 47764164185 (2026-12-07). Its
-diagnosis is the flaky-tests task's next item (the user's choice of 2026-12-07).
+The second code review found that the mend made an older fault certain: an edit's first view (a drawn or uploaded
+area, a cell, a box limit) is fitted in the commit that draws the form and its 72 px bar, while Leaflet still holds
+the map's size from before the bar (790 × 702 held, 790 × 630 shown at 1280 × 900), so an area whose height fell
+between the two opened one zoom too close, its top and bottom out of view: on the old bundle whenever Preact's 35 ms
+timer came before the frame, after the layout-effect change every time. The effect now calls `invalidateSize()` before
+a fit (the user's choice: mend before merge). `test_search_panel_editing_an_area_fits_the_shown_map[drawn|box]` pins
+it: 10 of 10 failed on the bundle without that call, 0 of 20 on the mend; on the old bundle 9 of 10 and 5 of 10
+failed. The nine search panel cases then passed 10 of 10 runs alone and beside a load of 8. The mend moves 19-23
+pixels of c-new-area's desktop shot (corners of the form's boxes) by 1 of 255; no design review (the user's choice).
+Read only: what moves the timing on CI (slow answers and late frames on loaded runners), and that the local failures
+of 2026-11-15 and 16 had the same cause.
 
 ## The folder picker's ring test tabbed past its only row (mended 2026-12-05)
 
@@ -1089,7 +1107,8 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   Playwright's 30 s once in a full run on 8 workers, 2026-12-06; 1 of 1 alone, not 3 of 3). Run them alone before
   calling a failure a regression. On 2026-12-05 (the flaky-tests task's item 6) each of them but that WebKit test, and
   `test_view3d.py::test_view3d_draws_the_line[phone]`, `test_view_parity.py::test_details_and_profile`, test_web.py's
-  `test_search_panel_on_a_phone`, `test_search_panel_estimate_rate`, `test_basic_form_sea_cliffs_fills_the_limit` and
+  `test_search_panel_on_a_phone`, `test_search_panel_estimate_rate` (both mended 2026-12-08: the search panel's
+  entry), `test_basic_form_sea_cliffs_fills_the_limit` and
   `test_basic_form_on_a_phone`, and `test_shell_c_download.py::test_ready_file_is_saved[iphone]`, passed 10 of 10 runs
   alone beside a CPU load of 8 (`tools/flaky_repeat.py --load 8`); their 12 files run together (`-n 6 --dist
   loadfile`, 10 runs, traced) failed none of them. Ten runs say little for a test seen failing about once in several
@@ -1357,8 +1376,11 @@ pages (checked by the last reviewer against the baseline pass):
   unfinished (exit 1).
 - **`BASE_CLASSES` is a hand list**: a new base class that ends in a state word is merged into its tag until it is
   added. The containing-block rule does not look at `will-change`, `perspective`, `backdrop-filter`, `container-type`.
-- **`c-basic-sea` on the desktop** can time out waiting for the search bar's estimate (once in the baseline pass of
-  2026-11-17): the state is then "not measured" and the pass exits 1.
+- **`c-basic-sea`** can end without its estimate: on the desktop it timed out once in the baseline pass of 2026-11-17
+  (the state is then "not measured" and the pass exits 1), and `ui_shots.py` met it on 2026-12-08 in 10 of 18 passes
+  and again in a later run, on the desktop and both phones, on the old bundle and the search panel's mend alike ("the estimate failed
+  (unavailable or refused)", exit 1). Not looked at; its first "Sea cliffs" estimate fetches the coastline from
+  Overpass (`SLOW_MARKS`' note).
 - **`ui_metrics.py` has no `--run`** (`ui_shots.py` has): the result view's five coast states, which need a coastal
   run, are not measured (line volume's round 6).
 
@@ -2002,7 +2024,9 @@ that specification closes one, it says so there.
   (`coverage/page/CoveragePage.tsx`), `Popover`'s opening focus (`result/view/common.tsx`; on purpose: its Esc and
   outside press are in a layout effect since 2026-12-06), the Esc and the map press that close the legend's panel
   (`result/view/MapBar.tsx`), and, in a view's first frame only, `useEscape` and `useLayersLowerTheSheet`
-  (`result/view/SpotColumns.tsx`) and `watchUserMoves` (`search/useSearch.ts`). The four `hashchange` subscriptions
+  (`result/view/SpotColumns.tsx`) and `watchUserMoves` (`search/useSearch.ts`). `useSearch`'s map handlers, the map's
+  mode and an edit's first view were three more, found by the search panel's CI failures and mended with
+  `useLayoutEffect` on 2026-12-08. The four `hashchange` subscriptions
   are named in the rule already.
 - **An Esc in the frame after a box opens also reaches the page's own Esc** (seen in the review of the `Popover`
   change of 2026-12-06; left as it is, the user's choice): `useEscape` (`result/view/SpotColumns.tsx`) and `onKey`

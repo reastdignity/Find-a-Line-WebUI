@@ -3271,6 +3271,164 @@ def test_search_panel_on_a_phone(tmp_path):
     assert _violations(dom) == []
 
 
+# A click on the place map the moment the search panel is in the page: a MutationObserver loaded before the app fires
+# it at the map's centre of that moment (as a real click turns its pixel into a place then), with no wait, poll or
+# timer, and notes where it landed and whether the drawing tools were on the map. The panel takes it from its first
+# render, its map already in the form's mode and on an edit's first view (useSearch's three layout effects). Before,
+# the click was lost (the handler came after the first frame); with the handler alone it set a centre that an edit's
+# view then left, or a marker over Area
+FIRST_CLICK = """
+window.FIRST_CLICK = null;
+new MutationObserver((records, observer) => {
+  const place = window.FINDALINE_PLACE;
+  if (!place || !document.querySelector(".s-panel")) return;
+  observer.disconnect();
+  const c = place.map.getCenter();
+  window.FIRST_CLICK = {at: [c.lat, c.lng], tools: !!document.querySelector(".leaflet-pm-toolbar")};
+  place.map.fire("click", {latlng: {lat: c.lat, lng: c.lng}});
+}).observe(document, {childList: true, subtree: true});
+"""
+
+FIRST_CLICK_SCRIPT = SEARCH_HELPERS + """
+const look = () => {
+  const s = window.FINDALINE_SEARCH, map = window.FINDALINE_PLACE.map, c = map.getCenter();
+  return {mode: s.mode, point: s.point, centre: text(".s-point"), line: status(),
+          markers: document.querySelectorAll(".leaflet-marker-icon").length,
+          view: [c.lat, c.lng, map.getZoom()], inView: s.point ? map.getBounds().contains(s.point) : null,
+          calls: ESTIMATES.length, last: ESTIMATES[ESTIMATES.length - 1] || null};
+};
+wait(() => window.FIRST_CLICK && ready(), () => {
+  say("click", window.FIRST_CLICK);
+  say("after", look());
+  if (window.FINDALINE_SEARCH.mode === "point") return;
+  button("Point").click();
+  // Point's form settles: with a centre, its estimate; without one, the line that asks for it
+  wait(() => window.FINDALINE_SEARCH.mode === "point" && (window.FINDALINE_SEARCH.point ? ready() : !!status()),
+       () => say("asPoint", look()));
+});
+"""
+
+
+def _first_click(tmp_path, address: str) -> dict:
+    page = _search_page(tmp_path, FIRST_CLICK_SCRIPT, stubs=SEARCH_STUBS + FIRST_CLICK, folder_name="firstclick")
+    r = _result_of(_edge_page(tmp_path, page + address, size="1280,900"))
+    assert "timeout" not in r, r
+    return r
+
+
+def _near(a, b) -> bool:
+    """Two places within 0.001° (the edit's job lies about 1° from the map's first view)."""
+    return abs(a[0] - b[0]) < 0.001 and abs(a[1] - b[1]) < 0.001
+
+
+@pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
+def test_search_panel_first_click(tmp_path):
+    """A click on the map the moment the panel appears (?ui=kit-search, Point) sets the centre: its marker in view
+    and one estimate, at the click."""
+    r = _first_click(tmp_path, "?ui=kit-search")
+    at, after = r["click"]["at"], r["after"]
+    assert _near(at, (50.1559508, 19.7562722)) and after["view"][2] == 13, r  # the first view the stubs pin
+    assert after["mode"] == "point" and after["point"] == at and after["markers"] == 1 and after["inView"], r
+    assert f"{at[0]:.5f}, {at[1]:.5f}" in after["centre"], r
+    assert after["calls"] == 1 and [after["last"]["params"]["lat"], after["last"]["params"]["lon"]] == at, r
+
+
+@pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
+def test_search_panel_first_click_editing_a_point(tmp_path):
+    """"Edit & run again" of a point job about 100 km from the map's first view: the map is on the job's view when
+    the form appears, so a click at that moment sets the centre there, its marker in view and the estimate at the
+    click (not a centre the map then leaves for the job's)."""
+    job = Jobs(str(tmp_path)).add({"params": {"lat": 49.25, "lon": 19.95, "radius": 300, "max_length": 300,
+                                              "max_anchor_diff_m": 10, "model": "sag", "end_zone": 5},
+                                   "geometry": None}, "point", None)
+    r = _first_click(tmp_path, f"?ui=c#new&edit={job}")
+    at, after = r["click"]["at"], r["after"]
+    assert _near(at, (49.25, 19.95)), r  # the job's view at the click
+    assert _near(after["view"], (49.25, 19.95)) and after["view"][2] == 14, r
+    assert after["mode"] == "point" and after["point"] == at and after["markers"] == 1 and after["inView"], r
+    assert after["calls"] == 1 and [after["last"]["params"]["lat"], after["last"]["params"]["lon"]] == at, r
+
+
+@pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
+def test_search_panel_first_click_editing_an_area(tmp_path):
+    """"Edit & run again" of a drawn area: the form opens in Area with the drawing tools already on the map, so a
+    click the moment it appears sets no centre and draws no marker (the estimate is the area's); "Point" then asks
+    for a centre."""
+    box = {"type": "Polygon", "coordinates": [[[19.750, 50.154], [19.756, 50.154], [19.756, 50.157], [19.750, 50.157],
+                                               [19.750, 50.154]]]}
+    job = Jobs(str(tmp_path)).add({"params": {"max_length": 300, "max_anchor_diff_m": 10, "model": "sag", "end_zone": 5},
+                                   "geometry": {"type": "FeatureCollection", "features": [
+                                       {"type": "Feature", "properties": {}, "geometry": box}]}}, "drawn", None)
+    r = _first_click(tmp_path, f"?ui=c#new&edit={job}")
+    assert r["click"]["tools"], r  # the map in Area's mode when the panel first shows
+    after = r["after"]
+    assert after["mode"] == "area" and after["point"] is None and after["markers"] == 0, r
+    last = after["last"]
+    assert after["calls"] == 1 and "lat" not in last["params"], r
+    assert [f["geometry"] for f in last["geometry"]["features"]] == [box], r
+    as_point = r["asPoint"]
+    assert as_point["mode"] == "point" and as_point["point"] is None and as_point["markers"] == 0, r
+    assert as_point["line"] == messages.text("error.no_centre"), r
+
+
+# The map's height before the form (the first time the place map is in the page without the panel, and after) and the
+# zoom at the moment the panel appears, in the commit that drew it with its bar and made an edit's fit
+FIT_SEEN = """
+window.FIT_SEEN = {};
+new MutationObserver((records, observer) => {
+  const place = window.FINDALINE_PLACE;
+  if (!place) return;
+  if (!document.querySelector(".s-panel")) { FIT_SEEN.before = place.map.getContainer().clientHeight; return; }
+  observer.disconnect();
+  FIT_SEEN.atPanel = place.map.getZoom();
+}).observe(document, {childList: true, subtree: true});
+"""
+
+FIT_SCRIPT = SEARCH_HELPERS + """
+wait(() => window.FIT_SEEN.atPanel !== undefined && ready(), () => {
+  const place = window.FINDALINE_PLACE, map = place.map, box = map.getContainer();
+  const drawn = place.drawn.getLayers().length ? place.drawn.getBounds() : null;
+  const [s, w, n, e] = drawn ? [drawn.getSouth(), drawn.getWest(), drawn.getNorth(), drawn.getEast()] : FIT_BOX;
+  // where the area is drawn in the map's box (from Leaflet's pixel origin, not from the size it holds)
+  const nw = map.latLngToContainerPoint([n, w]), se = map.latLngToContainerPoint([s, e]);
+  say("fit", {before: FIT_SEEN.before, shown: box.clientHeight, width: box.clientWidth, atPanel: FIT_SEEN.atPanel,
+              zoom: map.getZoom(), px15: map.project([s, w], 15).y - map.project([n, e], 15).y,
+              top: nw.y, bottom: se.y, left: nw.x, right: se.x});
+});
+"""
+
+
+@pytest.mark.skipif(not os.path.exists(EDGE), reason="needs Microsoft Edge")
+@pytest.mark.parametrize("kind", ["drawn", "box"])
+def test_search_panel_editing_an_area_fits_the_shown_map(tmp_path, kind):
+    """"Edit & run again" on a desktop fits the search's area to the map as shown, the form's bar under it: a drawn
+    area about 668 px tall at zoom 15 (fitted as drawn), or a box limit of Along cliffs about 618 px tall (fitted with
+    24 px around it), each taller than the map shown and not than the map before the form came, opens at zoom 14 whole
+    in view, the box with its 24 px (fitted with the size the map had before the bar, each opened at 15, its top and
+    bottom cut or the box's room lost). The area lies far from the map's first view, so the fit is not animated and
+    stands when the panel appears."""
+    s, w, n, e = (49.25, 19.95, 49.2687, 19.9505) if kind == "drawn" else (49.25, 19.95, 49.2673, 19.9505)
+    params = {"max_length": 300, "max_anchor_diff_m": 10, "model": "sag", "end_zone": 5}
+    if kind == "drawn":
+        ring = [[w, s], [e, s], [e, n], [w, n], [w, s]]
+        request = {"params": params, "geometry": {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]}}]}}
+    else:
+        request = {"params": {**params, "area": "cliffs", "within": f"{s},{w},{n},{e}"}, "geometry": None}
+    job = Jobs(str(tmp_path)).add(request, kind, None)
+    page = _search_page(tmp_path, FIT_SCRIPT, stubs=SEARCH_STUBS + FIT_SEEN + f"window.FIT_BOX = {[s, w, n, e]};\n",
+                        folder_name="fitarea")
+    r = _result_of(_edge_page(tmp_path, page + f"?ui=c#new&edit={job}", size="1280,900"))
+    assert "timeout" not in r, r
+    fit = r["fit"]
+    room = 0 if kind == "drawn" else 24  # placeMoves' fitPadding on a desktop
+    # The case: the bar took height from the map, and the area at 15 fits the map of before but not the one shown
+    assert fit["shown"] < fit["px15"] + 2 * room <= fit["before"], fit
+    assert fit["zoom"] == 14, fit  # one zoom out: the area at 14 is half as tall
+    assert room <= fit["top"] < fit["bottom"] <= fit["shown"] - room, fit
+    assert 0 <= fit["left"] < fit["right"] <= fit["width"], fit
+
+
 def _playwright() -> bool:
     import importlib.util
     return importlib.util.find_spec("playwright") is not None
