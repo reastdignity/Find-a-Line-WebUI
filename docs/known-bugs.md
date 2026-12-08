@@ -1935,6 +1935,12 @@ made for it); if it answers with an error, `auto` at such an Alaskan place alway
 than wave B-3 for OPR's 2 km rule; since B-3 the 1 m member asks it too. `ALASKA_BOX` (-180 to -129.9) keeps the
 Aleutians beyond 180° (east longitudes) out of `alaska`. Found by wave B-3's code review 4 (2026-12-02), by reading; not fixed.
 
+## Under cgroup v1 the worker reads no memory limit
+
+The worker sizes its searches' tiles and budgets from cgroup v2's `memory.max`; on a cgroup v1 host it reads
+only the CPU quota (since 2026-12-08) and plans for the machine's free memory, and `jobs.warn_without_cgroup` says
+so at its start. Not a regression: the public worker needs cgroup v2 (docs/deployment.md).
+
 ## The search limits task: found on the way, none fixed (2026-12-03)
 
 Found while the public site's limits were measured and the six builds of

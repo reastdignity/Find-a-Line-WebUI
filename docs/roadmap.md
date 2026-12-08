@@ -610,6 +610,10 @@ worker's own memory").
 the constant, 1 104 B a kept line on a 1.5 km circle with 885 851 kept lines (docs/performance.md, "The pair
 search's own schedule and the reducer's thread"); the constant is measured with its own tool
 (`tools/perf_slot_memory.py`) on several shapes before `lines_max` is asked again.
+**Open after C9's build** (step 1's strips side by side, docs/performance.md, "Step 1's strips side by side on
+threads"; the user, 2026-12-08, "Tests now, text after B5"): the worker's start-up warning says "no memory or CPU
+limit of the container found" on a cgroup v2 host also when only one of the two is missing
+(`jobs.warn_without_cgroup`; its tests pin the wording as it is): to reword as a small change of its own.
 **Kept for later, the user's choices of 2026-12-03** (the specification's sections 8 and 9 have the reasons): a
 search handing back the memory of the files it has written as it goes ("Keep for later": looked at only after
 the build that removes step 1's own files is measured on the server); `box_mpx_max` and the budget's two values

@@ -77,8 +77,9 @@ daily, section 15).
   `restic`: `sudo apt install git sqlite3 restic`.
 - **cgroup v2** (the default of Ubuntu): `stat -fc %T /sys/fs/cgroup` must say `cgroup2fs`, and
   `docker info` `Cgroup Version: 2`. The worker reads its container's memory and CPU limits from
-  cgroup v2 to size the searches; under cgroup v1 it cannot, and warns at start (`docker compose
-  logs worker`): a search could then plan for the whole machine and be killed at the memory limit.
+  cgroup v2 to size the searches; under cgroup v1 it reads only the CPU quota (the threads follow
+  it), not the memory limit, and warns at start (`docker compose logs worker`): a search could then
+  plan for the whole machine's memory and be killed at the memory limit.
 - Cores and memory for the searches: the worker takes `WORKER_CPUS` cores (all but one) and
   `WORKER_MEMORY` (8 GB by default), the web service 1 core and 1 GB; nginx needs little. By
   default the worker computes one search at a time and downloads the data of the next one

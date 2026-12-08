@@ -5139,7 +5139,8 @@ without it, after the zone and the statistics, and `nmpt.npy` once `obstacles.np
 (`search.OWN_GRIDS`; a fall-back at the end of step 1, `_remove_own_grids`, names in the log any that is still there
 and whether it went).
 A search of one grid and a country tile keep every file as before. Nothing a tile or the access mark reads leaves
-before the last tile: `joined<n>.npy` and `filled<n>.npy` stay (below).
+before the last tile: `joined<n>.npy` and `filled<n>.npy` stayed (below; since C9's build they leave too, "Step 1's
+strips side by side on threads").
 
 ### How it was measured
 
@@ -5202,7 +5203,7 @@ search code but for the fall-back's log line), medians of the whole search and o
 151.5 → 163.4 s and 9.44 → 11.20 s, the coast 100.3 → 89.2 s and 29.5 → 25.3 s, the circle 9.68 → 10.10 s and
 0.61 → 0.62 s.
 
-### `joined<n>.npy` and `filled<n>.npy` (measured, not built)
+### `joined<n>.npy` and `filled<n>.npy` (measured, not built here; removed since C9's build)
 
 A neighbour's pixels (`joined0.npy` ...) and a second or later fallback's (`filled1.npy` ...), 1 B per pixel of the
 area each. None of the three cases makes one, nor would a wide box of 1 217 Mpx with one fallback and no neighbour
@@ -5210,6 +5211,189 @@ area each. None of the three cases makes one, nor would a wide box of 1 217 Mpx 
 itself (`_mark_rows` and the union into `joined.npy`), of `filled<n>.npy` `_terrain_sources` at the end of the gap
 filling; no tile reads either. Removing them would be a small change (effort low: two removals, both readers already
 done) for about 126 MB per such grid on the coast's 126 Mpx [estimate, not measured]; left for the user to decide.
+
+## Step 1's strips side by side on threads (2026-12-07 and 08, the search limits task)
+
+The sixth build of docs/search-limits/spec.md (section 5.6, C9; the user's choice "Web and command line"). In a
+tiled search's step 1 (`prepare_data(strips=True)` with tiles) the passes whose strips do not depend on one another
+run on several threads of the standard library, and each pass takes its strips' results in the strips' order
+(`sources.filling.imap_strips`): the gap filling's `_gaps_rows`, the count of `_fill_gaps_rows`, the slopes, the two
+passes of `_select` (through `_StripChunks`), the rings and the fill of `_fill_rows`; the sea and the with-data
+passes of `_fill_water_rows`; the candidates of `fill_shore_from_surface`; the strips of `shore_segments` and
+`terrain_origins`; `near_rows`; `search._share_rows`; `obstacles.obstacle_surface`'s blocks. The mosaics, the labels
+and `ndimage.median`, the lakes' levels, the shore's reach loop, rasterio's `shapes`, the border gaps and the flushes
+stay serial (the specification gives each reason). The threads are `search.strip_threads`: the line search's
+(`--threads`, or the CPUs of a container's quota, read from cgroup v2's `cpu.max` and, where that file is absent,
+from cgroup v1's `cpu.cfs_quota_us` over `cpu.cfs_period_us`), at most `search.STRIP_THREADS_MAX` (8), also with a
+larger `--threads` (the user, 2026-12-08: "Cap at 8, restate"). One grid, a country tile and every other caller of
+`prepare_data` keep one thread; at one thread the same strips run as a plain loop, without a pool. Every file step 1
+leaves and every result are byte for byte the same at any number of threads. On a cgroup v1 host with a quota the
+pair search's threads follow the quota too: its seconds may change there, never its results.
+
+The work folder: each neighbour's mask (`joined0.npy` ...) and each later fallback's (`filled1.npy` ...) now leave
+after their last reader (`search._remove_steps`; `search.OWN_GRIDS` names them for the fall-back at the end of step
+1), 1 B per pixel of the area each where they are made; the unions `joined.npy` and `filled.npy` stay. A resumed
+search makes step 1's grids again, so nothing reads them later.
+
+### How it was measured
+
+The development PC only. The task's reference cases (the steep 50 km² square in 4 tiles, 15 strips; the Gozo coast
+in 6 tiles, 31 strips; a 1 km circle, one grid, which the build leaves on one thread) and a border case on real
+data (a box of 32.9 km² across the Morava, source `slovakia`, 49 Mpx in 12 strips, a neighbour filling in 10 of them
+and a fallback in all 12; it finds no line on both sides, refused `no_lines`), each run as the public worker's
+compute phase with 7 threads unless said and numba's cache warm. Three sides: `main`'s search code (3b6790a6), the
+build's (18b54ef1), and the build with its strips forced to one thread by a wrapper outside the tree ("the strips at
+one thread" below: no code changed; every such run recorded one thread for `prepare_data`). The measure of
+docs/search-limits/spec.md, section 2: the medians, and the spread of the base's runs of the day. Every figure in
+this section is measured unless it is marked indicative.
+
+#### Step by step (exclusive lane, 2026-12-08)
+
+The single searches, 12:38 to 13:56, nothing else in the lock and the user's state free: three pairs a case in
+rotated orders. Medians without -> with, the spread of the unchanged runs in brackets:
+
+| Case | Whole search, s | Step 1, s | CPU, s | Peak working set, MB |
+| --- | --- | --- | --- | --- |
+| The 1 km circle (one grid) | 9.51 -> 9.51 (0.25) | 0.597 -> 0.598 (0.012) | 16.97 -> 16.62 | 646 -> 648 |
+| The coast | 62.91 -> 54.58 (3.65), −13.2 % | 25.61 -> 17.06 (1.17), −33.4 % | 185.39 -> 194.36 | 3 761 -> 3 614 |
+| The steep square, 7 threads | 127.53 -> 124.35 (1.69), −2.5 % | 11.19 -> 8.32 (1.36), −25.7 % | 678.33 -> 678.84 | 3 210 -> 3 210 |
+| The steep square, 2 threads | 298.72 -> 294.49 (15.21), no change | 12.72 -> 9.93 (1.02), −21.9 % | 554.94 -> 552.17 | 3 198 -> 3 199 |
+| The border case | 39.28 -> 33.76 (2.60), −14.1 % | 24.76 -> 20.42 (1.25), −17.5 % | 83.41 -> 89.45 | 1 361 -> 1 563 |
+| Step 1 alone at one thread, the coast | 28.76 -> 28.60 (0.99) | 28.20 -> 28.04 (1.00), no change | 26.39 -> 26.22 | 2 913 -> 2 913 |
+| Step 1 alone at one thread, the steep square | 11.83 -> 11.84 (0.09) | 11.49 -> 11.48 (0.08), no change | 11.22 -> 11.25 | 1 506 -> 1 506 |
+
+- No whole search and no step 1 is slower; at one thread the new path costs nothing.
+- **The strips at one thread are the base**, in seconds and in CPU seconds: the coast 62.91 -> 62.75 s, step 1
+  25.61 -> 25.42 s, CPU 185.39 -> 184.89; the steep square 127.53 -> 127.10 s, step 1 11.19 -> 11.16 s.
+- **CPU seconds** (reported, the specification's second condition): the coast +4.8 % (+9.0 s), the border case
+  +7.2 % (+6.0 s), the steep square and the circle no change. They follow the strips' threads (with the strips at
+  one thread the coast's are −0.3 %). The criteria named about a quarter of step 1's CPU seconds as the share to
+  expect; read against step 1's CPU at one thread (26.4 s) that is 6.6 s, against +9.0 s measured: told to the user
+  at the gate.
+- **The first measurement** (2026-12-07, the build's earlier code abc7b6a9 against the same base, two batches of
+  three pairs pooled; a GPU sampler of another task ran beside these batches, both sides alike): the coast 63.66 ->
+  55.91 s (2.15), step 1 25.34 -> 18.58 s, CPU 186.22 -> 195.64; the steep square 123.65 -> 121.37 s (5.61), step 1
+  10.73 -> 7.70 s; the circle 9.42 -> 9.38 s (0.17). Three rows of stages the build does not touch read slower
+  there: the steep square's estimate's pass 15.24 -> 15.74 s (0.46), the circle's step 4 0.0570 -> 0.0605 s and its
+  finding anchors 0.0215 -> 0.0225 s; with two searches at once the steep square's step 2 (below). The user
+  (2026-12-08): "Find the cause first", so the final batches carry the third side. None of the three single-search
+  rows came back: 15.70 -> 15.71 s (0.26), 0.0600 -> 0.0580 s and 0.0230 -> 0.0210 s (0.0010).
+- **Eight rows of the final batch fail the spread by 2 to 80 ms**, in stages the build does not touch, none in two
+  cases; the user passed them (2026-12-08, "They pass"), with the two rows above that did not come back: the
+  circle's "step other" 0.0610 -> 0.0630 s (0.0020), its `view_columns` 0.0521 -> 0.0540 s (0.0013) and its
+  free-rings kernel's median call 0.1018 -> 0.1062 s (0.0002; its six calls together 0.5696 -> 0.5616 s); the
+  coast's finding anchors 0.8450 -> 0.8570 s (0.0070); the steep square's free-rings kernel's largest call 0.1662 ->
+  0.1715 s (0.0037); the border case's step 2 6.71 -> 6.79 s (0.07), step 3 0.1090 -> 0.1200 s (0.0050) and anchor
+  pairs 0.0220 -> 0.0310 s (0.0000). The two of them measured with the strips at one thread fail the same way
+  there (the coast's finding anchors 0.8580 s, the steep square's largest call 0.1771 s): they do not follow the
+  strips' threads. The free-rings kernel's sums and the stage "free directions" do not fail in any case.
+
+Step 1 per part, the base against the build at 1, 2, 4 and 7 threads (2026-12-08, `prepare_data`'s calls timed
+in the process, medians of three rounds; **the heavy lane beside other agents' commands: indicative**). `--threads`
+sets the search's threads; the base's step 1 has no strip threads, so only numba's and GDAL's follow it there:
+
+| `prepare_data`, s | 1 thread | 2 threads | 4 threads | 7 threads |
+| --- | ---: | ---: | ---: | ---: |
+| the coast, base | 32.20 | 31.93 | 27.27 | 28.61 |
+| the coast, build | 33.14 | 25.27 | 21.79 | 18.01 |
+| the coast's CPU, base | 26.55 | 29.41 | 26.09 | 27.12 |
+| the coast's CPU, build | 25.92 | 28.30 | 31.70 | 36.53 |
+| the steep square, base | 12.05 | 12.44 | 9.89 | 10.02 |
+| the steep square, build | 12.24 | 10.23 | 7.09 | 7.28 |
+| the steep square's CPU, base | 11.02 | 13.12 | 11.78 | 12.50 |
+| the steep square's CPU, build | 11.02 | 13.34 | 12.97 | 17.97 |
+
+The coast's parts at 7 threads, base -> build, wall and CPU seconds: the gap filling (its chain of passes) 12.28 ->
+6.55 and 14.12 -> 19.28; `shore_segments` 4.10 -> 2.54 and 4.08 -> 5.11; `obstacle_surface` 1.28 -> 0.43 and 1.27 ->
+2.23; `fill_water` 1.59 -> 2.04 (its lakes' levels noisy; its sea part gains) and 0.88 -> 1.69; the terrain sources
+1.07 -> 0.73 and 1.06 -> 1.41; `fill_shore_from_surface` 1.03 -> 0.81 and 0.66 -> 1.27; `_share_rows` 0.64 -> 0.21
+and 0.64 -> 1.28; `near_rows` 0.41 -> 0.08 and 0.41 -> 0.52. The parts off the strips' threads (the mosaics, the
+water body and sea masks, the terrain statistics) move alike on both sides, their CPU seconds within 0.2 s. So step
+1's extra CPU seconds are in the threaded passes only, +9.4 s on the coast at 7 threads (of it the gap filling +5.2
+s) and +5.5 s on the steep square (+3.5 s), rising with the threads (the coast's 25.9, 28.3, 31.7, 36.5 s at 1, 2,
+4, 7): the threads' overhead and the halo rows each strip reads again. Whether `fill_from_neighbours`' pass gains is
+not shown by these parts: on the coast it takes nothing, on the steep square 0.6 to 0.7 s with no gain.
+
+### Two searches at once
+
+The steep square beside the coast, started together in one Linux container of 7 CPUs, each with 7 threads, the
+repository's image built from each commit, the exclusive lane. Three batches, all of them named here (the user,
+2026-12-08: "with the numbers of all three batches"):
+- **The first measurement** (2026-12-07, abc7b6a9 against the base; four pairs, then four more; the other task's
+  GPU sampler beside them, both sides alike). Over eight pairs the steep square 160.64 -> 159.69 s (22.74), the coast
+  88.18 -> 86.23 s (27.13); CPU seconds 609.49 -> 614.31 and 157.69 -> 166.98. The steep square's step 2 24.61 ->
+  26.00 s over the first four pairs (spread 0.87: it fails), 24.61 -> 25.78 s over eight (3.08).
+- **The batch of 2026-12-08, 14:28 to 15:15** (18b54ef1, the base and the strips at one thread, four turns a side,
+  rotated): in ten turns of twelve step 1 ran about twice as slow as in the first measurement, on every side, the
+  base's too, from a cause not found. It is not read. Its medians as measured, base -> build (the strips at one
+  thread): the steep square 173.20 -> 168.47 s (170.61), its step 2 24.00 -> 25.71 s (22.54); the coast 104.09 ->
+  94.82 s (98.80), its CPU seconds 155.99 -> 165.88 (156.45).
+- **The batch repeated, 2026-12-08, 16:20 to 17:05** (the user: "Repeat with snapshots"; the same twelve turns): only
+  its first turn ran slower, on every side. Read twice by a rule written before it: (a) all twelve turns, (b) the
+  turns not slowed (the first turn of the base and of the strips at one thread left out). Medians base -> build, the
+  base's spread in brackets; the strips at one thread after the semicolon:
+
+| | (a) all twelve | (b) not slowed |
+| --- | --- | --- |
+| The steep square, whole search, s | 158.48 -> 157.64 (12.03), no change; 157.96 | 158.03 -> 157.64 (2.08), no change; 155.71 |
+| its step 1 | 13.59 -> 11.70; 14.36 | 13.54 -> 11.70 (1.04), pass; 12.84 |
+| its step 2 | 24.19 -> 25.14 (3.53), no change; 23.33 | 25.27 -> 25.14, no change; 23.04 |
+| its anchor prominence and drop | 10.87 -> 11.48 (2.75), no change; 10.01 | 11.64 -> 11.48, no change; 10.73 |
+| its finding anchors | 0.419 -> 0.663 (0.049), **fails**; 0.460 | 0.415 -> 0.663, **fails**; 0.505 (fails too) |
+| its sag estimator table | 1.58 -> 1.65 (0.06), **fails**; 1.62 | 1.59 -> 1.65, **fails**; 1.61 |
+| its estimate's pass | 20.69 -> 22.09 (3.25), no change; 21.14 | 20.48 -> 22.09 (1.23), **fails**; 20.83 |
+| its CPU seconds | 613.40 -> 617.40 (10.63), no change | 613.13 -> 617.40 (2.73), **fails**, +0.7 % |
+| The coast, whole search, s | 84.67 -> 81.37 (13.50), no change; 85.91 | 83.79 -> 81.37 (1.83), pass; 82.74 |
+| its step 1 | 30.73 -> 25.94; 31.29 | 30.68 -> 25.94 (0.26), pass; 28.71 |
+| its step 2 | 27.49 -> 26.86, no change | 26.93 -> 26.86, no change |
+| its sag estimator table | 1.65 -> 1.75 (0.05), **fails**; 1.69 | 1.65 -> 1.75, **fails**; 1.76 (fails too) |
+| its step 4 | 5.06 -> 6.22 (1.92), no change | 4.79 -> 6.22 (0.58), **fails** |
+| its anchor prominence and drop | 4.54 -> 4.88 (0.65), no change | 4.53 -> 4.88 (0.17), **fails** |
+| its pair kernel, all calls | 5.17 -> 6.12 (0.97), no change | 5.39 -> 6.12 (0.65), **fails** |
+| its CPU seconds | 158.90 -> 166.06, **fails**, +4.5 % | 157.96 -> 166.06, **fails**, +5.1 % |
+
+- **No whole search is slower with two at once**, in any batch and either reading.
+- The first measurement's row, the steep square's step 2, does not fail in the repeated batch (24.19 -> 25.14 s, (a);
+  25.27 -> 25.14 s, (b)), nor does its prominence stage. With the strips at one thread that step is the lowest of the
+  three sides in both of the day's batches.
+- Single stages of a few tenths of a second to 1.6 s fail the base's spread on one case or the other, most of them
+  only in reading (b), whose spread comes from three turns; two of them fail with the strips at one thread too (the
+  steep square's finding anchors and the coast's sag table, both in (b)). The user passed the rows of two searches
+  at once (2026-12-08, "They pass").
+- The CPU seconds at once follow the strips' threads as alone: the coast +4.5 % in (a) (+6.3 % in the batch that was
+  not read, with the strips at one thread +0.3 % there).
+- Each search's CSV export was equal on every side in every turn of the repeated batch: the steep square's 64bd6a05
+  (also the Windows pin), the coast's d117b1ad (in that image; the Windows pin is dfe5bbfd).
+
+### Memory
+
+- **Each strip thread holds its own strip's arrays.** The largest step of one thread is the gap filling's slopes
+  pass from 1 to 2 threads: +85 MB on a band of 7 strips, +84 MB on the coast (the traced heap's peak,
+  tracemalloc, measured), about 21 B per pixel of a strip (`filling.STRIP_PX`, computed). At `STRIP_THREADS_MAX` (8)
+  the coast's slopes pass holds +527 to +559 MB above one thread, about 0.55 GB (measured). The rule and the
+  specification state step 1's memory as about 23 B per pixel of the area plus that share per strip thread beyond
+  the first (the user, 2026-12-08: "Cap at 8, restate"); the plan does not count it.
+- The process's peak working set (the table above): the border case 1 361 -> 1 563 MB at 7 strip threads, inside
+  that share; the coast 3 761 -> 3 614 MB and the steep square equal.
+
+### The real cases and equal results
+
+- **The border case** (above; hashed on the build's earlier code abc7b6a9): every file step 1 leaves and every other
+  part of `Data` at 1, 2, 4 and 7 threads equal to the base's, but for `joined1.npy`, which only the base leaves (the
+  build removes the numbered masks); the whole search refused alike (`no_lines`, 185 419 anchors, the same funnel)
+  at every thread count.
+- **The Gozo coast** (one fallback filling in 26 of its 31 strips; abc7b6a9 too): step 1 equal at 1, 2, 4 and 7
+  threads; the CSV export dfe5bbfd and the funnel equal.
+- **A real chain of two fallbacks** (the user asked for one): Squamish, source `canada`, an area 5.4 km wide and
+  2.2 km high in 5 strips (the fifth of 2 rows) and 18 tiles of 1 000 m; the second fallback, MRDEM-30, fills land in
+  5 of 5 strips, the first, HRDEM at 2 m, 14 325 pixels, no neighbour. Step 1 equal to the base's at 1, 2, 4 and 7
+  threads (every file but the numbered masks the build removes, `filled1.npy` and `joined0.npy`); the whole
+  search's CSV export equal in all five runs (b9075f2c, 22 039 lines kept, the same funnel). For it 13.4 MB of
+  NRCan's HRDEM blocks were fetched on the user's word (Open Government Licence – Canada 2.0, no key, no cost).
+- The three reference cases at `--threads` 1, 2, 4, 7, 8 and 16 (16 takes 8 strip threads, and its step 1 equals
+  8's): step 1's files and parts equal to the base's; the CSV export and the funnel equal at 1, 2, 4, 7 and 16 (the
+  circle 6e6cebd5, the coast dfe5bbfd, the steep square 64bd6a05). In the repository's image (Linux): step 1's files
+  equal at 1 and 7 threads for the coast and the steep square.
 
 ## Huge pages for the worker's own memory (2026-12-05, the search limits task)
 
