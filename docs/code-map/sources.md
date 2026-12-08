@@ -775,7 +775,8 @@ approximate transformer, as a tile's extent made it differ before; each strip ve
 `test_mosaic_rows_as_whole`); since 2026-12-08 (docs/search-limits/spec.md 5.6) the passes whose strips do not depend
 on one another take `threads` (a tiled search's `search.strip_threads`; 1 by default, the plain loop) and run their
 strips side by side through `imap_strips` (each strip's result yielded in the strips' order, at most threads + 1 in
-flight, a worker's error raised at its strip's turn and the strips not started cancelled; threads named
+flight, a worker's error raised at its strip's turn: the strips submitted by then may still start and run to their
+end, the others are cancelled and none is submitted later; threads named
 `STRIP_THREAD`; the invariant in the module's head): `_gaps_rows`, the count of `_fill_gaps_rows`, `_fill_rows`'
 slopes, rings and fill, `_select`'s histogram and collection over `_StripChunks` (the counts summed, the values
 joined in the strips' order; `_KeyRange.merge` adds a strip's count, minimum and maximum), `_fill_water_rows`' sea and

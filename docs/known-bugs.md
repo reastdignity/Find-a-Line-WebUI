@@ -205,7 +205,9 @@ clean both times.
   2026-12-04: the next section.
 - `tests/test_view_parity.py::test_details_and_profile` (the search form's warnings at 58296f90): "KB8: the focus
   handed to the line before: not reached in 30000 ms" (`Page.wait_for_function` timed out). The cause is not found:
-  run it alone before calling a failure of it a regression.
+  run it alone before calling a failure of it a regression. On 2026-12-08 it failed once in a one-process full suite
+  at 2 numba threads and once in 20 runs alone, on a branch that changes nothing of the result view (step 1's strips
+  side by side), and passed 15 times of 15 alone on `main`'s tree in the same hour.
 
 ## The disk notice's recorder saw nothing now and then (mended 2026-12-04)
 

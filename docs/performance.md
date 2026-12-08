@@ -5329,8 +5329,9 @@ numbers, as the user's answer "They pass" (2026-12-08) was offered:
   base's too, from a cause not found. It is not read. Its medians as measured, base -> build (the strips at one
   thread): the steep square 173.20 -> 168.47 s (170.61), its step 2 24.00 -> 25.71 s (22.54); the coast 104.09 ->
   94.82 s (98.80), its CPU seconds 155.99 -> 165.88 (156.45).
-- **The batch repeated, 2026-12-08, 16:20 to 17:05** (the user: "Repeat with snapshots"; the same twelve turns): only
-  its first turn ran slower, on every side. Read twice by a rule written before it: (a) all twelve turns, (b) the
+- **The batch repeated, 2026-12-08, 16:20 to 17:05** (the user: "Repeat with snapshots"; the same twelve turns): by the
+  rule written before it, the first turn of the base and of the strips at one thread ran slowed (the build's first
+  turn was 0.05 s under its line). Read twice by a rule written before it: (a) all twelve turns, (b) the
   turns not slowed (the first turn of the base and of the strips at one thread left out). Medians base -> build, the
   base's spread in brackets; the strips at one thread after the semicolon:
 
@@ -5353,10 +5354,11 @@ numbers, as the user's answer "They pass" (2026-12-08) was offered:
 | its pair kernel, all calls | 5.17 -> 6.12 (0.97), no change | 5.39 -> 6.12 (0.65), **fails** |
 | its CPU seconds | 158.90 -> 166.06, **fails**, +4.5 % | 157.96 -> 166.06, **fails**, +5.1 % |
 
-- **No whole search is slower with two at once**, in any batch and either reading.
+- **No whole search is slower with two at once** in the two batches that are read: the first measurement, and the
+  repeated batch in either reading.
 - The first measurement's row, the steep square's step 2, does not fail in the repeated batch (24.19 -> 25.14 s, (a);
   25.27 -> 25.14 s, (b)), nor does its prominence stage. With the strips at one thread that step is the lowest of the
-  three sides in both of the day's batches.
+  three sides in the repeated batch.
 - Single stages of a few tenths of a second to 1.6 s fail the base's spread on one case or the other, most of them
   only in reading (b), whose spread comes from three turns; two of them fail with the strips at one thread too (the
   steep square's finding anchors and the coast's sag table, both in (b)). The user passed the rows of two searches

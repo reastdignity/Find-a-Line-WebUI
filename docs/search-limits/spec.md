@@ -1,11 +1,11 @@
 # Search limits: the implementation specification
 
-2026-12-03. The specification of what the search-limits task decided and did not build: six builds that make a
+2026-12-03. The specification of what the search-limits task decided and had not built then: six builds that make a
 search on the public site cheaper (a refused request costs seconds instead of minutes, work done twice is done
 once, idle cores are put to work, files leave the work folder sooner, the result's sectors take half the
 memory), so that the limits can be asked again with new numbers. The bar: "complete enough that a later
 session's agents implement it without new decisions"; where a decision is still missing it is listed in section
-8, never hidden.
+8, never hidden. All six builds are in `main` since; what each measured is in docs/performance.md.
 
 ## 1. How to read it
 
@@ -1360,7 +1360,8 @@ As built (measured 2026-12-08 on the exclusive lane, the build's search code aga
 docs/performance.md, "Step 1's strips side by side on threads"): the coast 62.91 → 54.58 s (step 1 25.61 → 17.06 s),
 the steep square 127.53 → 124.35 s (11.19 → 8.32 s), the circle 9.51 → 9.51 s, step 1 alone at one thread no
 change; the CPU seconds +4.8 % on the coast, following the strips' threads; equal results in every proof. Two
-searches at once: no whole search slower in any of three batches; single stages slower beyond the spread, and the
+searches at once: no whole search slower in the two batches that are read (a third ran slowed from a cause not
+found and is not read); single stages slower beyond the spread, and the
 rows of the single searches in stages the build does not touch, were passed by the user (2026-12-08, "They pass").
 
 **9. Waves.** The sixth and last build (section 6); its `obstacles.py` part may start in the first wave, its

@@ -583,7 +583,7 @@ next step after this session". Nothing started.
 - **First step:** a wide box in the worker's container under a slot's limit, to see what happens today; then the
   choice among the candidates.
 
-### The public site's search limits (the user, 2026-11-28; specified 2026-12-03, six builds open)
+### The public site's search limits (the user, 2026-11-28; specified 2026-12-03, the six builds built; the limits still open)
 The task checks the limits of `settings.PUBLIC` against measurements and looks for what would raise them. Decided
 so far by the user: `anchors_max` 3 → 6 million (2026-11-29) and `area_km2_max` 50 → 100 km² (2026-11-30;
 docs/performance.md, "The public site's `anchors_max`" and "The public site's `area_km2_max`"). Open from both: a
@@ -602,7 +602,8 @@ search is passed only by one that ranks ahead of it then, a search of a user wit
 computing, so only while its own user has another one downloading or computing, or one added earlier), and three
 slots return with it. Its first values (1.0 GB, 125 bytes a pixel) are
 asked again once the storage question (direct I/O) is settled ("Set them after direct I/O").
-**Specified, not built** (2026-12-03): [search-limits/spec.md](search-limits/spec.md), six builds in a fixed order.
+**Specified** (2026-12-03) **and built**: [search-limits/spec.md](search-limits/spec.md), six builds in a fixed order,
+each measured in docs/performance.md.
 **In beside the builds** (the user, 2026-12-05): the worker's `GLIBC_TUNABLES: glibc.malloc.hugetlb=1` in
 compose.yaml, transparent huge pages for the memory glibc hands out (docs/performance.md, "Huge pages for the
 worker's own memory").
