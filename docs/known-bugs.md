@@ -100,6 +100,19 @@ not caused by its changes; the tests are unchanged):
   choice: the number is the test's setting; the slow source's 3 s still never fit). The quick lane's 0.5 s above
   stays: it says how promptly the app answers.
 
+## CI's Windows tests part takes 55 to 59 minutes since 2026-12-08
+
+The part `tests (windows-latest)` of `.github/workflows/ci.yml` (the offline suite without the 3D files, four
+processes) took 37 to 45 minutes in the five runs before the build of step 1's strips (docs/performance.md, "Step
+1's strips side by side on threads") and since then: cut at its limit of 60 minutes at 99.9 % with nothing failed
+(CI 48163597976; one test of that build ran its serial part five times and was made shorter the same evening), then
+57, 55, 58 and 59 minutes (CI 48177936761, 48243179915, the tag run of `history/view3d-checks`, 48251965028). The
+run is slower evenly from its first minutes, tests that build does not touch included; the Linux part, with the
+same four processes, is unchanged (28 to 42 minutes). The cause is not established: the strips' threads beside
+the suite's four processes on a runner of four CPUs is the likelier one, slower runners the other. The limit is 75
+minutes since 2026-12-09 (the user's choice), so that a push is not lost while the cause is looked for. A part cut
+at its limit shows as "cancelled", not as a failed test.
+
 ## `test_the_keyboard_keeps_its_place_when_a_box_goes_off` failed on this PC more often than not (mended 2026-12-04)
 
 `tests/test_compare_causes_page.py::test_the_keyboard_keeps_its_place_when_a_box_goes_off` failed at its assertion

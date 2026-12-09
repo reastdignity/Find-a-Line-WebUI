@@ -44,12 +44,13 @@ jobs:
             part: tests
             pytest: -n 4 --dist loadfile
             timeout: 60
-          # 60: the part took 37 to 44 minutes, and a run at 97 % with nothing failed was cut at 45 (CI
-          # 47056837372, 2026-12-03)
+          # 75: the part took 37 to 45 minutes until 2026-12-08 and 55 to 59 in the four runs since (CI 48177936761,
+          # 48251965028 and two more; one before them, 48163597976, was cut at 60 at 99.9 % with nothing failed, with
+          # a test since made shorter); the cause is not established (docs/known-bugs.md)
           - os: windows-latest
             part: tests
             pytest: -n 4 --dist loadfile --ignore-glob=tests/test_view3d*.py
-            timeout: 60
+            timeout: 75
           # Both 3D parts open their pages through Playwright in real time (tests/edge_real.py) with the runner's own
           # Edge (channel msedge: no `playwright install`, which is also why the tests' WebKit cases skip there, on
           # purpose): each part installs the ui group, which holds Playwright; without it the launches fail on CI
