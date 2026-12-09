@@ -113,6 +113,28 @@ the suite's four processes on a runner of four CPUs is the likelier one, slower 
 minutes since 2026-12-09 (the user's choice), so that a push is not lost while the cause is looked for. A part cut
 at its limit shows as "cancelled", not as a failed test.
 
+## The socket snapshot's hang test lost its quick command on CI (mended 2026-12-09)
+
+`tests/test_socket_snapshot.py::test_a_command_that_hangs_is_cut_at_the_deadline` failed once on CI's windows-latest
+runner (2026-12-09, a tag's run of a tree equal to main 790aaec0; main's own run of the same tree passed): its quick
+command (`print(5)`) came back as TimeoutExpired, not as its output. The log shows only the parts' types, so the cause
+below fits the failure but was not read from it. `tools/socket_snapshot.py`'s `collect()` read the commands one after
+another, and the test lists the hanging one first: the quick one was read only after the 5 s deadline, with 0.05 s
+for the read, and a busy runner's reader thread took longer. Forced on this PC with Python's pipe reader held 0.1 s:
+the hanging command first lost the quick one's part 5 of 5 runs, the quick one first 0 of 5, no hold 0 of 5.
+
+The mend (the user's "Mend the tool"): each command's output is read by a thread of its own from its start
+(`Command`), so no answer waits for another command's read, and the 0.05 s is gone. The real snapshot's large
+wevtutil answer drains as it comes; its time is unchanged (0.08-0.09 s in 20 readings, taken alternately with 20 of
+the old tool, 0.07-0.09 s, beside another session's search). The hang test has a third command, listed after the
+hanging one, that writes 1 MiB (more than its pipe's buffer) and then waits 0.5 s, so it can end only if it was read
+while it ran: with the old tool it failed 10 of 10 runs, and listed first 0 of 10; on the mend 0 of 10, and 0 of 10
+beside a load of 8. The CI case on the mend, with its own reader (`Command`'s) held 0.1 s and the hanging command
+first: 0 of 5 lost the quick one's part. The held-pipe test reads the waits after the kills from `Command.read_by` and
+`wait`: a copy that waits per command failed it 5 of 5, a copy that does not wait for a killed command's end 5 of 5,
+the mend 0 of 10. A failure after the mend would mean a command of the test itself took over 5 s to start and end
+(the large one takes longest: a start, 1 MiB, 0.5 s).
+
 ## `test_the_keyboard_keeps_its_place_when_a_box_goes_off` failed on this PC more often than not (mended 2026-12-04)
 
 `tests/test_compare_causes_page.py::test_the_keyboard_keeps_its_place_when_a_box_goes_off` failed at its assertion
