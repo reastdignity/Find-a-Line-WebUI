@@ -1053,8 +1053,9 @@ top-level `memory`: available, total, budget, or null without psutil), `POST /ap
 methods 405, other paths 404, a failing request 500 with the server going on; the slots and the RAM line in its
 header, the buttons Free / Heavy OK / Busy / Quiet, the "until" choices (1, 2, 4 h, 18:00, 07:00, any time, then a
 state), Stop asked once, a refresh every 3 s; `serve [--port N]`, `install` (Windows: the scheduled task "Find-a-Line
-test lock page" at logon, the main checkout's `.venv` pythonw and its copy of the script, restarted every minute on
-failure, started at once, by PowerShell's `Register-ScheduledTask`; the desktop shortcut `Test lock.lnk` running
+test lock page" at logon and every 5 minutes while it is not running (the restart settings act only on a failed
+start: Windows closing it before an update's restart counts as a finished task), the main checkout's `.venv` pythonw
+and its copy of the script, restarted every minute on failure, started at once, by PowerShell's `Register-ScheduledTask`; the desktop shortcut `Test lock.lnk` running
 `msedge --app=http://127.0.0.1:8771/`, Edge from the registry's App Paths), `uninstall`, both with `--dry-run` (an
 agent runs neither for real: the user installs it); a full pytest in parallel processes (pytest-xdist): a command
 of kind `pytest-all` (no test chosen: `_selects`; the tests folder itself named counts as none, `_whole_suite`)

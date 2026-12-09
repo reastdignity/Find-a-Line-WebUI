@@ -26,9 +26,10 @@ open as an Edge app window (`msedge --app=http://127.0.0.1:8771/`):
     python tools/test_lock_page.py install [--port N] [--dry-run]
     python tools/test_lock_page.py uninstall [--dry-run]
 
-install (Windows) registers the scheduled task "Find-a-Line test lock page" (at the user's logon,
-the main checkout's .venv pythonw.exe running the main checkout's copy of this script, restarted
-every minute on failure, started at once) through Windows PowerShell's Register-ScheduledTask,
+install (Windows) registers the scheduled task "Find-a-Line test lock page" (at the user's logon
+and every 5 minutes while it is not running, the main checkout's .venv pythonw.exe running the main
+checkout's copy of this script, restarted every minute on failure, started at once) through Windows
+PowerShell's Register-ScheduledTask,
 and writes the desktop shortcut "Test lock" (Edge as an app window, Edge's path from the
 registry's App Paths; without Edge a plain `start` of the address); uninstall removes both;
 --dry-run prints what either would do and changes nothing.
@@ -477,13 +478,18 @@ def install_script(plan: dict) -> str:
         '$user = "$env:USERDOMAIN\\$env:USERNAME"',
         f"$action = New-ScheduledTaskAction -Execute {_quoted(plan['python'])} -Argument {_quoted(plan['arguments'])}"
         f" -WorkingDirectory {_quoted(plan['checkout'])}",
-        "$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user",
+        "$logon = New-ScheduledTaskTrigger -AtLogOn -User $user",
+        # The restart settings act only on a start that fails: a page that ended counts as a finished task. On
+        # 2026-12-09 Windows closed it before an update's restart that never came, and nothing started it again.
+        # The repeating trigger starts it within 5 minutes; while a copy runs it does nothing (IgnoreNew), and a
+        # copy left without its task holds the port alone (SO_EXCLUSIVEADDRUSE), so a second one exits.
+        "$watch = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)",
         "$settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)"
         " -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -StartWhenAvailable"
         " -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries",
         "$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited",
         f"Register-ScheduledTask -TaskName {_quoted(TASK)} -Description {_quoted('The test lock page: ' + plan['url'])}"
-        " -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null",
+        " -Action $action -Trigger @($logon, $watch) -Settings $settings -Principal $principal -Force | Out-Null",
         f"Start-ScheduledTask -TaskName {_quoted(TASK)}",
         "$shell = New-Object -ComObject WScript.Shell",
         f"$link = $shell.CreateShortcut({_quoted(plan['shortcut'])})",
@@ -524,8 +530,8 @@ def _indented(text: str) -> str:
 def install(args) -> int:
     plan = install_plan(args.port)
     missing = not os.path.exists(plan["script"])
-    print(f"{'Would register' if args.dry_run else 'Registering'} the scheduled task \"{TASK}\" (at your logon, "
-          "restarted every minute on failure, started at once):")
+    print(f"{'Would register' if args.dry_run else 'Registering'} the scheduled task \"{TASK}\" (at your logon "
+          "and every 5 minutes while it is not running, restarted every minute on failure, started at once):")
     print(f"  {subprocess.list2cmdline([plan['python']])} {plan['arguments']}")
     print(f"  in {plan['checkout']}")
     print(f"{'Would write' if args.dry_run else 'Writing'} the shortcut {plan['shortcut']}:")

@@ -236,8 +236,9 @@ def test_install_and_uninstall_dry_run(tmp_path, monkeypatch, capsys):
     assert page.interpreter(checkout) in out and os.path.join(checkout, "tools", "test_lock_page.py") in out
     assert f"Would write the shortcut {os.path.join(str(tmp_path), page.SHORTCUT)}" in out
     assert "http://127.0.0.1:8771/" in out and "serve --port" not in out
-    for word in ("New-ScheduledTaskTrigger -AtLogOn", "-RestartCount 999", "Register-ScheduledTask",
-                 "Start-ScheduledTask", "CreateShortcut"):
+    for word in ("New-ScheduledTaskTrigger -AtLogOn", "-RepetitionInterval (New-TimeSpan -Minutes 5)",
+                 "-Trigger @($logon, $watch)", "-MultipleInstances IgnoreNew", "-RestartCount 999",
+                 "Register-ScheduledTask", "Start-ScheduledTask", "CreateShortcut"):
         assert word in out
     if page.edge_path():
         assert f"--app=http://127.0.0.1:8771/" in out
