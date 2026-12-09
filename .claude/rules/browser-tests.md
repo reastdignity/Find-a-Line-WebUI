@@ -128,7 +128,9 @@ pins the place map's first view (place-map.md), or adds `tools/start_view.py` `S
   counts, and `-l` shows a frame's locals (a snapshot's text is checked before any other assert of it and dropped when
   it fails; a nested run's environment and output stay in a helper's frame, and the environment comes from
   test_held_port's `nested_env`, without any variable whose name holds KEY, TOKEN, SECRET or PASSW). The listener is
-  part of the wrappers above: a new way to make or close a context joins those wrappers, never a second set.
+  part of the wrappers above: a new way to make or close a context joins those wrappers, never a second set. Its
+  commands are each read by a thread of their own from their start (`Command`), never one after another with a
+  timeout: a command taken after another's deadline lost its part on CI (2026-12-09).
 - **A test that reaches Node** (`tests/test_node_gate.py`, 2026-12-06, the user's strict rule): a test that starts
   node, npm or npx, or calls `_run_node`, `_store_bundle` or a helper or fixture that does (followed through tests/
   and tools/), skips unless node is on PATH and `viewer/node_modules/esbuild` exists, reason "needs Node and `npm

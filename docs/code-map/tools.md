@@ -420,7 +420,9 @@ kind (edge, python, system, none, other), loopback and its TIME_WAIT, the dynami
 excluded ports (netsh), UDP by owner kind, the non-paged pool, the System log's Tcpip/AFD/resource-exhaustion events of
 the last 10 minutes by id and time. Never an address, a connection's port, a process name, a user or a path; a part
 not read says so with its error's type or a command's exit code (never as an empty answer; stderr never read); never
-raises. The commands are killed 1.2 s after their start and waited for 0.5 s more in all; 0.08-0.13 s measured
+raises. Each command's output is read from its start by a thread of its own (`Command`: no answer waits for
+another command's read, wevtutil's large one drains as it comes); a command not read through 1.2 s after its start
+is killed, and the killed ones are waited for 0.5 s more in all; 0.08-0.13 s measured
 (2026-12-06, beside another session's tests and beside a load of 6). `met(error, text)` tells the error (the object's
 10055, or a text naming it, never a bare 10055). Called by `held_port.py` (a note of the error) and
 `tests/browser_hosts.py` (a section of a failed test's report); `python tools/socket_snapshot.py` prints one;

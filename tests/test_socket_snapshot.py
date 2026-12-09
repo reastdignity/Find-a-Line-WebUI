@@ -261,9 +261,9 @@ def _pings(started: dict) -> list:
 def test_the_commands_are_bounded_also_when_a_killed_one_holds_its_pipe(monkeypatch):
     """collect(): commands not ended by their deadline are killed and waited for KILL_WAIT s more in all, not each:
     here two whose child (ping) inherits the output pipe and keeps it open after the kill, as a command's own child
-    could. The waits after the kills are read where they are asked (the `timeout` of each `communicate` after a
-    `kill`): together at most KILL_WAIT and 0.01 s per killed command (before, 2 s each). The clock checks that the
-    held pipes used the kill wait (at least the deadline and 0.9 KILL_WAIT) and, loosely, that it ended (under 4 s:
+    could. The waits after the kills are read where they are asked (the time each `read_by` after a `kill` is given):
+    together at most KILL_WAIT, and 0.01 s per killed command for the clock (before, 2 s each). The clock checks that
+    the held pipes used the kill wait (at least the deadline and 0.9 KILL_WAIT) and, loosely, that it ended (under 4 s:
     before, at least 4.5 s). The commands and their children are ended afterwards, also when a check failed before
     collect() ran: a command still running is suspended first, so it starts nothing after its children are listed (a
     killed command's children are no longer found by their parent: those are the pings found before)."""
@@ -271,25 +271,25 @@ def test_the_commands_are_bounded_also_when_a_killed_one_holds_its_pipe(monkeypa
     hold = ["cmd.exe", "/d", "/c", "ping -n 60 -w 1000 127.0.0.1"]
     started = socket_snapshot.start({"one": hold, "two": hold})
     pings, kills, waits = [], [], []
-    real_kill, real_communicate = subprocess.Popen.kill, subprocess.Popen.communicate
+    real_kill, real_read_by = subprocess.Popen.kill, socket_snapshot.Command.read_by
 
     def kill(self):
         kills.append(self)
         return real_kill(self)
 
-    def communicate(self, input=None, timeout=None):
+    def read_by(self, end):
         if any(self is killed for killed in kills):
-            waits.append(timeout)
-        return real_communicate(self, input, timeout)
+            waits.append(max(0.0, end - time.monotonic()))
+        return real_read_by(self, end)
     try:
         wait = time.monotonic() + 10
         while len(pings) < 2 and time.monotonic() < wait:  # each cmd's ping, once it runs (not its conhost)
             pings = _pings(started)
             time.sleep(0.05)
-        assert ([type(p).__name__ for p in started.values()], len(pings)) == (["Popen", "Popen"], 2)
+        assert ([type(p).__name__ for p in started.values()], len(pings)) == (["Command", "Command"], 2)
         with monkeypatch.context() as patched:  # only collect()'s own calls are recorded
             patched.setattr(subprocess.Popen, "kill", kill)
-            patched.setattr(subprocess.Popen, "communicate", communicate)
+            patched.setattr(socket_snapshot.Command, "read_by", read_by)
             begun = time.monotonic()
             out = socket_snapshot.collect(started, begun + 0.5)
             took = time.monotonic() - begun
@@ -313,7 +313,7 @@ def test_the_commands_are_bounded_also_when_a_killed_one_holds_its_pipe(monkeypa
             with contextlib.suppress(Exception):
                 process.kill()
             with contextlib.suppress(Exception):
-                process.communicate(timeout=10)
+                process.reader.join(10)  # its reader ends with the pipe's last holder, after reaping the command
 
 
 def test_it_never_raises(monkeypatch):
@@ -392,21 +392,27 @@ def test_met_knows_the_error_and_not_a_port(error, text, expected):
 
 
 def test_a_command_that_hangs_is_cut_at_the_deadline():
-    """run_all(): the commands run side by side; one that has not ended by the deadline is killed and its part is the
-    timeout, the others' output kept, all within a margin that only catches a hang. The deadline is 5 s, so the quick
-    one (a Python start: 0.05-0.08 s here) is read also on a saturated runner; the sleeper's 120 s are cut either
-    way. The sleeper is not left running: no process of it among this one's descendants within 10 s (a killed
-    process is listed a little longer, as Windows ends it after the kill returned). The commands run on the base
-    interpreter, which starts no process of its own (a venv's python.exe on Windows is a launcher that runs the
-    interpreter as its child: killed, the launcher leaves that child to end later, out of this process's tree)."""
+    """run_all(): the commands run side by side, each read from its start; one that has not ended by the deadline is
+    killed and its part is the timeout, the others' output kept whatever their place after it, all within a margin
+    that only catches a hang. The hanging one comes first, so the others are taken only once the deadline has passed:
+    the quick one (a Python start: 0.05-0.08 s here) ended long before; the large one writes more than its pipe's
+    buffer, then waits 0.5 s, so it ends only if it was read while it ran (read one after another, a command taken
+    after the deadline had 0.05 s and lost its part on a busy runner: docs/known-bugs.md, 2026-12-09). The deadline
+    is 5 s, so a saturated runner still runs both to their end; the sleeper's 120 s are cut either way. The sleeper is
+    not left running: no process of it among this one's descendants within 10 s (a killed process is listed a little
+    longer, as Windows ends it after the kill returned). The commands run on the base interpreter, which starts no
+    process of its own (a venv's python.exe on Windows is a launcher that runs the interpreter as its child: killed,
+    the launcher leaves that child to end later, out of this process's tree)."""
     import psutil
     python = getattr(sys, "_base_executable", None) or sys.executable
     slow = [python, "-c", "import time; time.sleep(120)  # planted-sleeper"]
     quick = [python, "-c", "print(5)"]
+    large = [python, "-c", f"import sys, time; sys.stdout.write('5' * {2 ** 20}); sys.stdout.flush(); time.sleep(0.5)"]
     started = time.monotonic()
-    out = socket_snapshot.run_all({"slow": slow, "quick": quick}, 5.0)
+    out = socket_snapshot.run_all({"slow": slow, "quick": quick, "large": large}, 5.0)
     assert time.monotonic() - started < 30
-    assert {name: kind for name, (kind, _) in _shape(out).items()} == {"slow": "TimeoutExpired", "quick": "bytes"}
+    assert {name: (kind, size if name == "large" else None) for name, (kind, size) in _shape(out).items()} == {
+        "slow": ("TimeoutExpired", None), "quick": ("bytes", None), "large": ("bytes", 2 ** 20)}
     assert out["quick"].strip() == b"5"
     end = time.monotonic() + 10
     while True:
