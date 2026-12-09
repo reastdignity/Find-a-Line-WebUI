@@ -42,14 +42,14 @@ and the pool. A command's answer is kept only when the command ended with exit c
 end by DEADLINE s after its start: another code makes its part "not read (exit code N)", never an empty answer
 ("none", "0 excluded"); its stderr is never read. Being read while it runs, an answer larger than its pipe's buffer
 (wevtutil's 50 events) drains as it comes, and no answer waits for this process's own reads or for another command
-to be read first. Bounded: a command not read by DEADLINE is killed, and the killed ones are waited for KILL_WAIT s
-more in all: 1.7 s at most, besides this process's own reads, which have no limit of their own (in-process calls:
-psutil's table took 11 ms for 2 597 sockets, measured 2026-12-06); a killed command's part is "not read
-(TimeoutExpired)", a part lost and said so, never a wrong one. Windows only: elsewhere
+to be read first. Bounded: a command not read by DEADLINE is killed, and the killed ones are waited for (their
+readers, then their end) KILL_WAIT s more in all: about 1.7 s at most, besides this process's own reads, which have
+no limit of their own (in-process calls: psutil's table took 11 ms for 2 597 sockets, measured 2026-12-06); a killed
+command's part is "not read (TimeoutExpired)", a part lost and said so, never a wrong one. Windows only: elsewhere
 `once()` returns None and nothing is read. Never raises: a snapshot that fails as a whole is one line, "socket
 snapshot: not taken (<the error's type>)". Time: 0.08-0.13 s on this PC in 40 readings of 2026-12-06, 20 beside
-another session's tests and 20 beside a load of 6 (local/flaky-tests-2026-12-04/S: forced-sample-r1.txt,
-timing-load6/run-1.log).
+another session's tests and 20 beside a load of 6; with the readers of `Command`, 0.08-0.09 s in 20 readings of
+2026-12-09 beside another session's search, taken alternately with 20 of the tool before them (0.07-0.09 s).
 
 At most one per test (`once()`): per process (an xdist worker is one), keyed by the test pytest names in
 PYTEST_CURRENT_TEST, or by the caller's own key for it: tests/browser_hosts.py passes its node id, because pytest
@@ -162,22 +162,23 @@ class CommandFailed(Exception):
 
 class Command(subprocess.Popen):
     """A command started with a thread of its own that reads its standard output from the start (stdin none, stderr
-    dropped, no window): the whole output, then the command's end awaited, kept in `answer` in one step (the bytes, or
-    the error that stopped the read). So a command's answer is ready when it ends and has never waited for another
-    command to be read first, and an answer larger than its pipe's buffer (wevtutil's 50 events) drains while the
-    command runs."""
+    dropped, no window): the whole output, then the command's end awaited, kept in `answer` in one step; or the error
+    that stopped the read, kept at once (the command is then left to collect(), which kills it and waits for it). So a
+    command's answer is ready when it ends and has never waited for another command to be read first, and an answer
+    larger than its pipe's buffer (wevtutil's 50 events) drains while the command runs."""
 
     def __init__(self, argv):
         self.begun = time.monotonic()
         super().__init__(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        self.answer = []  # [its whole standard output] or [the read's error], once read and the command ended
+        self.answer = []  # [its whole standard output] once read and the command ended, or [the read's error]
         self.reader = threading.Thread(target=self._read_through, name="socket_snapshot.reader", daemon=True)
         try:
             self.reader.start()
-        except BaseException:
-            with contextlib.suppress(Exception):
-                self.kill()
+        except BaseException:  # no reader: the command is ended, its pipe closed and its end awaited a little
+            for step in (self.kill, self.stdout.close, lambda: self.wait(KILL_WAIT)):
+                with contextlib.suppress(Exception):
+                    step()
             raise
 
     def _read_through(self):
@@ -190,7 +191,8 @@ class Command(subprocess.Popen):
             self.answer.append(error)
 
     def read_by(self, end: float):
-        """Its answer once read to its end and the command ended by `end` (time.monotonic()), else None."""
+        """Its answer by `end` (time.monotonic()): the bytes once read to their end and the command ended, or the
+        read's error; else None."""
         self.reader.join(max(0.0, end - time.monotonic()))
         return self.answer[0] if self.answer else None
 
@@ -211,7 +213,8 @@ def collect(started: dict, end: float) -> dict:
     by `end` (time.monotonic()), or the error in its place: CommandFailed (another exit code), TimeoutExpired (it was
     killed at `end`), the read's or the start's own error. Every command has been read since its start (Command), so
     the order they are taken in here costs none of them anything: once `end` has passed, each is taken as it is.
-    Killed commands are waited for KILL_WAIT s more, all of them together, then left to the system."""
+    Killed commands are waited for KILL_WAIT s more, all of them together (each its reader, then its own end: a child
+    of it may hold its pipe longer), then left to the system."""
     out, killed = {}, []
     for name, command in started.items():
         if isinstance(command, Exception):
@@ -228,6 +231,8 @@ def collect(started: dict, end: float) -> dict:
     wait_end = time.monotonic() + KILL_WAIT
     for command in killed:
         command.read_by(wait_end)
+        with contextlib.suppress(Exception):  # not ended by then: left to the system
+            command.wait(max(0.0, wait_end - time.monotonic()))
     return out
 
 

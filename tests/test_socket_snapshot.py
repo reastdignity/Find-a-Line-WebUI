@@ -261,17 +261,19 @@ def _pings(started: dict) -> list:
 def test_the_commands_are_bounded_also_when_a_killed_one_holds_its_pipe(monkeypatch):
     """collect(): commands not ended by their deadline are killed and waited for KILL_WAIT s more in all, not each:
     here two whose child (ping) inherits the output pipe and keeps it open after the kill, as a command's own child
-    could. The waits after the kills are read where they are asked (the time each `read_by` after a `kill` is given):
-    together at most KILL_WAIT, and 0.01 s per killed command for the clock (before, 2 s each). The clock checks that
-    the held pipes used the kill wait (at least the deadline and 0.9 KILL_WAIT) and, loosely, that it ended (under 4 s:
-    before, at least 4.5 s). The commands and their children are ended afterwards, also when a check failed before
-    collect() ran: a command still running is suspended first, so it starts nothing after its children are listed (a
-    killed command's children are no longer found by their parent: those are the pings found before)."""
+    could. The waits after the kills are read where they are asked (the time each `read_by` and each `wait` with a
+    timeout after a `kill` is given): for each killed command its reader, then its own end (a killed command is
+    awaited also while its child holds the pipe), together at most KILL_WAIT, and 0.01 s per killed command for the
+    clock (before, 2 s each). The clock checks that the held pipes used the kill wait (at least the deadline and 0.9
+    KILL_WAIT) and, loosely, that it ended (under 4 s: before, at least 4.5 s). The commands and their children are
+    ended afterwards, also when a check failed before collect() ran: a command still running is suspended first, so
+    it starts nothing after its children are listed (a killed command's children are no longer found by their parent:
+    those are the pings found before)."""
     import psutil
     hold = ["cmd.exe", "/d", "/c", "ping -n 60 -w 1000 127.0.0.1"]
     started = socket_snapshot.start({"one": hold, "two": hold})
     pings, kills, waits = [], [], []
-    real_kill, real_read_by = subprocess.Popen.kill, socket_snapshot.Command.read_by
+    real_kill, real_read_by, real_wait = subprocess.Popen.kill, socket_snapshot.Command.read_by, subprocess.Popen.wait
 
     def kill(self):
         kills.append(self)
@@ -279,8 +281,13 @@ def test_the_commands_are_bounded_also_when_a_killed_one_holds_its_pipe(monkeypa
 
     def read_by(self, end):
         if any(self is killed for killed in kills):
-            waits.append(max(0.0, end - time.monotonic()))
+            waits.append(("read", max(0.0, end - time.monotonic())))
         return real_read_by(self, end)
+
+    def wait_for(self, timeout=None):  # a reader's own wait (no timeout) is not collect()'s
+        if timeout is not None and any(self is killed for killed in kills):
+            waits.append(("end", timeout))
+        return real_wait(self, timeout)
     try:
         wait = time.monotonic() + 10
         while len(pings) < 2 and time.monotonic() < wait:  # each cmd's ping, once it runs (not its conhost)
@@ -290,13 +297,14 @@ def test_the_commands_are_bounded_also_when_a_killed_one_holds_its_pipe(monkeypa
         with monkeypatch.context() as patched:  # only collect()'s own calls are recorded
             patched.setattr(subprocess.Popen, "kill", kill)
             patched.setattr(socket_snapshot.Command, "read_by", read_by)
+            patched.setattr(subprocess.Popen, "wait", wait_for)
             begun = time.monotonic()
             out = socket_snapshot.collect(started, begun + 0.5)
             took = time.monotonic() - begun
         assert _shape(out) == {"one": ("TimeoutExpired", None), "two": ("TimeoutExpired", None)}
         killed = len(kills)  # a count in the asserts (pytest prints a call's argument: Popen's repr holds its command)
-        assert (killed, len(waits)) == (2, 2)
-        assert sum(waits) <= socket_snapshot.KILL_WAIT + 0.01 * killed, waits  # before: 2 s per killed command
+        assert (killed, [kind for kind, _ in waits]) == (2, ["read", "end", "read", "end"])
+        assert sum(t for _, t in waits) <= socket_snapshot.KILL_WAIT + 0.01 * killed, waits  # before: 2 s each
         assert took >= 0.5 + socket_snapshot.KILL_WAIT * 0.9, took  # the pipes were held: the kill wait was used
         assert took < 4.0, took
     finally:  # each running command suspended and its children listed; all of them killed, the commands reaped

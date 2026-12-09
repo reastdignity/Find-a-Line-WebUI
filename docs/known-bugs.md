@@ -115,9 +115,11 @@ The mend (the user's "Mend the tool"): each command's output is read by a thread
 wevtutil answer drains as it comes; its time is unchanged (0.07-0.09 s in 20 readings each, old and new, beside
 another session's search). The hang test has a third command, listed after the hanging one, that writes 1 MiB (more
 than its pipe's buffer) and then waits 0.5 s, so it can end only if it was read while it ran: with the old tool it
-failed 10 of 10 runs, and listed first 0 of 10; on the mend 0 of 10, and 0 of 10 beside a load of 8. The held-pipe
-test reads the waits after the kills from `Command.read_by`: a copy that waits per command failed it 5 of 5, the mend
-0 of 10. A failure after the mend would mean the quick command itself took over 5 s to start and end.
+failed 10 of 10 runs, and listed first 0 of 10; on the mend 0 of 10, and 0 of 10 beside a load of 8. The CI case on
+the mend, with its own reader (`Command`'s) held 0.1 s and the hanging command first: 0 of 5 lost the quick one's
+part. The held-pipe test reads the waits after the kills from `Command.read_by` and `wait`: a copy that waits per
+command failed it 5 of 5, a copy that does not wait for a killed command's end 5 of 5, the mend 0 of 10. A failure after the mend would mean a command of the test itself took
+over 5 s to start and end (the large one takes longest: a start, 1 MiB, 0.5 s).
 
 ## `test_the_keyboard_keeps_its_place_when_a_box_goes_off` failed on this PC more often than not (mended 2026-12-04)
 
