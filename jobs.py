@@ -2611,8 +2611,11 @@ def warn_without_cgroup(root: Optional[str] = None) -> bool:
     v2 = os.path.exists(os.path.join(root or search.CGROUP_ROOT, "cgroup.controllers"))
     sized = "tiles and threads are" if found.memory is None and found.cpus is None else (
         "tiles are" if found.memory is None else "threads are")
-    print("WARNING: " + ("no memory or CPU limit of the container found (cgroup v2: memory.max, cpu.max)" if v2 else
-                         "no cgroup v2 found (of cgroup v1 only the CPU quota is read)")
+    missing = "no memory or CPU limit of the container found (cgroup v2: memory.max, cpu.max)" if (
+        found.memory is None and found.cpus is None) else (
+        "no memory limit of the container found (cgroup v2: memory.max)" if found.memory is None else
+        "no CPU limit of the container found (cgroup v2: cpu.max)")  # cgroup v2: the limit that is missing, by name
+    print("WARNING: " + (missing if v2 else "no cgroup v2 found (of cgroup v1 only the CPU quota is read)")
           + f": {sized} sized from the whole machine; run the worker in a container with mem_limit and cpus on a "
           "host with cgroup v2", file=sys.stderr, flush=True)
     return True
