@@ -18,39 +18,22 @@ from test_patch import _offline_env, clip_data  # noqa: E402,F401 (the fixture)
 from test_web import CSP_STUB, EDGE, LOCAL, TOKEN, _lines_of, _server, _violations, web  # noqa: E402
 from edge_real import need_playwright, page_html  # noqa: E402
 
-# The waits of the page scripts below: until(test, ms, then) calls then(true) once test() holds, then(false) after
-# ms / 100 polls, each over one of the browser's animation frames. Under a virtual time budget headless Edge runs
-# timers in virtual time, which jumps ahead while nothing loads, and animation frames in real time (each drawn by
-# software GL here, seconds apart on a starved machine): behind plain timers the page's first frame often never
-# came, and even with a small file loading all the while the virtual time leaked ahead between two loads, 16 s of
-# it while one frame was drawn (6 copies of a test and 14 CPU burners). So the waits count frames, never virtual
-# time: a pause of t ms spans t / 100 real frames, and a frame the page asked for before a poll has come by the
-# poll's end (the browser runs every frame callback asked for before the frame: a probe saw the page's and a poll's
-# run together, never more than one poll's frame between the page's asking and its frame). While a poll waits for
-# its frame a small file is loading, again and again (which holds the virtual time), and a timer 1 virtual ms ahead
-# is armed: what leaks between two loads then stops at that timer, never jumping to the page's next timer or to the
-# budget's end. Each poll ends with 100 virtual ms for the page's own timers (e.g. a debounce). So the virtual
-# time the waits take stays far within the tests' --virtual-time-budget; in real time a wait takes as long as the
-# frames (EDGE_SECONDS). `frameTick` is the browser's own requestAnimationFrame, taken before any wrapper of a
-# script, so the polls' frames are not counted as the page's. A script that defines `onPollError(e)` has an error
-# of its test() handed to it and polls on (else the error stops the wait).
+# The waits of the page scripts below, in real time (`real_dom` below; the ring's file opens its page the same way):
+# until(test, ms, then) calls then(true) once test() holds, then(false) after ms / 100 polls; a poll is one of the
+# browser's animation frames, then 100 ms for the page's own timers (e.g. a debounce). They count frames, not time,
+# because they were written for Edge's dump-dom harness, whose virtual time ran on without frames on a starved
+# machine; a pause of t ms is t / 100 frames, so on a slow machine a wait takes as long as its frames (EDGE_SECONDS).
+# A frame the page asked for before a poll has come by the poll's end: the browser runs every frame callback asked
+# for before the frame, in the order asked, and the next poll starts from a timer after that frame. `frameTick` is
+# the browser's own requestAnimationFrame, taken before any wrapper of a script, so the polls' frames are not counted
+# as the page's. A script that defines `onPollError(e)` has an error of its test() handed to it and polls on (else
+# the error stops the wait). `tick` calls then() from a zero timer armed in its frame callback, not inside the frame:
+# so a poll's 100 ms start once the frame was drawn, as they did with the loop, also where drawing takes over 100 ms.
 # settledOn(frames, ms, then): then(true) once `frames()` (the page's frame count) did not change during ten
 # polls, each over a frame, so no frame the page asked for is still coming; then(false) after ms / 100 polls.
-# The pages run in real time through tests/edge_real.py (`real_dom` below), no longer under the harness these
-# waits were written for, whose frames nearly stopped on CI's runners: the polls still count the
-# browser's frames, and the virtual milliseconds above and in the scripts' comments are real ones there.
 UNTIL_JS = """
-  let n = 0;
-  const frameTick = window.requestAnimationFrame.bind(window), pollId = Math.random().toString(36).slice(2);
-  const tick = (then) => {
-    let framed = false, ended = false;
-    frameTick(() => { framed = true; });
-    const guard = () => { if (!ended) setTimeout(guard, 1); };
-    const load = () => fetch("stubs.js?poll=" + pollId + "-" + (++n)).then(next, next);  // never from the cache
-    const next = () => { if (!framed) load(); else { ended = true; then(); } };
-    guard();
-    load();
-  };
+  const frameTick = window.requestAnimationFrame.bind(window);
+  const tick = (then) => { frameTick(() => setTimeout(then, 0)); };  // then() after the frame was drawn
   const until = (test, ms, then) => {
     let left = Math.ceil(ms / 100);
     const poll = () => {
@@ -58,7 +41,7 @@ UNTIL_JS = """
       try { ok = test(); } catch (e) { if (typeof onPollError !== "function") throw e; onPollError(e); }
       if (ok) then(true);
       else if (left-- <= 0) then(false);
-      else tick(() => setTimeout(poll, 100));  // and 100 virtual ms for the page's own timers (e.g. a debounce)
+      else tick(() => setTimeout(poll, 100));  // and 100 ms for the page's own timers (e.g. a debounce)
     };
     poll();
   };
@@ -84,14 +67,17 @@ def _with_until(script: str) -> str:
     return script.replace("  /* until */\n", UNTIL_JS.lstrip("\n"))
 
 
-def real_dom(url: str, label: str, window=(1200, 800), reduced_motion: Optional[str] = None) -> str:
+def real_dom(url: str, label: str, window=(1200, 800), reduced_motion: Optional[str] = None,
+             screenshot: Optional[str] = None) -> str:
     """The page's HTML once its <pre id="result"> is attached, from the installed Edge driven through Playwright in
     real time (tests/edge_real.py `page_html`, one ceiling of EDGE_SECONDS; its line `EDGE-REAL <label>: ...`):
     `window` is the page's viewport, `reduced_motion` "reduce" or "no-preference" where the test tells the page the
-    user's motion preference (None: nothing passed). Skips without Playwright, fails on CI. In place of Edge's
-    dump-dom harness, whose waits nearly stopped on CI's runners as the ring's did (tests/test_view3d_ring.py)."""
+    user's motion preference (None: nothing passed), `screenshot` a PNG path for a picture by hand. Skips without
+    Playwright, fails on CI. In place of Edge's dump-dom harness, whose waits nearly stopped on CI's runners as the
+    ring's did (tests/test_view3d_ring.py)."""
     need_playwright()
-    return page_html(url, EDGE_SECONDS, ("result",), window=window, label=label, reduced_motion=reduced_motion)
+    return page_html(url, EDGE_SECONDS, ("result",), window=window, label=label, reduced_motion=reduced_motion,
+                     screenshot=screenshot)
 
 
 # On the page after the bundle: waits for the page's ready marker (the terrain drawn and the profile in), then
@@ -136,7 +122,7 @@ READY_SCRIPT = _with_until("""
     }
     settled(15000, (still) => {
       const frames = Number(root.dataset.frames);
-      // two seconds of loading: a frame would come if the page asked for one
+      // twenty polls, each over a frame: a frame would come if the page asked for one
       until(() => false, 2000, () => done({ready: true, settled: still, stages, frames: [frames, Number(root.dataset.frames)], triangles: Number(root.dataset.triangles), vertices: Number(root.dataset.vertices),
         maxError: Number(root.dataset.maxError), readout: (document.querySelector(".v3-readout") || {}).textContent,
         filled: (document.querySelector(".v3-readout") || {dataset: {}}).dataset.filled || null,
@@ -394,7 +380,7 @@ EDGES_SCRIPT = _with_until("""
       until(() => Number(root.dataset.frames) > out.shaded.frames, 15000, () => {
         out.edges = state();
         out.checked = button("Edges").getAttribute("aria-checked");
-        until(() => false, 2000, () => {  // loading meanwhile: a frame would come if one were asked for
+        until(() => false, 2000, () => {  // twenty polls, each over a frame: a frame would come if one were asked for
           out.edgesLater = state();
           button("Shaded").click();
           until(() => Number(root.dataset.frames) > out.edgesLater.frames, 15000, () => {

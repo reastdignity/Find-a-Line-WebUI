@@ -67,7 +67,7 @@ peaks above; untraced that folder stays nearly empty); tools/clean_temp.py does 
 no browser test runs.
 
 Not covered:
-- Headless Edge's `--dump-dom` and `--screenshot` command lines (no Playwright context to trace).
+- Headless Edge's `--dump-dom` command lines (no Playwright context to trace).
 - Playwright in another thread (its contexts are not traced: begin() and end() run in pytest's thread and may not
   call another thread's Playwright, as browser_hosts' flush()) or in a child process (no wrapper there).
 - A context whose browser crashed or was killed, or whose Playwright's driver ended before its chunk was written:

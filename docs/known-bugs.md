@@ -966,9 +966,11 @@ Found in the reviews and checks of store wave 4's first deploy (`main` 1b1f2f15,
   ring's launch now (`test_view3d.real_dom`); the part installs the `ui` group and has a limit of 45 min. Two
   differences from the harness: a page is exactly the size asked; the launches that pass no motion preference run
   with "no preference" (under the harness they took the runner's "reduce"), and the narrow bar's fit under reduced
-  motion is a test case of its own now. Since 2026-12-07 the ring's job decides the run again (and `vps.sh update`
-  counts it), with a ceiling of 300 s per launch and a limit of 30 min, and runs `tests/test_edge_real.py` after
-  it, in a step of its own.
+  motion is a test case of its own now. CI 48147573615 (2026-12-08) ran both 3D parts without the loop
+  `test_view3d.UNTIL_JS` kept for the harness: 8 of 8 `view3d` jobs and 8 of 8 ring jobs green, 240 of 240 and 24 of
+  24 launches passed, no difference in time measured against copies with it; the loop is removed (docs/roadmap.md).
+  Since 2026-12-07 the ring's job decides the run again (and `vps.sh update` counts it), with a ceiling of 300 s per
+  launch and a limit of 30 min, and runs `tests/test_edge_real.py` after it, in a step of its own.
 - **Four tests failed once under round 5's loaded full runs on this PC and pass alone** (none in item 5's path; the
   first two passed 3 of 3 alone on the stack and on `main` a86b86e8): `test_web::test_basic_form_sea_cliffs_fills_the_limit`
   (twice; the limit's box and the map view's read before it differ by about 400 m north to south);

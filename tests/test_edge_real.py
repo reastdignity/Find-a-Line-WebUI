@@ -1,10 +1,12 @@
 """tests/edge_real.py: need_playwright's skip and CI's failure, the module without Playwright, how a launch's
 processes are known (by the whole `--user-data-dir=` argument; the launched browser among this process's
-grandchildren), and with Edge and Playwright here a page's HTML, its prefers-reduced-motion, the ceiling (nothing
-killed) and the watchdog (the launch's own processes killed, none of a browser this test holds open), each leaving
-none of the launch's processes. These assert on what was killed, never on seconds or on a foreign process being
-alive: both failed under load without a defect. The small pages are data: URLs (no host: tests/browser_hosts.py's
-wrappers let them through and no server is needed)."""
+grandchildren), and with Edge and Playwright here a page's HTML, the Content-Security-Policy violations of a whole
+launch, its prefers-reduced-motion, its screenshot (and one that times out), the ceiling (nothing killed) and the
+watchdog (the launch's own processes killed, none of a browser this test holds open), each leaving none of the
+launch's processes. These assert on what was killed, never on seconds or on a foreign process being alive: both
+failed under load without a defect. The small pages are data: URLs (no host: tests/browser_hosts.py's wrappers let
+them through and no server is needed), but for the violations' page, which needs a real policy header: a server of
+its own on this PC."""
 
 import importlib
 import importlib.util
@@ -147,6 +149,53 @@ def test_a_page_s_html_comes_back(capsys, monkeypatch, identified):
                             ", - of its processes left (its Edge not identified: no watchdog)"), line
 
 
+# test_web.CSP_STUB with its snapshot after 1 s in place of 30 s; then one image the policy blocks at once, one after
+# the snapshot (its timer set after the stub's), and <pre id="done"> once the second violation is listed
+LATE = """
+window.CSP_VIOLATIONS = [];
+document.addEventListener("securitypolicyviolation", (e) => {
+  CSP_VIOLATIONS.push(e.violatedDirective + " " + e.blockedURI + " " + (e.sample || ""));
+  if (CSP_VIOLATIONS.length === 2) put("pre", "done");
+});
+setTimeout(() => {
+  const out = document.createElement("pre");
+  out.id = "csp";
+  out.textContent = JSON.stringify(CSP_VIOLATIONS);
+  document.body.appendChild(out);
+}, 1000);
+function put(tag, id, src) {
+  const e = document.createElement(tag);
+  if (id) e.id = id;
+  if (src) e.src = src;
+  document.body.appendChild(e);
+}
+put("img", "", "/before.png");
+setTimeout(() => put("img", "", "/after.png"), 1000);
+"""
+
+
+@needs_edge
+def test_violations_after_the_stub_s_snapshot_come_back(capsys):
+    """A launch longer than the stub's snapshot time returns the violations of its whole length, in one <pre id="csp">
+    (the stub's content replaced), under a real Content-Security-Policy header from a server of this test's own."""
+    pytest.importorskip("playwright")
+    import test_web  # its _violations reads the DOM as the page tests do; its HeldPort (tools/held_port.py) the port
+    body = f"<!DOCTYPE html><html><body><script>{LATE}</script></body></html>".encode()
+
+    async def app(scope, receive, send):  # the page at every path; the images never reach it (the policy blocks them)
+        headers = [(b"content-type", b"text/html; charset=utf-8"),
+                   (b"content-security-policy", b"default-src 'none'; script-src 'unsafe-inline'")]
+        await send({"type": "http.response.start", "status": 200, "headers": headers})
+        await send({"type": "http.response.body", "body": body})
+    with test_web.HeldPort() as held, held.serve(app, lifespan="off"):
+        dom = edge_real.page_html(f"http://127.0.0.1:{held.port}/", 60, ("done",), label="late", margin=600)
+    listed = test_web._violations(dom)
+    assert dom.count('<pre id="csp">') == 1, dom[-1000:]
+    assert len(listed) == 2 and "/before.png" in listed[0] and "/after.png" in listed[1], listed
+    line = _edge_lines(capsys, "late")
+    assert len(line) == 1 and "#done after " in line[0], line
+
+
 # Writes into <pre id="motion"> whether the page matches prefers-reduced-motion: reduce
 MOTION = """
 const e = document.createElement("pre");
@@ -167,6 +216,38 @@ def test_the_page_s_reduced_motion(capsys, reduced_motion, reduce):
     assert f'<pre id="motion">{str(reduce).lower()}</pre>' in dom, dom[-500:]
     line = _edge_lines(capsys, f"motion-{reduced_motion}")
     assert len(line) == 1 and "#motion after " in line[0], line
+
+
+@needs_edge
+def test_a_screenshot_of_the_window(capsys, tmp_path):
+    """`screenshot`: a PNG of the viewport, the window's size exactly (width and height from the PNG's IHDR), written
+    within the launch; the HTML comes back as without it."""
+    pytest.importorskip("playwright")
+    shot = tmp_path / "shot.png"
+    dom = edge_real.page_html(_page(WRITE), 60, ("one", "two"), window=(640, 360), label="shot", margin=600,
+                              screenshot=str(shot))
+    assert '<pre id="two">' in dom
+    head = shot.read_bytes()[:24]
+    assert head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR", head
+    assert (int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")) == (640, 360)
+    line = _edge_lines(capsys, "shot")
+    assert len(line) == 1 and "#two after " in line[0], line
+
+
+@needs_edge
+def test_a_screenshot_that_times_out_is_named(monkeypatch, tmp_path):
+    """A screenshot that does not come within the ceiling is named in the TimeoutError, not taken for a page that did
+    not answer after its elements: Playwright's own timeout forced on the class's method, nothing waited for."""
+    pytest.importorskip("playwright")
+    from playwright.sync_api import Page, TimeoutError as PlaywrightTimeout
+
+    def screenshot(self, **k):
+        raise PlaywrightTimeout("forced by the test")
+    monkeypatch.setattr(Page, "screenshot", screenshot)
+    with pytest.raises(TimeoutError, match="every element there, the screenshot did not come$"):
+        edge_real.page_html(_page(WRITE), 60, ("one", "two"), label="shot-late", margin=600,
+                            screenshot=str(tmp_path / "never.png"))
+    assert not (tmp_path / "never.png").exists()
 
 
 def _spy_end(monkeypatch) -> list:

@@ -7,8 +7,8 @@ the address drawn (`data-others`), the tool "Saved lines", a click on a label ma
 root's `data-edit`, the readout, the previous line among the others, "Back to the found line"), a favourite saved
 through the app's API shown after the switch goes on and "Saved" when made active, at the full and the phone level,
 with no Content-Security-Policy violation. The Edge test drives the page in real time through Playwright
-(test_view3d.real_dom), no longer through Edge's dump-dom harness; only the screenshot by hand
-(FAL_SHOT) still starts Edge itself and needs PowerShell (headless Edge prints nothing from Git Bash)."""
+(test_view3d.real_dom), no longer through Edge's dump-dom harness; the screenshot by hand (FAL_SHOT) is
+taken in the test's own launch (edge_real.page_html's `screenshot`)."""
 
 import json
 import os
@@ -27,7 +27,6 @@ from test_view3d_profile import _clear_favourites  # noqa: E402
 from test_view3d_reach import run_entry  # noqa: E402
 from test_view3d import _with_until, real_dom  # noqa: E402 (the shared frame-counted waits, the real-time launch)
 from test_web import CSP_STUB, EDGE, LOCAL, TOKEN, _lines_of, _server, _violations, web  # noqa: E402
-from browser_hosts import edge_offline  # noqa: E402
 
 node = pytest.mark.skipif(
     shutil.which("node") is None or not os.path.isdir(os.path.join(VIEWER, "node_modules", "esbuild")),
@@ -425,20 +424,16 @@ def test_view3d_several_lines(clip_data, tmp_path, monkeypatch, level):
     assert len(set(keys)) == len(keys) >= 6, len(keys)
     line, address, favourites = keys[0], keys[1:3], keys[3:5]
     page = _others_page(data, tmp_path)
-    window = "390,844" if level == "phone" else "1200,800"
+    window = (390, 844) if level == "phone" else (1200, 800)
     with _server(data, start_scheduler=True) as port:
         _clear_favourites(port, meta["id"])
         for key in favourites:
             _favourite(port, meta["id"], key)
         url = (f"http://127.0.0.1:{port}/{page}?level={level}#run={meta['id']}&line={quote(line, safe='')}"
                f"&also={quote(';'.join(address), safe='')}")
-        dom = real_dom(url, f"several_lines-{level}", window=tuple(int(v) for v in window.split(",")),
-                       reduced_motion="no-preference")
-        if os.environ.get("FAL_SHOT"):  # by hand: a picture of the page as the test leaves it, for a visual review
-            subprocess.run([EDGE, "--headless", "--disable-gpu", f"--user-data-dir={tmp_path / 'edge-shot'}", "--no-first-run",
-                            *edge_offline(), f"--window-size={window}", "--virtual-time-budget=40000", "--hide-scrollbars",
-                            f"--screenshot={os.environ['FAL_SHOT']}-{level}.png", url],
-                           capture_output=True, text=True, timeout=300)
+        # FAL_SHOT, by hand: a picture of the page as the test leaves it (its own launch), for a visual review
+        shot = f"{os.environ['FAL_SHOT']}-{level}.png" if os.environ.get("FAL_SHOT") else None
+        dom = real_dom(url, f"several_lines-{level}", window=window, reduced_motion="no-preference", screenshot=shot)
         _clear_favourites(port, meta["id"])
     found = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
     assert found, dom[-3000:]

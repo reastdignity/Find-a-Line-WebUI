@@ -55,16 +55,19 @@ jobs:
           # purpose): each part installs the ui group, which holds Playwright; without it the launches fail on CI
           # (edge_real.need_playwright). With the group the Playwright tests of the view3d part's other files
           # (keyboard, layout, link, loading unit, press, profile sizes, touch) run there too: 32 tests, CI 48010347740.
-          # -rA prints each passed launch's EDGE-REAL line
+          # -rA prints each passed launch's EDGE-REAL line. -vv (with the step's -q: one level of verbose) prints a
+          # test's name when it starts, so a job cut at its limit names the test that was running (the cut job of CI
+          # 47838628342, cut during a harness launch, ended on that name and pytest's summary). A test driving its own
+          # Playwright browser has no ceiling over it; a hang inside Playwright was not seen yet
           - os: windows-latest
             part: view3d
-            pytest: -n 0 -rA -o python_files=test_view3d*.py --ignore=tests/test_view3d_ring.py
+            pytest: -n 0 -rA -vv -o python_files=test_view3d*.py --ignore=tests/test_view3d_ring.py
             groups: --group tui --group ui
             edge_seconds: 300
             timeout: 45
           - os: windows-latest
             part: view3d ring
-            pytest: -n 0 -rA tests/test_view3d_ring.py
+            pytest: -n 0 -rA -vv tests/test_view3d_ring.py
             groups: --group tui --group ui
             edge_seconds: 300
             timeout: 30
