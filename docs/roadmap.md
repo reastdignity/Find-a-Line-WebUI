@@ -2208,11 +2208,13 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
   launch wrappers was not built. CI's two 3D parts run with `-vv` (one level of verbose beside the step's `-q`): a
   test's name is printed when it starts, so a job cut at its limit names the test that hung.
 - **Content-Security-Policy violations after the page's snapshot** (task ring-stall, 2026-12-08; the user: "A roadmap
-  entry", then "Build the fix"): built. `tests/test_web.py` `CSP_STUB` writes the list of violations into
+  entry", then "Build the fix"): done. `tests/test_web.py` `CSP_STUB` writes the list of violations into
   `<pre id="csp">` once, 30 s after the page started; `tests/edge_real.py` `page_html` now reads the page's live list
   after the page's HTML and puts it into that element, so a launch longer than 30 s (the two long launches of
   `tests/test_view3d_point.py`; on CI now and then a launch of the ring's or of another file) returns the violations
-  of its whole length (`tests/test_edge_real.py`). The harness's tests keep the snapshot.
+  of its whole length (`tests/test_edge_real.py`). The harness's tests keep the snapshot. On CI (48243179915,
+  2026-12-09) the two point launches took over 30 s (46.5 and 46.4 s) and passed with no violation; no launch of the
+  ring's passed 30 s in that run.
 - **`test_view3d.UNTIL_JS`'s helpers for virtual time** (task ring-stall, 2026-12-08; the user: "C1: measure first",
   then "Yes, remove the loop"): done. While a poll waited for its frame a small file kept loading (which held the
   virtual time under the dump-dom harness) and a guard timer 1 virtual ms ahead was armed; in real time neither did
