@@ -48,7 +48,7 @@ def _assert_inverts(budget, pixels, per_line):
     return fits
 
 
-@pytest.mark.parametrize("line_bytes", [450, 900, 1_234])
+@pytest.mark.parametrize("line_bytes", [450, 900, 1_000, 1_234])
 def test_lines_fitting_inverts_memory_needed(monkeypatch, line_bytes):
     """memory_needed(pixels, fits) <= budget < memory_needed(pixels, fits + 1) (0 when no line fits), over budgets,
     pixels and bytes a line (LINE_BYTES and a circle's profile points a line), below, at and above the cap."""
@@ -74,9 +74,14 @@ def test_lines_fitting_inverts_memory_needed(monkeypatch, line_bytes):
     assert search.lines_fitting(search.memory_needed(1000, 0), 1000) == 0  # the grids fill it: no line
 
 
-def test_lines_fitting_corrects_the_closed_form():
+def test_lines_fitting_corrects_the_closed_form(monkeypatch):
     """Cases where the closed form alone is one line off (the code review's, fix round 1; found again for the term
-    at 4 B, C8: above the cap and below it): the correction against memory_needed itself gives the property."""
+    at 4 B, C8: above the cap and below it): the correction against memory_needed itself gives the property. They
+    were found at a LINE_BYTES of 900 (the constant until 2026-12-09), so they run with it: a case is a budget whose
+    float rounding puts the closed form one line off for that line's bytes (LINE_BYTES plus the profile's points),
+    and at another LINE_BYTES the same budget holds another count (209 884 lines at 1 000 B in the first) and the
+    closed form may well be exact there, so the case would no longer test the correction."""
+    monkeypatch.setattr(search, "LINE_BYTES", 900)
     for budget, pixels, per_line, expected in ((933_288_100, 90_000, 15.194184663250367, 218_560),
                                                (2400340721.1207643, 44_996_568, 39.305613526554566, 5_560)):
         assert _assert_inverts(budget, pixels, per_line) == expected
@@ -105,25 +110,28 @@ def test_the_callers_invert_by_the_helper():
 
 def test_acceptance_numbers(monkeypatch):
     """Numbers computed by hand with the formulas before the term: a worker with 18 GiB free, 3 compute slots and 2
-    download slots has a slot of about 4.94 GiB; the largest public search (64 Mpx, 1 500 000 lines) needs 4.24 GiB
-    without the term and about 4.61 GiB with it (4 B x 10 000²; 4.98 GiB at the 8 B of SciPy's linkage with its
-    copy); the lines that fit a slot go from 2 339 533 to 1 895 088 (1 450 644 at 8 B), so it does not warn. With
-    16 GiB free its slot is smaller than that search's need, so it warns."""
-    slots = Limits(**PUBLIC).model_copy(update={"compute_slots": 3, "download_slots": 2})
+    download slots has a slot of about 4.94 GiB; the largest public search (64 Mpx, 1 500 000 lines, the public line
+    limit these numbers were computed for, pinned here; 3 000 000 since 2026-12-09) needs 4.38 GiB
+    without the term and about 4.75 GiB with it (4 B x 10 000²; 5.12 GiB at the 8 B of SciPy's linkage with its
+    copy); the lines that fit a slot go from 2 105 580 to 1 705 580 (1 305 580 at 8 B), so it does not warn. With
+    16 GiB free its slot is smaller than that search's need, so it warns. At search.LINE_BYTES 1 000 since
+    2026-12-09 (900 before: 4.24 and 4.61 GiB, 2 339 533 to 1 895 088, at 16 GiB 1 099 724)."""
+    slots = Limits(**PUBLIC).model_copy(update={"compute_slots": 3, "download_slots": 2, "lines_max": 1_500_000})
     monkeypatch.setattr(search, "available_memory", lambda: 18 * GIB)
     slot = search.slot_memory(slots)
     assert slot == 5_305_580_032 and round(slot / GIB, 2) == 4.94
     pixels, lines = slots.grid_mpx_max * 1e6, slots.lines_max
     assert (pixels, lines) == (64e6, 1_500_000)
     today = pixels * search.PIXEL_BYTES + lines * search.LINE_BYTES  # main's formula, without the term
-    assert round(today / GIB, 2) == 4.24
-    assert round(search.memory_needed(pixels, lines) / GIB, 2) == 4.61
-    assert int((slot - pixels * search.PIXEL_BYTES) // search.LINE_BYTES) == 2_339_533  # main's inversion
-    assert search.lines_fitting(slot, pixels) == 1_895_088
+    assert search.LINE_BYTES == 1000  # the numbers below are computed by hand for it
+    assert round(today / GIB, 2) == 4.38
+    assert round(search.memory_needed(pixels, lines) / GIB, 2) == 4.75
+    assert int((slot - pixels * search.PIXEL_BYTES) // search.LINE_BYTES) == 2_105_580  # main's inversion
+    assert search.lines_fitting(slot, pixels) == 1_705_580
     assert search.memory_warning(slots, slot) is None
     monkeypatch.setattr(search, "available_memory", lambda: 16 * GIB)
     slot = search.slot_memory(slots)
-    assert slot == 4_589_752_149 and search.lines_fitting(slot, pixels) == 1_099_724
+    assert slot == 4_589_752_149 and search.lines_fitting(slot, pixels) == 989_752
     warning = search.memory_warning(slots, slot)
-    assert warning and "FINDALINE_LIMIT_LINES_MAX=1099724" in warning, warning
-    assert "needs about 4.6 GiB, 4.3 GiB for each of 3 compute slots" in warning, warning
+    assert warning and "FINDALINE_LIMIT_LINES_MAX=989752" in warning, warning
+    assert "needs about 4.7 GiB, 4.3 GiB for each of 3 compute slots" in warning, warning

@@ -18,10 +18,10 @@ loads with `deploy/monitoring/` too.
 - CI: `.github/workflows/ci.yml` (GitHub Actions: `pytest` on Linux and Windows (Windows in three jobs: the 3D page
   tests serially, the ring's alone, the rest on 4 workers; a new `tests/test_view3d*.py` file joins the serial job by
   its name; never on workers there: 18 of 31 ran into 900 s on 4, 2026-11-14; on Linux the runner's unused SDKs
-  removed first: `tests/test_public.py` needs the public limits' 20 GB free; `--durations=25` lists the slowest
-  tests), `pip-audit` and `npm audit`, and `docker`: the image built, a search and both services run in it,
-  `docker compose config`, the source address of the published port, nginx and fail2ban through
-  `tests/nginx_check.sh`); keep its steps in line with these commands.
+  removed first, on Windows the tests part's temporary folders on D: (`--basetemp`): `tests/test_public.py` needs
+  the public limits' 30 GB free; `--durations=25` lists the slowest tests), `pip-audit` and `npm audit`, and
+  `docker`: the image built, a search and both services run in it, `docker compose config`, the source address of
+  the published port, nginx and fail2ban through `tests/nginx_check.sh`); keep its steps in line with these commands.
 - `vps.sh update` counts every check run of the commit: no ci.yml job gets `continue-on-error` (a step may) without
   a change of `ci_passed` with it (`tests/test_deploy.py::test_ci_check_*`; 140de884 did so 2026-12-03 to 12-06).
 - `.github/workflows/mirror-watch.yml`: monthly `tools/mirror_watch.py check` on the runner's python3 (standard library

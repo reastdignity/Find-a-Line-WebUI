@@ -4429,6 +4429,12 @@ The line-volume work's part 5.1 (docs/line-volume/spec-search.md). `search.LINE_
 (`_check_lines`, `_early_check`, `_estimate_check`), `memory_warning` at the worker's start, and the "fits" counts of
 their texts. No result changes.
 
+Measured again on 2026-12-09, after the text files and with the sectors' clustering in place: 361 to 383 B a line
+without the square rule, 590 and 870 B a kept line with it on Windows (541 and 546 outside Ward's clustering), 835 B
+in a Linux container of the worker's shape, and by the reading of 2026-12-06 up to 979 B there; the constant went
+to 1 000 B, the user's choice of 2026-12-09 ("The public site's `lines_max`", where the public line limit went from
+1.5 to 3 million). The tables below are of 2026-11-15, the constant then 900 B and the public limit 1.5 M.
+
 ### How it was measured
 - **Machine and lock:** this PC (Windows, 24 logical cores), under `tools/test_lock.py run --exclusive`, one search
   at a time, the code of `main` 47c5fa7 (the Arrow store written) and, for the store's share, 47c5fa7~1.
@@ -4941,8 +4947,8 @@ At the request's level, the worker's plan with the public limits: a drawn square
 ### What it gives and what it does not
 
 On the steepest ground the other limits stop a search first. In the High Tatras the kept lines of "best" are
-0.80 million at 50 km², 2.03 million at 100 and 2.98 million at 200, so `lines_max` (1.5 million) is reached at
-about 75 to 80 km² (interpolated), and the densest tile there is over `anchors_max`. The gain is for moderately
+0.80 million at 50 km², 2.03 million at 100 and 2.98 million at 200, so `lines_max` (1.5 million until
+2026-12-09; 3 million since, above what 100 km² keeps) was reached at about 75 to 80 km² (interpolated), and the densest tile there is over `anchors_max`. The gain is for moderately
 steep ground, coasts and sources of 2 m and coarser.
 
 ### What it costs
@@ -4981,7 +4987,7 @@ steep ground, coasts and sources of 2 m and coarser.
 A 100 km² search on the server; lines over 300 m on 100 km²; the goal "everything" on ground whose tiles stay
 under `anchors_max`.
 
-## The public site's `box_mpx_max`: 190 Mpx (2026-12-01, the search limits task)
+## The public site's `box_mpx_max`: 190, then 500 Mpx (2026-12-01 and 12-09, the search limits task)
 
 `box_mpx_max` counts the whole grid of an area's search: the area's bounding box at the search's resolution, with
 its margin, empty parts included. Step 1 of a tiled search runs once on that grid, whatever its tiles, and writes
@@ -4993,12 +4999,59 @@ with one search computing.
 
 What it refuses, at the request's level (`search.plan_search`, before the tiles and before any terrain data is
 asked for: `box_grid_too_large`): at 1 m a grid of 190 Mpx is a square of about 13.8 km a side, or a band of 5 km
-over 38 km; at 2 m four times that area (a square of 27.6 km). The limit counts the rectangle, not the area: a thin
+over 38 km; at 2 m four times that area (a square of 27.6 km). Since 2026-12-09 the limit is 500 Mpx (below): at
+1 m a square of about 22.4 km a side, or a band of about 6.7 km over the 75 km `bbox_km_max` allows; at 2 m a square
+of 44.7 km. The limit counts the rectangle, not the area: a thin
 coast in a wide box is refused where a compact area of the same km² is planned (a square of 99.99 km² at 1 m is a
 grid of 112 Mpx). A circle stays one grid of at most `grid_mpx_max` and is not checked.
 
 Lifting it for such searches needs a step 1 whose cost follows the area instead of its box: among the candidates
 the search-limits task evaluates (docs/roadmap.md, "The public site's search limits").
+
+### 500 Mpx (the user's choice of 2026-12-09)
+
+After the task's builds (step 1's own grids removed after their last reader, its strips side by side, the access
+grid in blocks) the user raised the limit to 500 Mpx on 2026-12-09. The measurements below are this PC's.
+
+**How it was measured.** This PC on 2026-12-09, the code of `main` a4f96b9a in a Linux container of the public
+worker's shape (Docker Desktop: 7 CPUs, the worker's memory limit, `NUMBA_NUM_THREADS=7`,
+`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, no network), each search alone, planned and run as the worker's compute
+phase with a search's share of two compute slots (`search.slot_memory`), the coastline from OpenStreetMap's tiles
+as on the server; the heavy lane of the test lock, so the seconds are indicative. The Malta coast (`--source malta
+--area coast --buffer 100`, lines of 30 to 300 m, the sag model with a fall zone of 6 m, the no-fall zone of 5 m,
+the square rule 5, the access mark) within three boxes, only `box_mpx_max` lifted for the two larger:
+
+| `--within` | Grid | Tiles (the largest) | Kept lines (found) | The search, s | of it step 1, s | The work folder at most | a pixel of the box |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 35.990,14.15,36.10,14.345 | 15 208 × 10 985 = 167.06 Mpx | 6 (57.03 Mpx) | 162 465 (3 811 413) | 115.7 | 45.5 | 2.86 GB | 17.1 B |
+| 35.95,14.15,36.10,14.39 | 19 230 × 15 457 = 297.24 Mpx | 7 (59.35 Mpx) | 178 710 (4 084 515) | 110.6 | 44.0 | 5.14 GB | 17.3 B |
+| 35.90,14.15,36.10,14.44 | 23 728 × 20 960 = 497.34 Mpx | 12 (59.35 Mpx) | 185 961 (4 175 139) | 218.5 | 90.2 | 8.66 GB | 17.4 B |
+
+- **No other limit binds first.** With only `box_mpx_max` lifted, no other limit of the public tier refused any of
+  33 boxes planned on that coast, up to 725 Mpx.
+- **The access mark.** Its stage took 41.8, 28.3 and 43.6 s on the three boxes. The way the access grid is made, at
+  once on one thread or in blocks side by side, depends on the search's memory share (`search.access_way`).
+- **Step 1 and the box.** Step 1 took 45.5, 44.0 and 90.2 s (single runs); the work folder grows with the box (17.1
+  to 17.4 B a pixel of it at most). On the 497 Mpx box the search's process peaks in step 1's gap filling, most of
+  it the box's grids in the work folder mapped into the process (file pages, not its heap).
+- **The shared budget.** A search whose reservation (`memory_fixed_gb` plus `memory_pixel_bytes` a pixel of its
+  whole grid: "The worker's shared memory budget") is at least the room the slots divide computes alone, and the
+  searches behind it wait. The larger boxes this limit now admits are of that kind on a worker sized like
+  docs/deployment.md's example (a room of about 18.1 GB: a grid over about 136 Mpx reserves all of it, and over
+  about 128 Mpx no other search, which reserves at least 1.0 GB, fits beside it; computed); the budget's two values
+  are not changed by this.
+- **The disk margin: 20 → 30 GB** (the user's choice of 2026-12-09, after the code review). The search's own upper
+  bound of its work folder (`search.estimate_search`: `work_bytes`, `AREA_TEMP_BYTES` and `ACCESS_DISK_BYTES` a
+  pixel of the whole grid, and the largest tile's copies, at most 64 Mpx times `tile_bytes`), taken with every option
+  that writes (water and gaps filled, the surface model and its obstacles, the access mark), for each of the 103
+  sources (computed): at 500 Mpx over 20 GB for nine of them, british_columbia 52 B a pixel (26.8 GB), ontario 50
+  (25.8), france 46 (23.8), canada 44 (22.8), south_tyrol 43 (22.3), trento 41 (21.3), tuscany, sardinia and
+  france_reunion 39 (20.3); the median source 24 B a pixel (12.5 GB); at 190 Mpx at most 10.7 GB. The Malta boxes
+  above held at most 17.1 to 17.4 B a pixel in their work folder (measured), against malta's bound of 30 B (the
+  bound counts every fallback's grids, made or not, and grids step 1 removes after their last reader). 30 GB
+  holds every source's bound. What the guard still does not do: it
+  compares the free space when a search is added and when a phase starts with the margin, never the folder that
+  search will write, so two large searches at once may still need more than the margin between them.
 
 ## The worker's shared memory budget (2026-12-01, the search limits task)
 
@@ -5043,6 +5096,112 @@ word (`test_claim_without_budget_as_before`). No search code changes, so no regr
 
 The values against the server after the deploy (the held searches and the reserved bytes are metrics:
 `findaline_jobs_held`, `findaline_compute_reserved_bytes` against `findaline_compute_room_bytes`).
+
+## The public site's `lines_max`: 1.5 to 3 million (2026-12-09, the search limits task)
+
+`lines_max` counts the lines of a search (with the square rule its kept lines) and refuses before their coordinates
+and profiles. The user raised it from 1 500 000 to 3 000 000 on 2026-12-09, from three measurements: the memory a
+kept line takes, searches over the old limit in the worker's shape, and the result page on a phone.
+`search.LINE_BYTES` went from 900 to 1 000 B with it (the user's choice of 2026-12-09: "Raise to 1 000 B"; below).
+With the public limits, the largest search they allow (a tile of 64 Mpx and 3 million lines, the sectors' term
+included) needs about 6.6 GB (6.15 GiB) by `memory_needed` (computed; 6.3 GB at 900 B): within a slot of two in
+docs/deployment.md's example worker (about 9.0 GB), over a slot of three there (about 6.0 GB), where the worker warns
+at its start.
+
+### The memory a kept line takes (2026-12-09)
+
+`tools/perf_slot_memory.py --cores 7 --uss`, the code of `main` a4f96b9a, the cases of "The memory constant" (one
+grid each): on this PC (Windows, the exclusive lane) and, for two pairs, in a Linux container of the public worker's
+shape (as in "The public site's `box_mpx_max`"). The slope of the process tree's unique sets at their peak between
+the two runs of a pair, in B a kept line:
+
+| Pair | Kept lines | Windows | The Linux container |
+| --- | --- | ---: | ---: |
+| KOB C2 → MGp C4 (no rule) | 0.70 → 3.53 M | 361 (with the repeats 361 to 399) | – |
+| BAH C2 → C3 (no rule) | 1.68 → 2.84 M | 383 (340 with the repeat) | 360 |
+| STR C1 → MG0 C1 (no rule) | 0.73 → 1.53 M | 378 | – |
+| STR 'Long lines' → 'Everything' (square rule 5) | 0.83 → 1.71 M | 590 (541 outside the clustering) | 835 (740 outside it) |
+| SCH 'Long lines' → 'Everything' (square rule 5) | 0.83 → 1.24 M | 870 (546 outside the clustering) | – |
+
+Fits, a fixed part plus B a kept line: Windows without the rule 191 MiB + 356 B (6 runs), with it 421 MiB + 573 B
+(4 runs; 290 MiB + 528 B outside the clustering); the Linux container, two runs each (a line, not a fit), 551 MiB +
+360 B without the rule and 786 MiB + 835 B with it. Every slope is under 900 B. A rule pair's slope holds Ward's
+clustering of its spots too (`mapping.view_columns`): the spots grow with the lines (STR 7 792 → 14 809, SCH 7 899
+→ 12 151; the term counts at most 10 000), about 150 MiB of the sectors' term, so the slope outside the clustering
+is the part a line adds.
+
+- **Where the peak is now.** Without the rule the store's write (`linestore.write`; in the Linux container the end
+  of step 3), with it `mapping.view_columns`, in a tiled search tile 1's step 2 (set by its pixels); never step 5's
+  children any more (gone with the text files).
+- **Linux.** The search's process keeps its heap after step 3 (about 1.0 to 1.5 GiB of unique set at the search's
+  end, against about 0.2 GiB on Windows; glibc with `glibc.malloc.hugetlb=1`: inferred, not measured apart), so
+  the later stages start from step 3's level and the rule's slope is higher there. The two rule runs' whole unique
+  sets lay 0.07 and 0.12 GiB above `memory_needed` at 900 B for their pixels and kept lines, less than the process's
+  own start (212 to 249 MiB), which `memory_needed` leaves out by design; their rise above step 2's end stays under
+  `memory_needed`. At 1 000 B 'Everything' lies under `memory_needed`, 'Long lines' still about 0.04 GiB above it (computed): the
+  gap is the fixed part, not the lines.
+- **The 2026-12-06 reading again.** The 1.5 km circle read 1 104 B a kept line on 2026-12-06 ("The pair search's
+  own schedule and the reducer's thread"); by the same reading (the peak above step 2's peak, 885 851 kept lines) it
+  is 640 B today: its peak fell from 1 531 to 1 150 MiB and the clustering's own rise from about 761 to 351 MiB, as
+  the clustering in place would make it ("The sectors' memory in place"). The cause is inferred from that rise, not
+  tested apart. On Windows the rule's runs read 469 to 640 B a kept line this way. The Linux container's two rule
+  runs read 979 B ('Long lines') and 881 B ('Everything'): one above the 900 B of then. Read against the unique sets
+  at step 2's END instead of step 2's peak, they give 992 and 973 B; on Windows that reading gives up to 1 057 B (the
+  1.5 km circle, whose step 2 peaks well above its end). Single runs, one pair in the container. 1 000 B does not
+  cover that third reading, and need not: read from step 2's end, it counts to the lines memory that the grids'
+  term of `memory_needed` already holds. After step 2 a search holds far less than its pixels' 50 B: the 1.5 km
+  circle's unique sets were 257 MiB at step 2's end against 618 MiB of grids in `memory_needed`, and its whole peak,
+  1.12 GiB, lay under `memory_needed`'s 1.72 GiB (at 900 B; computed from the measured runs).
+- **The constant: 900 → 1 000 B** (the user's choice of 2026-12-09, "Raise to 1 000 B": it covers the largest
+  reading of the 2026-12-06 way). `search.LINE_BYTES` sizes only the memory check (`_check_lines`, `_early_check`,
+  the estimate's `_estimate_check` and its stop, the "fits" of their texts) and `memory_warning`: a search near its
+  memory share is refused a little earlier (about 10 % fewer lines fit beside the same grids), in the worker on the
+  public site and in the local app; the command line and the regression set have no memory share and no limits, so
+  nothing changes there. Nothing a search computes changes: the tiles are sized by `PIXEL_BYTES` alone
+  (`tile_core_size`), and `slot_memory` and `compute_room` reserve grids, not lines.
+- **The tool's `--worker`** plans at a slot of three compute slots in 17 GiB (`slot_memory`: 4 947 666 090 B),
+  whatever `--memory` says; a run at another share needs a changed copy of the tool (not changed here).
+
+### Searches over 1.5 million lines (2026-12-09)
+
+The same container and share as the box's measurement above, each search alone, the heavy lane (seconds
+indicative): the High Tatras circle with lines of 100 to 2000 m (`--source slovakia --lat 49.165 --lon 20.23
+--min-length 100 --max-length 2000 --max-anchor-diff-m 30 --max-anchor-diff 5 --nmpt mark --high-above 20
+--min-height 30 --min-high-share 50 --model sag --pretension 2.5 --stretch 5 --webbing-weight 70 --athlete-mass 80
+--fall-zone 6 --end-zone 5 --anchor-lift 0 --same-line-square 5 --access`), `lines_max` lifted to 6 million in all
+but the first row:
+
+| Radius (`lines_max`) | Grid | Outcome | Kept lines (found) | The estimate | The search, s (of it the pairs) | The saved run |
+| --- | --- | --- | ---: | --- | ---: | ---: |
+| 1750 m (1.5 million) | 16.82 Mpx | refused by the early check at 1 585 696 | – (107 345 944 at the stop) | about 1 520 421 (1 210 154 to 1 830 687) | 381.2 (363.3) | – |
+| 1500 m | 12.97 Mpx | done | 885 851 (62 639 106) | about 1 009 953 | 221.5 (203.6) | 165.9 MB |
+| 1750 m | 16.82 Mpx | done | 1 652 779 (114 048 899) | about 1 520 421 | 405.8 (380.6) | 316.8 MB |
+| 2000 m | 21.17 Mpx | done | 2 806 758 (194 366 859) | about 2 898 347 | 687.0 (647.5) | 530.6 MB |
+| 2500 m | 31.37 Mpx | refused at 6 457 940 (the lifted 6 million) | – (528 732 409 at the stop) | about 5 885 114 | 1 902.9 (1 848.3) | – |
+
+The saved run is its folder (`lines.arrow`, `profiles.arrow`, `map.html`, `run.json`, `ATTRIBUTION.txt`). The
+estimate let the 1750 m circle go on at the old limit (its estimate under 1.25 times it), so its refusal came from
+the early check after 381 s. Two 2000 m circles at once in one container both ended with the same lines, in 1 482
+and 1 484 s (their pairs 1 419 and 1 421 s): 2.16 times one alone, the extra time in evaluating the pairs. The
+found lines of the 1500 m circle differ between the Linux container and Windows (62 639 106 against 62 617 316);
+the kept lines are equal.
+
+### The page on a phone
+
+The user's test of 2026-12-04, on a phone of the 8 GB class: the result page with 1.53 million lines usable after
+3.5 s, with 2.98 million after 10 s, with 5.03 million after 41 s; every item of the checklist worked in all
+three, the list's scroll and the sheet smooth, the first spot quick. No phone with less memory was tried.
+
+### What it costs
+
+- **Seconds.** A search near the new limit holds a compute slot for minutes (the 2000 m circle 687 s here), and a
+  search refused by the early check holds it until the stop (381 s at the old limit, 1 903 s for one heading to 6
+  million).
+- **The quotas** (not changed): the 2000 m circle's run of 2.81 million kept lines is 0.53 GB, and `runs_gb_max`
+  (5 GB, checked on the runs a user keeps before a new search) admits searches until the runs reach it: a tenth run
+  of that size starts after nine (4.78 GB) and an eleventh is refused (computed). `mpx_day_max` (2500) charges a
+  search's area at its resolution, not its box, so the box limit leaves it as it was: 25 searches of 100 km² at 1 m
+  a day.
 
 ## The estimate's pass: its stop, its directions, its anchors' values (2026-12-03, the search limits task)
 
@@ -5117,7 +5276,7 @@ The stop armed and not firing: an accepted estimate just under its limit, the st
   the limit (a compaction leaves the distinct keys held), on every part only once the distinct keys come within one
   part's rows of it: not met on these cases. A compaction comes only at a part's arrival, so a sample makes at most
   one per part; at 0.6 ms measured for about 16 800 keys, every part of the steep square's 4 tiles compacting
-  (about 112 parts) would cost about 0.07 s, and about 0.15 s at the public line limit of 1.5 million (about
+  (about 112 parts) would cost about 0.07 s, and about 0.15 s at the public line limit of 1.5 million then (about
   37 500 keys) [estimate, not measured].
 
 The CSV export of the coast at 1 and 2 threads, and of the steep square at 1 and 2, equals the one at 7.
@@ -5758,7 +5917,8 @@ In stages the build does not change, all of them:
 The peak working set is equal within 2 MB in every pair on Windows (3 208, 4 485 and 504 MB).
 `search.LINE_BYTES` read once, on the 1.5 km circle with 885 851 kept lines (the peak above step 2's): 1 104 B a
 kept line without the build, 1 125 B with it, the peaks 1 531 and 1 530 MiB: the build does not change it; both
-readings are above the constant's 900 B (docs/roadmap.md).
+readings are above the constant's 900 B (docs/roadmap.md). Read again on 2026-12-09: 640 B ("The public site's
+`lines_max`").
 
 ### Equal results
 

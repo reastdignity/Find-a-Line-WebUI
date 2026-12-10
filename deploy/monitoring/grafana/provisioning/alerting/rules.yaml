@@ -139,7 +139,7 @@ groups:
               type: threshold
               expression: A
               conditions:
-                - evaluator: {type: lt, params: [30000000000]}
+                - evaluator: {type: lt, params: [40000000000]}
         for: 5m
         noDataState: OK
         execErrState: KeepLast
@@ -148,7 +148,7 @@ groups:
           level: alert
           server: ${FINDALINE_PUBLIC_URL}
         annotations:
-          summary: "{{ humanize (index .Values \"A\").Value }}B free on /srv/docker (the site refuses searches below 20 GB)."
+          summary: "{{ humanize (index .Values \"A\").Value }}B free on /srv/docker (the site refuses searches below 30 GB)."
           __dashboardUid__: vps
           __panelId__: "6"
         isPaused: false

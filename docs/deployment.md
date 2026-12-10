@@ -87,14 +87,15 @@ daily, section 15).
   larger machine runs several: `WORKER_COMPUTE_SLOTS` and `WORKER_DOWNLOAD_SLOTS` in `.env`.
   With more than one compute slot each search gets an equal share of the memory free at the
   worker's start, after about 1.8 GB for the quick lane (a profile measured on a map) and 0.8 GB
-  per download slot: the largest public search (a tile of 64 million pixels and 1.5 million
-  lines, with the sectors of its spots) needs about 5.35 GB, and the worker warns at its start
-  (`docker compose logs worker`) when it does not fit into a slot. For the 8-core, 24 GB VPS:
-  `WORKER_CPUS=7`, `WORKER_MEMORY=20g`, `WORKER_COMPUTE_SLOTS=3` (about 6.0 GB each),
-  `WORKER_DOWNLOAD_SLOTS=2`; each computing search keeps all `WORKER_CPUS` numba threads
-  (`NUMBA_NUM_THREADS`), which only its line search uses. Each user's oldest waiting search
-  goes first when that user has the fewest searches running, so one user's queue does not hold
-  the others back.
+  per download slot: the largest public search (a tile of 64 million pixels and 3 million
+  lines, with the sectors of its spots) needs about 6.6 GB, and the worker warns at its start
+  (`docker compose logs worker`) when it does not fit into a slot: with three compute slots in
+  `WORKER_MEMORY=20g` (20 GiB; about 6.0 GB each) it warns, and the largest searches at the public line limit are
+  refused for memory. For the 8-core, 24 GB VPS: `WORKER_CPUS=7`, `WORKER_MEMORY=20g`,
+  `WORKER_COMPUTE_SLOTS=2` (about 9.0 GB each), `WORKER_DOWNLOAD_SLOTS=2`; each computing search
+  keeps all `WORKER_CPUS` numba threads (`NUMBA_NUM_THREADS`), which only its line search uses.
+  Each user's oldest waiting search goes first when that user has the fewest searches running,
+  so one user's queue does not hold the others back.
   With more than one compute slot the slots also share one memory budget: the memory they divide
   (the same room, taken once at the worker's start) is what all computing searches together may
   reserve, each 1.0 GB plus 125 bytes per pixel of its whole grid
@@ -107,8 +108,11 @@ daily, section 15).
   searches downloading or computing, then the one added earliest): a held search is passed only by one that
   ranks ahead of it then, of a user with fewer searches active (so only while its own user has
   another one downloading or computing) or one added earlier, and that one starts if it fits. So
-  `WORKER_COMPUTE_SLOTS=3` admits three small searches at once and one or two large ones; a
-  search still gets its slot's share for its tiles, whatever the budget. `none` for either value,
+  in the example above (a room of about 18.1 GB) two searches compute at once while their
+  reservations fit together (two grids of up to about 64 Mpx each), and a search whose grid is
+  over about 128 Mpx computes alone: another search reserves at least 1.0 GB, and over about
+  136 Mpx its own reservation is the whole room; a search still gets its slot's share for its tiles, whatever
+  the budget. `none` for either value,
   or one compute slot, claims as before. The metrics show the held searches and the reserved bytes
   against the room (docs/monitoring.md).
   The worker's environment in compose.yaml holds `GLIBC_TUNABLES: glibc.malloc.hugetlb=1`: glibc
@@ -127,7 +131,7 @@ daily, section 15).
   would stop the update's `git merge --ff-only` once compose.yaml changes upstream).
 - **Disk.** The data volume holds the cache of elevation data, orthophotos and OpenStreetMap
   extracts and the saved runs; it grows with every new area searched. The site accepts no new
-  searches below 20 GB free (`FINDALINE_LIMIT_FREE_DISK_GB_MIN`), but the cache has no automatic
+  searches below 30 GB free (`FINDALINE_LIMIT_FREE_DISK_GB_MIN`), but the cache has no automatic
   eviction yet (planned: docs/roadmap.md), and a search or download already running may still
   fill the disk. On the system disk a full disk takes the system down with it (logs, nginx,
   Docker itself). Give the site a filesystem of its own before the first `docker compose up`,
@@ -519,7 +523,7 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))" > secrets/findalin
   `..._QUICK_SECONDS=120`); set one in `findaline.env` only to change it (`none` removes it).
   The size of a search and each user's quotas have public values the same way: the largest
   radius, resolution, area, bounding box and grid over that box (`..._RADIUS_MAX=3500`, `..._RESOLUTION_MAX=30`,
-  `..._AREA_KM2_MAX=100`, `..._BBOX_KM_MAX=75`, `..._BOX_MPX_MAX=190`), searches, km² and MB a day per user
+  `..._AREA_KM2_MAX=100`, `..._BBOX_KM_MAX=75`, `..._BOX_MPX_MAX=500`), searches, km² and MB a day per user
   (`..._DOWNLOAD_MB_DAY_MAX=50000`) and the request rates (`..._JOB_RATE=10/minute;60/hour`), also those of
   a share link's visitors, all of a link together (`..._LINK_PROFILE_RATE=30/minute;500/hour`,
   `..._LINK_PATCH_RATE=10/minute;120/hour`, `..._LINK_REACH_RATE=12/minute;200/hour`: a user's values, settings

@@ -108,10 +108,27 @@ processes) took 37 to 45 minutes in the five runs before the build of step 1's s
 (CI 48163597976; one test of that build ran its serial part five times and was made shorter the same evening), then
 57, 55, 58 and 59 minutes (CI 48177936761, 48243179915, the tag run of `history/view3d-checks`, 48251965028). The
 run is slower evenly from its first minutes, tests that build does not touch included; the Linux part, with the
-same four processes, is unchanged (28 to 42 minutes). The cause is not established: the strips' threads beside
-the suite's four processes on a runner of four CPUs is the likelier one, slower runners the other. The limit is 75
-minutes since 2026-12-09 (the user's choice), so that a push is not lost while the cause is looked for. A part cut
-at its limit shows as "cancelled", not as a failed test.
+same four processes, is unchanged (28 to 42 minutes). The cause was not established then: the strips' threads
+beside the suite's four processes on a runner of four CPUs seemed the likelier one, slower runners the other (the
+probes below speak against both). The limit is 75 minutes since 2026-12-09 (the user's choice), so that a push is
+not lost while the cause is looked for. A part cut at its limit shows as "cancelled", not as a failed test.
+
+Probed on 2026-12-09 (three runs of the part side by side on GitHub's runners, single runs; the job's minutes, as
+above): the commit before the strips' build 48 minutes (that commit's own run's job, CI 48060571940, took 46
+minutes on 2026-12-08, and 46 again in a re-run on 2026-12-09: the runners are not slower), `main` 57, and `main`
+with step 1's strips on one thread 65. The tests' listed durations (0.5 s and more), summed over the four
+processes: 10 329, 11 958 and 12 566 s. Tests new since that commit add 490 s, most of those seconds the strips'
+own tests in `tests/test_offline.py`. The two files that grew most: `tests/test_offline.py`, 405 → 958 s (590 s
+with one strip thread: its small tiled test searches, a resumed one among them, took 1.9 to 3.3 times as long with
+three strip threads as with one, beside the other three processes), and `tests/test_units.py`, 410 → 737 s (755 s
+with one strip thread; its test `test_median_of_rows_is_np_median` 109 → 206 s). The largest rises elsewhere were
+seven long tests, 36 to 109 s each: two of the estimate's stop tests in `tests/test_sample_estimate.py` (+109 and
++97 s), the border study's neighbour boxes (+90), the offline country code (+60) and three warm-ups that compile
+kernels (+59, +57, +36); some files got faster, `tests/test_country.py` 815 → 376 s and `tests/test_access.py` 541
+→ 360 s. With one strip thread the part took longer, not shorter (single runs), so the strips' default does not
+explain the part's rise, though the small tiled test searches themselves are slower with three. Of the summed
+durations' rise (1 629 s) the new tests are 490 s; the rest is not established further. Closed at the 75-minute
+limit (the user, 2026-12-09); nothing else changes.
 
 ## The socket snapshot's hang test lost its quick command on CI (mended 2026-12-09)
 
@@ -2118,7 +2135,8 @@ that specification closes one, it says so there.
   sampled once a minute: the clip runs' store 0.24 GB, the folders of `tmp_path_factory.mktemp` 5.7 and 5.6 GB,
   the tests' own folders 0.4 and 0.3 GB). The two figures are not one pair (other flags), and the 47 GB were
   never split: that the tests' own folders held most of them is a subtraction, not a reading. The hosted Windows
-  runners of two runs had 27 and 30 GB free on C:, where pytest's folder is, and 219 and 146 GB on D: (ci.yml
+  runners of two runs had 27 and 30 GB free on C:, where pytest's folder was (since 2026-12-09 the Windows tests
+  part's folder is on D:, `--basetemp=D:\t`), and 219 and 146 GB on D: (ci.yml
   prints both before and after the tests: the same figures after as before); with the setting the tests part
   passed in both (CI 47285385377 and 47298781702, 41 and 43 min). What the setting asks of a test:
   tests/conftest.py's `pytest_runtest_teardown`. What it brought out on Linux, where a file in use is removed

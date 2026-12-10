@@ -993,7 +993,7 @@
       "id": 12,
       "type": "stat",
       "title": "Docker (A3)",
-      "description": "Docker's data root: the site's data, runs and cache, and this monitoring. The site refuses searches below 20 GB; alert below 30 GB.",
+      "description": "Docker's data root: the site's data, runs and cache, and this monitoring. The site refuses searches below 30 GB; alert below 40 GB.",
       "datasource": {
         "type": "prometheus",
         "uid": "victoriametrics"
@@ -1032,7 +1032,7 @@
               },
               {
                 "color": "#EAB839",
-                "value": 30000000000.0
+                "value": 40000000000.0
               },
               {
                 "color": "green",

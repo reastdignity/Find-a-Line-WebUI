@@ -380,9 +380,9 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
   58 to 61° N, 32 at 65° N and 36 at 70° N per member (what round 3's box asked for any shape that wide).
 - **The box limit after the choice** (main's `box_mpx_max`, read from the code, not changed): `_check_box_grid` runs
   after the source is chosen, on the chosen source's grid. An Alaskan area with lidar in it now takes `alaska` at
-  1 m, so a box over about 13.7 km a side (190 Mpx with its margin) is refused with the advice of a coarser
-  `--resolution` (`alaska` at 5 m then runs), where before B-3 the same area ran on the radar model at 5 m. Such a
-  refused search has first paid for its cold choice.
+  1 m, so a box over about 13.7 km a side (190 Mpx with its margin; 500 Mpx, about 22.3 km, since 2026-12-09) is
+  refused with the advice of a coarser `--resolution` (`alaska` at 5 m then runs), where before B-3 the same area ran
+  on the radar model at 5 m. Such a refused search has first paid for its cold choice.
 - **The download row** of Alaska fetches the lidar too (the user's "Yes, as usa's rows do"): phase 2 lists OPR over
   every square, as no 1 m block exists. The gate's estimates, not measured as a row: 5,181 more OPR answers on a first
   pass (about 180 to 250 MB), about 48,000 to 55,000 blocks of 1 km, 19 to 70 GB in the cache, 0.5 to 1 TB read from

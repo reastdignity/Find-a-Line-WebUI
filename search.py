@@ -143,8 +143,18 @@ ACCESS_DISK_BYTES = 2
 # (the process, its imports: about 0.4 GB) is not in memory_needed. Before, by the traced heap of one process
 # (tools/perf_lines_memory.py, 2026-11-01): steps 3-5 at most 389 B a line, so 450. Since store wave 4 (2026-11-17)
 # step 5 writes no text files and starts no children (saving.py is gone): the peak can only be lower, so the
-# constant stays (it may refuse a little early, never too late) until it is measured again
-LINE_BYTES = 900
+# constant stays (it may refuse a little early, never too late) until it is measured again. Measured again 2026-12-09
+# (the search-limits task; docs/performance.md, "The memory a kept line takes"), the unique sets summed, single runs:
+# the slopes between two runs of a pair, on Windows 361-383 B a line without the square rule (a fit of 191 MiB +
+# 356 B), 590 and 870 B a kept line with it (541 and 546 outside mapping.view_columns; a fit of 421 MiB + 573 B); in
+# a Linux container shaped as the worker's, one pair each, 360 B without the rule and 835 B with it (740 outside
+# view_columns). By the reading of 2026-12-06 (the peak above step 2's peak, a kept line) Windows' rule runs read at
+# most 640 B, the Linux container's two rule runs 979 and 881 B; read against the unique sets at step 2's END they
+# give 992 and 973 B there (on Windows up to 1 057 B, on the 2026-12-06 circle). The whole peaks of the two Linux
+# rule runs lay 0.07-0.12 GiB above memory_needed, less than the process's own start (the fixed part, left out by
+# design). Whether Linux's glibc keeps the heap after step 3 is inferred, not measured apart. So 1 000 B, the user's
+# choice of 2026-12-09 (900 from 2026-11-15): it covers the largest reading of the 2026-12-06 way
+LINE_BYTES = 1000
 # The sectors of a run's spots at saving (mapping.view_columns): Ward's clustering (grouping.ward_linkage, SciPy's
 # linkage computed in place) holds the condensed distances of every pair of at most mapping.SECTOR_WARD_SPOTS spots,
 # about this many bytes times the spots squared (8 B a pair, n²/2 pairs). Measured 2026-12-06 (docs/performance.md,

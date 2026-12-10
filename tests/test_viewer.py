@@ -2126,8 +2126,8 @@ console.log(JSON.stringify([...{json.dumps([usage, without, null, fractional])}.
     result = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", check=True)
     with_box, without_box, null_box, fractional_box, small, wide, exact = json.loads(result.stdout)
     bbox = "The whole search fits in a box of 75 km on each side."
-    box = ("The box around an area has up to 190 million cells: about 13.8 km on each side at a Grid size of 1 m, "
-           "27.6 km at 2 m.")
+    box = ("The box around an area has up to 500 million cells: about 22.4 km on each side at a Grid size of 1 m, "
+           "44.7 km at 2 m.")
     assert with_box.endswith(bbox + " " + box), with_box
     assert without_box.endswith(bbox) and null_box.endswith(bbox), (without_box, null_box)
     assert fractional_box.endswith(bbox + " The box around an area has up to 190.5 million cells: about 13.8 km on "

@@ -241,8 +241,8 @@ Rules for every step:
    - Check: the full regression set keeps every checksum (no flag that changes results is touched).
 6. **Step 1's label array of the whole grid** (added by the user, 2026-11-24; a task of its own, the next one
    after the access grid's). A tiled search's step 1 holds 4 to 5 B per pixel of its whole grid in memory; no memory
-   check of a plan counts it, and on the public site `box_mpx_max` (190 Mpx) bounds that grid. What was measured, why
-   it matters and the candidates: *Step 1's label array of the whole grid*, below the access grid's entry.
+   check of a plan counts it, and on the public site `box_mpx_max` (500 Mpx since 2026-12-09) bounds that grid. What
+   was measured, why it matters and the candidates: *Step 1's label array of the whole grid*, below the access grid's entry.
 7. **`tools/ui_shots.py` pages for the lookup list and a first visit** (map-start's design review, N2; the user,
    2026-11-28: "On the roadmap"). No screenshot opens a picker or starts unpinned, so a visual review never sees the
    list of "Go to a place", "Named OSM area" or "Limit to", nor the time zone's start. Gain: later screen changes
@@ -562,12 +562,14 @@ next step after this session". Nothing started.
   The working set beside them is 22 to 23 B per pixel: file pages of the memory-mapped grids.
 - **Why it matters.** No memory check of a plan counts these bytes (read in `plan_search`, `_check_tiles` and
   `estimate_search`): the tiles are sized per pixel of a tile (`PIXEL_BYTES`), the estimate counts the work
-  folder's disk. On the public site `box_mpx_max` (190 Mpx; docs/performance.md, "The public site's `box_mpx_max`")
-  bounds the whole grid of an area's search, so the array stays under 1 GB there (computed from the two
-  measurements); a search without limits (the command line, the local app, an administrator) is bounded only by its
-  machine. The limit of 100 km² on the area does not bound the array: it follows the box. The disk checks look only
+  folder's disk. On the public site `box_mpx_max` (500 Mpx since 2026-12-09, 190 before; docs/performance.md, "The
+  public site's `box_mpx_max`") bounds the whole grid of an area's search, so the array stays under about 2.6 GB
+  there (computed from the two measurements; under 1 GB at 190 Mpx); a search without limits (the command line,
+  the local app, an administrator) is bounded only by its machine. The limit of 100 km² on the area does not bound the array: it follows the box. The disk checks look only
   at the space free when a job is added and when a phase starts (`free_disk_gb_min`), not at the work folder the
-  search will need.
+  search will need; the public margin is 30 GB since 2026-12-09 (20 before; the user's choice), above the largest
+  work folder a box of 500 Mpx can need by the search's own estimate (26.8 GB; docs/performance.md, "The public
+  site's `box_mpx_max`").
 - **Its place.** It is the ceiling right behind the access grid's: an access grid under about 4 B per pixel of the
   grid gains no wider box until this array is gone too. The country layer is not touched: each of its tiles runs
   step 1 on the tile's own grid, inside the worker's budget (`country.COUNT_PIXEL_BYTES`).
@@ -590,9 +592,11 @@ docs/performance.md, "The public site's `anchors_max`" and "The public site's `a
 request for "everything" or for long lines on steep ground is now refused only at the estimate, after minutes of
 a compute slot: **a cheaper estimate** (the 2 % sample computes the free directions twice per anchor; a refusal
 before the sample where the anchors and the goal already tell) is one of the candidates the task evaluates next.
-`box_mpx_max` (190 Mpx, 2026-12-01) refuses an area whose grid over its bounding box is larger, because step 1 of a
-tiled search holds and writes that whole grid; what would let it rise is among the candidates the task evaluates
-(docs/performance.md, "The public site's `box_mpx_max`"; the entry "Step 1's label array of the whole grid" above).
+`box_mpx_max` (190 Mpx from 2026-12-01; 500 Mpx since 2026-12-09, the user's choice) refuses an area whose grid over
+its bounding box is larger, because step 1 of a tiled search holds and writes that whole grid (docs/performance.md,
+"The public site's `box_mpx_max`"; the entry "Step 1's label array of the whole grid" above). `lines_max` went from
+1.5 to 3 million on 2026-12-09 (docs/performance.md, "The public site's `lines_max`"); `search.LINE_BYTES` went from
+900 to 1 000 B with it (the user's choice of 2026-12-09).
 The user's choice of 2026-12-01, "Two slots now, budget next": the public worker computes two searches at once until
 **the worker's shared memory budget** is in (`Limits.memory_fixed_gb`, `memory_pixel_bytes`; docs/performance.md,
 "The worker's shared memory budget"): a computing search starts only when what it reserves (a fixed part and a
@@ -600,22 +604,31 @@ part per pixel of its whole grid) fits beside the searches computing, the head o
 nothing behind it starts first ("They wait too"; the head by today's order at every start, "As built": a held
 search is passed only by one that ranks ahead of it then, a search of a user with fewer searches downloading or
 computing, so only while its own user has another one downloading or computing, or one added earlier), and three
-slots return with it. Its first values (1.0 GB, 125 bytes a pixel) are
-asked again once the storage question (direct I/O) is settled ("Set them after direct I/O").
+slots return with it. Three slots would then need a lower line limit or more memory: the largest public search (a
+grid of 64 Mpx and 3 million lines) needs about 6.6 GB by `search.memory_needed`, a slot of three in a worker of
+20 GiB with two download slots about 6.0 GB (`search.slot_memory`; computed). The budget's first values (1.0 GB, 125
+bytes a pixel) are asked again once the storage question (direct I/O) is settled ("Set them after direct I/O").
 **Specified** (2026-12-03) **and built**: [search-limits/spec.md](search-limits/spec.md), six builds in a fixed order,
 each measured in docs/performance.md.
 **In beside the builds** (the user, 2026-12-05): the worker's `GLIBC_TUNABLES: glibc.malloc.hugetlb=1` in
 compose.yaml, transparent huge pages for the memory glibc hands out (docs/performance.md, "Huge pages for the
 worker's own memory").
-**Open check** (the user, 2026-12-06): the memory a line takes (`search.LINE_BYTES`, 900 B) was read once above
-the constant, 1 104 B a kept line on a 1.5 km circle with 885 851 kept lines (docs/performance.md, "The pair
-search's own schedule and the reducer's thread"); the constant is measured with its own tool
-(`tools/perf_slot_memory.py`) on several shapes before `lines_max` is asked again.
+**The check of 2026-12-06, answered** (2026-12-09): the memory a line takes (`search.LINE_BYTES`, 900 B), read once
+above the constant on a 1.5 km circle (1 104 B a kept line), was measured with its own tool
+(`tools/perf_slot_memory.py`) on several shapes: slopes of 361 to 870 B a kept line, 640 B on that circle by the same
+reading, and in a Linux container of the worker's shape 979 and 881 B by that reading (992 and 973 B against the
+unique sets at step 2's end; single runs of one pair; docs/performance.md, "The public site's `lines_max`"); the
+constant went from 900 to 1 000 B (the user's choice of 2026-12-09, "Raise to 1 000 B").
 **Kept for later, the user's choices of 2026-12-03** (the specification's sections 8 and 9 have the reasons): a
 search handing back the memory of the files it has written as it goes ("Keep for later": looked at only after
-the build that removes step 1's own files is measured on the server); `box_mpx_max` and the budget's two values
-asked again after that build's deploy; `lines_max` asked again after the memory a line takes is measured anew,
-the sectors' clustering is built in place and the user has tried a run of about 3 million lines on a phone.
+the build that removes step 1's own files is measured on the server). `box_mpx_max` and `lines_max` were answered
+on 2026-12-09 (above).
+**Still open:** the budget's two values (1.0 GB, 125 bytes a pixel), asked after the build in which the access mark
+also weighs its blocks in files where its grid is made at once, built, deployed and measured (the user, 2026-12-09:
+"Evaluate the access rule first", then, after the evaluation on a branch that is never merged, "Build it");
+`area_km2_max` (100 km²) and `max_length_max` (2000 m), asked together after the line limit, with what the new line
+limit lets through measured on the development PC at the share of two compute slots (the user, 2026-12-09: "Lines
+first, then both").
 **Not built and not specified** (never offered at the gate; each would need its own measurement first): a search
 of one grid keeping the estimate's free directions for its own pairs (0.4 to 3 s a circle, indicative; about 72
 bytes an open anchor held through the access stage); prominence and drop left out of a one-grid estimate too (the
@@ -2227,7 +2240,7 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
   2. docs/data.md, *Notes per country*: England's surveys newer than the LIDAR Composite exist only as 5 km archives.
   3. docs/highline-layer.md: Slovakia's download, "DMR 5.0 alone is about 60 GB"; the size with DMP 1.0, which the count also downloads, is not stated.
   4. docs/command-line.md, *Run time and data size* and *Aerial photos for offline use*, and docs/examples.md: the seconds, megabytes and tile counts of the examples; "two to three times as many in R2-R5" in docs/how-it-works.md.
-  5. docs/public-site.md, *Limits of the web app*: "a compute slot's 4.95 GB" in the access mark's note, against "about 5.35 GB each" in `.env.example` (the VPS limits task measures the slots).
+  5. docs/public-site.md, *Limits of the web app*: "a compute slot's 4.95 GB" in the access mark's note, against "about 9.0 GB each" in `.env.example` (two compute slots since 2026-12-09; "about 5.35 GB each" before; the VPS limits task measures the slots).
 - **A surface model that covers less than the terrain: one rule for every source** (the user, 2026-11-27: "Do 3
   and puth 4 into roadmap", after Spain's zeros; tag `history/spain-zeros`). Around Ceuta and Melilla IGN's MDS05 holds
   only zeros (no data since that branch) over land MDT05 covers. Five things were seen there; `spain` got a switch

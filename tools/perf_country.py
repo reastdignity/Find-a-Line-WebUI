@@ -940,7 +940,7 @@ COUNT = re.compile(r"^Step 4: Compute over water")
 GROUPS = re.compile(r"^Step 4: Compute grouping lines")  # today's spots: apart, it may not scale
 DOWNLOAD = re.compile(r"Download")
 STEP1_BETWEEN = "Step 1: (between bars)"  # also holds the index answers when the sample downloaded
-LINE_BYTES = 900  # search.LINE_BYTES since 2026-11-15 (450 at 221dd10): the lines of a tile while it is counted
+LINE_BYTES = 1000  # search.LINE_BYTES since 2026-12-09 (900 from 2026-11-15, 450 at 221dd10): a tile's lines counted
 # search.memory_needed's term of the sectors since 2026-11-17 (search.WARD_SPOT_BYTES x min(lines,
 # mapping.SECTOR_WARD_SPOTS)²): what today's search of a tile's lines holds at saving (lines_gb_today)
 WARD_SPOT_BYTES = 4  # 8 until C8 of docs/search-limits/spec.md (2026-12-06): the clustering in place

@@ -3905,11 +3905,11 @@ def test_box_grid_limit(tmp_path, monkeypatch):
         _plan(tmp_path, Limits(box_mpx_max=(pixels - 1) / 1e6), geometry=SQUARE)
     assert error.value.code == "box_grid_too_large" and error.value.params == {"mpx": 2, "max": 1.072559}, error.value
     assert "2 million pixels" in str(error.value) and "--resolution" in str(error.value), error.value
-    # the public value: a grid of exactly 190 million pixels passes, one pixel more reads 191, over its limit
-    search._check_box_grid(SimpleNamespace(width=19_000, height=10_000), Limits(box_mpx_max=PUBLIC["box_mpx_max"]))
+    # the public value: a grid of exactly 500 million pixels passes, one pixel more reads 501, over its limit
+    search._check_box_grid(SimpleNamespace(width=25_000, height=20_000), Limits(box_mpx_max=PUBLIC["box_mpx_max"]))
     with pytest.raises(search.SearchError) as error:
-        search._check_box_grid(SimpleNamespace(width=190_000_001, height=1), Limits(box_mpx_max=PUBLIC["box_mpx_max"]))
-    assert error.value.params == {"mpx": 191, "max": 190} and "191 million pixels" in str(error.value), error.value
+        search._check_box_grid(SimpleNamespace(width=500_000_001, height=1), Limits(box_mpx_max=PUBLIC["box_mpx_max"]))
+    assert error.value.params == {"mpx": 501, "max": 500} and "501 million pixels" in str(error.value), error.value
     for limits in (None, Limits(), Limits(grid_mpx_max=3, tiles_max=300)):
         grid = _plan(tmp_path, limits, geometry=SQUARE).grid
         assert grid.width * grid.height == pixels, limits
@@ -3943,7 +3943,10 @@ def test_box_grid_limit(tmp_path, monkeypatch):
     assert error.value.code == "resolution_finer_than_data", error.value
     monkeypatch.setattr(search.src, "choose_source", choose)
 
-    assert PUBLIC["box_mpx_max"] == 190 and Limits.load(public=True).box_mpx_max == 190
+    assert PUBLIC["box_mpx_max"] == 500 and Limits.load(public=True).box_mpx_max == 500
+    assert PUBLIC["lines_max"] == 3_000_000 and Limits.load(public=True).lines_max == 3_000_000  # the user's, 2026-12-09
+    # the disk margin holds the work folder's estimate of a box of box_mpx_max (the user's, 2026-12-09; 20 before)
+    assert PUBLIC["free_disk_gb_min"] == 30 and Limits.load(public=True).free_disk_gb_min == 30
     assert Limits.load().box_mpx_max is None  # locally: no limit unless set
     monkeypatch.setenv("FINDALINE_LIMIT_BOX_MPX_MAX", "250")
     assert Limits.load(public=True).box_mpx_max == 250
@@ -4273,11 +4276,11 @@ def test_memory_of_compute_slots(tmp_path, monkeypatch):
     monkeypatch.setattr(search, "available_memory", lambda: 20 * gib)
     public = Limits(**PUBLIC)
     assert search.slot_memory(public) is None  # one slot
-    vps = public.model_copy(update={"compute_slots": 3, "download_slots": 2})  # docs/deployment.md
+    vps = public.model_copy(update={"compute_slots": 2, "download_slots": 2})  # docs/deployment.md
     budget = search.slot_memory(vps)
     quick = search.memory_needed(search.MAX_MEASURED_PX ** 2, 0)
-    assert budget == int((20 * gib - quick - 2 * search.DOWNLOAD_PROCESS_BYTES) // 3)
-    assert 5.5 * gib < budget < 6 * gib
+    assert budget == int((20 * gib - quick - 2 * search.DOWNLOAD_PROCESS_BYTES) // 2)
+    assert 8 * gib < budget < 8.5 * gib
     # The room the slots share (the worker's shared memory budget, jobs.Scheduler.budget): what slot_memory divides,
     # whole; each search still gets its slot's share. With one slot no budget, and none without both values
     assert search.compute_room(public) is None and public.reservation() is None
@@ -4286,8 +4289,17 @@ def test_memory_of_compute_slots(tmp_path, monkeypatch):
     for unset in ("memory_fixed_gb", "memory_pixel_bytes"):
         assert vps.model_copy(update={unset: None}).reservation() is None
     assert Limits(compute_slots=3).reservation() is None  # the local app: no budget unless both are set
-    # The largest public search fits into one of the VPS's three slots, not into one of eight
+    # The largest public search fits into one of the VPS's two slots, not into one of three or of eight
     assert search.memory_warning(vps, budget) is None
+    three = vps.model_copy(update={"compute_slots": 3})
+    slot = search.slot_memory(three)
+    assert 5.5 * gib < slot < 6 * gib
+    fits = search.lines_fitting(slot, PUBLIC["grid_mpx_max"] * 1e6)
+    # by hand at search.LINE_BYTES 1 000: (6 021 407 914 - 64e6 x 50 - 4 x 10 000²) // 1 000; the need 6.6e9 B
+    assert search.LINE_BYTES == 1000 and fits == 2_421_407 < PUBLIC["lines_max"]
+    warning = search.memory_warning(three, slot)
+    assert warning and "needs about 6.1 GiB, 5.6 GiB for each of 3 compute slots" in warning, warning
+    assert f"FINDALINE_LIMIT_LINES_MAX={fits} would fit" in warning and "FINDALINE_LIMIT_COMPUTE_SLOTS" in warning
     eight = vps.model_copy(update={"compute_slots": 8})
     warning = search.memory_warning(eight, search.slot_memory(eight))
     assert warning and "for each of 8 compute slots" in warning and "FINDALINE_LIMIT_COMPUTE_SLOTS" in warning

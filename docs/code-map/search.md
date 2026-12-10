@@ -89,7 +89,7 @@ the tiles through `dataclasses.replace`); messages via `on_event`, questions via
 done already count too, and lines that would not fit into `Plan.memory` (free at the start, or `plan_search(memory=)`:
 a compute slot's budget, `slot_memory`, for every user, also for the tile size; `compute_room` the whole of what it
 divides, the worker's shared memory budget, never a search's) with the grids are refused:
-`memory_needed`, `PIXEL_BYTES` (about 50 bytes per pixel), `LINE_BYTES` (about 900 bytes per line),
+`memory_needed`, `PIXEL_BYTES` (about 50 bytes per pixel), `LINE_BYTES` (about 1 000 bytes per line),
 `PROFILE_POINT_BYTES` (about 100 bytes per point) for a circle's profiles
 of every line, `WARD_SPOT_BYTES` x min(lines, `mapping.SECTOR_WARD_SPOTS`)² for the sectors' clustering at saving (4 B:
 up to 400 MB for sorting the spots into sectors, all of it from 10 000 lines on); `lines_fitting`,

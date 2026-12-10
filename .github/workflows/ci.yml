@@ -46,10 +46,14 @@ jobs:
             timeout: 60
           # 75: the part took 37 to 45 minutes until 2026-12-08 and 55 to 59 in the four runs since (CI 48177936761,
           # 48251965028 and two more; one before them, 48163597976, was cut at 60 at 99.9 % with nothing failed, with
-          # a test since made shorter); the cause is not established (docs/known-bugs.md)
+          # a test since made shorter); the cause is not established (docs/known-bugs.md). --basetemp: pytest's
+          # temporary folders (every tmp_path and tmp_path_factory folder, each xdist worker's under its own name) on
+          # D:, which has far more free than C: (docs/known-bugs.md, "A full pytest's temporary folder"), since the
+          # public limits refuse searches below 30 GB free (settings.PUBLIC's free_disk_gb_min) and the tests submit
+          # them into tmp_path; a short path, as a long one makes Edge exit at once; pytest empties it at its start
           - os: windows-latest
             part: tests
-            pytest: -n 4 --dist loadfile --ignore-glob=tests/test_view3d*.py
+            pytest: -n 4 --dist loadfile --ignore-glob=tests/test_view3d*.py --basetemp=D:\t
             timeout: 75
           # Both 3D parts open their pages through Playwright in real time (tests/edge_real.py) with the runner's own
           # Edge (channel msedge: no `playwright install`, which is also why the tests' WebKit cases skip there, on
@@ -77,7 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      # The public limits refuse searches with less than 20 GB free (settings.PUBLIC's free_disk_gb_min), and
+      # The public limits refuse searches with less than 30 GB free (settings.PUBLIC's free_disk_gb_min), and
       # tests/test_public.py submits them into tmp_path on this disk: on the image ubuntu24/20261101 they failed
       # with disk_full. The runner's SDKs this repository never uses are removed first (a plain step: no
       # third-party action running with sudo); with too little left the job stops here, saying why
@@ -89,8 +93,8 @@ jobs:
             /opt/hostedtoolcache/CodeQL /usr/local/share/swift
           df -h /
           free=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-          if [ "$free" -lt 21 ]; then
-            echo "::error::only ${free} GB free on /: tests/test_public.py needs 20 GB (settings.PUBLIC)"
+          if [ "$free" -lt 31 ]; then
+            echo "::error::only ${free} GB free on /: tests/test_public.py needs 30 GB (settings.PUBLIC)"
             exit 1
           fi
 
@@ -181,7 +185,8 @@ jobs:
       # The free space of every disk, before and after the tests parts (after: also when they failed). The hosted
       # Windows runner ran out of disk twice on 2026-12-03 (CI 47034800441 and 47090216466, "No space left on
       # device" near the suite's end), and what a runner has free was never read: these lines say it. What the
-      # suite's temporary folder takes: docs/known-bugs.md ("A full pytest's temporary folder")
+      # suite's temporary folder takes: docs/known-bugs.md ("A full pytest's temporary folder"); on Windows the tests
+      # part puts it on D: (D:\t, its matrix field `pytest`), on Linux it is in /tmp on /
       - name: Disk space before the tests
         if: matrix.part == 'tests'
         shell: bash

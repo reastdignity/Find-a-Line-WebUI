@@ -62,14 +62,18 @@ PUBLIC = {
     # site's `area_km2_max`"); a circle stays one grid of at most grid_mpx_max, so radius_max stays; the user's
     # choice of 2026-11-30
     "region_km2_max": 2500, "area_km2_max": 100, "bbox_km_max": 75, "grid_mpx_max": 64, "tiles_max": 300,
-    # box_mpx_max: step 1 of a tiled search holds and writes the whole box (docs/performance.md, "The public site's
-    # `box_mpx_max`"), the user's choice of 2026-12-01
-    "box_mpx_max": 190,
+    # box_mpx_max: step 1 of a tiled search holds and writes the whole box; a box of 497 Mpx ran to its end on the
+    # development PC at a search's share of two compute slots (docs/performance.md, "The public site's
+    # `box_mpx_max`"), the user's choice of 2026-12-09 (190 from 2026-12-01)
+    "box_mpx_max": 500,
     # steep ground at 1 m holds 4 to 9 million anchors in one tile, which 3 million refused at any size; a tile of
     # 4.3 million ran with 3.3 GB of its own memory (docs/performance.md, "The public site's `anchors_max`"), the
     # user's choice of 2026-11-29
     "anchors_max": 6_000_000,
-    "lines_max": 1_500_000, "download_mb_max": 3000, "ortho_minutes": 10,
+    # lines_max: the memory a kept line takes (search.LINE_BYTES, 1 000 B since 2026-12-09), a search of 2.81
+    # million kept lines in the worker's shape and a phone that opens 3 million (docs/performance.md, "The public
+    # site's `lines_max`"), the user's choice of 2026-12-09 (1.5 million before)
+    "lines_max": 3_000_000, "download_mb_max": 3000, "ortho_minutes": 10,
     # the daily quotas raised on 2026-11-30 (the user's choice): no count of searches a day (job_rate still
     # applies), 2500 Mpx (was 250), 50000 MB (was 10000), 200 Nominatim requests (was 50)
     "jobs_active_max": 2, "mpx_day_max": 2500, "runs_gb_max": 5, "nominatim_day_max": 200,
@@ -83,7 +87,12 @@ PUBLIC = {
     # a share link's, all its visitors together: a user's values (the user's choice of 2026-11-26)
     "link_profile_rate": "30/minute;500/hour", "link_patch_rate": "10/minute;120/hour",
     "link_reach_rate": "12/minute;200/hour",
-    "queue_max": 50, "free_disk_gb_min": 20,
+    "queue_max": 50,
+    # free_disk_gb_min: the upper bound of a search's work folder (search.estimate_search) at box_mpx_max is over 20
+    # GB for nine sources (up to 26.8 GB) and under 30 GB for every source; the guard compares the free space, not
+    # the folder a search will write (docs/performance.md, "The public site's `box_mpx_max`"), the user's choice of
+    # 2026-12-09 (20 before)
+    "free_disk_gb_min": 30,
 }
 # Limits on request values: field of Limits -> (parameter of SearchParams, "min" or "max")
 BOUNDS = {"buffer_max": ("buffer", "max"), "max_length_max": ("max_length", "max"),

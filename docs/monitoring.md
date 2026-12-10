@@ -130,7 +130,7 @@ Priority: P1 first. Phase 1 needs no change of the application's code, phase 2 d
 | --- | --- | --- | --- | --- | --- |
 | A1 | CPU: use, iowait, steal, load per core | alert: steal > 20 % for 15 min (the provider's other customers) | Telegraf `cpu` (`percpu = false`), `system` | P1 | 1 |
 | A2 | Memory, OOM kills | alert: available < 5 % for 5 min; any OOM kill | `mem`, `kernel_vmstat` (field `oom_kill`) | P1 | 1 |
-| A3 | Disk of `/` and `/srv/docker` (and inodes), days until full | alert: `/srv/docker` < 30 GB free (the site refuses searches below 20 GB, `FINDALINE_LIMIT_FREE_DISK_GB_MIN`), `/` < 10 GB | `disk`; `predict_linear` in Grafana | P1 | 1 |
+| A3 | Disk of `/` and `/srv/docker` (and inodes), days until full | alert: `/srv/docker` < 40 GB free (the site refuses searches below 30 GB, `FINDALINE_LIMIT_FREE_DISK_GB_MIN`), `/` < 10 GB | `disk`; `predict_linear` in Grafana | P1 | 1 |
 | A4 | Holes in the disk image (`--disk-image`) | alert: > 1 GiB, as `vps.sh check` | the host facts (`image_holes` of `deploy/vps.sh`) → input `file` | P2 | 1 |
 | A5 | Disk I/O of the loop device and the disk under it | queues during downloads | `diskio` | P2 | 1 |
 | A6 | Network: traffic, errors, TCP connections | background for diagnosis | `net`, `netstat` | P2 | 1 |

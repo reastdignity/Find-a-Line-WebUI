@@ -188,7 +188,11 @@ So the path to a higher `max_length_max` is: step 1 makes its refusals cheap; st
 searches. Proposal: one accepted long-line search is measured before the user is asked. No number is predicted
 for it here.
 
-### 3.3 More lines kept (`lines_max`, 1.5 million)
+### 3.3 More lines kept (`lines_max`, 1.5 million; 3 million since 2026-12-09)
+Answered on 2026-12-09: the user raised `lines_max` to 3 million with steps 1 to 3 below measured (docs/performance.md,
+"The public site's `lines_max`"); `LINE_BYTES` went from 900 to 1 000 B with it (the user's choice of 2026-12-09:
+a reading in the worker's Linux shape was 979 B). The text below is the specification of 2026-12-03.
+
 The user (2026-12-03): "Aim higher, specify C8" (its option: "The clustering change C8 ... is added to the
 specification, so that a raise well beyond that point becomes possible. The phone test is still needed for the
 page."). The path, in the order the user set ("C5's build measures the memory a line takes again; C8 follows,
@@ -206,7 +210,11 @@ For scale: the goal "best" on the steepest ground keeps 0.80 million lines at 50
 2.98 million at 200 (M, docs/performance.md). The cap of 10 000 spots stays (5.4): above it the sectors come from
 a sample, as today.
 
-### 3.4 A long coast in a wide box (`box_mpx_max`, 190 Mpx)
+### 3.4 A long coast in a wide box (`box_mpx_max`, 190 Mpx; 500 Mpx since 2026-12-09)
+Answered on 2026-12-09: the user raised `box_mpx_max` to 500 Mpx after the builds' measurements (docs/performance.md,
+"The public site's `box_mpx_max`"); the budget's two values stay open (O6). The text below is the specification of
+2026-12-03.
+
 What holds it: step 1 of a tiled search computes and writes the whole box, whatever the area in it. The path, on
 the coast case (126 Mpx):
 
@@ -1536,12 +1544,12 @@ Each of these is asked at its time; none holds the first build.
 | Id | The question | Options | Recommendation | When |
 |---|---|---|---|---|
 | O4 | C8: where the kernel lives, and where SciPy's notice for the copied routine goes. `NOTICE` is a legal text: its words need the user's yes | the kernel in `grouping.py`, in a module of its own, or in `mapping.py` behind an import inside the function; the notice in `NOTICE`, or beside the kernel with a line in `NOTICE` | `grouping.py`; beside the kernel with a line in `NOTICE` | before C8 starts |
-| O5 | A memory constant measured above today's: `LINE_BYTES` above 900 B in C5's build, or the sectors' table above 4 B a pair in C8's | the build stops; the user decides with the number | – | at that build's gate, only if it happens |
-| O6 | `box_mpx_max` and the budget's two values | by the server's measurement | – | after C2's by-product is deployed |
-| O7 | `lines_max` | by `LINE_BYTES`, C8's table and the user's phone test | – | after C8 |
+| O5 | A memory constant measured above today's: `LINE_BYTES` above 900 B in C5's build, or the sectors' table above 4 B a pair in C8's | the build stops; the user decides with the number | – | at that build's gate, only if it happens. 2026-12-09: it happened in the settings build (979 B in the Linux container by the 2026-12-06 reading); the user raised `LINE_BYTES` to 1 000 B |
+| O6 | `box_mpx_max` and the budget's two values | by the server's measurement | – | after C2's by-product is deployed. 2026-12-09: `box_mpx_max` answered, 500 Mpx; the budget's two values asked after the build in which the access mark also weighs its blocks in files where its grid is made at once, built, deployed and measured (the user's "Evaluate the access rule first", then "Build it") |
+| O7 | `lines_max` | by `LINE_BYTES`, C8's table and the user's phone test | – | after C8. 2026-12-09: answered, 3 million (`LINE_BYTES` 900 → 1 000 B, the user's choice of 2026-12-09) |
 | O8 | C6: by how much a predicted gain must beat today's way before the rule takes the new one | from the build's table of predicted against measured | – | at C6's gate |
 | O9 | Which older bullets leave the full rule files, and where they go | each build's proposal | – | at each build's close, before `main` |
-| O10 | Section 3's two proposals: `area_km2_max` asked again after the first build is deployed and measured; one accepted long-line search measured before `max_length_max` is asked | yes; another order | as proposed | any time |
+| O10 | Section 3's two proposals: `area_km2_max` asked again after the first build is deployed and measured; one accepted long-line search measured before `max_length_max` is asked | yes; another order | as proposed | any time. 2026-12-09: the order answered, "Lines first, then both": `lines_max` first (answered the same day), then `area_km2_max` and `max_length_max` together, measured on the development PC at the share of two compute slots |
 
 The ids O1, O2, O3, O11 and O12 were answered on 2026-12-03 and are rows of 8.1. The names of things that do
 not exist yet (the two codes, the step, the metric, the parameter `more`, the new tests) are working names;
