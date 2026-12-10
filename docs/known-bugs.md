@@ -1264,9 +1264,19 @@ to the default); none fixed. The phone sheet's jerky move with a long list has i
   `test_test_lock_parallel.py::test_threads_of_the_workers` and test_test_lock.py (about :1074) hold
   `tools/test_lock.py`'s `_environment(...)`, the whole environment, as a local, so a failed assert prints it; and
   tools/flaky_repeat.py's `child_env` drops only its `DROPPED` names, so a failure inside `fr.main` in
-  test_flaky_repeat.py's three tests that call it in the test's own process prints the rest at `-l`. Before a run at
-  `-l` or `-vv`, remove every secret-named variable from the process. The older tests of test_browser_hosts.py give a
-  nested run's whole output as their assert message, so a failure prints its paths (the home folder among them).
+  test_flaky_repeat.py's three tests that call it in the test's own process prints the rest at `-l`. Before any full
+  pytest, and before any run at `-l` or `-vv`, remove every secret-named variable from the process (measured
+  2026-12-10, below). The older tests of test_browser_hosts.py give a nested run's whole output as their assert
+  message, so a failure prints its paths (the home folder among them).
+  Measured 2026-12-10 on main ed2b8487: a full pytest with made-up values under `ESRI_API_KEY`,
+  `DATAFORDELER_API_KEY`, `OPENTOPOGRAPHY_API_KEY`, `CDD_PASSWORD` and one token name failed 24 tests, all from
+  `ESRI_API_KEY`. The failures show an `esri_key` in the app's settings, an extra "Satellite (Esri)" button or an
+  extra "Esri World Imagery" layer row; they are in test_public, test_view_parity_pages, test_view_details,
+  test_shell_c_search_page and four test_view3d files. Their assertion messages printed the made-up value 15 times,
+  without `-l`, so a real key in the shell is written into the run's log. The other names changed nothing. A child
+  call failing by its timeout prints its environment's first ~240 characters at `-l` and all of it at `-l -vv`
+  (pytest 9.1.1). A removal for the whole session in tests/conftest.py was planned and left for later (the user's
+  choice, 2026-12-10). It would keep `FINDALINE_GRAFANA_PASSWORD`, which CI's live monitoring step reads.
 - `test_view3d.py::test_view3d_draws_the_line[phone]` failed once in a loaded full run (2026-11-27) and passed alone;
   `test_view3d_keyboard.py::test_view3d_slider_shows_the_focus[webkit]` waited out its 120 s for READY once beside a
   heavy full pytest (2026-12-06) and passed alone. Neither cause was looked for.
