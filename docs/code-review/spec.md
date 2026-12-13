@@ -33,11 +33,12 @@ The headings follow [line-volume/spec.md](../line-volume/spec.md): 2 Decision, 3
 **Sources and how they are named.** The planning session of 2026-11-15 measured the code at `main` 47c5fa7 with
 one-off scripts and five research agents; their reports are in the private folder
 `local/code-review-2026-11-15/research/`, not in the repository. On 2026-12-13 the same scripts counted again at
-`main` 5f512b8d: every count of the code in this folder is of that commit unless it names another. Not made again:
-the research agents' reports (the past reviews' families in appendix A, the traps of appendix C), which are of
-2026-11-15. A number is measured unless marked: "(reported)" is a research agent's count that the session did not
-repeat, "(estimate)" is the session's arithmetic. Effort is Claude effort: low, medium or high. The user's
-decisions are quoted verbatim with their date.
+`main` 5f512b8d: every count of the code in this folder is of that commit unless it names another. Also made again
+on 2026-12-13: the past reviews' families (appendix A: ten readers tabulated the 227 reports written since) and the
+traps of appendix C (read again by the session). The other research reports are of 2026-11-15. A number is measured
+unless marked: "(reported)" is a research agent's count that the session did not repeat, "(estimate)" is the
+session's arithmetic. Effort is Claude effort: low, medium or high. The user's decisions are quoted verbatim with
+their date.
 
 **Words.** A *unit* is a set of files that work together and that one agent reads in full. A *sweep* looks for one
 fault family, or follows one flow, across the whole code. A *place* is one spot a sweep judges. A *lead* is a hint
@@ -62,8 +63,10 @@ and decisions of that work. Work with me to find solution, possible issues etc."
 - The timing: "For now. lets wait in its branch. Do not start even stage 0". This specification waits on branch
   `code-review`; no stage runs before the user's word.
 - Agents at once: "5 is fine".
-- On 2026-12-13: "update the plan for code that was intruduced since it creation." Read as: this specification,
-  its map and its numbers made again for today's code. It is not the word to start.
+- On 2026-12-13: "update the plan for code that was intruduced since it creation." Read as: this specification, its
+  map and its numbers made again for today's code. It is not the word to start.
+- On 2026-12-13, asked whether the newer review reports should be tabulated now, as research only: "yes, tabulate
+  them now"; and "list the traps". Both done (appendices A and C). Still not the word to start.
 
 **Taken as proposed** (the plan's assumptions, shown to the user on 2026-11-15 and not corrected):
 - A review only reads. Every fix is a separate task through [agent-workflow.md](../agent-workflow.md).
@@ -82,8 +85,9 @@ and decisions of that work. Work with me to find solution, possible issues etc."
 - Agent runs, by depth: about 110, 135 and 180 (the plan: 75, 95, 125). Two causes: the sweeps' places were
   counted after the plan (that alone gave 85, 105, 135), and the code grew by half until 2026-12-13.
 - Section 12 has 15 items (the plan: 10 choices). Added: 11 the start, 12 how a refactor's steps enter `main` (a
-  new choice), 13 two offers at the close, 14 the bounds this specification set on its own, 15 when the newer
-  review reports are tabulated.
+  new choice), 13 two offers at the close, 14 the bounds this specification set on its own, 15 whether the pages'
+  layout and accessibility get a sweep (the question of when the newer reports are tabulated stood here and is
+  answered).
 - Four files are read by two agents, not five: `tools/obstacle_study.py` is a study tool, judged in stage 3.
 - No fault that is not fixed is named by its place: this folder is public.
 
@@ -102,9 +106,11 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   (FL1, FL5); the store as a run's only lines (FL4); the renewal of a cached index (SW3).
 - **Places:** every count of [sweeps.md](sweeps.md) made again. The largest moves: "must stay in step" bullets 123
   (55), handlers that catch `Exception` 160 (80) or `ValueError` 246 (144), rounding calls 928 (666).
-- **Not made again:** the families of the past reviews (appendix A: 17 reports of 2026-11-15). The private task
-  folders now hold 227 newer code-review reports and 39 design-review reports; tabulating them is the first step
-  of stage 0 (section 3.3), since they may change which families are swept first.
+- **The past reviews' families, made again** the same day on the user's word: 227 reports, 1,033 findings (appendix
+  A). The order of the sweeps follows them, SW6 became the sweep of error paths (the largest family in product
+  code), and two sweeps are new: SW12 (a guard that exists and a path that skips it) and SW13 (Windows: held files,
+  case, junctions, bracketed paths). The 39 design-review reports were not tabulated.
+- **The traps of appendix C** were read again in today's code: all hold, four are new.
 - **The standing process** gained a design reviewer for screens
   ([agent-workflow.md](../agent-workflow.md), section 4): a fix task of this programme that changes a screen gets
   one too.
@@ -144,7 +150,7 @@ tool, a coverage tool, any review of whole modules.
 | Stage | What happens | Gate: the user decides |
 |---|---|---|
 | 0 Prepare and measure | the re-check of this specification; the tool; the unit map at the start commit; leads and measures from tools; the digest; the pilot | gate 1: the depth (tier), the unit size, the effort per area, which tools stay; a first look at the structural measures |
-| 1 Sweeps | the 22 sweeps of [sweeps.md](sweeps.md), then verification | two gates (security and deploy first, then the rest): per family one fix task, later, or not a fault |
+| 1 Sweeps | the 24 sweeps of [sweeps.md](sweeps.md), then verification | two gates (security and deploy first, then the rest): per family one fix task, later, or not a fault |
 | 2 Unit reads | one unit per agent in the order of [units.json](units.json), waves of up to 5, then verification | one gate per area: each serious finding |
 | 3 Unused code | candidates checked against dynamic use, into a register | per group: remove, keep or freeze |
 | 4 Higher-level review | measures and cards give candidates; one proposal and one check of it per candidate | which proposals get a specification, and when |
@@ -154,11 +160,11 @@ tool, a coverage tool, any review of whole modules.
 In this order; each step's output is in the private folder (section 4.1).
 1. **Re-check.** `main` will have moved again (169 commits in the four weeks to 2026-12-13). Read again
    [known-bugs.md](../known-bugs.md), the roadmap's "Decisions" and "Deferred", and the families' evidence in
-   [sweeps.md](sweeps.md); correct what no longer holds. Tabulate the code-review reports written since
-   2026-11-15 by family, as appendix A was made (227 reports on 2026-12-13, about 42,000 lines: about four agents,
-   each reading a share in full), and put the sweeps in the order the larger evidence gives. Name the start commit
-   with the user. The start is best placed after the large feature branches have merged, so that findings do not
-   move under their fixes.
+   [sweeps.md](sweeps.md); correct what no longer holds. Tabulate the code-review reports written since 2026-12-13
+   by family, as appendix A was made (one reader takes about 23 reports in full; the 227 of the four weeks before
+   took ten), and correct the order of the sweeps where the evidence moved. Name the start commit with the user.
+   The start is best placed after the large feature branches have merged, so that findings do not move under their
+   fixes.
 2. **The tool** `tools/review_units.py` (section 5.3), built as an ordinary task: a worker, a scope reviewer, a
    code reviewer. Its brief is written from section 5.3.
 3. **The unit map** drawn again at the start commit: `check` names every tracked file without an owner; the
@@ -233,7 +239,7 @@ rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
 
 | Lens | Judged where | Rule |
 |---|---|---|
-| Reliability | sweeps SW1 to SW11, FL1, FL4 to FL6, FL9, FL11; every unit read | the checklist is the families of the past findings (appendix A) |
+| Reliability | sweeps SW1 to SW13, FL1, FL4 to FL6, FL9, FL11; every unit read | the checklist is the families of the past findings (appendix A) |
 | Security | sweeps SW5, FL2, FL3, FL7, FL8; units on a trust boundary | checked only on a local test stack; findings private until fixed and deployed (section 3.11) |
 | Performance | sweep FL10; unit readers note hypotheses | a hypothesis names where the cost is, why, its scale and the measurement that would decide it. It becomes a finding only after a before and after with the tools of [performance.md](../performance.md) under the exclusive lock, with equal results, and only for those the user picks. Nothing from that document's "measured and not taken" lists is raised again |
 | Ease of future development | the unit cards and the measures, then stage 4 | no style findings: only what makes a change costly or risky, with its measure |
@@ -514,8 +520,8 @@ full pytest on the final tree, the regression set where results could move.
 
 | Stage | Agent runs (estimate) | Notes |
 |---|---|---|
-| 0 | 28 (12 without the pilot) | the past reviews tabulated 4; the tool's worker and two reviewers 3; the leads 1; the digest 4; the pilot 16 |
-| 1 | 61 | 53 finder runs by the place counts of [sweeps.md](sweeps.md) and 8 verifier runs; the least certain number: the pilot's sweep measures the places one run judges |
+| 0 | 25 (9 without the pilot) | the newest reviews tabulated 1; the tool's worker and two reviewers 3; the leads 1; the digest 4; the pilot 16 |
+| 1 | 65 | 57 finder runs by the place counts of [sweeps.md](sweeps.md) and 8 verifier runs; the least certain number: the pilot's sweep measures the places one run judges |
 | 2 | 27 in tier 2, 70 in tier 3 | tier 2: 17 units in 20 runs, 5 verifiers, 2 second readers; tier 3 adds 32 units in 33 runs, 7 verifiers, 3 second readers |
 | 3 | 7 | by category |
 | 4 | 11 | one synthesis; five candidates with a proposal and its check each |
@@ -568,6 +574,13 @@ the user picks; no full pytest runs before the fix tasks, except the traced one 
     never run as code.
 18. **A moved file loses its rule.** Each proposal says which rule's `paths:` gains which files and the rule's
     bytes after.
+19. **A fix brings a new fault.** In the 227 reports of appendix A, 87 were later rounds on a build already
+    reviewed, and they raised 340 new findings, 25 of them "fix before merge": faults the first review missed, and
+    faults the fixes brought. So a fix task of this programme gets a second review round after its fixes, and its
+    findings are not closed on the worker's word.
+20. **Reviewers break rules too.** The same reports record a scratch folder of another agent deleted (twice), runs
+    outside the test lock, and a key printed into a log from the environment. The agents' rules name each
+    ([instructions/common.md](instructions/common.md), rules 2 and 3).
 
 **Rollout.** This branch enters `main` on the user's word (one squash, the pointer lines of section 4.1 added
 then, the full pytest on that tree as for every task). The programme starts on a later word, at a named commit.
@@ -603,14 +616,14 @@ The first option of each is the recommendation.
     commits that touch more than 30 files; the fixed bar of a function over 150 lines among the cut-offs; the test
     lock's `--timeout 900` for an agent's run; the rule of thumb for skipping the rest of an area and the pilot's
     bars (section 9); "the next ten tasks" for a refactor's gain.
-15. **The code-review reports written since 2026-11-15** (227 on 2026-12-13; appendix A rests on 17). a)
-    tabulated as the first step of stage 0, as section 3.3 says (about four agents); b) tabulated before the
-    start, as research on its own, so that the order of the sweeps is settled early; c) not tabulated: the sweeps
-    keep the order of the first 17 reports.
+15. **Layout and accessibility of the pages.** The reviews since 2026-11-15 hold 53 such findings in product code,
+    nearly all in the viewer and its largest families beside state, 12 of them in older code. They are outside the
+    four lenses of the request, and the design reviewer checks them in new work. a) not swept: left to the design
+    reviewer and to `tools/ui_metrics.py`; b) one more sweep of the older pages, by measurement first.
 
 ## Appendix A: what the past reviews found
-The 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per finding). Not made
-again on 2026-12-13: 227 newer reports wait for stage 0's first step.
+Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per
+finding); then, below, the 227 reports written in the four weeks after.
 
 | Family | Findings | Swept by |
 |---|---|---|
@@ -639,6 +652,52 @@ last for months or for good; 3 were new code skipping a guard that exists. The r
 the real thing 5; an assertion true by construction 4; locks in the fault 3; others 6) and about 83 changed
 functions or behaviours without a test. Access rules were checked in two reviews and found right. Performance,
 unused code and deploy were never looked at: the standing reviewers' checklist does not reach them.
+
+### The reports since (tabulated 2026-12-13)
+227 code-review reports of 25 tasks (132 first reviews, 87 later rounds, 8 that are not reviews), read in full by
+ten readers; one main family per finding (reported). 1,033 findings: 603 confirmed by a run, 95 "fix before merge"
+(in 66 of the reports), 99 in older code (34 wholly, 65 partly). The reports also name 194 older places in
+passing: that list is private, and it is the review's first set of leads. 576 of the findings are in tools, tests
+and docs (137 of them faults in tests, 63 wrong numbers or methods of a study). The 457 in product code:
+
+| Family | In product code | "Fix before merge" or medium | In older code | Swept by |
+|---|---|---|---|---|
+| A wrong error path (a crash instead of a fallback, the wrong kind caught, one bad item ending a run) | 52 | 6 | 3 | SW6 |
+| State wrong after a second call, a reload, a resume, a switch | 45 | 6 | 3 | FL8 (26 are the viewer's), FL5 |
+| Plain wrong logic | 43 | 6 | 4 | unit reads |
+| A boundary or edge case | 37 | 6 | 6 | SW7, unit reads |
+| A race, two writers, a write in place | 31 | 6 | 10 | SW2, SW10 |
+| A layout fault of a page | 27 | 5 | 3 | section 12, item 15 |
+| Accessibility | 26 | 2 | 9 | section 12, item 15 |
+| A rule repeated in two places that drifted | 24 | 7 | 4 | SW1 |
+| A stale or wrong text | 23 | 1 | 2 | unit reads (grade C) |
+| A cost in time or memory | 19 | 1 | 3 | FL10 |
+| A wrong identity or key | 18 | 3 | 1 | SW9 |
+| Leftovers, missing cleanup | 15 | 2 | 5 | SW8 |
+| A failure hidden from the user | 14 | 1 | 1 | FL1 |
+| A wait without bound, a hopeless retry | 11 | 2 | 2 | SW8 |
+| A failure kept as data | 11 | 3 | 2 | SW3 |
+| A region box, the wrong source | 9 | 2 | 4 | SW11 |
+| Two layers disagree on what is allowed | 9 | 3 | 0 | FL1 |
+| A cap too late or missing | 8 | 4 | 2 | SW4, FL1 |
+| An access rule, a quota or a rate | 7 | 3 | 3 | FL2 |
+| Old stored data misread | 6 | 1 | 0 | FL4 |
+| Others | 22 | 0 | 2 | |
+
+Against the first 17 reports: the repeated rule, then the largest family, is now eighth in product code; error
+paths lead; races are the family most often found in older code. Marks across the families (all 1,033): 81 change
+or corrupt results or stored data; 75 last for days or for good; 54 changed behaviour that worked; 43 show only on
+a phone; 40 only on Windows; 33 are new code skipping a guard that exists (9 of them "fix before merge"); 17
+concern security. These marks gave the sweeps SW12 and SW13.
+
+Of tests: the readers counted 223 tests that do not test (in the 114 reports that list them) and 121 changed
+functions or behaviours without a test (in 48).
+
+Of the method itself, from the readers' notes: a few findings were later found mistaken (two withdrawn by
+their reviewers, two shown wrong by a later round); later rounds raised 340 of the findings, among them faults the
+first review had missed and faults the fixes had brought; tests said to protect a change often passed with it
+reverted, which the reviewers showed by building reverted copies; a confirmation waited up to an hour in the test
+lock; and reviewers broke rules (section 11, risk 20).
 
 ## Appendix B: tools compared
 Versions as found on 2026-11-15; each is confirmed against its docs when run. "Runner-up" is why the second choice

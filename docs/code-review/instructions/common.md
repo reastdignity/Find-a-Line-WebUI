@@ -10,13 +10,15 @@ folder and the instruction file of your kind. Where your brief and this file dif
    the snapshot your brief names (a worktree detached at the wave's commit), never in the main checkout: other
    sessions change it.
 2. **Scratch only.** What you write goes to your scratch folder (`C:\fal\cr-<id>\`), nowhere else. A verifier's
-   scripts and tests live there, never in the snapshot.
-3. **Running code.** A verifier runs small scripts and single tests; a finder at most one existing test, to
-   settle a doubt. Always through the test lock, from the main checkout's folder, in the shared lane:
+   scripts and tests live there, never in the snapshot. Delete only what you made, by its full path: never by a
+   wildcard, never a folder of another agent (two reviewers of past tasks deleted one).
+3. **Running code.** A verifier runs small scripts and single tests; a finder at most one existing test, to settle
+   a doubt. Always through the test lock, from the main checkout's folder, in the shared lane:
    `<main>\.venv\Scripts\python.exe <main>\tools\test_lock.py run --owner <your id> --timeout 900 -- <program by
-   its absolute path> ...`, with the snapshot as the working directory and a short `--basetemp` inside your
-   scratch folder. Never a full pytest, a search over a minute, `--first`, `--heavy` or `--exclusive`. Browser
-   checks start from PowerShell. `PYTHONIOENCODING=utf-8` in front of Python from Git Bash.
+   its absolute path> ...`, with the snapshot as the working directory and a short `--basetemp` inside your scratch
+   folder. Never a full pytest, a search over a minute, `--first`, `--heavy` or `--exclusive`. Nothing runs with a
+   key in its environment: unset `ESRI_API_KEY` and the providers' keys first (a reviewer's run once printed one
+   into a log). Browser checks start from PowerShell. `PYTHONIOENCODING=utf-8` in front of Python from Git Bash.
 4. **The outside world.** No request to a data provider, to Nominatim or Overpass, to the public site or to the
    project's data server; nothing on port 8765 (the user's own app); no web search and no web fetch. A web-side
    check runs on a local app with a scratch data folder on a port your brief gives, or not at all.

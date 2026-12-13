@@ -1,23 +1,26 @@
 # The sweeps of stage 1
 
-The catalogue of [spec.md](spec.md), section 3.4: eleven fault families (SW) and eleven flows (FL). A sweep is one
+The catalogue of [spec.md](spec.md), section 3.4: thirteen fault families (SW) and eleven flows (FL). A sweep is one
 question asked of every place where it can go wrong. Its agent follows
 [instructions/sweep.md](instructions/sweep.md).
 
-**How to read an entry.** *Evidence*: what the past reviews and [known-bugs.md](../known-bugs.md) held of this
-family on 2026-11-15 (appendix A of the specification; counts as reported then; the reports written since are
-tabulated in stage 0 and may change the order). *Places*: where they come from, the signature the tool's `places`
-implements. The counts were made on 2026-12-13 at `main` 5f512b8d by a one-off script over the Python files
-outside `tests/` and `docs/` (38 root modules, 107 files of `sources/`, 76 tools), with the count of 2026-11-15
-in brackets where it moved much; they size the sweep and are counted again at the start commit. *A fault* and *not
-a fault* draw the line for the agent. *Runs*: an estimate of the agents needed, to be corrected by the pilot's
-sweep, which reports how many places one run judged. The lists of places themselves are made at the start and kept
-in the private folder. For SW3, FL1, FL5, FL6, FL9 and FL11 no search finds the places: their list is the chain of
-functions, written by the coordinator from the code map and checked by the sweep's first agent, which adds what
-the chain misses. A sweep run by several agents has the parts `<sweep>p1`, `<sweep>p2` and so on.
+**How to read an entry.** *Evidence*: what the past reviews and [known-bugs.md](../known-bugs.md) hold of this
+family (appendix A of the specification, as reported): first of the 67 findings of 2026-11-15, then, after
+"since:", of the 1,033 findings of the 227 reports written in the four weeks after, with the count in product code.
+*Places*: where they come from, the signature the tool's `places` implements. The counts were made on 2026-12-13 at
+`main` 5f512b8d by a one-off script over the Python files outside `tests/` and `docs/` (38 root modules, 107 files
+of `sources/`, 76 tools), with the count of 2026-11-15 in brackets where it moved much; they size the sweep and are
+counted again at the start commit. *A fault* and *not a fault* draw the line for the agent. *Runs*: an estimate of
+the agents needed, to be corrected by the pilot's sweep, which reports how many places one run judged. The lists of
+places themselves are made at the start and kept in the private folder. For SW3, FL1, FL5, FL6, FL9 and FL11 no
+search finds the places: their list is the chain of functions, written by the coordinator from the code map and
+checked by the sweep's first agent, which adds what the chain misses. A sweep run by several agents has the parts
+`<sweep>p1`, `<sweep>p2` and so on.
 
-**Order.** First the security and deploy group, then a gate: SW5, FL2, FL3, FL7. Then the families with the most
-evidence: SW1, SW2, SW3, SW4. Then the rest, and the second gate.
+**Order.** First the security and deploy group, then a gate: SW5, FL2, FL3, FL7. Then the families by what both
+tabulations say of product code: SW6 (error paths, the largest), SW2 and SW10 (races and writes in place, the
+family most often found in older code), SW9 (identity and keys: most of them last or change results), SW3 (few, but
+a third were "fix before merge"), SW12, SW13, SW1, SW4. Then the rest, and the second gate.
 
 **What every sweep hands over:** its findings; for each place a verdict (fault, fine with a word why, unclear), so
 that unit readers do not judge the place again; the guard it proposes against the family's return (a bullet in an
@@ -27,7 +30,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 
 ### SW1: a rule repeated in two places
 - **Question:** is each "must stay in step" pair still in step?
-- **Evidence:** 8 of the 67 past findings, the largest family.
+- **Evidence:** 8 of the 67 past findings, the largest family then. Since: 63, 24 in product code, 9 in older
+  code.
 - **Places:** the bullets under "Must stay in sync" of the rule files: 123 bullets in 14 of the 20 files (55 in
   11): place-map 22, run-files 16, viewer 13, country-layer 10, search-pipeline 10, line-test 9, web-app 8,
   metrics 7, osm 7, mirror 6, sources 6, view3d 6, coverage-map 2, job-queue 1. For each bullet, open every place
@@ -42,7 +46,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 
 ### SW2: state files written in place
 - **Question:** can a reader ever see a half-written file, or two writers meet?
-- **Evidence:** 3 findings.
+- **Evidence:** 3 findings. Since: 48 races and writes in place, 31 in product code, 11 in older code: no
+  family was found in older code more often.
 - **Places:** every write of a file that another process or a later run reads: 198 `open` in a write mode (root
   26, sources 22, tools 150) and 149 `json.dump`, `pickle.dump` or `np.save`, against 59 `os.replace`, `os.rename`
   or `shutil.move`; and the readers of the same files. Of the tools only those that write the cache, a mirror or
@@ -56,7 +61,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 
 ### SW3: a failure kept for months
 - **Question:** is a transient failure or an empty answer ever recorded as "no data"?
-- **Evidence:** 3 findings.
+- **Evidence:** 3 findings. Since: 12, 11 of them in the sources, 3 "fix before merge", most lasting or
+  changing results.
 - **Places:** every place where an answer enters the cache or an index on a path where the request failed, was
   refused, came back empty or was cut: the cache's record calls, the readers' results, the indexes' cached
   listings, and the renewal of an area's index (`sources/renewal.py`, new since the first catalogue: it is the
@@ -68,7 +74,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 
 ### SW4: a cap checked after the read
 - **Question:** is every remote size bounded before the bytes are in memory?
-- **Evidence:** 3 places named by the reviews.
+- **Evidence:** 3 places named by the reviews. Since: 11 caps too late or missing, 4 "fix before merge".
 - **Places:** the 18 call sites of `net._get`, the range readers, every read of a response's body, every archive
   member unpacked, every image decoded.
 - **A fault:** the size is compared after the whole body or member was read; the size is trusted from a header
@@ -79,7 +85,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 ### SW5: keys, signed URLs or personal data in texts
 - **Question:** can a secret or a personal datum reach an error message, a job's event, a log, a run's file or a
   metric's label?
-- **Evidence:** 1 finding, "fix before merge".
+- **Evidence:** 1 finding, "fix before merge". Since: 5, one "fix before merge"; 17 findings in all touch
+  security.
 - **Places:** every text built from a URL, a request's error or a setting: of 768 `raise` with an f-string, the
   123 that name a URL or an inner error (68 in `sources/`; 75 before); the writers of events and logs; the 156
   uses of `cache.clean_error` and `cache.clean_url`, and what each masks, against every source's key and signing
@@ -90,21 +97,25 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Not a fault:** a masked text.
 - **Runs:** 3. Findings about the public site or the data server are private ([spec.md](spec.md), section 3.11).
 
-### SW6: exception handling that hides a fault
-- **Question:** does a handler catch more than it was written for?
+### SW6: error paths
+- **Question:** does a failure take the right path: caught by the handler meant for it, reported as what it is, and
+  survived where the run can go on?
 - **Evidence:** the quota error is a `ValueError`; two reviews traced a silent fallback to a handler meant for bad
-  input.
+  input. Since: 90 wrong error paths, 52 in product code (27 in the sources): the largest family there.
 - **Places:** 160 `except Exception` or bare (root 55, sources 22, tools 83; 80 before) and 246 handlers that
   catch `ValueError` alone or in a tuple (root 80, sources 60, tools 106; 144 before). Of the tools only those
   that write the cache, a mirror or stored data, or run in CI.
 - **A fault:** the handler swallows an error of another kind and the caller goes on with a wrong value; a server's
-  or a provider's failure is reported as the user's bad parameter; an error leaves no trace anywhere.
+  or a provider's failure is reported as the user's bad parameter; an error leaves no trace anywhere; an error
+  outside the kinds a loop catches ends the whole run for one bad item; a failure the user could act on ends in a
+  traceback.
 - **Not a fault:** a handler at a process or request boundary that reports and records.
 - **Runs:** 4.
 
 ### SW7: float arithmetic at an exact boundary
 - **Question:** can an exact value land one step off?
-- **Evidence:** 3 entries of [known-bugs.md](../known-bugs.md).
+- **Evidence:** 3 entries of [known-bugs.md](../known-bugs.md). Since: 62 boundary and edge cases, 37 in
+  product code (not all of them arithmetic: the rest are the unit reads').
 - **Places:** of the 928 calls of `ceil`, `floor`, `round`, `rint` and `trunc` (root 221, sources 281, tools
   426; 666 before), those over a product or quotient of coordinates, resolutions, lengths or steps, and `int()` of
   such; each one's twin in the viewer.
@@ -116,7 +127,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 ### SW8: timeouts, retries and leftovers
 - **Question:** can a call block without bound, retry without hope, or leave a partial file that is later taken
   for whole?
-- **Evidence:** 2 known bugs, 1 finding.
+- **Evidence:** 2 known bugs, 1 finding. Since: 22 waits without bound or hopeless retries and 29 leftovers,
+  26 of the two in product code.
 - **Places:** 79 HTTP call sites (30 without `timeout=` at the call: check the session's default), GDAL's remote
   reads, 46 subprocess calls (20 without a timeout, all in tools), every retry loop, every `.part` and temporary
   file; the bulk fetches and the publishing of the mirror, which run for hours.
@@ -127,7 +139,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 
 ### SW9: identity and keys
 - **Question:** can two different things get the same id, key or file name?
-- **Evidence:** 4 findings.
+- **Evidence:** 4 findings. Since: 33, 18 in product code and 15 of those in the sources (the names and keys of
+  cached blocks); a third last or change results.
 - **Places:** the 33 `CREATE TABLE` (primary keys, reuse of ids, uniqueness); ids given to clients; share tokens
   and view links; cache keys and file names built from parameters; the viewer's keys of lines, spots and runs.
 - **A fault:** an id reused for another thing after a delete; a position used as identity; a key or name that
@@ -137,7 +150,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 ### SW10: threads and processes sharing state
 - **Question:** is any state changed from two threads or processes without a lock, and can a result depend on the
   thread count?
-- **Evidence:** 3 races.
+- **Evidence:** 3 races. Since: with SW2, 48.
 - **Places:** 21 module-level containers with lower-case names and 293 named as constants (are they ever
   changed), 18 module-level locks and what each guards, 8 `global` statements, caches made by
   decorators, files shared by the worker's slots, the memory budget the slots share.
@@ -148,7 +161,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 
 ### SW11: region boxes of the catalogue
 - **Question:** does each box choose the right source at its edges?
-- **Evidence:** 5 findings, the largest family in the sources.
+- **Evidence:** 5 findings, the largest family in the sources then. Since: 13, 9 in the sources, 5 in older
+  code.
 - **Places:** every source's boxes (93 sources in the catalogue; 69 before), the offline boxes and their order.
 - **Method:** by data, not by reading: each box's edges against border data and against its neighbours' boxes;
   points just inside and just outside. No request to a provider. The border data are first those the project
@@ -160,6 +174,34 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Not a fault:** an overlap the catalogue states.
 - **Runs:** 2.
 
+### SW12: a guard that exists and a path that skips it
+New on 2026-12-13, from the tabulation.
+- **Question:** for each guard the code has, does every path go through it?
+- **Evidence:** since: 33 findings marked as new code skipping an existing guard, 9 of them "fix before merge".
+- **Places:** the guards first, then their bypasses: the masks of keys in texts; a host's rate and its slots; the
+  cap of a read; the check that a path stays inside its folder; the ownership check of a route; the escape of a
+  path before a glob; the check of a record before it is trusted. For each, every caller of the thing it guards
+  that does not pass through it (the tools that write data among them).
+- **A fault:** a path that reaches the guarded thing without the guard, with an input for which the guard would
+  have refused.
+- **Not a fault:** a path whose input cannot hold what the guard refuses, with the reason visible in the code.
+- **Runs:** 2. It hands its bypasses of security guards to the first gate.
+
+### SW13: Windows
+New on 2026-12-13, from the tabulation. The project's first platform; CI's other is Linux.
+- **Question:** does the code hold where Windows differs: a file another process holds, names that differ only
+  in case, junctions and links, long and bracketed paths, a rename onto an open file?
+- **Evidence:** since: 40 findings marked "only on Windows": wrong error paths 11, then races, checks of a path,
+  edge cases, leftovers. Several older places are named for one pattern: a data path with a bracket in it given
+  to a glob unescaped.
+- **Places:** every `os.replace`, `os.rename`, `os.remove` and `shutil.rmtree` (59 renames and moves counted);
+  every glob over a path the user chooses; every comparison of two paths as text; every check that a path lies
+  inside a folder.
+- **A fault:** a held file turns into a lost update, a traceback or a state nothing cleans up; a check of a path
+  that case, a junction or a `\\?\` spelling gets past; a bracket in the data folder's path that hides files.
+- **Not a fault:** a refusal that is caught, reported and retried.
+- **Runs:** 2.
+
 ## Flows
 
 ### FL1: a request becomes a job, a run, a page
@@ -168,7 +210,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
   warnings, the texts of refusals); is every refusal and failure shown, on a desktop and on a phone; does a stored
   request keep its meaning when a default moves; is a country held off the public site refused on every path
   (search, the highline layer, the coverage map, a stored request run again)?
-- **Evidence:** 6 findings.
+- **Evidence:** 6 findings. Since: 36 failures hidden from the user (14 in product code), 39 disagreements of
+  two layers (9), 11 caps.
 - **Places:** the request's schema and checks, the forms, the queue's admission, the job's events, the page's
   states.
 - **Runs:** 2.
@@ -204,7 +247,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
   as it was meant (a run of before the store, a run without its text files); is any statement built from a value
   a user controls; can web and worker write one database safely at once; is anything unpickled from a place a user
   can write?
-- **Evidence:** 2 findings.
+- **Evidence:** 2 findings. Since: 9 of old stored data misread.
 - **Places:** the SQLite files and their owners (18 `sqlite3.connect`), the migrations' lists, the 51 `execute`
   calls with a built string (of 323), the readers of run files and of the cache's older encodings, the store and
   its exports, the pickled tile files.
@@ -214,7 +257,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Questions:** after a crash of a phase, a cancel, a time limit, a restart of the worker or the server, or a
   full disk: is any job stuck for good, any work, disk or share of the memory budget never released, any failure
   recorded as the user's fault; does a resumed tiled search equal an uninterrupted one?
-- **Evidence:** 2 findings.
+- **Evidence:** 2 findings. Since: 61 of state after a second call, a resume or a restart; outside the viewer
+  19 in product code.
 - **Places:** `jobs.py` (claims, phases, the budget, housekeeping, the scheduler), the search's resume.
 - **Runs:** 2. Effort high.
 
@@ -247,7 +291,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Questions:** is any HTML built from a run's data, a place's name or a server's text without escaping; does a
   failed request leave the page silent or stuck; does a listener or timer outlive its component; is state right
   after a reload, a second run or a move; does a view's link open the same view?
-- **Evidence:** 4 findings on state.
+- **Evidence:** 4 findings on state. Since: 173 findings in the viewer: state 26, layout 27, accessibility 25
+  (the last two are the specification's open item 15); 43 findings show only on a phone.
 - **Places:** 20 lines with an HTML sink (`innerHTML` and its kin; 11 before), 9 `fetch` calls and the API layer,
   128 `addEventListener` (80) and 36 timers (25), 53 uses of the browser's storage (44), the state kept in the
   URL. The result view with its spots is new since the first catalogue and the largest part.
@@ -256,7 +301,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 ### FL9: the country layer
 - **Questions:** can a cube be served against another configuration than it was counted with; can a build mix
   tiles of two runs; can a cell's answer differ from the cube?
-- **Evidence:** none from reviews; the digest holds the known case of a default that moved after a count.
+- **Evidence:** none from reviews (2 findings since); the digest holds the known case of a default that moved
+  after a count.
 - **Places:** the precompute (bands, the manifest, workers), the cube's key and build, the served layer.
 - **Runs:** 1. Effort high.
 
@@ -283,5 +329,5 @@ New on 2026-12-13: the project's own server of elevation tiles (docs/mirror-host
 - **Runs:** 1. Its security side is FL7's.
 
 ## Sum
-53 finder runs (estimate): SW 30 (6, 3, 2, 1, 3, 4, 3, 3, 1, 2, 2), FL 23 (2, 3, 3, 2, 2, 2, 3, 3, 1, 1, 1). On
-2026-11-15 the same catalogue without FL11 came to 37.
+57 finder runs (estimate): SW 34 (6, 3, 2, 1, 3, 4, 3, 3, 1, 2, 2, 2, 2), FL 23 (2, 3, 3, 2, 2, 2, 3, 3, 1, 1, 1).
+On 2026-11-15 the catalogue without SW12, SW13 and FL11 came to 37.
