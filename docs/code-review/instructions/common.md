@@ -17,14 +17,14 @@ folder and the instruction file of your kind. Where your brief and this file dif
    its absolute path> ...`, with the snapshot as the working directory and a short `--basetemp` inside your
    scratch folder. Never a full pytest, a search over a minute, `--first`, `--heavy` or `--exclusive`. Browser
    checks start from PowerShell. `PYTHONIOENCODING=utf-8` in front of Python from Git Bash.
-4. **The outside world.** No request to a data provider, to Nominatim or Overpass, or to the public site; nothing
-   on port 8765 (the user's own app); no web search and no web fetch. A web-side check runs on a local app with a
-   scratch data folder on a port your brief gives, or not at all.
+4. **The outside world.** No request to a data provider, to Nominatim or Overpass, to the public site or to the
+   project's data server; nothing on port 8765 (the user's own app); no web search and no web fetch. A web-side
+   check runs on a local app with a scratch data folder on a port your brief gives, or not at all.
 5. **The user's data.** `runs/`, `cache/`, `jobs.sqlite`, `accounts.sqlite` and `local/` of the main checkout are
    not opened, except a file your brief names.
 6. **Private data.** No coordinates of private places; known highlines only as counts; never print a key, token,
    cookie or password. A secret met in code or history is reported by file and line, never by its value.
-7. **Security.** A finding that an outsider could use against the public site is written only into your findings
+7. **Security.** A finding that an outsider could use against the public site or the data server is written only into your findings
    file, marked `private`, and into your final message.
 8. **No dependency.** Nothing is installed into the project's environment; tools reach you as their saved output.
 9. **Failures, not taste.** No style findings. No finding without a failure it causes. A behaviour the user or

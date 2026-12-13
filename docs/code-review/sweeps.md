@@ -138,8 +138,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Question:** is any state changed from two threads or processes without a lock, and can a result depend on the
   thread count?
 - **Evidence:** 3 races.
-- **Places:** 21 module-level containers with lower-case names and 279 named as constants (are they ever
-  changed), 32 module-level locks and what each guards (16 before), 8 `global` statements, caches made by
+- **Places:** 21 module-level containers with lower-case names and 293 named as constants (are they ever
+  changed), 18 module-level locks and what each guards, 8 `global` statements, caches made by
   decorators, files shared by the worker's slots, the memory budget the slots share.
 - **A fault:** an unguarded change from two threads or processes; a result that depends on the order or number of
   threads (CLAUDE.md, "Always").
@@ -182,7 +182,9 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
   and the origins the local app accepts on the LAN (never on the public site).
 - **Evidence:** the security review of 2026-10-28 and the threat model ([roadmap.md](../roadmap.md), "Stage 4:
   public website" and "Security"); the two past reviews that checked access rules found them right.
-- **Places:** the route table: 68 decorated handlers in `create_app` (63 before).
+- **Places:** the route table: 68 decorated handlers in `create_app` (63 before); and the two tools that serve
+  the app to the local network while they run (`tools/lan_app.py`, `tools/device_page.py`): what they bind,
+  what they serve, and to whom.
 - **Runs:** 3. Effort high. Findings private.
 
 ### FL3: paths, URLs and remote data
@@ -195,7 +197,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Places:** every path and URL built from a run's id, a share token, a region's name, a file name, a `next`
   target, an index entry, an archive member's name, a redirect or a link in XML or HTML; the readers that parse
   remote content; the bulk fetches of the mirror's tools.
-- **Runs:** 3. Effort high. Findings about the public site private.
+- **Runs:** 3. Effort high. Findings about the public site or the data server private.
 
 ### FL4: stored data
 - **Questions:** does every migration keep old rows whole; does today's code read an old run, job or cache tile

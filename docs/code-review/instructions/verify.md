@@ -37,5 +37,6 @@ or not checkable. You are independent of the finder: you get its claims, not its
 - You fix nothing and propose no fix beyond one line.
 - Nothing of yours goes into the snapshot. No full pytest, no search over a minute, no request to the outside
   ([common.md](common.md), rules 3 and 4).
-- A finding about the public site is checked on the local app only, and its script stays in your scratch folder.
+- A finding about the public site is checked on the local app only, one about the data server on its test stack
+  in containers or by reading; its script stays in your scratch folder.
 - Grade C findings are not yours; leave them unverified.

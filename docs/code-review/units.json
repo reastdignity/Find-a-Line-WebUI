@@ -823,13 +823,12 @@
     ["tools/study_landcover.py", 129],
     ["tools/study_ortho.py", 196]
    ]},
-  {"id": "T2", "name": "Truth check I", "area": "tools", "read": "stage 3", "effort": "medium", "lines": 2214,
-   "binds": "The truth check's passes and its data.",
+  {"id": "T2", "name": "Truth check I", "area": "tools", "read": "stage 3", "effort": "medium", "lines": 1663,
+   "binds": "The truth check's passes.",
    "rules": [], "code_map": "tools.md",
-   "tests": ["truth_study", "truth_analysis", "slackmap_data", "studylib", "rates"],
-   "patterns": ["tools/truth_study.py", "tools/slackmap_data.py", "tools/studylib.py"],
+   "tests": ["truth_study", "truth_analysis", "studylib"],
+   "patterns": ["tools/truth_study.py", "tools/studylib.py"],
    "files": [
-    ["tools/slackmap_data.py", 551],
     ["tools/studylib.py", 180],
     ["tools/truth_study.py", 1483]
    ]},
@@ -862,13 +861,12 @@
    "files": [
     ["tools/perf_access.py", 2353]
    ]},
-  {"id": "T5", "name": "Country studies", "area": "tools", "read": "stage 3", "effort": "medium", "lines": 3159,
+  {"id": "T5", "name": "Country studies", "area": "tools", "read": "stage 3", "effort": "medium", "lines": 2651,
    "binds": "Measurements and studies of the country layer.",
    "rules": [], "code_map": "tools.md",
-   "tests": ["perf_country", "relief", "band_study", "border_study", "country", "count_mode"],
-   "patterns": ["tools/perf_country.py", "tools/band_study.py", "tools/border_study.py"],
+   "tests": ["perf_country", "relief", "border_study", "country", "count_mode"],
+   "patterns": ["tools/perf_country.py", "tools/border_study.py"],
    "files": [
-    ["tools/band_study.py", 508],
     ["tools/border_study.py", 1243],
     ["tools/perf_country.py", 1408]
    ]},
@@ -906,11 +904,11 @@
     ["tools/start_view.py", 23],
     ["tools/today_page.py", 46]
    ]},
-  {"id": "T8", "name": "Source checks and measurements", "area": "tools", "read": "tier 3", "order": 45, "effort": "medium", "lines": 3047,
+  {"id": "T8", "name": "Source checks and measurements", "area": "tools", "read": "tier 3", "order": 45, "effort": "medium", "lines": 2868,
    "binds": "Tools that check a source, record answers, compare caches and measure reads and overlaps.",
    "rules": [], "code_map": "tools.md",
    "tests": ["check_source", "catalogue", "parts", "imageserver", "mexico", "perf_window_reads", "window_gil", "perf_cached_check", "stack_seams", "raster_overlap", "wesm_summary", "offline_boxes"],
-   "patterns": ["tools/check_source.py", "tools/source_docs.py", "tools/record_answers.py", "tools/cache_diff.py", "tools/perf_window_reads.py", "tools/perf_download.py", "tools/perf_cached_check.py", "tools/stack_seams.py", "tools/raster_overlap.py", "tools/wesm_summary.py", "tools/offline_boxes.py"],
+   "patterns": ["tools/check_source.py", "tools/record_answers.py", "tools/cache_diff.py", "tools/perf_window_reads.py", "tools/perf_download.py", "tools/perf_cached_check.py", "tools/stack_seams.py", "tools/raster_overlap.py", "tools/wesm_summary.py", "tools/offline_boxes.py"],
    "files": [
     ["tools/cache_diff.py", 113],
     ["tools/check_source.py", 859],
@@ -920,15 +918,14 @@
     ["tools/perf_window_reads.py", 390],
     ["tools/raster_overlap.py", 296],
     ["tools/record_answers.py", 249],
-    ["tools/source_docs.py", 179],
     ["tools/stack_seams.py", 337],
     ["tools/wesm_summary.py", 192]
    ]},
-  {"id": "T13", "name": "Generators of committed data", "area": "tools", "read": "tier 3", "order": 46, "effort": "medium", "lines": 1846,
-   "binds": "Tools that make the tables and pictures shipped with the code.",
+  {"id": "T13", "name": "Generators of committed data", "area": "tools", "read": "tier 3", "order": 46, "effort": "medium", "lines": 2025,
+   "binds": "Tools that make the tables and pictures shipped with the code, and the docs' generated tables.",
    "rules": ["providers-japan"], "code_map": "tools.md",
    "tests": ["japan_forest", "hong_kong", "japan", "usa_unlisted", "australia_uruguay", "lerc_tiles", "mexico", "zone_places", "home_screen"],
-   "patterns": ["tools/forest_files.py", "tools/hong_kong_sheets.py", "tools/miyagi_sheets.py", "tools/tokyo_sheets.py", "tools/usa_unlisted.py", "tools/au_coverage.py", "tools/lerc_coverage.py", "tools/mx_sheets.py", "tools/zone_places.py", "tools/home_screen_icons.py"],
+   "patterns": ["tools/forest_files.py", "tools/hong_kong_sheets.py", "tools/miyagi_sheets.py", "tools/tokyo_sheets.py", "tools/usa_unlisted.py", "tools/au_coverage.py", "tools/lerc_coverage.py", "tools/mx_sheets.py", "tools/zone_places.py", "tools/home_screen_icons.py", "tools/source_docs.py"],
    "files": [
     ["tools/au_coverage.py", 105],
     ["tools/forest_files.py", 657],
@@ -937,6 +934,7 @@
     ["tools/lerc_coverage.py", 200],
     ["tools/miyagi_sheets.py", 144],
     ["tools/mx_sheets.py", 86],
+    ["tools/source_docs.py", 179],
     ["tools/tokyo_sheets.py", 174],
     ["tools/usa_unlisted.py", 82],
     ["tools/zone_places.py", 107]
@@ -950,26 +948,28 @@
     ["tools/mirror_tiles.py", 2715],
     ["tools/sk_tiles.py", 650]
    ]},
-  {"id": "T15", "name": "Mirror upkeep and bulk fetch", "area": "tools", "read": "tier 3", "order": 48, "effort": "medium", "lines": 2817,
-   "binds": "Bulk fetches into the mirror, the watch of the providers (run monthly in CI) and the mirror's sizes.",
+  {"id": "T15", "name": "Bulk fetches and the mirror's upkeep", "area": "tools", "read": "tier 3", "order": 48, "effort": "medium", "lines": 3368,
+   "binds": "Bulk fetches into the mirror and into the cache (the known lines' data), the watch of the providers (run monthly in CI) and the mirror's sizes.",
    "rules": ["mirror"], "code_map": "tools.md",
-   "tests": ["cdd_fetch", "mirror_watch", "mirror_sizes"],
-   "patterns": ["tools/cdd_fetch.py", "tools/mirror_watch.py", "tools/mirror_sizes.py", "tools/mirror_watch.json"],
+   "tests": ["cdd_fetch", "slackmap_data", "rates", "mirror_watch", "mirror_sizes"],
+   "patterns": ["tools/cdd_fetch.py", "tools/slackmap_data.py", "tools/mirror_watch.py", "tools/mirror_sizes.py", "tools/mirror_watch.json"],
    "files": [
     ["tools/cdd_fetch.py", 1532],
     ["tools/mirror_sizes.py", 434],
     ["tools/mirror_watch.json", null],
-    ["tools/mirror_watch.py", 851]
+    ["tools/mirror_watch.py", 851],
+    ["tools/slackmap_data.py", 551]
    ]},
-  {"id": "T9", "name": "Area download", "area": "tools", "read": "tier 3", "order": 49, "effort": "medium", "lines": 2484,
-   "binds": "The area download, its window and its rows.",
-   "rules": [], "code_map": "tools.md",
-   "tests": ["area_download", "area_download_tui", "area_rows"],
-   "patterns": ["tools/area_download.py", "tools/area_download_tui.py", "tools/area_rows.py"],
+  {"id": "T9", "name": "Area download and the band study", "area": "tools", "read": "tier 3", "order": 49, "effort": "medium", "lines": 2992,
+   "binds": "Tools that work on whole countries in the real data folder: the area download with its window and rows, and the study of a country's bands.",
+   "rules": ["country-layer"], "code_map": "tools.md",
+   "tests": ["area_download", "area_download_tui", "area_rows", "band_study"],
+   "patterns": ["tools/area_download.py", "tools/area_download_tui.py", "tools/area_rows.py", "tools/band_study.py"],
    "files": [
     ["tools/area_download.py", 1319],
     ["tools/area_download_tui.py", 551],
-    ["tools/area_rows.py", 614]
+    ["tools/area_rows.py", 614],
+    ["tools/band_study.py", 508]
    ]},
   {"id": "T10", "name": "UI screenshots and the device page", "area": "tools", "read": "stage 3", "effort": "medium", "lines": 3181,
    "binds": "Screenshots of every page and state, their comparison, the device page.",

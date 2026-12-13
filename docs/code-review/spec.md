@@ -81,8 +81,9 @@ and decisions of that work. Work with me to find solution, possible issues etc."
 **Where this specification differs from the plan the user approved on 2026-11-15** (each for the user to see):
 - Agent runs, by depth: about 110, 135 and 180 (the plan: 75, 95, 125). Two causes: the sweeps' places were
   counted after the plan (that alone gave 85, 105, 135), and the code grew by half until 2026-12-13.
-- Section 12 has 14 items (the plan: 10 choices). Added: 11 the start, 12 how a refactor's steps enter `main` (a
-  new choice), 13 two offers at the close, 14 the bounds this specification set on its own.
+- Section 12 has 15 items (the plan: 10 choices). Added: 11 the start, 12 how a refactor's steps enter `main` (a
+  new choice), 13 two offers at the close, 14 the bounds this specification set on its own, 15 when the newer
+  review reports are tabulated.
 - Four files are read by two agents, not five: `tools/obstacle_study.py` is a study tool, judged in stage 3.
 - No fault that is not fixed is named by its place: this folder is public.
 
@@ -114,7 +115,7 @@ older code: 3 are faults of older code itself, 2 mixed, 6 say the same fault sit
 one. The findings come in families (appendix A), which is why the programme sweeps before it reads. On 2026-11-15
 about 86 % of the code had been written before the reviewers existed; everything added since was reviewed as a
 diff, so on 2026-12-13 at most about 56 % of the code has never been reviewed at all (estimate), and none of it as
-a whole module. What guards the code today: about 4,200 offline test functions in 272 files, 114 pinned regression
+a whole module. What guards the code today: about 4,100 offline test functions in 256 test files, 114 pinned regression
 searches, the truth check, CI (pytest on Linux and Windows, the viewer's strict type check, `pip-audit`,
 `npm audit`, a Docker smoke test, the mirror's stack). Not present: a Python linter or type checker, a dead-code
 tool, a coverage tool, any review of whole modules.
@@ -366,7 +367,7 @@ its own stored-data decision, as every task does.
   `local/code-review-2026-11-15/` holds the planning session's research and its one-off scripts.
 - **Scratch:** an agent writes to `C:\fal\cr-<id>\` and names the files in its final message; the session copies
   them into the private folder. Where an agent cannot write, its final message carries the whole content.
-- **Never:** a security finding about the public site in a committed file, a commit message, a test's name or
+- **Never:** a security finding about the public site or the data server in a committed file, a commit message, a test's name or
   [known-bugs.md](../known-bugs.md) before its fix is deployed; coordinates of private places; keys.
 
 ### 4.2 The finding, its grade, the read account
@@ -524,7 +525,7 @@ full pytest on the final tree, the regression set where results could move.
 |---|---|---|---|---|
 | 1 | stages 0, 1, 3, 4, 5: no unit reads beyond the pilot | 110 | medium | light; one traced full pytest in the heavy lane |
 | 2 | tier 1 and the unit reads of the public surface, stored data, the sources' shared layers and the search (40,500 lines) | 135 | high | light |
-| 3 | tier 2 and every remaining unit read once (viewer, country layer, catalogue, the tools that write data or run in CI; 79,400 lines more) | 180 | high | light |
+| 3 | tier 2 and every remaining unit read once (viewer, country layer, catalogue, the tools that write data or run in CI; 80,500 lines more) | 180 | high | light |
 
 Each tier is a prefix of the next, so the choice can wait for gate 1. The plan the user approved on 2026-11-15
 said 75, 95 and 125 for the tiers; the first specification said 85, 105 and 135 once the sweeps' places were
@@ -596,12 +597,16 @@ The first option of each is the recommendation.
 13. **At the close:** a `SECURITY.md` and GitHub's private vulnerability reporting; whether the digest stays as a
     maintained document.
 14. **The bounds this specification sets** and the approved plan did not, each changed by a word: a unit above
-    3,500 lines is split; a unit is tried twice, then goes to the user; verifiers run one at a time; three to five
+    3,500 lines is split; a unit is tried twice, then goes to the user; verifiers run one at a time; five to seven
     agents and at most about 25 rows of the register per gate in stage 3; a proposal reads at most about 6,000
     lines and is at most about 120 lines; a sweep's guard proposal is at most 15 lines; task churn leaves out
     commits that touch more than 30 files; the fixed bar of a function over 150 lines among the cut-offs; the test
     lock's `--timeout 900` for an agent's run; the rule of thumb for skipping the rest of an area and the pilot's
     bars (section 9); "the next ten tasks" for a refactor's gain.
+15. **The code-review reports written since 2026-11-15** (227 on 2026-12-13; appendix A rests on 17). a)
+    tabulated as the first step of stage 0, as section 3.3 says (about four agents); b) tabulated before the
+    start, as research on its own, so that the order of the sweeps is settled early; c) not tabulated: the sweeps
+    keep the order of the first 17 reports.
 
 ## Appendix A: what the past reviews found
 The 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per finding). Not made
