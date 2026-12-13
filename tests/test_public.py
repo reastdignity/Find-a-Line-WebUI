@@ -4346,7 +4346,8 @@ def test_public_budget_at_the_example_worker(tmp_path):
         with jobs._db() as db:
             return round(jb.reserved_bytes(db, "w", budget) / 1e9, 2)
     # Their grids' millions of pixels: the box 15 208 x 10 985, the coast 14 547 x 8 665, the steep 50 km² square
-    box, coast, square = 15208 * 10985 / 1e6, 14547 * 8665 / 1e6, 58.88
+    # 7 674 x 7 673 (each case's grid at 1 m with its margin, as the download phase stores it: jobs.box_mpx)
+    box, coast, square = 15208 * 10985 / 1e6, 14547 * 8665 / 1e6, 7674 * 7673 / 1e6
     for first, second, together, gb in ((box, square, True, (10.52, 16.17)), (coast, coast, True, (8.67, 17.34)),
                                         (box, box, False, (10.52, 21.04))):
         (tmp_path / f"{first}-{second}").mkdir()

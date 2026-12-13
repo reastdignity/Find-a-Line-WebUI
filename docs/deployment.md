@@ -113,7 +113,9 @@ daily, section 15).
   reservations fit together (grids of up to about 268 Mpx together, such as two of 134 Mpx), and a search
   whose grid is over about 268 Mpx computes alone: another search reserves at least 3.0 GB, and over
   about 335 Mpx its own reservation is the whole room; a search still gets its slot's share for its tiles, whatever
-  the budget. `none` for either value,
+  the budget. A smaller worker whose room is at most twice the fixed part (6.0 GB; compose's default
+  `WORKER_MEMORY=8g` leaves less, with one or two download slots) never fits two searches together:
+  its second compute slot never computes beside the first (computed). `none` for either value,
   or one compute slot, claims as before. The metrics show the held searches and the reserved bytes
   against the room (docs/monitoring.md).
   The worker's environment in compose.yaml holds `GLIBC_TUNABLES: glibc.malloc.hugetlb=1`: glibc

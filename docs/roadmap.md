@@ -604,7 +604,8 @@ part per pixel of its whole grid) fits beside the searches computing, the head o
 nothing behind it starts first ("They wait too"; the head by today's order at every start, "As built": a held
 search is passed only by one that ranks ahead of it then, a search of a user with fewer searches downloading or
 computing, so only while its own user has another one downloading or computing, or one added earlier), and three
-slots return with it. Three slots would then need a lower line limit or more memory: the largest public search (a
+slots were to return with it (two stay: the user, 2026-12-09, "Two slots are the site (Recommended)"). Three slots
+would then need a lower line limit or more memory: the largest public search (a
 grid of 64 Mpx and 3 million lines) needs about 6.6 GB by `search.memory_needed`, a slot of three in a worker of
 20 GiB with two download slots about 6.0 GB (`search.slot_memory`; computed). The budget's first values (1.0 GB, 125
 bytes a pixel) were asked again once the storage question (direct I/O) was settled ("Set them after direct I/O"):
@@ -629,7 +630,7 @@ word "3.0 GB + 45 B a pixel (Recommended)", asked after the build in which the a
 in files where its grid is made at once was deployed and measured (the user, 2026-12-09: "Evaluate the access rule
 first", then, after the evaluation on a branch that is never merged, "Build it"; built 2026-12-11, blocks in files
 only where no way from memory is taken: docs/search-limits/spec.md 5.7) and the cases were measured again; two
-compute slots stay (the user, 2026-12-09; docs/performance.md, "The worker's shared memory budget").
+compute slots stay (the user, 2026-12-09: "Two slots are the site (Recommended)").
 **Still open:** `area_km2_max` (100 km²) and `max_length_max` (2000 m), asked together after the line limit, with
 what the new line limit lets through measured on the development PC at the share of two compute slots (the user,
 2026-12-09: "Lines first, then both").
