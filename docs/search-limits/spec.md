@@ -54,7 +54,7 @@ budget, and the direct I/O unit of the deploy scripts: docs/performance.md, "The
 docs/roadmap.md, "The public site's search limits".
 2026-12-11: a seventh build, the access mark weighing its blocks in files where its grid is made at once (5.7),
 built after the six (the user, 2026-12-09: "Build it"); its deploy and the server's measurement come before the
-budget's two values (8.2, O6).
+budget's two values (8.2, O6; answered 2026-12-13).
 
 ### The user's words every build is held to
 - 2026-11-28, on what the plan may trade: "Uneven compute slots, Longer searches, search can be longer, but not
@@ -215,8 +215,8 @@ a sample, as today.
 
 ### 3.4 A long coast in a wide box (`box_mpx_max`, 190 Mpx; 500 Mpx since 2026-12-09)
 Answered on 2026-12-09: the user raised `box_mpx_max` to 500 Mpx after the builds' measurements (docs/performance.md,
-"The public site's `box_mpx_max`"); the budget's two values stay open (O6). The text below is the specification of
-2026-12-03.
+"The public site's `box_mpx_max`"); the budget's two values stayed open then (answered 2026-12-13: O6). The text
+below is the specification of 2026-12-03.
 
 What holds it: step 1 of a tiled search computes and writes the whole box, whatever the area in it. The path, on
 the coast case (126 Mpx):
@@ -1564,12 +1564,15 @@ the square's tile's anchors in two turns (9.6 and 8.8 s of their 12.4 and 12.8 s
 beside its pair search in the third (all 23.1 s; the pair search 98.5 s against about 91 s). Two processes share
 the 7 CPUs.
 
-The job queue of docs/deployment.md's example worker would not start these two together today (computed with
-`search.compute_room`, `Limits.reservation` and the queue's rule): the slots' room is 18.06 GB, and a search
-reserves 1.0 GB plus 125 B a pixel of its grid; the 167 Mpx box reserves 21.88 GB (beyond the room: it starts
-only alone), the coast of Gozo 16.76 GB, the steep square 8.36 GB; the box beside the steep square needs 30.24 GB,
-the coast beside itself 33.51 GB, so the second waits. The pairs measure what two such processes do to each other
-when they do run together. The 167 Mpx box beside itself is not among the rows.
+Since the budget's values of 2026-12-13 the job queue of docs/deployment.md's example worker starts these two pairs
+together (computed with `search.compute_room`, `Limits.reservation` and the queue's rule): the slots' room is
+18.06 GB, and a search reserves 3.0 GB plus 45 B a pixel of its grid; the 167 Mpx box reserves 10.52 GB, the coast
+of Gozo 8.67 GB, the steep square 5.65 GB; the box beside the steep square needs 16.17 GB, the coast beside itself
+17.34 GB, both within the room, so the second starts beside the first. The pairs measure what two such processes do
+to each other, a case the queue now allows. Until then (1.0 GB plus 125 B a pixel) it started neither pair
+together: the box reserved 21.88 GB (beyond the room: it started only alone), the coast 16.76 GB, the steep square
+8.36 GB; the box beside the steep square needed 30.24 GB, the coast beside itself 33.51 GB. The 167 Mpx box beside
+itself is not among the rows; it needs 21.04 GB, and the second waits.
 
 What it costs: where the grid fits at once and the rule takes blocks in files, the access files are written into
 the work folder, where the grid at once wrote none (about 2 B a pixel of the grid, `ACCESS_DISK_BYTES`, which the
@@ -1613,7 +1616,7 @@ docstring) and `tests/test_access_search.py` only.
 - Into `main` on the user's word, one squash commit; deployed by the user.
 
 **11. Needs the user's word.** The deploy and the server's measurement; the budget's two values after it (8.2,
-O6).
+O6; answered 2026-12-13).
 
 ## 6. The order of building
 
@@ -1766,7 +1769,7 @@ Each of these is asked at its time; none holds the first build.
 |---|---|---|---|---|
 | O4 | C8: where the kernel lives, and where SciPy's notice for the copied routine goes. `NOTICE` is a legal text: its words need the user's yes | the kernel in `grouping.py`, in a module of its own, or in `mapping.py` behind an import inside the function; the notice in `NOTICE`, or beside the kernel with a line in `NOTICE` | `grouping.py`; beside the kernel with a line in `NOTICE` | before C8 starts |
 | O5 | A memory constant measured above today's: `LINE_BYTES` above 900 B in C5's build, or the sectors' table above 4 B a pair in C8's | the build stops; the user decides with the number | – | at that build's gate, only if it happens. 2026-12-09: it happened in the settings build (979 B in the Linux container by the 2026-12-06 reading); the user raised `LINE_BYTES` to 1 000 B |
-| O6 | `box_mpx_max` and the budget's two values | by the server's measurement | – | after C2's by-product is deployed. 2026-12-09: `box_mpx_max` answered, 500 Mpx; the budget's two values asked after the build in which the access mark also weighs its blocks in files where its grid is made at once, built, deployed and measured (the user's "Evaluate the access rule first", then "Build it"). 2026-12-11: that build is built (5.7); its deploy and measurement come first |
+| O6 | `box_mpx_max` and the budget's two values | by the server's measurement | – | after C2's by-product is deployed. 2026-12-09: `box_mpx_max` answered, 500 Mpx; the budget's two values asked after the build in which the access mark also weighs its blocks in files where its grid is made at once, built, deployed and measured (the user's "Evaluate the access rule first", then "Build it"). 2026-12-11: that build is built (5.7); its deploy and measurement come first. 2026-12-13: the budget's two values answered: 3.0 GB and 45 B a pixel, the user's word "3.0 GB + 45 B a pixel (Recommended)"; docs/performance.md, "The worker's shared memory budget" |
 | O7 | `lines_max` | by `LINE_BYTES`, C8's table and the user's phone test | – | after C8. 2026-12-09: answered, 3 million (`LINE_BYTES` 900 → 1 000 B, the user's choice of 2026-12-09) |
 | O8 | C6: by how much a predicted gain must beat today's way before the rule takes the new one | from the build's table of predicted against measured | – | at C6's gate |
 | O9 | Which older bullets leave the full rule files, and where they go | each build's proposal | – | at each build's close, before `main` |

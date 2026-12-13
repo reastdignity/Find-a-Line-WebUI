@@ -4637,11 +4637,15 @@ or the clock frequency; other pairs; other splits in the pair.
 built (Recommended)" (its option: "[This build] goes in with the rule's pick (7 workers here). [...] No change of
 logic. [...]"). The options "At most 3 workers, always" and "Fewer only beside a search" were not chosen.
 
-The job queue of docs/deployment.md's example worker would not start these two together today (computed with
-`search.compute_room`, `Limits.reservation` and the queue's condition): the slots' room is 18.06 GB and a computing
-search reserves 1.0 GB plus 125 B a pixel of its grid; the 167 Mpx box reserves 21.88 GB (it starts only alone),
-the coast of Gozo 16.76 GB, the steep square 8.36 GB; the box beside the steep square needs 30.24 GB and the coast
-beside itself 33.51 GB, so the second waits.
+Since the budget's values of 2026-12-13 the job queue of docs/deployment.md's example worker starts these two pairs
+together (computed with `search.compute_room`, `Limits.reservation` and the queue's condition): the slots' room is
+18.06 GB and a computing search reserves 3.0 GB plus 45 B a pixel of its grid; the 167 Mpx box reserves 10.52 GB,
+the coast of Gozo 8.67 GB, the steep square 5.65 GB; the box beside the steep square needs 16.17 GB and the coast
+beside itself 17.34 GB, both within the room, so the second starts beside the first; the 167 Mpx box beside itself
+needs 21.04 GB, and the second waits. So the rows of "Two searches at once" above describe pairs the queue now
+allows. Until then (1.0 GB plus 125 B a pixel) it started neither pair together: the box reserved 21.88 GB, the
+coast 16.76 GB, the steep square 8.36 GB; the box beside the steep square needed 30.24 GB and the coast beside
+itself 33.51 GB.
 
 **Computed at the example share** (the corrected rule against today's): of 900 picks (90 grids of 1 to 190 Mpx,
 float and whole metres, at 1, 2, 4, 7 and 23 workers) 154 change, all on whole-metre grids made at once today: 68
@@ -5314,10 +5318,12 @@ the square rule 5, the access mark) within three boxes, only `box_mpx_max` lifte
   it the box's grids in the work folder mapped into the process (file pages, not its heap).
 - **The shared budget.** A search whose reservation (`memory_fixed_gb` plus `memory_pixel_bytes` a pixel of its
   whole grid: "The worker's shared memory budget") is at least the room the slots divide computes alone, and the
-  searches behind it wait. The larger boxes this limit now admits are of that kind on a worker sized like
-  docs/deployment.md's example (a room of about 18.1 GB: a grid over about 136 Mpx reserves all of it, and over
-  about 128 Mpx no other search, which reserves at least 1.0 GB, fits beside it; computed); the budget's two values
-  are not changed by this.
+  searches behind it wait. The larger boxes this limit now admits were of that kind on a worker sized like
+  docs/deployment.md's example at the budget's values of then, 1.0 GB and 125 B a pixel (a room of about 18.1 GB: a
+  grid over about 136 Mpx reserves all of it, and over about 128 Mpx no other search, which reserves at least 1.0
+  GB, fits beside it; computed); the budget's two values were not changed by this. Since the values of 2026-12-13
+  (3.0 GB and 45 B a pixel) the same two marks there are about 335 and 268 Mpx (computed): a box over about 268 Mpx
+  still computes alone.
 - **The disk margin: 20 → 30 GB** (the user's choice of 2026-12-09, after the code review). The search's own upper
   bound of its work folder (`search.estimate_search`: `work_bytes`, `AREA_TEMP_BYTES` and `ACCESS_DISK_BYTES` a
   pixel of the whole grid, and the largest tile's copies, at most 64 Mpx times `tile_bytes`), taken with every option
@@ -5357,10 +5363,17 @@ users with as many active searches never pass a held search; while its own user 
 computing, other users' searches that rank ahead keep starting (bounded by that user's own queue and daily quotas),
 and searches added earlier by a user no busier than the held search's, which become ready later, pass it too.
 
-The public values, 1.0 GB and 125 bytes a pixel, were sized from the worker's memory measured on the public site's
-server (the numbers stay with the task's notes). They are
-settings and nothing else depends on them: the user asks again once the storage question (direct I/O) is settled
-("Set them after direct I/O").
+The public values are 3.0 GB and 45 bytes a pixel since 2026-12-13 (the user's word: "3.0 GB + 45 B a pixel
+(Recommended)"). They replace the first values of 2026-12-01, 1.0 GB and 125 bytes a pixel, which were sized from
+the worker's memory measured on the public site's server and asked again after the storage question ("Set them
+after direct I/O") and the access mark's build of docs/search-limits/spec.md 5.7. The new values were sized from the
+worker's memory measured on the public site's server and in the worker's container shape on the development PC, on
+the code of 2026-12-13 (the numbers stay with the task's notes). They are settings and nothing else depends on
+them. At docs/deployment.md's example worker (a room of 18.06 GB by `search.compute_room`; computed) two searches
+compute at once while their grids together stay within about 268 Mpx (128 Mpx at the first values), a grid over
+that computes alone, and one of about 335 Mpx or more reserves the whole room (136 Mpx at the first values);
+`tests/test_public.py::test_public_budget_at_the_example_worker` pins the pairs of "Blocks in files where the grid
+fits at once" there by the claim's own statement.
 
 ### What it does not change
 
