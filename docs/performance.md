@@ -4179,11 +4179,12 @@ docs/search-limits/spec.md 5.5. The access grid's blocks are computed on several
 answers come from its window and the judgements made before it, so the grid is the same at any number of threads. The
 rule `search.access_way` decides the way, the block's side and the workers, before the stage, from the plan alone
 (and, on whole metres, whether the heights are whole, asked once where it decides): blocks from memory only where
-today's rule makes the grid at once, in files only where it makes it in blocks; each way within the search's budget
-and taken only when its predicted seconds are at most (1 - `ACCESS_GAIN_MARGIN`) times today's. `_access_block_px`
-still gives today's way, on one thread. Development PC only (Windows, 7 workers), heavy lane (indicative: other
-sessions' tests ran beside); every grid side by side compared with today's grid pixel for pixel: 0 differ on every
-run below.
+today's rule makes the grid at once, in files only where it makes it in blocks (2026-12-11: in files also where the
+grid fits at once and no way from memory is taken, "Blocks in files where the grid fits at once" below); each way
+within the search's budget and taken only when its predicted seconds are at most (1 - `ACCESS_GAIN_MARGIN`) times
+today's. `_access_block_px` still gives today's way, on one thread. Development PC only (Windows, 7 workers), heavy
+lane (indicative: other sessions' tests ran beside); every grid side by side compared with today's grid pixel for
+pixel: 0 differ on every run below.
 
 **The measurement** (`tools/perf_access.py ways`, the stage alone after step 1, one way a child process): six grids,
 the 1 km and 2 km circles (2 601², 4 601² px, float), the Gozo 1 m square (3 601², whole metres), the steep square
@@ -4343,7 +4344,8 @@ records of `perf_access.py ways`, the chosen way's run with the highest peak):
   only where the answer decides the way (`_whole_metres_rows`, one more pass over the grid; float
   heights assumed until then); every block is counted in the predicted seconds as in the memory count, also those
   then left out outside the search area; the candidate sides are the longer edge split in 2 to 8 parts (in files no
-  larger than today's side, at least `ACCESS_BLOCK_MIN_M`), a tie keeping the larger side and the fewer workers; a
+  larger than today's side, at least `ACCESS_BLOCK_MIN_M`; 2026-12-11: that bound where the grid is made in blocks
+  today, "Blocks in files where the grid fits at once" below), a tie keeping the larger side and the fewer workers; a
   block's window from memory is always a float32 copy; the warm-up compiles `_stands_near_one` on its grid in
   blocks from memory at 2 workers. The rule weighs a plan beyond what was measured (more than 7 workers, grids
   outside 6.8 to 126 Mpx) by the same model, the contention on its last slope, and such a plan was not timed
@@ -4421,6 +4423,282 @@ as above. Each case took the same way in both steps:
   4.95 s, anchor pairs 9.78 -> 11.31 s, the estimate's pass 8.98 -> 10.93 s. Each search's CSV export was equal in
   all its eight runs, without and with the build: the steep square's 64bd6a05 (also the CSV list's pin on
   Windows), the coast's d117b1ad (in that image; the Windows pin is dfe5bbfd).
+
+### Blocks in files where the grid fits at once (2026-12-09 to 11, docs/search-limits/spec.md 5.7)
+`search.access_way` weighs blocks in files also where the grid is made at once today, but only where no way from
+memory is taken (none passes the margin inside the budget): a pick from memory stays as it is. On the grids
+measured that means the whole-metre grids, where blocks from memory lose to the grid at once. No constant changed.
+Development PC, the exclusive lane; "measured" are this PC's process seconds and bytes, "computed" are the rule's
+own picks and counts.
+
+**The first form, and why it was corrected.** The rule as first built weighed blocks in files beside blocks from
+memory and took the faster predicted. On a steep float grid of 112 Mpx (10 603 x 10 604 at 1 m) at 4 workers it
+replaced today's blocks from memory of 2 651 px (predicted 0.690 of the grid at once) with blocks in files of
+5 302 px (predicted 0.605), and the stage was slower. `tools/perf_access.py ways` on that grid's data (the stage
+alone), 2026-12-11, the two picks three times each alternating, medians:
+
+| | The grid at once | From memory, 2 651 px on 4 | In files, 5 302 px on 4 | In files, 3 535 px on 4 |
+| --- | --- | --- | --- | --- |
+| Windows | 23.38 s | 14.39 s (14.58, 14.39, 14.39) | 17.92 s (21.27, 17.92, 17.83) | 16.09 s |
+| The repository's Linux image | 26.14 s | 16.05 s (15.60, 16.17, 16.05) | 18.33 s (18.33, 18.79, 17.92) | 15.91 s |
+
+Every way gave the same grid (sha256), and every stage's peak above its start stayed under the rule's count (2.15
+GB against 5.62 GB from memory, 4.14 to 4.29 GB against 7.41 GB in files). A whole search of that grid was not
+measured: the measuring job's public limits refuse it for its anchors (9 113 798 in a tile, `anchors_max`
+6 000 000).
+
+**The model's weakness found.** `perf_access.py ways` on eight grids of 6.8 to 167 Mpx (the 1 km circle, the
+largest circle, the Gozo 1 m square, Gozo at 2 m, the steep 50 km² and 100 km² squares, the coast of Gozo, the
+167 Mpx coast box), at 1, 2, 4, 5 and 7 workers, on Windows and in the Linux image, 2026-12-09 and 10, against
+the prediction of today's constants (measured / predicted, the way's seconds over the grid at once's median):
+
+| Split | Timings | Measured / predicted: least, median, most |
+| --- | --- | --- |
+| As many blocks as workers, or fewer (each worker one block) | 38 (32 in files, 6 from memory) | 0.92, 1.13, 1.28 (in files alone at most 1.25) |
+| More blocks than workers | 100 | 0.71, 0.90, 1.19 |
+
+The timings on one worker are left out of both rows; the most of the first row, 1.28, is a timing from memory.
+
+With one block a worker the busiest worker's seconds are its block's, and blocks of equal pixels are not equal
+work. Recorded, not corrected (the user, 2026-12-11: "Memory keeps its place" over "Also correct the
+prediction"). Its trace on a pick the corrected rule makes: the Gozo 1 m square in files of 1 801 px on 4,
+predicted 0.75 of the grid at once, measured 0.935 (Windows) and 0.914 (Linux) in the stage alone.
+
+**The weight of the grid at once measured again** (the same records; each grid's at-once median over the
+window-pixel walk of its own one-worker rows in files):
+
+| System | At once's runs | Safe side (the least of the grids) | Median of the grids | A grid's runs: largest spread |
+| --- | --- | --- | --- | --- |
+| Windows | all three | 0.993 | 1.095 | 3.0 % |
+| Windows | without the first | 0.994 | 1.093 | 1.5 % |
+| Linux image | all three | 1.077 | 1.161 | 27.1 % |
+| Linux image | without the first (a slow first run) | 1.064 | 1.152 | 4.1 % |
+
+The other constants of the model, fitted on the same records (each grid's at-once median and its one-worker rows
+in files as above; the contention from the rows in files on 2 or more workers, the busiest worker's windows by
+`_access_makespan`), measured and not changed:
+
+| Constant (today) | Windows: safe side (the most of the grids), median | Linux image: safe side, median |
+| --- | --- | --- |
+| `ACCESS_PASS_WORK` in files (0.228) | 0.292, 0.237 | 0.310, 0.217 |
+| contention at 2 workers (1.11) | 1.314, 1.254 | 1.423, 1.306 |
+| contention at 4 workers (1.26) | 1.984, 1.494 | 2.162, 1.627 |
+| contention at 5 workers (1.333) | 1.964, 1.602 | 2.135, 1.747 |
+| contention at 7 workers (1.48) | 1.813, 1.560 | 1.901, 1.640 |
+
+The contention's safe side is set by the splits of one block a worker (above).
+
+`ACCESS_ONCE_WORK` stays 1.009 (the user, 2026-12-11: "Keep 1.009"). Computed with the corrected rule on the gate's
+grids at 2, 4, 5 and 7 workers: at the least of the two systems (0.993) no pick moves; at the image's safe side
+(1.064) Gozo at 2 m at 7 workers would take blocks from memory (2 670 px on 6) instead of in files, and the 112 Mpx
+float grid at 2 workers blocks from memory instead of the grid at once; at the medians more picks move: at 1.093
+and 1.095 six of the gate's picks at the example share (three from files to memory, three from the grid at once to
+memory at 2 workers), at 1.152 and 1.161 seventeen (ten from files to memory).
+
+#### Step by step (exclusive lane, 2026-12-11; the docs' example share)
+Whole searches as the public worker's compute phase plans them, at the share of one of two compute slots of
+docs/deployment.md's example worker (`search.slot_memory`: 9 032 111 872 B), 7 threads: the search code before the
+settings build of 2026-12-10 (ed2b8487) against the corrected rule (126a01f3, also before it; the branch merged with
+`main` picks the same ways, computed: 0 of 6 300 sweep picks and 0 of 72 of the gate's picks at the example share
+differ), three runs a
+side alternating (the 167 Mpx box in the image six a
+side), medians without -> with and the spread of the runs without; the coast of Gozo on the first form of the
+rule (9a78b55f), whose pick there is the same (computed). The verdict rests on the access stage on both systems
+and the whole search on Windows; the image's whole search is shown beside them:
+
+| Case (the rule's way) | Windows: whole search, s | Windows: access stage, s (CPU, s) | Image: whole search, s | Image: access stage, s (CPU, s) | The stage's rise / the rule's count, GB (Windows; image) |
+| --- | --- | --- | --- | --- | --- |
+| The 167 Mpx box (in files, 3 802 px on 7) | 85.51 -> 68.41 (5.61): pass | 37.98 -> 20.63 (0.99): pass (48.7 -> 84.0) | 87.87 -> 69.00 (3.23, six a side): pass | 39.75 -> 19.41 (2.12, six a side): pass (47.1 -> 80.6) | 7.15-7.18 / 8.35 -> 5.27-5.50 / 8.38; 7.03-7.18 -> 5.12-5.42 |
+| The coast of Gozo (in files, 4 849 px on 6; the first form) | 72.57 -> 56.63 (3.81): pass | 28.86 -> 16.35 (0.10): pass (37.3 -> 56.9) | 73.86 -> 58.75 (shown) | 29.51 -> 15.14 (0.76): pass (34.6 -> 54.9) | 5.33-5.40 / 6.30 -> 5.15-5.25 / 8.78; 5.14-5.31 -> 4.86-4.93 |
+| Gozo at 2 m (in files, 2 670 px on 6) | 18.77 -> 16.42 (0.06): pass | 6.63 -> 4.32 (0.07): pass (10.0 -> 13.4) | 18.65 -> 16.02 (shown) | 6.33 -> 3.94 (0.13): pass (6.8 -> 11.6) | 1.47-1.50 / 1.76 -> 1.44-1.48 / 2.53; 1.38-1.49 -> 1.61-1.69 |
+| The Gozo 1 m square (in files, 1 801 px on 4) | 15.66 -> 15.46 (0.10): pass | 2.96 -> 2.83 (0.02): pass (6.2 -> 8.0) | 12.37 -> 12.03 (shown) | 2.82 -> 2.63 (0.05): pass (3.2 -> 6.8) | 0.52-0.54 / 0.65 -> 0.70-0.75 / 1.29; 0.36-0.54 -> 0.91-1.02 |
+
+- Measured, seconds of this PC's processes; the rises above the stage's start (Windows: the largest sampled private
+  bytes or working set; the image: the process's unique set), the counts computed by the rule for its way.
+- Every run without the rule made the grid at once; every run's CSV export, both arrow files' columns and the
+  access grid inside the area are equal within a system (CSV sha256 on Windows: the box a519850b, the coast
+  dfe5bbfd, Gozo at 2 m 8d6b09e0, the square aa5f4b9e; in the image 52c627af, e5b48831, 643f47d7, 17b88f1c).
+- The image's whole searches of three runs a side are shown without a verdict: its data stages on the large coast
+  grids moved by up to about 15 s between runs of the same code. One Windows run of the box without the rule is
+  left out (two processes outside the test lock computed beside it) and was run once more.
+- Every rise stayed under the rule's count; the largest share of its count, 0.86, is a run made at once.
+
+**Two searches at once** in the repository's image: two search processes started together in one container of 7
+CPUs, each with the example share, three turns a side alternating (the first batch, 2026-12-11; the second of the
+box beside the steep square follows below):
+
+| Pair (each search with the example share) | Measure | Without, s | With, s | Change (spread) |
+| --- | --- | --- | --- | --- |
+| The coast beside itself (the first form) | until both are done | 97.66 | 94.31 | -3.4 % (5.04): pass, no change |
+| | each search | 93.81, 94.79 | 91.17, 91.19 | -2.8 %, -3.8 % (6.39, 4.86): pass, no change |
+| | each search's access stage | 35.36, 34.75 | 28.54, 28.70 | -19.3 %, -17.4 %: pass |
+| The 167 Mpx box beside the steep square | until both are done | 155.80 | 159.35 | +2.3 % (1.19): slower beyond the spread |
+| | the steep square | 147.43 | 151.01 | +2.4 % (1.34): slower beyond the spread |
+| | the steep square's access stage | 10.70 | 9.95 | -7.0 % (1.30): pass, no change |
+| | the box | 110.24 | 88.34 | -19.9 % (13.11): pass |
+| | the box's access stage | 47.37 | 26.38 | -44.3 % (5.82): pass |
+
+The steep square takes blocks from memory with and without the rule. Its seconds go in its parallel stages that run
+beside the box's access stage (with the rule from 37 to 45 s after the pair's start until 63 to 76 s; at once, on
+one thread, from 38 to 44 s until 83 to 95 s). With the rule that stage's first 6.7 to 7.2 s are its grid-wide pass
+on one thread; then its 7 workers live for 18.0 to 23.1 s: beside the square's tile's anchors in two turns (9.6 and
+8.8 s of their 12.4 and 12.8 s; 7.8 to 8.6 s without the rule), beside its pair search in the third (all 23.1 s; the
+pair search 98.5 s against 90.6 to 92.1 s); the two processes share the 7 CPUs (each search's hooks and samples,
+timed from the pair's start). Accepted by the user on 2026-12-12 as built, with the second batch and the
+cause below. The 167 Mpx box beside itself is not among the rows.
+
+**The box beside the steep square, both batches** (the second: three more turns a side on 2026-12-12, the same
+images, order and share; results equal in every turn), medians without -> with the rule's pick (3 802 px on 7), the
+change and the spread of the runs without:
+
+| Measure | First batch, s | Second batch, s | Six a side, s |
+| --- | --- | --- | --- |
+| The steep square | 147.43 -> 151.01 (+2.4 %; 1.34) | 149.85 -> 158.28 (+5.6 %; 6.37) | 147.81 -> 155.34 (+5.1 %; 7.60) |
+| Until both are done | 155.80 -> 159.35 (+2.3 %; 1.19) | 158.17 -> 166.70 (+5.4 %; 6.27) | 156.19 -> 163.64 (+4.8 %; 7.60) |
+| The box | 110.24 -> 88.34 (-19.9 %; 13.11) | 121.85 -> 100.14 (-17.8 %; 10.89) | 115.97 -> 98.31 (-15.2 %; 16.22) |
+| The box's access stage | 47.37 -> 26.38 (-44.3 %; 5.82) | 46.68 -> 29.84 (-36.1 %; 3.43) | 47.02 -> 29.69 (-36.9 %; 5.82) |
+| Both searches' seconds summed | 258.10 -> 239.00 (-7.4 %; 14.02) | 271.70 -> 258.42 (-4.9 %; 17.26) | 263.56 -> 253.65 (-3.8 %; 23.82) |
+
+By the section's measure the six a side read "no change" for the steep square by 0.07 s (+7.53 s against a spread
+of 7.60 s). That spread rests on one turn without, the base image's first run of the day (154.12 s), whose extra
+seconds lie outside the stages that run beside the box (its anchors and pair search took 104.72 s); a seventh turn
+without took 151.64 s. The row is slower: each batch alone is slower beyond its spread, and so are the steep
+square's stages beside the box in every turn (`search._anchors` and `search._pair_search`, each turn's hooks):
+
+| The steep square's anchors and pair search, s | First batch | Second batch |
+| --- | --- | --- |
+| Without | 104.59, 104.01, 104.94 | 104.72, 104.06, 103.63; a seventh turn 104.93 |
+| With the rule's pick (3 802 px on 7) | 111.41, 107.17, 108.50 | 111.19, 111.98, 111.43 |
+
+With the rule's pick +2.6 to +7.4 s over the median of the seven turns without (104.59 s), whose spread is 1.31 s.
+The rest of the steep square's seconds (the whole less these two stages and its own access stage) is 31.8 to 39.3 s
+without and 32.1 to 39.8 s with.
+
+**The cause.** The box's access stage with the rule's pick begins with its grid-wide pass on one thread (6.7 to
+7.9 s in the six turns); then its 7 block workers live for 18.0 to 23.1 s (read from the box's thread count in its
+samples, as in the paragraph above), and they and the steep square's 7 threads share the 7 CPUs. In the three
+turns of the second batch with the rule's pick (the container's own counters) the container used 6.90 to 6.99 of
+its 7 CPUs then and was throttled in 216 to 221 of 218 to 230 periods; the box took 3.2 to 3.6 CPUs and the steep
+square 3.2 to 3.6.
+Beside the grid made at once (the box's whole access stage; the second batch's medians) the box takes 1.12 CPUs and
+the steep square 5.22. The box's access stage costs 53.1 -> 86.2 CPU-s in the first batch (+33.1) and 52.0 -> 85.6
+CPU-s in the second (+33.7). Where the workers fall beside the steep square's pair search the square waits: its pair
+search took 96.2 to 99.1 s in the four turns where they fell wholly or mostly beside it, against 90.2 to 92.4 s in
+the seven turns without, on the same CPU-seconds (475 to 488 CPU-s in every turn). Where they fall beside its
+tile's anchors, which run mostly on one thread (in the turns whose threads were sampled the main thread took 7.0 to
+10.1 CPU-s of them and the process's other threads 0.6 to 1.8), those are slower work: in two turns the workers lay
+beside 9.6 and 8.8 s of the anchors, which took 12.4 and 12.8 s on 12.9 and 13.5 CPU-s, against about 8.0 s on 9.3
+CPU-s in the first batch's turns without. The disk is not the cause: in that part the box reads 0 B from the disk,
+what it reads of its files there (about 0.28 GB) comes from memory, and the container is bound by its CPUs (the
+second batch's counters). The table below puts the files' way's own costs beside the rest: the grid-wide pass in
+files (6.2 CPU-s) and the windows' margins with their reads and writes at one worker (+2.5); what running side by
+side adds also holds the workers' reads of those files, which the profile does not separate.
+
+Where the box's extra CPU-seconds go, the stage alone on the box's grid (the image, a container of 7 CPUs,
+2026-12-12, each way in a fresh process; every way's grid equal):
+
+| Way | CPU-s | Over the grid at once | Of that: the grid-wide pass in files | The windows' margins | Running side by side | CPU-s a window megapixel |
+| --- | --- | --- | --- | --- | --- | --- |
+| The grid at once | 44.5 | | | | | |
+| 3 802 px on 1 | 53.2 | +8.7 | 6.2 | +2.5 | +0.0 | 0.209 |
+| 5 070 px on 3 | 58.2 | +13.7 | 6.2 | +1.2 | +6.3 | 0.245 |
+| 3 802 px on 3 | 58.7 | +14.2 | 6.2 | +2.5 | +5.5 | 0.233 |
+| 3 802 px on 4 | 62.8 | +18.4 | 6.2 | +2.5 | +9.7 | 0.252 |
+| 3 802 px on 7 (the rule's pick; the mean of two runs, 84.0 and 75.3 CPU-s) | 79.6 | +35.2 | 6.2 | +2.5 | +26.5 | 0.326 |
+
+Nearly all of the blocks' own threads' CPU-seconds are in computing the answers (75.9 of 77.6 and 68.0 of 68.9 CPU-s
+in the two runs at 7 workers).
+
+**A split on 3 workers, tried and not built.** The box forced to blocks of 5 070 px on 3 workers (the rule's own pick
+for a search of 3 workers, computed) in the measuring harness, the image unchanged; one pair, three turns, 2026-12-12,
+results equal: the steep square 151.60 s (151.60, 147.28, 151.90), its anchors and pair search 106.33, 104.81 and
+105.58 s, the box 94.45 s, its access stage 31.60 s, both searches summed 246.05 s, until both are done 159.95 s.
+The reading depends on the reference:
+- Against the turns of the same day (the second batch): the steep square 6.68 s faster than with the rule's pick
+  (151.60 against 158.28 s, beyond both spreads, 4.62 and 5.09 s; every turn of the split faster than every turn
+  with the pick that day), and 1.75 s over the turns without (149.85 s, inside their spread of 6.37 s); its anchors
+  and pair search +1.52 s over the turns without (105.58 against 104.06 s, spread 1.09 s): slower beyond that spread.
+- Against all the turns: its anchors and pair search +0.99 s over the seven without (104.59 s, spread 1.31 s): no
+  change; the steep square -3.74 s against the six with the rule's pick (155.34 s), inside the spread of 4.62 s.
+
+The box alone on that split (three runs, the example share): 76.30 s whole and 25.43 s its access stage, against
+87.87 and 39.75 s at once and 69.00 and 19.41 s with the rule's pick. The first of the three turns in the pair ran
+while a sub-second command of the measuring session ran beside it; its figure is in line with the third's.
+
+**Looked at and not built:** a search that takes fewer workers only when another search computes. It would need to
+know of the other job when its access stage starts (the compute phase is told nothing of other jobs today), it would
+be blind to a job that starts later, and a search's seconds would follow the queue.
+
+**Not measured** in the pair: real cores instead of a quota of 7 CPUs (the container is limited to 7 CPUs by a quota
+on the development PC, which has more cores); whether the slower anchors beside 7 workers come from memory, the cache
+or the clock frequency; other pairs; other splits in the pair.
+
+**The user's word**, 2026-12-12: first "Find the cause first", then, with the cause and the second batch, "In as
+built (Recommended)" (its option: "[This build] goes in with the rule's pick (7 workers here). [...] No change of
+logic. [...]"). The options "At most 3 workers, always" and "Fewer only beside a search" were not chosen.
+
+The job queue of docs/deployment.md's example worker would not start these two together today (computed with
+`search.compute_room`, `Limits.reservation` and the queue's condition): the slots' room is 18.06 GB and a computing
+search reserves 1.0 GB plus 125 B a pixel of its grid; the 167 Mpx box reserves 21.88 GB (it starts only alone),
+the coast of Gozo 16.76 GB, the steep square 8.36 GB; the box beside the steep square needs 30.24 GB and the coast
+beside itself 33.51 GB, so the second waits.
+
+**Computed at the example share** (the corrected rule against today's): of 900 picks (90 grids of 1 to 190 Mpx,
+float and whole metres, at 1, 2, 4, 7 and 23 workers) 154 change, all on whole-metre grids made at once today: 68
+of 90 at 4 workers, 55 at 7, 31 at 23, none at 1 or 2 on these 90 grids (none of them twice as long as wide, nor
+56 km long or more: the long grids below); no float grid's pick changes and no pick from memory is replaced (the
+first form replaced 72 there, 10 of them on float heights). The grid at once fits there up to 180.6 Mpx; at 7
+workers every coast box of 158 to 180 Mpx that is made at once today takes blocks in files on 6 or 7 workers (the
+largest count, 8.92 GB, a box of 174.2 Mpx in blocks of 3 960 px on 7); at 2 workers these coast boxes stay at once.
+
+**Long grids at 2 workers, computed at the example share** (351 868 cases on grids made at once today: shorter edge
+200 to 10 000 px, longer edge 5 to 200 km, at 0.5, 1, 2, 5, 10 and 20 m, at 1 to 8, 12, 16 and 23 workers, whole
+metres and float). At a search of 2 workers the rule takes 2 blocks in files, one a worker (10 722 picks), only on
+whole-metre grids that are twice as long as wide or more and whose longer edge is about 25 km or more (the first of
+the cases' 1 km steps where it does: 25 km at 0.5 and 1 m, 26 km at 2 and 5 m, 28 km at 10 m, 31 km at 20 m), and on
+those up to about 160 Mpx at that share (the largest such pick 161.7 Mpx); larger, the two blocks' windows, of
+about half the grid each, count over the share, and the grid stays at once up to the edge of 180.6 Mpx or, on some
+74 km long or more, takes 4 blocks on 2 workers. Besides the picks of 2 blocks: 175 picks of 4 blocks on 2 workers
+(those just named among them), on grids whose longer edge is 56 km or more, some of them square. All predicted
+0.779 to 0.800 of the grid at once. None of these on float heights; none at 1 worker.
+
+**Picks of one block a worker, computed at the example share** (the code review's question: the prediction runs low
+for that split): of the 154 picks of those 90 grids that replace the grid at once by blocks in files, 58 take as
+many blocks as workers or fewer (17 at 4 workers, 35 at 7, 6 at 23) and 96 more blocks than workers. Of the first,
+one grid's pick is predicted above 1/1.28 = 0.781 (the worst measured of that split, a timing from memory; in files
+1.25) at each of 4, 7 and 23 workers (a whole-metre square of 10 Mpx in files of 1 581 px on 4, predicted 0.787: at
+the worst measured bias about as fast as the grid at once), none above 1/1.13 = 0.885; of the others none above
+1/1.19 = 0.840. Measured, the worst pick of that kind: the Gozo 1 m square in files of 1 801 px on 4, 0.935
+(Windows) and 0.914 (the image) of the grid at once in the stage alone (at 5 and 7 workers 0.93 to 0.94 on both
+systems); no pick of the rule was measured slower than the grid at once. On the long grids above, picks of one block
+a worker predicted up to the margin (0.800) occur at 2 workers: at the worst measured bias of that split 0.800 x
+1.28 = 1.024 of the grid at once in the stage, in files 0.800 x 1.25 = 1.00. Over all the cases they occur at higher
+counts too: 36 317 of the 48 046 picks of blocks in files take as many blocks as workers or fewer, some predicted up
+to 0.800 (6 blocks on 6 workers at 5 m on a grid of 650 by 1 200 px, predicted 0.7999). Only the two below, at 2
+workers, were measured.
+
+**Two long grids measured at 2 workers** (exclusive lane, 2026-12-12; the docs' example share): whole searches as the
+public worker's compute phase plans them (the web form's Basic search with the goal "best") at 2 threads, alone, the
+search code before the settings build (ed2b8487) against the corrected rule (126a01f3), three runs a side
+alternating after one warm run a side, medians without -> with and the spread of the runs without:
+
+| Case (the rule's way at 2 workers) | Windows: whole search, s | Windows: access stage, s | Image: whole search, s | Image: access stage, s |
+| --- | --- | --- | --- | --- |
+| The coast within 35.80, 14.32, 36.09, 14.43 at 2 m (`--area coast --buffer 100 --within 35.80,14.32,36.09,14.43 --resolution 2`: Malta's west coast, Comino, the east end of Gozo; its grid 12 858 by 5 258 px, 67.6 Mpx; blocks of 6 429 px in files on 2, predicted 0.799) | 36.17 -> 33.05 (-8.6 %; 0.52): pass | 12.98 -> 10.37 (-20.1 %; 0.15): pass | 36.47 -> 31.98 (-12.3 %; 1.99): pass | 13.03 -> 10.33 (-20.7 %; 0.73): pass |
+| The strip: a rectangle of 0.6 by 27.7 km at 1 m drawn north to south inside the same box (14.340 to 14.3467 E, 35.82 to 36.07 N; the whole rectangle is the area, not the coast band; its grid 28 334 by 1 392 px, 39.4 Mpx; blocks of 14 167 px on 2, predicted 0.797) | 24.28 -> 21.95 (-9.6 %; 0.25): pass | 9.90 -> 7.81 (-21.2 %; 0.06): pass | not run | not run |
+
+- Measured, seconds of this PC's processes; equal results in every run (CSV sha256, both arrow files' columns, the
+  access grid inside the area); every run without the rule made the grid at once.
+- In the stage the measured ratio is the predicted one (on Windows the coast 0.799 measured, 0.799 predicted, the
+  strip 0.789 and 0.797; the coast in the image 0.793): the prediction did not run low on these two.
+
+**Not measured:** a whole search of the 112 Mpx float grid (above); the picks at more than 7 workers; the corrected
+rule's picks at the at-once weights not chosen (computed above); the other coast boxes of 158 to 180 Mpx at the
+example share (computed; the one with the largest count, 174.2 Mpx, not run); two searches at once on the server;
+the strip in the image; the other long grids; picks of one block a worker at the margin at 3 workers or more on the
+computed cases; the box beside the steep square on real cores instead of a quota of 7 CPUs, in other pairs and on
+other splits; whether the steep square's slower anchors beside 7 workers come from memory, the cache or the clock
+frequency.
 
 ## The memory constant (2026-11-15, tag `history/memory-constant`)
 

@@ -1291,14 +1291,15 @@ def _blocks_needed(needed, h: int, w: int, block_px: int) -> np.ndarray:
 
 def block_grid(z, water, res: float, filled, path: str, work: str, block_px: int, alpine: bool = True,
                on_part=lambda name: None, needed=None, workers: int = 1) -> dict:
-    """The answers of access_grid for every pixel of a grid too large to hold at once, written into the uint8 grid
-    `path` (memory-mapped): the grid-wide judgements once on the whole grid, strip by strip, their masks as bits
-    in files of `work` (_Mask: the whole-metre sample, the flat lakes on float heights, the open ground on the
-    heights and on whole metres on the smoothed heights; their regions found strip by strip, _Regions, with no label
-    array of the whole grid); then every block of block_px x block_px pixels from its window of margin_px(res) around
-    it, by access_grid's own code (_answers) on the windows of those masks. Every other distance of the measure is
-    bounded by MARGIN_M, so each block's answers are the whole grid's, whatever the blocks' size
-    (tests/test_access_search.py). on_part(name): "grid-wide", then "blocks" (a progress bar's parts). needed (bool,
+    """The answers of access_grid for every pixel of a grid made in blocks in files (too large to hold at once, or
+    where search.access_way takes them), written into the uint8 grid `path` (memory-mapped): the grid-wide
+    judgements once on the whole grid, strip by strip, their masks as bits in files of `work` (_Mask: the
+    whole-metre sample, the flat lakes on float heights, the open ground on the heights and on whole metres on the
+    smoothed heights; their regions found strip by strip, _Regions, with no label array of the whole grid); then
+    every block of block_px x block_px pixels from its window of margin_px(res) around it, by access_grid's own
+    code (_answers) on the windows of those masks. Every other distance of the measure is bounded by MARGIN_M, so
+    each block's answers are the whole grid's, whatever the blocks' size (tests/test_access_search.py).
+    on_part(name): "grid-wide", then "blocks" (a progress bar's parts). needed (bool,
     the grid's shape; the search area): a block whose core holds none of its pixels is not computed, its pixels get
     NOT_COMPUTED (at refuses them); None: every block. workers: blocks computed side by side in threads
     (_side_by_side; 1: one after the other in the caller's thread), each writing only its own core: the same answers.

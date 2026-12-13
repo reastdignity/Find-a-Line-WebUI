@@ -109,9 +109,11 @@ ACCESS_AREA_BYTES = 4
 ACCESS_FIXED_BYTES = 140_000_000
 ACCESS_WINDOW_BYTES = 50
 ACCESS_BLOCK_MIN_M = 500
-# The access grid's blocks side by side (access_way; docs/search-limits/spec.md 5.5; docs/performance.md, "The
-# access grid's memory"), measured 2026-12-03 with tools/perf_access.py `ways` on six grids of 6.8 to 126 Mpx at 1,
-# 2, 4 and 7 workers. ACCESS_MEMORY_AREA_BYTES: blocks from memory hold the grid-wide judgements in memory, at most
+# The access grid's blocks side by side (access_way: from memory where the grid fits at once, in files there only
+# where no way from memory is taken, in files where it does not fit; docs/search-limits/spec.md 5.5 and 5.7;
+# docs/performance.md, "The access grid's memory"), measured
+# 2026-12-03 with tools/perf_access.py `ways` on six grids of 6.8 to 126 Mpx at 1, 2, 4 and 7 workers.
+# ACCESS_MEMORY_AREA_BYTES: blocks from memory hold the grid-wide judgements in memory, at most
 # 22.2 B a pixel of the grid measured (whole metres; 19.1 on float heights). The work, in units of one window
 # pixel's walk on one worker: ACCESS_ONCE_WORK a pixel of the grid at once (the smallest of the grids' medians),
 # ACCESS_PASS_WORK a pixel of the grid in the grid-wide part before the blocks (from memory on float heights and on
@@ -120,7 +122,11 @@ ACCESS_BLOCK_MIN_M = 500
 # medians up to 1.68; between the measured counts linearly, beyond the last on its slope). ACCESS_GAIN_MARGIN: a way
 # side by side is taken only when its predicted seconds are at most (1 - the margin) times today's way's; at 0.20
 # a pick as wrong as the worst measured over predicted (1.25: the steep square's blocks of 3 837 px from memory at
-# 4 workers, one heavy block of four) is still not slower than today, 0.80 x 1.25 = 1.00 (the user's, 2026-12-06)
+# 4 workers, one heavy block of four) is still not slower than today, 0.80 x 1.25 = 1.00 (the user's, 2026-12-06).
+# 2026-12-09 and 10: on 38 timings of one block a worker measured over predicted was up to 1.28 (a timing from memory;
+# in files at most 1.25), the median 1.13; at the margin a pick measured 1.28 over its prediction is 0.80 x 1.28 =
+# 1.024 of today's way in the stage, and at the files' own worst 0.80 x 1.25 = 1.00 (docs/performance.md, "Blocks
+# in files where the grid fits at once"). The margin and the model are unchanged (docs/search-limits/spec.md 5.7)
 ACCESS_MEMORY_AREA_BYTES = 24
 ACCESS_ONCE_WORK = 1.009
 ACCESS_PASS_WORK = {("memory", False): 0.140, ("memory", True): 0.448, ("blocks", None): 0.228}
@@ -2705,20 +2711,22 @@ def _access_makespan(windows: List[int], workers: int) -> float:
 
 def access_way(plan: Plan, workers: Optional[int] = None,
                whole_metres: Callable[[], bool] = lambda: True) -> AccessWay:
-    """The way the access grid is made, the rule of the blocks side by side (docs/search-limits/spec.md 5.5). Today's
-    way (_access_block_px: at once when it fits, else blocks of the largest side on one thread) unless a way side by
-    side beats it: blocks from memory where the grid is made at once today, blocks in files where it is made in
-    blocks today (sides of the longer edge split in 2 to 8 parts, in files no larger than today's side, at least
-    ACCESS_BLOCK_MIN_M; 2 to `workers` workers, default _access_workers). A way is taken when the bytes it counts
-    (ACCESS_MEMORY_AREA_BYTES or ACCESS_AREA_BYTES a pixel of the grid, ACCESS_FIXED_BYTES and ACCESS_WINDOW_BYTES a
-    pixel of the largest windows, one a worker) are at most the search's budget (_access_budget) and its predicted
-    seconds at most (1 - ACCESS_GAIN_MARGIN) times today's: the grid-wide part (ACCESS_PASS_WORK a pixel of the grid)
-    and the blocks' windows dealt to the workers (_access_makespan, ACCESS_CONTENTION), against ACCESS_ONCE_WORK a
-    pixel at once, or today's blocks on one worker. Blocks from memory are predicted on float heights first and,
-    only where that would take them, again with whole_metres() (the grid's heights whole metres: their grid-wide
-    part is longer; by default taken as so, the safe side). Every block is counted, also those outside the search
-    area. The fastest predicted wins; a tie keeps the larger side and the fewer workers. Never the answers: every
-    way gives the grid's."""
+    """The way the access grid is made, the rule of the blocks side by side (docs/search-limits/spec.md 5.5 and 5.7).
+    Today's way (_access_block_px: at once when it fits, else blocks of the largest side on one thread) unless a way
+    side by side beats it: where the grid is made at once today, blocks from memory, and blocks in files only where
+    no way from memory is taken (none passes the margin inside the budget; a pick from memory stays as it is); where
+    it is made in blocks today, blocks in files (sides of the longer edge split in 2 to 8 parts, where the grid is
+    made in blocks today no larger than today's side, at least ACCESS_BLOCK_MIN_M; 2 to `workers` workers, default
+    _access_workers). A way is taken when the bytes it counts (ACCESS_MEMORY_AREA_BYTES or ACCESS_AREA_BYTES a pixel
+    of the grid, ACCESS_FIXED_BYTES and ACCESS_WINDOW_BYTES a pixel of the largest windows, one a worker) are at most
+    the search's budget (_access_budget) and its predicted seconds at most (1 - ACCESS_GAIN_MARGIN) times today's:
+    the grid-wide part (ACCESS_PASS_WORK a pixel of the grid) and the blocks' windows dealt to the workers
+    (_access_makespan, ACCESS_CONTENTION), against ACCESS_ONCE_WORK a pixel at once, or today's blocks on one worker.
+    Blocks from memory are predicted on float heights first and, only where that would take them, again with
+    whole_metres() (the grid's heights whole metres: their grid-wide part is longer; by default taken as so, the
+    safe side). Every block is counted, also those outside the search area. Of the ways weighed the fastest
+    predicted wins (a pick from memory stays also where blocks in files are predicted faster); a tie keeps the
+    larger side and the fewer workers. Never the answers: every way gives the grid's."""
     import access
     height, width = plan.grid.height, plan.grid.width
     pixels = height * width
@@ -2744,26 +2752,28 @@ def access_way(plan: Plan, workers: Optional[int] = None,
     best, base_work = AccessWay(*base, count(*base), 1.0), work(*base)
     if workers < 2 or (today is None and pixels >= access.WALK_PX_MAX):
         return best
-    way = "memory" if today is None else "blocks"
-    whole, asked = (False, False) if way == "memory" else (None, True)  # float heights until whole_metres() says
     least = int(math.ceil(ACCESS_BLOCK_MIN_M / plan.resolution))
-    sides = {-(-max(height, width) // parts) for parts in range(2, 9)}
-    if today is not None:
-        sides = {min(today, side) for side in sides | {today}}
-    for side in sorted((side for side in sides if side >= least), reverse=True):
-        blocks = (-(-height // side)) * (-(-width // side))
-        if blocks < 2:
-            continue
-        for n in range(2, min(workers, blocks) + 1):
-            predicted = work(way, side, n, whole) / base_work
-            if predicted <= 1 - ACCESS_GAIN_MARGIN and predicted < best.predicted and not asked:
-                whole, asked = bool(whole_metres()), True  # asked once, where the answer decides
-                predicted = work(way, side, n, whole) / base_work
-            if predicted > 1 - ACCESS_GAIN_MARGIN or predicted >= best.predicted:
+    splits = {-(-max(height, width) // parts) for parts in range(2, 9)}
+    # at once today: blocks from memory, then in files only if none from memory was taken; in blocks today: in files
+    for way in (("memory", "blocks") if today is None else ("blocks",)):
+        if way == "blocks" and best.way == "memory":
+            break  # a pick from memory keeps its place
+        whole, asked = (False, False) if way == "memory" else (None, True)  # float heights until whole_metres() says
+        sides = splits if today is None else {min(today, side) for side in splits | {today}}
+        for side in sorted((side for side in sides if side >= least), reverse=True):
+            blocks = (-(-height // side)) * (-(-width // side))
+            if blocks < 2:
                 continue
-            bytes_counted = count(way, side, n)
-            if bytes_counted <= budget:
-                best = AccessWay(way, side, n, bytes_counted, predicted)
+            for n in range(2, min(workers, blocks) + 1):
+                predicted = work(way, side, n, whole) / base_work
+                if predicted <= 1 - ACCESS_GAIN_MARGIN and predicted < best.predicted and not asked:
+                    whole, asked = bool(whole_metres()), True  # asked once, where the answer decides
+                    predicted = work(way, side, n, whole) / base_work
+                if predicted > 1 - ACCESS_GAIN_MARGIN or predicted >= best.predicted:
+                    continue
+                bytes_counted = count(way, side, n)
+                if bytes_counted <= budget:
+                    best = AccessWay(way, side, n, bytes_counted, predicted)
     return best
 
 
@@ -3014,7 +3024,8 @@ def search_lines(plan: Plan) -> Tuple[Lines, Optional[Dict]]:
     Returns the lines and, for a tiled search, its run (to be completed by save_run).
     """
     if not plan.tiles:
-        lines = find_lines(plan, prepare_data(plan))  # with --access its grid in memory (find_lines)
+        # with --access its grid in memory, or in the work folder where the rule takes blocks in files (find_lines)
+        lines = find_lines(plan, prepare_data(plan))
         progress.set_step("")
         return lines, None
     run = _open_run(plan)

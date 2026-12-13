@@ -977,32 +977,44 @@ def test_the_one_thread_kernel_answers_as_the_parallel_one():
 
 
 # The rule of the blocks side by side (search.access_way) on the grids it was measured on (rows, columns, metres a
-# pixel, whole metres) with a compute slot's budget, at the margin search.ACCESS_GAIN_MARGIN holds (0.20): (way,
-# side, workers) at 1, 2, 4 and 7 workers. A change of a constant of the rule changes this table (and the
-# measurement behind it: docs/performance.md, "Blocks side by side"); the rule's own picks at the constants of the
-# day are printed by `python tests/test_access_search.py` (rule_table below), to be checked against the measured
-# ratios before they replace these
+# pixel, whole metres, the budget: RULE_BUDGET, the compute slot's budget the earlier builds were measured with,
+# unless given), at the margin
+# search.ACCESS_GAIN_MARGIN holds (0.20): (way, side, workers) at 1, 2, 4 and 7 workers. "the coast, a share of
+# 9.0 GB" is the coast at EXAMPLE_BUDGET, a compute slot's share of the docs' example worker (two compute and two
+# download slots of 20 GiB), which its whole grid fits at once in (blocks in files weighed against at once). A change
+# of a constant of the rule changes this table (and the measurement behind it: docs/performance.md, "Blocks side by
+# side"); the rule's own picks at the constants of the day are printed by `python tests/test_access_search.py`
+# (rule_table below), to be checked against the measured ratios before they replace these
 RULE_BUDGET = 5_630_000_000
+EXAMPLE_BUDGET = search.slot_memory(search.Limits(compute_slots=2, download_slots=2), 20 * 1024 ** 3)
 RULE_CASES = {
     "1 km circle": ((2601, 2601, 1.0, False), {1: ("once", None, 1), 2: ("once", None, 1),
                                                4: ("memory", 1301, 4), 7: ("memory", 1301, 4)}),
     "2 km circle": ((4601, 4601, 1.0, False), {1: ("once", None, 1), 2: ("once", None, 1),
                                                4: ("memory", 2301, 4), 7: ("memory", 2301, 4)}),
     "Gozo 1 m square": ((3601, 3601, 1.0, True), {1: ("once", None, 1), 2: ("once", None, 1),
-                                                  4: ("once", None, 1), 7: ("once", None, 1)}),
+                                                  4: ("blocks", 1801, 4), 7: ("blocks", 1801, 4)}),
     "steep square": ((7673, 7674, 1.0, False), {1: ("once", None, 1), 2: ("once", None, 1),
                                                 4: ("memory", 3837, 4), 7: ("memory", 3837, 4)}),
     "the coast": ((8665, 14547, 1.0, True), {1: ("blocks", 8907, 1), 2: ("blocks", 4849, 2),
                                              4: ("blocks", 3637, 4), 7: ("blocks", 2425, 7)}),
+    "the coast, a share of 9.0 GB": ((8665, 14547, 1.0, True, EXAMPLE_BUDGET),
+                                     {1: ("once", None, 1), 2: ("once", None, 1),
+                                      4: ("blocks", 3637, 4), 7: ("blocks", 4849, 6)}),
     "Gozo 2 m": ((4390, 8010, 2.0, True), {1: ("once", None, 1), 2: ("once", None, 1),
-                                           4: ("once", None, 1), 7: ("once", None, 1)}),
+                                           4: ("blocks", 2003, 4), 7: ("blocks", 2670, 6)}),
 }
+
+
+def _rule_budget(shape: tuple) -> int:
+    """A RULE_CASES grid's budget: its fifth value, else RULE_BUDGET."""
+    return shape[4] if len(shape) > 4 else RULE_BUDGET
 
 
 def rule_table() -> dict:
     """RULE_CASES's table as search.access_way picks it at the constants of the day (`python
     tests/test_access_search.py` prints it)."""
-    return {case: {workers: tuple(search.access_way(_rule_plan(*shape[:3], RULE_BUDGET), workers,
+    return {case: {workers: tuple(search.access_way(_rule_plan(*shape[:3], _rule_budget(shape)), workers,
                                                     lambda whole=shape[3]: whole)[:3]) for workers in table}
             for case, (shape, table) in RULE_CASES.items()}
 
@@ -1014,29 +1026,91 @@ def _rule_plan(height: int, width: int, res: float, budget: int):
                            params=SimpleNamespace(threads=None))
 
 
+# Where the rule before blocks in files were weighed on grids made at once picked blocks from memory, the pick it
+# keeps: (case, workers) -> (side, workers), over RULE_CASES at 1, 2, 3, 4, 5, 7, 8 and 16 workers (none at 1, 2, 3)
+# and a float grid of 112 Mpx (10 603 x 10 604 at 1 m) at EXAMPLE_BUDGET, where blocks in files of 5302 px on 4
+# workers were predicted faster and measured slower (the stage alone, development PC: from memory 14.4 s, in files
+# 17.9 s)
+MEMORY_PICKS = {
+    **{("1 km circle", n): (1301, 4) for n in (4, 5, 7, 8, 16)},
+    **{("2 km circle", n): (2301, 4) for n in (4, 5, 7, 8, 16)},
+    **{("steep square", n): (3837, 4) for n in (4, 5, 7, 8, 16)},
+    ("the coast, a share of 9.0 GB", 8): (2910, 8), ("the coast, a share of 9.0 GB", 16): (2910, 8),
+    ("Gozo 2 m", 8): (2003, 8), ("Gozo 2 m", 16): (1602, 15),
+}
+FLOAT_112_MPX = (10603, 10604, 1.0, False)
+
+
+def test_a_pick_from_memory_keeps_its_place():
+    """Blocks in files are weighed on a grid made at once only where no way from memory is taken: every pick
+    from memory of MEMORY_PICKS stays (the same side and workers), on RULE_CASES and on the float grid of 112 Mpx at 4
+    workers; the other worker counts of RULE_CASES take no way from memory."""
+    for case, (shape, _) in RULE_CASES.items():
+        (height, width, res, whole), budget = shape[:4], _rule_budget(shape)
+        for workers in (1, 2, 3, 4, 5, 7, 8, 16):
+            way = search.access_way(_rule_plan(height, width, res, budget), workers, lambda: whole)
+            expected = MEMORY_PICKS.get((case, workers))
+            if expected:
+                assert (way.way, way.block_px, way.workers) == ("memory", *expected), (case, workers, way)
+            else:
+                assert way.way != "memory", (case, workers, way)
+    height, width, res, whole = FLOAT_112_MPX
+    way = search.access_way(_rule_plan(height, width, res, EXAMPLE_BUDGET), 4, lambda: whole)
+    assert (way.way, way.block_px, way.workers) == ("memory", 2651, 4), way
+
+
+# Long grids made at once today (rows, columns, metres a pixel), the budgets they are pinned at, and the rule's pick at
+# a search of 2 workers on whole metres and on float heights: a grid of 600 by 30 000 px at 1 m, the coast measured at
+# 2 m (12 858 by 5 258 px) and the strip measured at 1 m (28 334 by 1 392 px; docs/performance.md, "Blocks in files
+# where the grid fits at once"). The pins sit just under the margin (predicted 0.796 to 0.799) and are refreshed by
+# hand when a constant of the rule changes: rule_table() does not print them
+LONG_GRIDS = (
+    ((600, 30000, 1.0), (RULE_BUDGET, EXAMPLE_BUDGET), ("blocks", 15000, 2), ("memory", 15000, 2)),
+    ((12858, 5258, 2.0), (EXAMPLE_BUDGET,), ("blocks", 6429, 2), ("memory", 6429, 2)),
+    ((28334, 1392, 1.0), (EXAMPLE_BUDGET,), ("blocks", 14167, 2), ("memory", 14167, 2)),
+)
+
+
+def test_two_blocks_in_files_at_two_workers_on_a_long_grid():
+    """At a search of 2 workers a long whole-metre grid made at once today takes 2 blocks in files, one a worker
+    (LONG_GRIDS); float heights take blocks from memory there; at 1 worker the grid stays at once."""
+    for (height, width, res), budgets, whole_way, float_way in LONG_GRIDS:
+        for budget in budgets:
+            plan = _rule_plan(height, width, res, budget)
+            assert search._access_block_px(plan) is None, (height, width, budget)  # made at once today
+            for whole, expected in ((True, whole_way), (False, float_way)):
+                way = search.access_way(plan, 2, lambda: whole)
+                assert tuple(way[:3]) == expected, (height, width, budget, whole, way)
+                assert way.predicted <= 1 - search.ACCESS_GAIN_MARGIN and way.count <= budget
+                assert tuple(search.access_way(plan, 1, lambda: whole)[:3]) == ("once", None, 1), \
+                    (height, width, budget, whole)
+
+
 @pytest.mark.parametrize("case", list(RULE_CASES))
 def test_the_rule_of_the_blocks(case):
     """search.access_way's choice on the measured grids at 1, 2, 4 and 7 workers (RULE_CASES, at the margin search.py
-    holds): today's
-    way at one worker; blocks from memory only where the grid is made at once today, in files only where it is made in
-    blocks today. Then at the margin the rule has (search.ACCESS_GAIN_MARGIN): a way side by side only with a
-    predicted gain of at least that margin, inside the budget, and the fastest predicted of the ways the rule
-    weighs; whole_metres() asked at most once."""
-    (height, width, res, whole), table = RULE_CASES[case]
+    holds): today's way at one worker; where the grid is made at once today blocks from memory, and blocks in files
+    only where no way from memory is taken (MEMORY_PICKS names where one is); in blocks today, blocks in files. Then at
+    the margin the rule has (search.ACCESS_GAIN_MARGIN): a way side by side only with a predicted gain of at least that
+    margin, inside the budget, and the fastest predicted of the ways the rule weighs; whole_metres() asked at most
+    once."""
+    shape, table = RULE_CASES[case]
+    (height, width, res, whole), budget = shape[:4], _rule_budget(shape)
     for workers, expected in table.items():
-        way = search.access_way(_rule_plan(height, width, res, RULE_BUDGET), workers, lambda: whole)
+        way = search.access_way(_rule_plan(height, width, res, budget), workers, lambda: whole)
         assert (way.way, way.block_px, way.workers) == expected, (case, workers, way)
-    today = search._access_block_px(_rule_plan(height, width, res, RULE_BUDGET))
+    today = search._access_block_px(_rule_plan(height, width, res, budget))
     for workers in (1, 2, 3, 4, 5, 7, 8, 16):
         asked = []
-        way = search.access_way(_rule_plan(height, width, res, RULE_BUDGET), workers,
-                                lambda: asked.append(1) or whole)
+        way = search.access_way(_rule_plan(height, width, res, budget), workers, lambda: asked.append(1) or whole)
         assert len(asked) <= 1 and way.workers <= workers
         if way.workers == 1:
             assert (way.way, way.block_px, way.predicted) == ("once" if today is None else "blocks", today, 1.0)
             continue
-        assert way.way == ("memory" if today is None else "blocks") and way.predicted <= 1 - search.ACCESS_GAIN_MARGIN
-        assert way.count <= RULE_BUDGET and way.block_px >= math.ceil(search.ACCESS_BLOCK_MIN_M / res)
+        assert way.way == ("memory" if today is None and (case, workers) in MEMORY_PICKS else "blocks"), \
+            (case, workers, way)
+        assert way.predicted <= 1 - search.ACCESS_GAIN_MARGIN
+        assert way.count <= budget and way.block_px >= math.ceil(search.ACCESS_BLOCK_MIN_M / res)
         if today is not None:
             assert way.block_px <= today
 
@@ -1047,16 +1121,22 @@ def test_the_rule_never_plans_beyond_the_searchs_budget():
     from 1 to 12, whole metres or not, and a ladder of budgets from 0.25 GB to 64 GB. Its count is the bytes it would
     hold (ACCESS_MEMORY_AREA_BYTES or ACCESS_AREA_BYTES a pixel of the grid, ACCESS_FIXED_BYTES and a window a
     worker); one worker is today's way, which _check_access judges as before. No blocks from memory for a grid of
-    2^31 pixels or more."""
+    2^31 pixels or more. Where the grid is made in blocks today, blocks no larger than today's side (a narrow grid,
+    10 km by 1 km at 0.5 m, where a larger side would fit the budget with two windows)."""
     budgets = [int(0.25e9 * 2 ** (k / 2)) for k in range(17)]
-    grids = [shape[:3] for shape, _ in RULE_CASES.values()] + [(48000, 48000, 1.0), (1200, 900, 5.0)]
+    grids = [shape[:3] for shape, _ in RULE_CASES.values()] + [(48000, 48000, 1.0), (1200, 900, 5.0),
+                                                               (2000, 20000, 0.5)]
     taken = 0
     for height, width, res in grids:
         for budget in budgets:
             for workers in range(1, 13):
                 for whole in (False, True):
-                    way = search.access_way(_rule_plan(height, width, res, budget), workers, lambda: whole)
+                    plan = _rule_plan(height, width, res, budget)
+                    way = search.access_way(plan, workers, lambda: whole)
                     assert way.predicted <= 1.0, (height, width, budget, workers, way)
+                    today = search._access_block_px(plan)
+                    if today is not None and way.way == "blocks":
+                        assert way.block_px <= today, (height, width, budget, workers, way, today)
                     if way.workers > 1:
                         taken += 1
                         assert way.count <= budget, (height, width, budget, workers, way)
@@ -1068,20 +1148,28 @@ def test_the_rule_never_plans_beyond_the_searchs_budget():
 
 # The stage's measured peak above its start (the largest of the private bytes and the working set, sampled and the
 # OS's own, over the runs of tools/perf_access.py `ways`, development PC) for every way of RULE_CASES's table, with
-# the day it was measured: (case, way, side, workers) -> bytes
+# the day it was measured: (case, way, side, workers) -> bytes. The coast's blocks of 4849 px on 6 workers: the access
+# stage of a whole search taking that way (its private bytes and working set sampled every 0.2 s, the largest of
+# three runs), as `ways` did not run it
 MEASURED_PEAKS = {
     ("1 km circle", "once", None, 1): (212_508_672, "2026-12-03"),
     ("1 km circle", "memory", 1301, 4): (408_403_968, "2026-12-06"),
     ("2 km circle", "once", None, 1): (661_164_032, "2026-12-03"),
     ("2 km circle", "memory", 2301, 4): (985_206_784, "2026-12-03"),
     ("Gozo 1 m square", "once", None, 1): (547_504_128, "2026-12-03"),
+    ("Gozo 1 m square", "blocks", 1801, 4): (759_857_152, "2026-12-09"),
     ("steep square", "once", None, 1): (1_831_624_704, "2026-12-06"),
     ("steep square", "memory", 3837, 4): (2_367_782_912, "2026-12-06"),
     ("the coast", "blocks", 8907, 1): (3_612_303_360, "2026-12-06"),
     ("the coast", "blocks", 4849, 2): (2_632_765_440, "2026-12-06"),
     ("the coast", "blocks", 3637, 4): (3_043_909_632, "2026-12-06"),
     ("the coast", "blocks", 2425, 7): (2_840_686_592, "2026-12-06"),
+    ("the coast, a share of 9.0 GB", "once", None, 1): (5_307_027_456, "2026-12-09"),
+    ("the coast, a share of 9.0 GB", "blocks", 3637, 4): (3_061_518_336, "2026-12-09"),
+    ("the coast, a share of 9.0 GB", "blocks", 4849, 6): (5_247_590_400, "2026-12-11"),
     ("Gozo 2 m", "once", None, 1): (1_481_097_216, "2026-12-03"),
+    ("Gozo 2 m", "blocks", 2003, 4): (912_879_616, "2026-12-09"),
+    ("Gozo 2 m", "blocks", 2670, 6): (1_478_447_104, "2026-12-09"),
 }
 # The grid-wide part of blocks from memory, its private bytes a pixel of the grid at their highest (2026-12-03: the
 # Gozo 1 m square, whole metres; 19.1 on float heights), and the grid-wide pass's own memory in blocks (2026-11-26,
@@ -1101,9 +1189,10 @@ def test_the_count_covers_the_measured_peaks():
     import access
     assert search.ACCESS_MEMORY_AREA_BYTES >= MEASURED_MEMORY_PASS_PX
     assert search.ACCESS_FIXED_BYTES >= MEASURED_PASS_OWN
-    for case, ((height, width, res, whole), table) in RULE_CASES.items():
+    for case, (shape, table) in RULE_CASES.items():
+        height, width, res, whole = shape[:4]
         for workers in table:
-            way = search.access_way(_rule_plan(height, width, res, RULE_BUDGET), workers, lambda: whole)
+            way = search.access_way(_rule_plan(height, width, res, _rule_budget(shape)), workers, lambda: whole)
             key = (case, way.way, way.block_px, way.workers)
             assert key in MEASURED_PEAKS, f"{key}: a way never measured"
             assert way.count >= MEASURED_PEAKS[key][0], (key, way.count, MEASURED_PEAKS[key])
@@ -1133,16 +1222,18 @@ def test_the_blocks_workers_come_from_the_search_threads(monkeypatch, numba_thre
         assert search._access_workers(plan) == workers, (numba_threads, threads)
 
 
-def _wide_scene(folder):
+def _wide_scene(folder, whole: bool = False):
     """Made-up hills of 12 km at 20 m (600 x 600 pixels; access.margin_px 33) and a square area inside them: a grid
     wide against the access mark's margin, so that search.access_way takes blocks side by side at 3 or more threads.
+    whole: the heights rounded to whole metres (the rule then weighs blocks in files against the grid at once).
     (elevation file, area file)."""
     import rasterio as rio
     from rasterio.transform import from_origin
-    path = os.path.join(str(folder), "hills.tif")
+    path = os.path.join(str(folder), "hills-whole.tif" if whole else "hills.tif")
+    heights = _hills(600, 600, 20.0, 5)
     with rio.open(path, "w", driver="GTiff", width=600, height=600, count=1, dtype="float32", crs="EPSG:2180",
                   transform=from_origin(LEFT, TOP, 20, 20), nodata=np.nan) as dst:
-        dst.write(_hills(600, 600, 20.0, 5).astype(np.float32), 1)
+        dst.write((np.round(heights) if whole else heights).astype(np.float32), 1)
     import pathlib
     area = _square(pathlib.Path(str(folder)) / "hills.geojson", LEFT + 400, TOP - 11600, LEFT + 11600, TOP - 400)
     return path, area
@@ -1170,9 +1261,9 @@ def _side_by_side_text(ways, threads) -> str:
             f"margin {search.ACCESS_GAIN_MARGIN}: it took {[(w.way, w.block_px, w.workers) for w in ways]}")
 
 
-def _wide_params(folder, **values) -> SearchParams:
-    """A tiled search of _wide_scene with --access (tiles of 6 km)."""
-    path, area = _wide_scene(folder)
+def _wide_params(folder, whole: bool = False, **values) -> SearchParams:
+    """A tiled search of _wide_scene with --access (tiles of 6 km); whole: its heights whole metres."""
+    path, area = _wide_scene(folder, whole)
     return SearchParams(**{"elevation_file": path, "area": area, "resolution": 20, "nmpt": "off", "water": "off",
                            "fill_gaps": "off", "ortho": "never", "min_length": 60, "max_length": 300,
                            "slope_threshold": 40, "prominence_span": 10, "drop_radius": 40, "tile_size": 6000,
@@ -1211,6 +1302,39 @@ def _saved_export(plan, lines, folder) -> bytes:
     folder.mkdir(parents=True)
     search.save_run(plan, lines, {"id": "wide", "path": str(folder), "created": datetime(2026, 12, 6), "name": "wide"})
     return _export(folder)
+
+
+@pytest.mark.parametrize("tile_size", [6000, 20000], ids=["tiled", "one grid"])
+def test_blocks_in_files_where_the_grid_fits_at_once(tmp_path, offline, monkeypatch, tile_size):
+    """A search whose access grid fits at once (_access_block_px None) on whole-metre heights: at 4 threads
+    search.access_way takes blocks in files side by side (blocks from memory lose there: their grid-wide part on
+    whole metres, asked through the real access._whole_metres_rows), at 1 thread the grid at once; the two runs' CSV
+    exports are equal byte for byte, and so are the lines' anchors and access1, access2. Tiled (tiles of 6 km) and
+    as one grid. The rule is the real one, its workers the search's --threads (_rule_at_the_search_threads)."""
+    ways, today, real_block_px = [], [], search._access_block_px
+    monkeypatch.setattr(search, "access_way", _rule_at_the_search_threads(ways))
+    monkeypatch.setattr(search, "_access_block_px", lambda plan: today.append(real_block_px(plan)) or today[-1])
+    tables, exports = {}, {}
+    for threads in (1, 4):
+        paths = search.Paths(str(tmp_path / f"t{threads}"), str(tmp_path / f"t{threads}" / "work"))
+        os.makedirs(paths.work)
+        plan = dataclasses.replace(search.plan_search(_wide_params(tmp_path, True, threads=threads,
+                                                                   tile_size=tile_size), paths,
+                                                      lambda kind, text: None), index_runs=False)
+        assert bool(plan.tiles) == (tile_size == 6000)
+        lines, _ = search.search_lines(plan)
+        c = lines.results.columns
+        tables[threads] = {k: np.array(c[k]) for k in ("a1_xy", "a2_xy", "access1", "access2")}
+        del c
+        exports[threads] = _saved_export(plan, lines, tmp_path / f"t{threads}" / "runs" / "wide")
+        del lines
+    assert today and all(side is None for side in today), today  # the grid fits at once: today's way is at once
+    assert [(w.way, w.workers) for w in ways][0] == ("once", 1)
+    assert ways[1].way == "blocks" and ways[1].workers >= 2, _side_by_side_text(ways[1:], 4)
+    for k, v in tables[1].items():
+        assert len(v) > 20 and np.array_equal(v, tables[4][k]), k
+    assert len(np.unique(tables[1]["access1"])) >= 2  # marks of more than one kind
+    assert exports[1].count(b"\n") > 20 and exports[1] == exports[4]
 
 
 WORKQUEUE_SEARCH = r"""

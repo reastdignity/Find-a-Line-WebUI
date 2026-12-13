@@ -624,8 +624,9 @@ search handing back the memory of the files it has written as it goes ("Keep for
 the build that removes step 1's own files is measured on the server). `box_mpx_max` and `lines_max` were answered
 on 2026-12-09 (above).
 **Still open:** the budget's two values (1.0 GB, 125 bytes a pixel), asked after the build in which the access mark
-also weighs its blocks in files where its grid is made at once, built, deployed and measured (the user, 2026-12-09:
-"Evaluate the access rule first", then, after the evaluation on a branch that is never merged, "Build it");
+also weighs its blocks in files where its grid is made at once is deployed and measured (the user, 2026-12-09:
+"Evaluate the access rule first", then, after the evaluation on a branch that is never merged, "Build it"; built
+2026-12-11, blocks in files only where no way from memory is taken: docs/search-limits/spec.md 5.7);
 `area_km2_max` (100 km²) and `max_length_max` (2000 m), asked together after the line limit, with what the new line
 limit lets through measured on the development PC at the share of two compute slots (the user, 2026-12-09: "Lines
 first, then both").
