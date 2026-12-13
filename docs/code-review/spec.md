@@ -115,8 +115,8 @@ older code: 3 are faults of older code itself, 2 mixed, 6 say the same fault sit
 one. The findings come in families (appendix A), which is why the programme sweeps before it reads. On 2026-11-15
 about 86 % of the code had been written before the reviewers existed; everything added since was reviewed as a
 diff, so on 2026-12-13 at most about 56 % of the code has never been reviewed at all (estimate), and none of it as
-a whole module. What guards the code today: about 4,100 offline test functions in 256 test files, 114 pinned regression
-searches, the truth check, CI (pytest on Linux and Windows, the viewer's strict type check, `pip-audit`,
+a whole module. What guards the code today: about 4,100 offline test functions in 256 test files, 114 pinned
+regression searches, the truth check, CI (pytest on Linux and Windows, the viewer's strict type check, `pip-audit`,
 `npm audit`, a Docker smoke test, the mirror's stack). Not present: a Python linter or type checker, a dead-code
 tool, a coverage tool, any review of whole modules.
 
@@ -367,8 +367,8 @@ its own stored-data decision, as every task does.
   `local/code-review-2026-11-15/` holds the planning session's research and its one-off scripts.
 - **Scratch:** an agent writes to `C:\fal\cr-<id>\` and names the files in its final message; the session copies
   them into the private folder. Where an agent cannot write, its final message carries the whole content.
-- **Never:** a security finding about the public site or the data server in a committed file, a commit message, a test's name or
-  [known-bugs.md](../known-bugs.md) before its fix is deployed; coordinates of private places; keys.
+- **Never:** a security finding about the public site or the data server in a committed file, a commit message, a
+  test's name or [known-bugs.md](../known-bugs.md) before its fix is deployed; coordinates of private places; keys.
 
 ### 4.2 The finding, its grade, the read account
 Defined once, in [instructions/common.md](instructions/common.md): the finding's fields (a JSON file per sweep or

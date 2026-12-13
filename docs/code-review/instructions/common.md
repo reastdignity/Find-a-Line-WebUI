@@ -24,8 +24,8 @@ folder and the instruction file of your kind. Where your brief and this file dif
    not opened, except a file your brief names.
 6. **Private data.** No coordinates of private places; known highlines only as counts; never print a key, token,
    cookie or password. A secret met in code or history is reported by file and line, never by its value.
-7. **Security.** A finding that an outsider could use against the public site or the data server is written only into your findings
-   file, marked `private`, and into your final message.
+7. **Security.** A finding that an outsider could use against the public site or the data server is written only
+   into your findings file, marked `private`, and into your final message.
 8. **No dependency.** Nothing is installed into the project's environment; tools reach you as their saved output.
 9. **Failures, not taste.** No style findings. No finding without a failure it causes. A behaviour the user or
    the project decided is not a finding: the digest in your packet lists them by id; mark a match, do not drop it.
