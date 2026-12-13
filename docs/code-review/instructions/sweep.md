@@ -33,5 +33,5 @@ yours.
 
 ## Limits
 - Your places and what each needs, not whole units.
-- A sweep of SW5, FL2, FL3 or FL7 marks its findings about the public site `private`.
+- A sweep of SW5, FL2, FL3 or FL7 marks its findings about the public site or the data server `private`.
 - Counts and line numbers in [../sweeps.md](../sweeps.md) are those of an earlier commit: yours are the table's.

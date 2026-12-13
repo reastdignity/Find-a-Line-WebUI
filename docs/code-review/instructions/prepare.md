@@ -59,7 +59,8 @@ Your final message, at most 20 lines: one line per tool (version, messages, nois
 ### What you get
 One area's sources by path and line range: sections of [roadmap.md](../../roadmap.md) ("Decisions", "Deferred",
 "Security", the area's own section), of [performance.md](../../performance.md) (the area's sections and its
-"measured and not taken" lists), all of [known-bugs.md](../../known-bugs.md), and the area's rule.
+"measured and not taken" lists), the entries of [known-bugs.md](../../known-bugs.md) that concern the area (the
+coordinator lists them by heading; the file is too large to read whole), and the area's rules.
 
 ### What you do
 List what a reviewer must not report as new, at most 60 lines per area, one line per item:
