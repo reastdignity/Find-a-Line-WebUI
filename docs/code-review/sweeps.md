@@ -1,6 +1,6 @@
 # The sweeps of stage 1
 
-The catalogue of [spec.md](spec.md), section 3.4: thirteen fault families (SW) and eleven flows (FL). A sweep is one
+The catalogue of [spec.md](spec.md), section 3.4: thirteen fault families (SW) and twelve flows (FL). A sweep is one
 question asked of every place where it can go wrong. Its agent follows
 [instructions/sweep.md](instructions/sweep.md).
 
@@ -292,7 +292,7 @@ New on 2026-12-13, from the tabulation. The project's first platform; CI's other
   failed request leave the page silent or stuck; does a listener or timer outlive its component; is state right
   after a reload, a second run or a move; does a view's link open the same view?
 - **Evidence:** 4 findings on state. Since: 173 findings in the viewer: state 26, layout 27, accessibility 25
-  (the last two are the specification's open item 15); 43 findings show only on a phone.
+  (the last two are FL12's); 43 findings show only on a phone.
 - **Places:** 20 lines with an HTML sink (`innerHTML` and its kin; 11 before), 9 `fetch` calls and the API layer,
   128 `addEventListener` (80) and 36 timers (25), 53 uses of the browser's storage (44), the state kept in the
   URL. The result view with its spots is new since the first catalogue and the largest part.
@@ -328,6 +328,22 @@ New on 2026-12-13: the project's own server of elevation tiles (docs/mirror-host
   server's layout and lists, `sources/readers/tilebases.py`, `tools/mirror_watch.py`.
 - **Runs:** 1. Its security side is FL7's.
 
+### FL12: layout and accessibility of the older pages
+Added on the user's word of 2026-12-13 ("One more sweep"). It lies outside the four lenses of the request.
+- **Questions:** on a desktop and on both phones, in the light and the dark theme: does anything overlap, clip or
+  leave the screen; is every control reachable by keyboard, with a focus that shows and a name a screen reader
+  says; does the focus return to where it came from when a panel closes; have the targets their size on touch;
+  do the texts keep their contrast?
+- **Evidence:** since: 27 layout faults and 26 of accessibility, 12 of them in older code; 43 findings in all show
+  only on a phone. The kinds the reviews met most in older pages: the focus dropped to the page's body when a
+  panel closes, and a state told by colour alone.
+- **Places:** by measurement first: `tools/ui_metrics.py` over the pages and states that `tools/ui_shots.py`
+  knows; then agents on what it flags.
+- **A fault:** what the design reviewer's checks ([design-review.md](../design-review.md)) would turn back in new
+  work.
+- **Not a fault:** a look the user chose (the rules and choices of [DESIGN.md](../DESIGN.md)).
+- **Runs:** 3: the measurement, then two agents. Browsers start from PowerShell, under the test lock.
+
 ## Sum
-57 finder runs (estimate): SW 34 (6, 3, 2, 1, 3, 4, 3, 3, 1, 2, 2, 2, 2), FL 23 (2, 3, 3, 2, 2, 2, 3, 3, 1, 1, 1).
-On 2026-11-15 the catalogue without SW12, SW13 and FL11 came to 37.
+60 finder runs (estimate): SW 34 (6, 3, 2, 1, 3, 4, 3, 3, 1, 2, 2, 2, 2), FL 26 (2, 3, 3, 2, 2, 2, 3, 3, 1, 1, 1, 3).
+On 2026-11-15 the catalogue without SW12, SW13 and FL11 came to 37; without FL12, 57.

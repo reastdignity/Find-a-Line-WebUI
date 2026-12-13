@@ -48,7 +48,7 @@ schema the tool checks: every field is present, `null` only where the table allo
 |---|---|
 | `id` | `<sweep part or unit id>-<n>`, as `SW2p1-3`, `W1a-7` (a sweep's parts are `<sweep>p<k>`; the halves of a file read by two agents are `<unit>a` and `<unit>b`) |
 | `commit`, `file`, `symbol`, `lines` | the snapshot's commit; the file; the function or class by its name; the line range |
-| `lens` | `reliability`, `security`, `performance` or `development` |
+| `lens` | `reliability`, `security`, `performance`, `development`, or `design` (only in sweep FL12) |
 | `family` | a sweep's id of [../sweeps.md](../sweeps.md) when the fault is of that family; else a few words |
 | `what` | what goes wrong, in one or two sentences |
 | `input` | the concrete input or sequence that makes it go wrong: values, the order of calls, the state before |

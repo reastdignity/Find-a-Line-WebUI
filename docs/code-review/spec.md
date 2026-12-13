@@ -12,8 +12,9 @@ on the user's word, at a commit the user names.
 
 **Brought up to `main` 5f512b8d on 2026-12-13**, on the user's word ("update the plan for code that was intruduced
 since it creation."): 169 commits after the first map. The code in the units grew from 100,088 to 153,568 lines;
-the unit map, the sweeps' place counts, the flows and the cost were made again (section 2 lists what changed).
-This was a new map and new counts only: still no stage has run.
+the unit map, the sweeps' place counts, the flows and the cost were made again (section 2 lists what changed). This
+was a new map and new counts only: still no stage has run. The same day the user answered twelve of the open
+choices (section 12) and the specification entered `main`.
 
 ## 1. How to read it
 
@@ -60,8 +61,9 @@ and decisions of that work. Work with me to find solution, possible issues etc."
 **Decided by the user (2026-11-15):**
 - The scope: "Make it everything before starting mass review." Everything on `main` at the commit where the
   review starts, read as it stands. Nothing is left out for being new or already reviewed as a diff.
-- The timing: "For now. lets wait in its branch. Do not start even stage 0". This specification waits on branch
-  `code-review`; no stage runs before the user's word.
+- The timing: "For now. lets wait in its branch. Do not start even stage 0". The specification waited on branch
+  `code-review` until 2026-12-13, when it entered `main` on the user's word ("start 2 and 3", of the session's
+  list: 2 the specification into `main`, 3 the open choices answered); no stage runs before the user's word.
 - Agents at once: "5 is fine".
 - On 2026-12-13: "update the plan for code that was intruduced since it creation." Read as: this specification, its
   map and its numbers made again for today's code. It is not the word to start.
@@ -82,12 +84,13 @@ and decisions of that work. Work with me to find solution, possible issues etc."
 - The method's docs are public like the rest of the repository; findings and the unused-code register are not.
 
 **Where this specification differs from the plan the user approved on 2026-11-15** (each for the user to see):
-- Agent runs, by depth: about 110, 135 and 180 (the plan: 75, 95, 125). Two causes: the sweeps' places were
-  counted after the plan (that alone gave 85, 105, 135), and the code grew by half until 2026-12-13.
-- Section 12 has 15 items (the plan: 10 choices). Added: 11 the start, 12 how a refactor's steps enter `main` (a
-  new choice), 13 two offers at the close, 14 the bounds this specification set on its own, 15 whether the pages'
-  layout and accessibility get a sweep (the question of when the newer reports are tabulated stood here and is
-  answered).
+- Agent runs, by depth: about 115, 140 and 185 (the plan: 75, 95, 125). Three causes: the sweeps' places were
+  counted after the plan (that alone gave 85, 105, 135), the code grew by half until 2026-12-13, and the user added
+  a sweep and the check of the diagrams.
+- Section 12 had 15 items, twelve of them answered on 2026-12-13 (the plan: 10 choices). Added: 11 the start, 12
+  how a refactor's steps enter `main` (a new choice), 13 two offers at the close, 14 the bounds this specification
+  set on its own, 15 whether the pages' layout and accessibility get a sweep (the question of when the newer
+  reports are tabulated stood here and is answered).
 - Four files are read by two agents, not five: `tools/obstacle_study.py` is a study tool, judged in stage 3.
 - No fault that is not fixed is named by its place: this folder is public.
 
@@ -150,7 +153,7 @@ tool, a coverage tool, any review of whole modules.
 | Stage | What happens | Gate: the user decides |
 |---|---|---|
 | 0 Prepare and measure | the re-check of this specification; the tool; the unit map at the start commit; leads and measures from tools; the digest; the pilot | gate 1: the depth (tier), the unit size, the effort per area, which tools stay; a first look at the structural measures |
-| 1 Sweeps | the 24 sweeps of [sweeps.md](sweeps.md), then verification | two gates (security and deploy first, then the rest): per family one fix task, later, or not a fault |
+| 1 Sweeps | the 25 sweeps of [sweeps.md](sweeps.md), then verification | two gates (security and deploy first, then the rest): per family one fix task, later, or not a fault |
 | 2 Unit reads | one unit per agent in the order of [units.json](units.json), waves of up to 5, then verification | one gate per area: each serious finding |
 | 3 Unused code | candidates checked against dynamic use, into a register | per group: remove, keep or freeze |
 | 4 Higher-level review | measures and cards give candidates; one proposal and one check of it per candidate | which proposals get a specification, and when |
@@ -243,6 +246,7 @@ rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
 | Security | sweeps SW5, FL2, FL3, FL7, FL8; units on a trust boundary | checked only on a local test stack; findings private until fixed and deployed (section 3.11) |
 | Performance | sweep FL10; unit readers note hypotheses | a hypothesis names where the cost is, why, its scale and the measurement that would decide it. It becomes a finding only after a before and after with the tools of [performance.md](../performance.md) under the exclusive lock, with equal results, and only for those the user picks. Nothing from that document's "measured and not taken" lists is raised again |
 | Ease of future development | the unit cards and the measures, then stage 4 | no style findings: only what makes a change costly or risky, with its measure |
+| Layout and accessibility of the pages | sweep FL12 | outside the four lenses of the request; added on the user's word of 2026-12-13 ("One more sweep"); measured first, judged by the design reviewer's checks ([design-review.md](../design-review.md)) |
 
 ### 3.8 Stage 3: unused and abandoned code
 - **Candidates** come in stage 0: from tools (vulture, ruff, the coverage data, knip, the compiler's unused flags,
@@ -260,7 +264,7 @@ rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
   with its place); cannot tell (and what would settle it).
 - **Tools** fall into four kinds: operational (a rule or a doc names it for verifying), generator of committed
   data, record of a published number, dead. A record's number came from its commit's code, so running it on
-  today's `main` would not reproduce it. The recommendation for records is to freeze them (section 12, choice 6):
+  today's `main` would not reproduce it. Records are frozen (the user, 2026-12-13: "Freeze them"):
   removed from `main`, the code map names the commit that holds each, their tests leave every full run.
 - **"Mark" means a register** the user decides on, group by group (remove; keep, with a one-line reason in the
   code; freeze; later; not unused), at most about 25 rows per gate: not comments in the code. The register is
@@ -272,6 +276,10 @@ rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
   dependency went. Code kept for old stored data is removed only on the user's explicit word.
 
 ### 3.9 Stage 4: higher-level review
+**The diagrams first** (the user, 2026-12-13: "Check and merge first"): before any proposal an agent checks the
+architecture diagrams of branch `flow-chart-docs` against the code of that day and corrects them; they enter `main`
+as a task of their own, and the proposals start from them.
+
 **Measures**, computed by the tool on the tracked files of the start commit, each printed with that commit:
 
 | Family | Measure | Definition | Known noise |
@@ -330,7 +338,8 @@ What flows back, each on the user's word:
 - the agent types of section 5.4;
 - whether the digest stays as a maintained document;
 - a summary of the results without security details, the roadmap's entries, the known bugs;
-- a `SECURITY.md` and GitHub's private vulnerability reporting, if the user wants them.
+- a `SECURITY.md` and GitHub's private vulnerability reporting (the user, 2026-12-13: "Both, at the close"), after
+  the programme's own security findings are fixed.
 
 ### 3.11 From a finding to a fix
 - **Routing.** "Fix" findings of one family or one area become one fix task through
@@ -343,8 +352,10 @@ What flows back, each on the user's word:
 - **Results.** Fixes that keep results leave every checksum as it was. Fixes that change results are grouped per
   area on a branch of their own, so the regression set is re-baselined once per group, on the user's decision; a
   kernel fix also needs the truth check ([truth-check.md](../truth-check.md)).
-- **Order within a module.** Fixes first, then removals of unused code, then a move-only split, each after the
-  live branches of that module have merged. A finding's file and line move with a split; its function name stays.
+- **Order within a module.** Fixes first, then removals of unused code, then a move-only split, each after the live
+  branches of that module have merged. A finding's file and line move with a split; its function name stays. A
+  refactor's steps enter `main` one by one, each its own small branch and squash commit (the user, 2026-12-13:
+  "Each step its own commit").
 - **Security.** The repository is public, and the server takes its code from GitHub (`deploy/vps.sh update` pulls
   after CI): a fix is public from its push until the server's update. So a security finding about the public site
   stays in the private folder; its fix's commit message and test names say what changes, not how to exploit it;
@@ -365,8 +376,8 @@ merged; the ledger marks it.
 its own stored-data decision, as every task does.
 
 ### 4.1 Where things are written
-- **Committed, so public:** this folder (`docs/code-review/`); later a summary of the results. At the merge of
-  this branch, one line each in CLAUDE.md's Docs list and in [agent-workflow.md](../agent-workflow.md).
+- **Committed, so public:** this folder (`docs/code-review/`); later a summary of the results. CLAUDE.md's Docs
+  list and [agent-workflow.md](../agent-workflow.md) each point here with one line.
 - **Private:** `local/code-review-<start date>/` of the main checkout: the user's words (`user-inputs.md`), the
   contracts and briefs, the digest, the tools' leads, every finding, the cards, the unused-code register, the
   ledger, the gates' decisions (`gate<n>/decisions.json`), the pilot's known answers.
@@ -466,7 +477,9 @@ the close, once the instructions have proved themselves (section 12, choice 8): 
 - **Defaults the user approves once:** grade C goes to the register of findings; a confirmed grade B becomes part
   of its area's fix task; a grade A is shown the same day, not at the gate.
 - **The ledger's table**, printed by the tool.
-- **Optional** (section 12, choice 9): a private page for triage of the non-security findings.
+- **A private interactive page** for the triage of the findings that are not about security (the user, 2026-12-13:
+  "Page plus an interactive list"): each finding marked fix, later, known bug or not a fault. Security findings are
+  shown in the terminal only.
 
 ## 8. Tests
 
@@ -521,17 +534,17 @@ full pytest on the final tree, the regression set where results could move.
 | Stage | Agent runs (estimate) | Notes |
 |---|---|---|
 | 0 | 25 (9 without the pilot) | the newest reviews tabulated 1; the tool's worker and two reviewers 3; the leads 1; the digest 4; the pilot 16 |
-| 1 | 65 | 57 finder runs by the place counts of [sweeps.md](sweeps.md) and 8 verifier runs; the least certain number: the pilot's sweep measures the places one run judges |
+| 1 | 68 | 60 finder runs by the place counts of [sweeps.md](sweeps.md) and 8 verifier runs; the least certain number: the pilot's sweep measures the places one run judges |
 | 2 | 27 in tier 2, 70 in tier 3 | tier 2: 17 units in 20 runs, 5 verifiers, 2 second readers; tier 3 adds 32 units in 33 runs, 7 verifiers, 3 second readers |
 | 3 | 7 | by category |
-| 4 | 11 | one synthesis; five candidates with a proposal and its check each |
+| 4 | 13 | the diagrams checked against the code 2; one synthesis; five candidates with a proposal and its check each |
 | 5 | 2 | docs |
 
 | Tier | Covers | Agent runs (estimate) | Effort | Machine |
 |---|---|---|---|---|
-| 1 | stages 0, 1, 3, 4, 5: no unit reads beyond the pilot | 110 | medium | light; one traced full pytest in the heavy lane |
-| 2 | tier 1 and the unit reads of the public surface, stored data, the sources' shared layers and the search (40,500 lines) | 135 | high | light |
-| 3 | tier 2 and every remaining unit read once (viewer, country layer, catalogue, the tools that write data or run in CI; 80,500 lines more) | 180 | high | light |
+| 1 | stages 0, 1, 3, 4, 5: no unit reads beyond the pilot | 115 | medium | light; one traced full pytest in the heavy lane |
+| 2 | tier 1 and the unit reads of the public surface, stored data, the sources' shared layers and the search (40,500 lines) | 140 | high | light |
+| 3 | tier 2 and every remaining unit read once (viewer, country layer, catalogue, the tools that write data or run in CI; 80,500 lines more) | 185 | high | light |
 
 Each tier is a prefix of the next, so the choice can wait for gate 1. The plan the user approved on 2026-11-15
 said 75, 95 and 125 for the tiers; the first specification said 85, 105 and 135 once the sweeps' places were
@@ -567,7 +580,7 @@ the user picks; no full pytest runs before the fix tasks, except the traced one 
 14. **Grades drift from agent to agent.** The examples of [instructions/common.md](instructions/common.md); the
     user's ten verdicts at gate 1; regrading only with the verifier's evidence.
 15. **Yield falls from area to area.** Section 9's rule of thumb; the user can stop at any gate.
-16. **This specification ages on its branch.** It names files and functions rather than lines where it can; the
+16. **This specification ages while it waits.** It names files and functions rather than lines where it can; the
     map is a draft; stage 0 begins with the re-check. Measured once: in the four weeks to 2026-12-13 the code grew
     by 53 %, 20 units had to be added, and the cost rose by a third.
 17. **One-off tools from the network.** Pinned versions; no keys in their environment; their output is a lead,
@@ -582,44 +595,44 @@ the user picks; no full pytest runs before the fix tasks, except the traced one 
     outside the test lock, and a key printed into a log from the environment. The agents' rules name each
     ([instructions/common.md](instructions/common.md), rules 2 and 3).
 
-**Rollout.** This branch enters `main` on the user's word (one squash, the pointer lines of section 4.1 added
-then, the full pytest on that tree as for every task). The programme starts on a later word, at a named commit.
+**Rollout.** In `main` since 2026-12-13 as one squash commit (its commits under the tag `history/code-review`). The
+programme starts on a later word of the user, at a named commit.
 
 ## 12. Needs the user's word
-The first option of each is the recommendation.
+
+**Open** (the first option of each is the recommendation):
+
 1. **Depth.** a) the tier is picked at gate 1, from the pilot's numbers; b) tier 1; c) tier 2; d) tier 3.
 2. **The pilot.** a) run it as the first part of stage 0; b) no pilot, straight to the sweeps.
-3. **The helper tool.** a) built by a worker with the two reviewers; b) one-off scripts in the private folder.
-4. **Tools for leads.** a) the ten proposed of appendix B, run once; b) only what needs no download (the
-   compiler's flags, git, own scripts); c) as a, plus pyright, an injection scanner and an image scan.
-5. **Unused code.** a) a private register, removal per group after the user's decision; b) as a, plus a marker
-   comment in the code; c) a register only.
-6. **Study tools that are records of a past measurement.** a) frozen: removed from `main`, the code map names
-   the commit that holds each; b) kept with their tests; c) decided tool by tool at the gate.
-7. **Engine.** a) agent waves as today, a workflow script decided after the pilot; b) workflow scripts from the
-   start; c) never.
-8. **Agent types in `.claude/agents/`.** a) at the close; b) from the start; c) no.
-9. **Triage.** a) one page per gate, answered by letters; b) as a, plus a private page for the non-security
-   findings.
-10. **The architecture diagrams on branch `flow-chart-docs`** (unmerged since 2026-11-04; 258 commits behind
-    `main` on 2026-12-13, so the check is now most of the work). a) checked against the
-    code of that day and merged before any refactor, then an input to stage 4; b) left aside.
 11. **The start:** the commit, and which feature branches must have merged first.
-12. **A refactor's steps.** a) each step its own small branch and squash commit on `main` (it can be bisected,
-    and conflicts stay short); b) one task whose steps live only under its `history/` tag.
-13. **At the close:** a `SECURITY.md` and GitHub's private vulnerability reporting; whether the digest stays as a
-    maintained document.
-14. **The bounds this specification sets** and the approved plan did not, each changed by a word: a unit above
-    3,500 lines is split; a unit is tried twice, then goes to the user; verifiers run one at a time; five to seven
-    agents and at most about 25 rows of the register per gate in stage 3; a proposal reads at most about 6,000
-    lines and is at most about 120 lines; a sweep's guard proposal is at most 15 lines; task churn leaves out
-    commits that touch more than 30 files; the fixed bar of a function over 150 lines among the cut-offs; the test
-    lock's `--timeout 900` for an agent's run; the rule of thumb for skipping the rest of an area and the pilot's
-    bars (section 9); "the next ten tasks" for a refactor's gain.
-15. **Layout and accessibility of the pages.** The reviews since 2026-11-15 hold 53 such findings in product code,
-    nearly all in the viewer and its largest families beside state, 12 of them in older code. They are outside the
-    four lenses of the request, and the design reviewer checks them in new work. a) not swept: left to the design
-    reviewer and to `tools/ui_metrics.py`; b) one more sweep of the older pages, by measurement first.
+
+**Answered on 2026-12-13** (in four dialogs; the user's choice is quoted by the option's name):
+
+3. **The helper tool:** "A tool in tools/". `tools/review_units.py`, built by a worker with the two reviewers.
+4. **Tools for leads:** "The ten proposed" of appendix B, run once.
+5. **Unused code:** "Register, then removal". A private register; a removal per group after the user's decision.
+6. **Study tools that are records of a past measurement:** "Freeze them". Removed from `main`; the code map names
+   the commit that holds each.
+7. **Engine:** "Agent waves, decide later". Agent waves as today; a workflow script for the unit reads is decided
+   after the pilot.
+8. **Agent types in `.claude/agents/`:** "At the close".
+9. **Triage:** "Page plus an interactive list". One page per gate answered by letters, and a private interactive
+   page for the findings that are not about security.
+10. **The architecture diagrams on branch `flow-chart-docs`:** "Check and merge first". Checked against the code
+    of that day and merged before any refactor proposal, then an input to stage 4.
+12. **A refactor's steps:** "Each step its own commit". Each step a small branch and one squash commit on `main`.
+13. **At the close:** a `SECURITY.md` and GitHub's private vulnerability reporting: "Both, at the close"; whether
+    the digest stays a maintained document: "Decide at the close".
+14. **The bounds this specification set on its own:** "Keep, tune at gate 1". They are starting values, and the
+    user changes any of them at gate 1 from the pilot's numbers: a unit above 3,500 lines is split; a unit is
+    tried twice, then goes to the user; verifiers run one at a time; five to seven agents and at most about 25
+    rows of the register per gate in stage 3; a proposal reads at most about 6,000 lines and is at most about 120
+    lines; a sweep's guard proposal is at most 15 lines; task churn leaves out commits that touch more than 30
+    files; the fixed bar of a function over 150 lines among the cut-offs; the test lock's `--timeout 900` for an
+    agent's run; the rule of thumb for skipping the rest of an area and the pilot's bars (section 9); "the next
+    ten tasks" for a refactor's gain.
+15. **Layout and accessibility of the pages:** "One more sweep". FL12 of [sweeps.md](sweeps.md), by measurement
+    first.
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per
@@ -667,8 +680,8 @@ and docs (137 of them faults in tests, 63 wrong numbers or methods of a study). 
 | Plain wrong logic | 43 | 6 | 4 | unit reads |
 | A boundary or edge case | 37 | 6 | 6 | SW7, unit reads |
 | A race, two writers, a write in place | 31 | 6 | 10 | SW2, SW10 |
-| A layout fault of a page | 27 | 5 | 3 | section 12, item 15 |
-| Accessibility | 26 | 2 | 9 | section 12, item 15 |
+| A layout fault of a page | 27 | 5 | 3 | FL12 |
+| Accessibility | 26 | 2 | 9 | FL12 |
 | A rule repeated in two places that drifted | 24 | 7 | 4 | SW1 |
 | A stale or wrong text | 23 | 1 | 2 | unit reads (grade C) |
 | A cost in time or memory | 19 | 1 | 3 | FL10 |
