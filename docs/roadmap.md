@@ -607,7 +607,8 @@ computing, so only while its own user has another one downloading or computing, 
 slots return with it. Three slots would then need a lower line limit or more memory: the largest public search (a
 grid of 64 Mpx and 3 million lines) needs about 6.6 GB by `search.memory_needed`, a slot of three in a worker of
 20 GiB with two download slots about 6.0 GB (`search.slot_memory`; computed). The budget's first values (1.0 GB, 125
-bytes a pixel) are asked again once the storage question (direct I/O) is settled ("Set them after direct I/O").
+bytes a pixel) were asked again once the storage question (direct I/O) was settled ("Set them after direct I/O"):
+answered on 2026-12-13 (below).
 **Specified** (2026-12-03) **and built**: [search-limits/spec.md](search-limits/spec.md), six builds in a fixed order,
 each measured in docs/performance.md.
 **In beside the builds** (the user, 2026-12-05): the worker's `GLIBC_TUNABLES: glibc.malloc.hugetlb=1` in
@@ -623,13 +624,15 @@ constant went from 900 to 1 000 B (the user's choice of 2026-12-09, "Raise to 1 
 search handing back the memory of the files it has written as it goes ("Keep for later": looked at only after
 the build that removes step 1's own files is measured on the server). `box_mpx_max` and `lines_max` were answered
 on 2026-12-09 (above).
-**Still open:** the budget's two values (1.0 GB, 125 bytes a pixel), asked after the build in which the access mark
-also weighs its blocks in files where its grid is made at once is deployed and measured (the user, 2026-12-09:
-"Evaluate the access rule first", then, after the evaluation on a branch that is never merged, "Build it"; built
-2026-12-11, blocks in files only where no way from memory is taken: docs/search-limits/spec.md 5.7);
-`area_km2_max` (100 km²) and `max_length_max` (2000 m), asked together after the line limit, with what the new line
-limit lets through measured on the development PC at the share of two compute slots (the user, 2026-12-09: "Lines
-first, then both").
+**The budget's two values, answered** (2026-12-13): 3.0 GB and 45 bytes a pixel (were 1.0 GB and 125), the user's
+word "3.0 GB + 45 B a pixel (Recommended)", asked after the build in which the access mark also weighs its blocks
+in files where its grid is made at once was deployed and measured (the user, 2026-12-09: "Evaluate the access rule
+first", then, after the evaluation on a branch that is never merged, "Build it"; built 2026-12-11, blocks in files
+only where no way from memory is taken: docs/search-limits/spec.md 5.7) and the cases were measured again; two
+compute slots stay (docs/performance.md, "The worker's shared memory budget").
+**Still open:** `area_km2_max` (100 km²) and `max_length_max` (2000 m), asked together after the line limit, with
+what the new line limit lets through measured on the development PC at the share of two compute slots (the user,
+2026-12-09: "Lines first, then both").
 **Not built and not specified** (never offered at the gate; each would need its own measurement first): a search
 of one grid keeping the estimate's free directions for its own pairs (0.4 to 3 s a circle, indicative; about 72
 bytes an open anchor held through the access stage); prominence and drop left out of a one-grid estimate too (the

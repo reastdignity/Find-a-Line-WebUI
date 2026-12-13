@@ -48,9 +48,10 @@ SECRETS_DIR = "/run/secrets"  # Docker secrets
 PUBLIC = {
     "download_seconds": 3600, "compute_seconds": 7200, "osm_seconds": 7200, "quick_seconds": 120,
     # the shared memory budget of the compute slots (jobs.Scheduler, with more than one slot): sized from the
-    # worker's memory measured on the public site's server (docs/performance.md, "The worker's shared memory
-    # budget"); the user's first values of 2026-12-01, asked again once the storage question is settled
-    "memory_fixed_gb": 1.0, "memory_pixel_bytes": 125,
+    # worker's memory measured on the public site's server and in the worker's container shape on the development
+    # PC (docs/performance.md, "The worker's shared memory budget"); the user's choice of 2026-12-13 (1.0 GB and
+    # 125 B from 2026-12-01)
+    "memory_fixed_gb": 3.0, "memory_pixel_bytes": 45,
     "buffer_max": 500, "max_length_max": 2000, "prominence_span_max": 1000, "drop_radius_max": 1000,
     "slope_threshold_min": 30, "group_distance_min_res": 2, "ortho_detail_max": 50,
     "end_zone_max": 5, "anchor_lift_max": 2,

@@ -1564,12 +1564,15 @@ the square's tile's anchors in two turns (9.6 and 8.8 s of their 12.4 and 12.8 s
 beside its pair search in the third (all 23.1 s; the pair search 98.5 s against about 91 s). Two processes share
 the 7 CPUs.
 
-The job queue of docs/deployment.md's example worker would not start these two together today (computed with
-`search.compute_room`, `Limits.reservation` and the queue's rule): the slots' room is 18.06 GB, and a search
-reserves 1.0 GB plus 125 B a pixel of its grid; the 167 Mpx box reserves 21.88 GB (beyond the room: it starts
-only alone), the coast of Gozo 16.76 GB, the steep square 8.36 GB; the box beside the steep square needs 30.24 GB,
-the coast beside itself 33.51 GB, so the second waits. The pairs measure what two such processes do to each other
-when they do run together. The 167 Mpx box beside itself is not among the rows.
+Since the budget's values of 2026-12-13 the job queue of docs/deployment.md's example worker starts these two pairs
+together (computed with `search.compute_room`, `Limits.reservation` and the queue's rule): the slots' room is
+18.06 GB, and a search reserves 3.0 GB plus 45 B a pixel of its grid; the 167 Mpx box reserves 10.52 GB, the coast
+of Gozo 8.67 GB, the steep square 5.65 GB; the box beside the steep square needs 16.17 GB, the coast beside itself
+17.34 GB, both within the room, so the second starts beside the first. The pairs measure what two such processes do
+to each other, a case the queue now allows. Until then (1.0 GB plus 125 B a pixel) it started neither pair
+together: the box reserved 21.88 GB (beyond the room: it started only alone), the coast 16.76 GB, the steep square
+8.36 GB; the box beside the steep square needed 30.24 GB, the coast beside itself 33.51 GB. The 167 Mpx box beside
+itself is not among the rows; it needs 21.04 GB, and the second waits.
 
 What it costs: where the grid fits at once and the rule takes blocks in files, the access files are written into
 the work folder, where the grid at once wrote none (about 2 B a pixel of the grid, `ACCESS_DISK_BYTES`, which the

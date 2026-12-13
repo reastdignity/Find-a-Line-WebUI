@@ -4285,7 +4285,7 @@ def test_memory_of_compute_slots(tmp_path, monkeypatch):
     # whole; each search still gets its slot's share. With one slot no budget, and none without both values
     assert search.compute_room(public) is None and public.reservation() is None
     assert search.compute_room(vps) == int(20 * gib - quick - 2 * search.DOWNLOAD_PROCESS_BYTES)
-    assert vps.reservation() == (PUBLIC["memory_fixed_gb"] * 1e9, PUBLIC["memory_pixel_bytes"]) == (1e9, 125)
+    assert vps.reservation() == (PUBLIC["memory_fixed_gb"] * 1e9, PUBLIC["memory_pixel_bytes"]) == (3e9, 45)
     for unset in ("memory_fixed_gb", "memory_pixel_bytes"):
         assert vps.model_copy(update={unset: None}).reservation() is None
     assert Limits(compute_slots=3).reservation() is None  # the local app: no budget unless both are set
@@ -4324,6 +4324,44 @@ def test_memory_of_compute_slots(tmp_path, monkeypatch):
     assert plan.tiles and len(plan.tiles) > 1 and plan.memory == small
     whole = search.plan_search(area, paths, lambda k, t: None)  # the memory free now: one grid
     assert whole.tiles is None and whole.tile_core == search.tile_core_size(area, whole.resolution)
+
+
+def test_public_budget_at_the_example_worker(tmp_path):
+    """The public budget's values at docs/deployment.md's example worker (WORKER_MEMORY=20g, two compute and two
+    download slots), by the real claim statement (Jobs.claim with the worker's Budget): of the pairs measured in
+    docs/performance.md ("Blocks in files where the grid fits at once") and docs/search-limits/spec.md 5.7, the
+    167 Mpx box beside the steep square and the coast of Gozo beside itself start together, the 167 Mpx box beside
+    itself waits; the GB those passages state, and docs/deployment.md's marks (two grids of about 268 Mpx together,
+    134 each; the whole room from about 335 Mpx)."""
+    import jobs as jb
+    import search
+    from settings import PUBLIC, Limits
+    from test_web import _boxed
+    vps = Limits(**PUBLIC).model_copy(update={"compute_slots": 2, "download_slots": 2})  # docs/deployment.md
+    room = search.compute_room(vps, 20 * 2 ** 30)
+    budget = jb.Budget(room, *vps.reservation())
+    assert round(room / 1e9, 2) == 18.06
+
+    def reserved(jobs):  # GB, as the claim counts them
+        with jobs._db() as db:
+            return round(jb.reserved_bytes(db, "w", budget) / 1e9, 2)
+    # Their grids' millions of pixels: the box 15 208 x 10 985, the coast 14 547 x 8 665, the steep 50 km² square
+    box, coast, square = 15208 * 10985 / 1e6, 14547 * 8665 / 1e6, 58.88
+    for first, second, together, gb in ((box, square, True, (10.52, 16.17)), (coast, coast, True, (8.67, 17.34)),
+                                        (box, box, False, (10.52, 21.04))):
+        (tmp_path / f"{first}-{second}").mkdir()
+        jobs = jb.Jobs(str(tmp_path / f"{first}-{second}"))
+        a, b = _boxed(jobs, "first", first), _boxed(jobs, "second", second)
+        assert jobs.claim("ready", "computing", "w", budget=budget)["id"] == a  # a search alone always starts
+        assert reserved(jobs) == gb[0]
+        claimed = jobs.claim("ready", "computing", "w", budget=budget)
+        if together:
+            assert claimed["id"] == b and reserved(jobs) == gb[1] <= room / 1e9
+        else:
+            assert claimed is None and jobs.get(b)["status"] == "ready" and 2 * gb[0] == gb[1] > room / 1e9
+    fixed, per_pixel = vps.reservation()
+    assert [round(mpx / 1e6) for mpx in ((room - 2 * fixed) / per_pixel, (room / 2 - fixed) / per_pixel,
+                                         (room - fixed) / per_pixel)] == [268, 134, 335]
 
 
 def test_lines_limit_counts_earlier_tiles(tmp_path, monkeypatch):
