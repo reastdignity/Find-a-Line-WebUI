@@ -110,7 +110,7 @@ daily, section 15).
   ranks ahead of it then, of a user with fewer searches active (so only while its own user has
   another one downloading or computing) or one added earlier, and that one starts if it fits. So
   in the example above (a room of about 18.1 GB) two searches compute at once while their
-  reservations fit together (two grids of up to about 268 Mpx together, 134 Mpx each), and a search
+  reservations fit together (grids of up to about 268 Mpx together, such as two of 134 Mpx), and a search
   whose grid is over about 268 Mpx computes alone: another search reserves at least 3.0 GB, and over
   about 335 Mpx its own reservation is the whole room; a search still gets its slot's share for its tiles, whatever
   the budget. `none` for either value,

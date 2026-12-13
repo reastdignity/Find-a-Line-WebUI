@@ -629,7 +629,7 @@ word "3.0 GB + 45 B a pixel (Recommended)", asked after the build in which the a
 in files where its grid is made at once was deployed and measured (the user, 2026-12-09: "Evaluate the access rule
 first", then, after the evaluation on a branch that is never merged, "Build it"; built 2026-12-11, blocks in files
 only where no way from memory is taken: docs/search-limits/spec.md 5.7) and the cases were measured again; two
-compute slots stay (docs/performance.md, "The worker's shared memory budget").
+compute slots stay (the user, 2026-12-09; docs/performance.md, "The worker's shared memory budget").
 **Still open:** `area_km2_max` (100 km²) and `max_length_max` (2000 m), asked together after the line limit, with
 what the new line limit lets through measured on the development PC at the share of two compute slots (the user,
 2026-12-09: "Lines first, then both").
