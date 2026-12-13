@@ -664,30 +664,34 @@ Not proposed: bandit (ruff's rules cover it); import-linter (the project is not 
 the import rule on the routes they drive).
 
 ## Appendix C: traps of moving code here
-Each was read in the code at 47c5fa7 (reported; the session re-read the rows on the kernel names, the warm-up, the
-patch count, the image's precompiling, the healthcheck and the pickled tile files). Not read again on 2026-12-13,
-except the patch count: a proposal's checking agent reads each row it relies on in the code of its day. "Loud"
-means a test fails; "silent" means nothing fails.
+First read in the code at 47c5fa7 by a research agent (reported); read again by the session on 2026-12-13 at
+5f512b8d, row by row: every row still holds, the places are today's, and the last four rows are new. A proposal's
+checking agent still reads each row it relies on in the code of its day. "Loud" means a test fails; "silent"
+means nothing fails.
 
 | Trap | Where | Fails |
 |---|---|---|
 | Kernel names are module-qualified in numba's cache, and a test pins them | `tests/test_public.py` (the warm-up test's set of names) | loud |
-| Jitted calls across modules: `lineprofiles._profiles` calls kernels of `linesearch`; whether numba's cache notices a change in the other file is to be confirmed against the installed numba's docs | `lineprofiles.py` | silent if it does not: delete the cache before the regression set |
-| The warm-up reaches `search` functions by name; a failure is only printed to stderr | `warmup.py` | silent in production (the first search compiles); loud only through the warm-up test |
-| The web process must not import numba, and imports inside functions are the only fence; the tests that guard it drive some routes only | `tests/test_public.py`, `tests/test_country_web.py`, `tests/test_linestore.py`, `tests/test_countcube.py` | silent for a path no test drives |
-| `create_app`'s closures: routers need the captured state passed in; metric labels come from route templates | `web.py` (`route_template`, `PUBLIC_ROUTES`) | `include_router` keeps the templates; `mount` changes them, and with them Grafana's labels, silently |
+| Jitted calls across modules: `lineprofiles._profiles` calls `linesearch._interp` and `_zone_steps`; whether numba's cache notices a change in the other file is to be confirmed against the installed numba's docs (48 kernels of the root modules are cached) | `lineprofiles.py` | silent if it does not: delete the cache before the regression set |
+| The warm-up reaches `search.plan_search`, `prepare_data`, `find_lines`, `_lines` and `linesearch.PAIR_BUFFER` by name; a failure is only printed to stderr | `warmup.py` | silent in production (the first search compiles); loud only through the warm-up test |
+| The web process must not import numba, and imports inside functions are the only fence; the tests that guard it drive some routes only | `tests/test_public.py`, `tests/test_country_web.py`, `tests/test_linestore.py`, `tests/test_export.py`, `tests/test_countcube.py` | silent for a path no test drives |
+| `create_app`'s closures (117 nested functions): routers need the captured state passed in; metric labels come from route templates | `web.py` (`route_template`, `PUBLIC_ROUTES`; three mounts today: `/s`, `/app`, `/runs`) | `include_router` keeps the templates; `mount` changes them, and with them Grafana's labels, silently |
 | A test's patch of `search.X` patches nothing once a caller imports X from elsewhere | 1,721 `monkeypatch.setattr` in the tests | silent |
-| Guards with a fixed file scope: a new package beside `sources/` escapes them | `tests/test_units.py` (error codes), `tests/test_catalogue.py` (imports by name) | silent |
+| Guards with a fixed file scope: a new package beside `sources/` escapes them | `tests/test_units.py` (error codes: the root's files and `sources/`), `tests/test_catalogue.py` (names patched by tests, imported by name) | silent |
 | The image precompiles the root's `.py` files and `sources/` only; the root is read-only at run time | `Dockerfile` | silent: a new package compiles at every phase's start |
 | `.dockerignore` leaves out `tools/` | `.dockerignore` | loud only at run time in Docker |
-| A new root module can hide a library of the same name (the root is first on `sys.path`) | for example a `limits.py` beside the `limits` library | loud or odd |
+| A new root module can hide a library of the same name (the root is first on `sys.path`) | for example a `limits.py` beside the `limits` library (`web.py` and `settings.py` import it inside functions) | loud or odd |
 | A package and a module of one name cannot coexist (`web/` beside `web.py`) | | loud |
-| Module and entry names as strings | compose's healthcheck (`import settings`), the Dockerfile, the start scripts, `country.py`'s worker processes, `tests/regression.py`, CI's test-file globs | the healthcheck: silent (the container is marked unhealthy) |
-| `spawn` targets must be module-level functions | `jobs.py` | loud |
+| Module and entry names as strings | compose's healthcheck (`import settings`), the Dockerfile's entry point, the start scripts, `country.py`'s worker processes, `tests/regression.py`, CI's test-file globs (`test_view3d*.py`) | the healthcheck: silent (the container is marked unhealthy) |
+| `spawn` targets must be module-level functions | `jobs.py` (`warmup.warm_up`, `run_quick`, `run_phase`) | loud |
 | Unfinished tiled searches resume from pickles of `helpers.LineTable`: moving or renaming it is a stored-data change | `search.py`, `helpers.py` | silent until a resume |
-| Migrations are append-only lists whose entries call module functions; tests slice them; rules quote their numbers | `jobs.py` (`MIGRATIONS`) | loud if reordered |
-| Stored JSON names fields: renaming a `SearchParams` field is a stored-data change | `jobs.sqlite`, `run.json`, `progress.json` | silent |
+| Migrations are append-only lists whose entries call module functions; tests slice them; rules quote their numbers | `MIGRATIONS` of `jobs.py`, `accounts.py`, `audit.py`, `osm.py`, `country.py` | loud if reordered |
+| Stored data names fields: renaming a `SearchParams` field or a column of the store is a stored-data change | `jobs.sqlite`, `run.json`, `progress.json`, `lines.arrow` | silent |
 | A moved file falls outside every rule's `paths:` | `.claude/rules/` | silent: agents lose the rule |
-| The viewer's bundle must equal a fresh build; Python tests bundle modules by path; entry points are listed in the build | `tests/test_viewer.py`, `viewer/build.mjs` | loud |
+| The viewer's bundle must equal a fresh build; Python tests bundle modules by path (104 calls); entry points are listed in the build | `tests/test_viewer.py`, `viewer/build.mjs` | loud |
 | Names in docs, code maps and rules | | silent: docs go stale |
 | `git log --follow` follows files, not functions | use `git blame -C -C` | |
+| Tools are imported by tests: a moved or renamed tool breaks them, and a tool that tests lean on is library code in all but name | 111 test files import from `tools/` | loud |
+| A workflow runs only on the paths it lists: a moved file drops out of its trigger | `.github/workflows/mirror.yml` (`paths:`) | silent: the workflow no longer runs on its change |
+| CLAUDE.md's table must name every rule and code-map file; a rule's `paths:` must name tracked files; a rule stays under 16,000 bytes | `tests/test_instructions.py` | loud |
+| A run's text files are exported from the store per download: code that still expects `lines.csv` in a run's folder finds it only in runs of before 2026-11-17 | `runs.py`, `linestore.py`, the readers of a run | silent for a reader no test drives |
