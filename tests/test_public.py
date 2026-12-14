@@ -3686,18 +3686,18 @@ def test_request_limits(monkeypatch, tmp_path):
     from settings import PUBLIC, Limits
     assert Limits.load() == Limits() and Limits().max_length_max is None and Limits().not_allowed == []
     limits = Limits.load(public=True)
-    assert limits.max_length_max == PUBLIC["max_length_max"] == 2000 and "threads" in limits.not_allowed
-    monkeypatch.setenv("FINDALINE_LIMIT_MAX_LENGTH_MAX", "3000")
+    assert limits.max_length_max == PUBLIC["max_length_max"] == 3000 and "threads" in limits.not_allowed
+    monkeypatch.setenv("FINDALINE_LIMIT_MAX_LENGTH_MAX", "4000")
     monkeypatch.setenv("FINDALINE_LIMIT_BUFFER_MAX", "none")
     monkeypatch.setenv("FINDALINE_LIMIT_NOT_ALLOWED", '["update"]')
     changed = Limits.load(public=True)
-    assert (changed.max_length_max, changed.buffer_max, changed.not_allowed) == (3000, None, ["update"])
+    assert (changed.max_length_max, changed.buffer_max, changed.not_allowed) == (4000, None, ["update"])
     assert changed.slope_threshold_min == 30
     for key in ("FINDALINE_LIMIT_MAX_LENGTH_MAX", "FINDALINE_LIMIT_BUFFER_MAX", "FINDALINE_LIMIT_NOT_ALLOWED"):
         monkeypatch.delenv(key)
 
     point = {"lat": 50.1, "lon": 19.7}
-    refused = [{**point, "max_length": 2500}, {"area": "coast", "within": "osm:Gozo", "buffer": 600},
+    refused = [{**point, "max_length": 3001}, {"area": "coast", "within": "osm:Gozo", "buffer": 600},
                {**point, "prominence_span": 1500}, {**point, "drop_radius": 1001}, {**point, "slope_threshold": 20},
                {**point, "ortho_detail": 51}, {**point, "ortho": "always"}, {**point, "update": "stale"},
                {**point, "coastline": "world"}, {**point, "threads": 2}, {**point, "tile_size": 500},
@@ -3707,7 +3707,7 @@ def test_request_limits(monkeypatch, tmp_path):
         with pytest.raises(ValueError):
             web.check_request({"params": params}, limits)
         web.check_request({"params": params}, None)  # no limits
-    for params in ({**point, "max_length": 2000, "slope_threshold": 30},
+    for params in ({**point, "max_length": 3000, "slope_threshold": 30},
                    {**point, "resolution": 5, "group_distance": 10}, {**point, "max_length": "1500"},
                    {**point, "end_zone": 5, "anchor_lift": 2}):
         web.check_request({"params": params}, limits)
@@ -3723,8 +3723,8 @@ def test_request_limits(monkeypatch, tmp_path):
         web.check_request({"params": {**point, "ortho_detail": 51}}, reopened)
     web.check_request({"params": {**point, "ortho_detail": 50, "ortho": "always", "source": "geoportal"}}, reopened)
     with pytest.raises(ValueError) as error:
-        web.check_request({"params": {**point, "max_length": 2500, "prominence_span": 1500}}, limits)
-    assert "max_length: at most 2000" in str(error.value) and "prominence_span: at most 1000" in str(error.value)
+        web.check_request({"params": {**point, "max_length": 3001, "prominence_span": 1500}}, limits)
+    assert "max_length: at most 3000" in str(error.value) and "prominence_span: at most 1000" in str(error.value)
     with pytest.raises(ValueError) as error:
         web.check_request({"params": {**point, "threads": 2, "update": "stale"}}, limits)
     assert "threads: not allowed" in str(error.value) and "update: not allowed" in str(error.value)
@@ -3732,7 +3732,7 @@ def test_request_limits(monkeypatch, tmp_path):
     fields = {f["name"]: f for f in web.schema(limits)}
     assert not {"threads", "tile_size", "update", "source", "water", "shore_buffer", "fill_gaps", "coastline",
                 "ortho", "ortho_detail"} & set(fields)
-    assert (fields["max_length"]["max"], fields["slope_threshold"]["min"], fields["group_distance"]["min"]) == (2000, 30, 2)
+    assert (fields["max_length"]["max"], fields["slope_threshold"]["min"], fields["group_distance"]["min"]) == (3000, 30, 2)
     assert (fields["end_zone"]["max"], fields["anchor_lift"]["max"]) == (5, 2)
     assert fields["end_zone"]["topic"] == fields["anchor_lift"]["topic"] == "rigging"
     # The page says the bounds in the hint (hint.bounds.*), the help is the catalogue's text alone
@@ -3743,8 +3743,8 @@ def test_request_limits(monkeypatch, tmp_path):
 
     with TestClient(web.create_app(str(tmp_path), token=TOKEN, start_scheduler=False, limits=limits), base_url=LOCAL) as client:
         headers = {"x-findaline-token": TOKEN}
-        response = client.post("/api/jobs", json={"params": {**point, "max_length": 2500}}, headers=headers)
-        assert response.status_code == 400 and "at most 2000" in response.text
+        response = client.post("/api/jobs", json={"params": {**point, "max_length": 3001}}, headers=headers)
+        assert response.status_code == 400 and "at most 3000" in response.text
         assert client.post("/api/estimate", json={"params": {**point, "threads": 2}}, headers=headers).status_code == 400
         names = {f["name"] for f in client.get("/api/schema").json()["fields"]}
         assert "threads" not in names
@@ -3767,8 +3767,8 @@ def test_request_limits_on_validated_values(tmp_path, settings, account_settings
     for path in ("/api/jobs", "/api/estimate"):
         answer = a.post(path, json={"params": {**POINT, "max_length": spelling}})
         assert answer.status_code == 400 and answer.json()["detail"] == {
-            "message": "Longest line: at most 2000 m on this site.", "code": "at_most",
-            "params": {"field": "max_length", "max": "2000 m"}}, (path, answer.text)
+            "message": "Longest line: at most 3000 m on this site.", "code": "at_most",
+            "params": {"field": "max_length", "max": "3000 m"}}, (path, answer.text)
         answer = a.post(path, json={"params": {**POINT, "resolution": "1_e0", "slope_threshold": 1}})
         assert answer.status_code == 400 and answer.json()["detail"]["message"] ==             "Anchor steepness: at least 30° on this site.", (path, answer.text)
         answer = a.post(path, json={"params": {**POINT, "max_length": "5,000"}})  # pydantic cannot read it
@@ -3807,7 +3807,7 @@ def test_worker_checks_the_request_limits(tmp_path, monkeypatch):
     with pytest.raises(search.SearchError) as error:
         search.plan_search(params, search.Paths(str(tmp_path), str(tmp_path / "work")), lambda k, t: None,
                            limits=limits)
-    assert "max_length: at most 2000" in str(error.value)
+    assert "max_length: at most 3000" in str(error.value)
     jobs = jb.Jobs(str(tmp_path), public=True)
     job = jobs.add({"params": {**POINT, "drop_radius": "5_e3"}, "geometry": None}, "skipped the web", user_id=7)
     jobs.claim("queued", "downloading", "w1")
@@ -3905,11 +3905,11 @@ def test_box_grid_limit(tmp_path, monkeypatch):
         _plan(tmp_path, Limits(box_mpx_max=(pixels - 1) / 1e6), geometry=SQUARE)
     assert error.value.code == "box_grid_too_large" and error.value.params == {"mpx": 2, "max": 1.072559}, error.value
     assert "2 million pixels" in str(error.value) and "--resolution" in str(error.value), error.value
-    # the public value: a grid of exactly 500 million pixels passes, one pixel more reads 501, over its limit
-    search._check_box_grid(SimpleNamespace(width=25_000, height=20_000), Limits(box_mpx_max=PUBLIC["box_mpx_max"]))
+    # the public value: a grid of exactly 550 million pixels passes, one pixel more reads 551, over its limit
+    search._check_box_grid(SimpleNamespace(width=25_000, height=22_000), Limits(box_mpx_max=PUBLIC["box_mpx_max"]))
     with pytest.raises(search.SearchError) as error:
-        search._check_box_grid(SimpleNamespace(width=500_000_001, height=1), Limits(box_mpx_max=PUBLIC["box_mpx_max"]))
-    assert error.value.params == {"mpx": 501, "max": 500} and "501 million pixels" in str(error.value), error.value
+        search._check_box_grid(SimpleNamespace(width=550_000_001, height=1), Limits(box_mpx_max=PUBLIC["box_mpx_max"]))
+    assert error.value.params == {"mpx": 551, "max": 550} and "551 million pixels" in str(error.value), error.value
     for limits in (None, Limits(), Limits(grid_mpx_max=3, tiles_max=300)):
         grid = _plan(tmp_path, limits, geometry=SQUARE).grid
         assert grid.width * grid.height == pixels, limits
@@ -3943,7 +3943,7 @@ def test_box_grid_limit(tmp_path, monkeypatch):
     assert error.value.code == "resolution_finer_than_data", error.value
     monkeypatch.setattr(search.src, "choose_source", choose)
 
-    assert PUBLIC["box_mpx_max"] == 500 and Limits.load(public=True).box_mpx_max == 500
+    assert PUBLIC["box_mpx_max"] == 550 and Limits.load(public=True).box_mpx_max == 550  # the user's, 2026-12-14
     assert PUBLIC["lines_max"] == 3_000_000 and Limits.load(public=True).lines_max == 3_000_000  # the user's, 2026-12-09
     # the disk margin holds the work folder's estimate of a box of box_mpx_max (the user's, 2026-12-09; 20 before)
     assert PUBLIC["free_disk_gb_min"] == 30 and Limits.load(public=True).free_disk_gb_min == 30
@@ -3964,6 +3964,72 @@ def test_box_grid_limit(tmp_path, monkeypatch):
     assert detail["message"] == ("The box around the area is too large at this Grid size (2 million cells, limit "
                                  "1.07). Search parts of it one by one, or use a larger Grid size."), detail
     assert jb.quick_estimate(str(tmp_path), request, None)["tiles"] == 1
+
+
+def test_public_area_limit_at_its_edge(tmp_path):
+    """The public area limit (200 km² since the user's choice of 2026-12-14; 100 before): a drawn square of 199.99 km²
+    passes the area's check and one of 200.5 km² is refused by it with its code and both values, measured as the check
+    measures (area.size_km2). A box limit of 1 Mpx refuses the first right after the area's check, so nothing of the
+    square's terrain is needed."""
+    import math
+
+    import shapely.geometry
+
+    import area as ar
+    import search
+    from settings import PUBLIC, Limits
+    assert PUBLIC["area_km2_max"] == 200 and Limits.load(public=True).area_km2_max == 200
+
+    def square(km2):  # around the clip, scaled until area.size_km2 gives km2
+        lat, lon, side = 50.156, 19.755, math.sqrt(km2) * 1000
+        for _ in range(3):
+            dlat, dlon = side / 2 / 111_320, side / 2 / (111_320 * math.cos(math.radians(lat)))
+            ring = [[lon - dlon, lat - dlat], [lon + dlon, lat - dlat], [lon + dlon, lat + dlat],
+                    [lon - dlon, lat + dlat], [lon - dlon, lat - dlat]]
+            geometry = {"type": "Polygon", "coordinates": [ring]}
+            side *= math.sqrt(km2 / ar.size_km2(shapely.geometry.shape(geometry)))
+        assert abs(ar.size_km2(shapely.geometry.shape(geometry)) - km2) < 0.005
+        return geometry
+    limits = Limits(area_km2_max=PUBLIC["area_km2_max"], box_mpx_max=1)
+    with pytest.raises(search.SearchError) as error:
+        _plan(tmp_path, limits, geometry=square(199.99))
+    assert error.value.code == "box_grid_too_large", error.value  # past the area's check
+    with pytest.raises(search.SearchError) as error:
+        _plan(tmp_path, limits, geometry=square(200.5))
+    assert error.value.code == "area_too_large" and error.value.params == {"km2": 200.5, "max": 200}, error.value
+    assert "200.5 km², at most 200 km² on this site" in str(error.value), error.value
+
+
+def test_public_disk_margin_holds_every_source():
+    """The public disk margin (free_disk_gb_min) holds the largest work folder a search within the public limits can
+    need by its own estimate, for every source: search.estimate_search's terms (work_bytes and AREA_TEMP_BYTES a pixel
+    of the whole grid, the largest tile's copies at tile_bytes, ACCESS_DISK_BYTES a pixel with the access mark) at a
+    box of box_mpx_max and a tile of grid_mpx_max, with every option a web search may get that writes: the water and
+    the gaps filled, the surface model with its obstacles, the access mark (a slope file is the command line's only).
+    docs/public-site.md's FREE_DISK_GB_MIN row and docs/performance.md ("The public site's `box_mpx_max`", 550 Mpx)
+    state the result: at most 29.4 GB at 550 Mpx (british_columbia), a box of about 561 Mpx the edge."""
+    from types import SimpleNamespace
+
+    import search
+    import sources as src
+    from settings import PUBLIC
+    box, tile = PUBLIC["box_mpx_max"] * 1e6, PUBLIC["grid_mpx_max"] * 1e6
+    params = SimpleNamespace(water="fill", fill_gaps="on", slope_file=None)
+    bounds = {}
+    for sid, source in src.SOURCES.items():
+        surface = source.nmpt is not None
+        plan = SimpleNamespace(params=params, source=source, nmpt=surface, obstacles=surface and source.obstacles,
+                               access_on=True)
+        work = box * (search.work_bytes(plan) + search.AREA_TEMP_BYTES + search.ACCESS_DISK_BYTES)
+        bounds[sid] = (work + tile * search.tile_bytes(plan)) / 1e9
+    assert bounds
+    margin = PUBLIC["free_disk_gb_min"]
+    over = {sid: round(gb, 3) for sid, gb in bounds.items() if gb > margin}
+    assert not over, f"the work folder's bound at {PUBLIC['box_mpx_max']:g} Mpx is over the {margin} GB margin: {over}"
+    sid, gb = max(bounds.items(), key=lambda kv: kv[1])
+    assert round(gb, 1) == 29.4, (f"the largest bound is now {gb:.2f} GB ({sid}): update docs/public-site.md's "
+                                  "FREE_DISK_GB_MIN row and docs/performance.md (\"The public site's "
+                                  "`box_mpx_max`\") to it")
 
 
 def test_estimate_answer_for_the_form(tmp_path, monkeypatch):

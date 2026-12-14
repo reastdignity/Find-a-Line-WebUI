@@ -154,7 +154,11 @@ measurement on the server after the builds. What the builds change is what a rai
 indicative, "E" = estimate; all on the development PC. Where a path says when a limit is asked again and the
 user has not said so, it is marked "proposal".
 
-### 3.1 A larger area at 1 m (`area_km2_max`, 100 km² since 2026-11-30)
+### 3.1 A larger area at 1 m (`area_km2_max`, 100 km² since 2026-11-30; 200 km² since 2026-12-14)
+Answered on 2026-12-14: the user raised `area_km2_max` to 200 km² ("200 km² (Recommended)") after areas of 100 to
+200 km² were measured on the development PC (docs/performance.md, "The public site's `area_km2_max`"). The text
+below is the specification of 2026-12-03.
+
 What holds it: the time of a search on steep ground, and the cost of a request that is refused only at the
 estimate, after minutes (docs/performance.md, "The public site's `area_km2_max`", "What it costs"). The path, on
 the steep 50 km² square:
@@ -176,7 +180,12 @@ before the area does (the same section). "Up to 2 hours, as now" binds nothing a
 next value of `area_km2_max` is asked of the user after step 1 is deployed and a refused request is measured on
 the server.
 
-### 3.2 Longer lines (`max_length_max`, 2000 m)
+### 3.2 Longer lines (`max_length_max`, 2000 m; 3000 m since 2026-12-14)
+Answered on 2026-12-14: the user raised `max_length_max` to 3000 m ("3000 m for everything") after accepted
+long-line searches were measured on the development PC, in circles and in a tiled area of 100 km² (docs/performance.md,
+"The public site's `max_length_max`"); none was measured on the server. The text below is the specification of
+2026-12-03.
+
 What holds it: a tile's overlap grows with the longest line (more pixels are computed per pixel of a core), the
 pairs' reach grows, and a request with too many lines is refused only at the estimate.
 
@@ -213,10 +222,11 @@ For scale: the goal "best" on the steepest ground keeps 0.80 million lines at 50
 2.98 million at 200 (M, docs/performance.md). The cap of 10 000 spots stays (5.4): above it the sectors come from
 a sample, as today.
 
-### 3.4 A long coast in a wide box (`box_mpx_max`, 190 Mpx; 500 Mpx since 2026-12-09)
+### 3.4 A long coast in a wide box (`box_mpx_max`, 190 Mpx; 500 Mpx since 2026-12-09; 550 Mpx since 2026-12-14)
 Answered on 2026-12-09: the user raised `box_mpx_max` to 500 Mpx after the builds' measurements (docs/performance.md,
-"The public site's `box_mpx_max`"); the budget's two values stayed open then (answered 2026-12-13: O6). The text
-below is the specification of 2026-12-03.
+"The public site's `box_mpx_max`"); the budget's two values stayed open then (answered 2026-12-13: O6). On
+2026-12-14 the user raised it to 550 Mpx ("550 Mpx (Recommended)"): the coast of the island of Malta at 1 m is a box
+of 532 Mpx (the same section). The text below is the specification of 2026-12-03.
 
 What holds it: step 1 of a tiled search computes and writes the whole box, whatever the area in it. The path, on
 the coast case (126 Mpx):
@@ -1769,11 +1779,11 @@ Each of these is asked at its time; none holds the first build.
 |---|---|---|---|---|
 | O4 | C8: where the kernel lives, and where SciPy's notice for the copied routine goes. `NOTICE` is a legal text: its words need the user's yes | the kernel in `grouping.py`, in a module of its own, or in `mapping.py` behind an import inside the function; the notice in `NOTICE`, or beside the kernel with a line in `NOTICE` | `grouping.py`; beside the kernel with a line in `NOTICE` | before C8 starts |
 | O5 | A memory constant measured above today's: `LINE_BYTES` above 900 B in C5's build, or the sectors' table above 4 B a pair in C8's | the build stops; the user decides with the number | – | at that build's gate, only if it happens. 2026-12-09: it happened in the settings build (979 B in the Linux container by the 2026-12-06 reading); the user raised `LINE_BYTES` to 1 000 B |
-| O6 | `box_mpx_max` and the budget's two values | by the server's measurement | – | after C2's by-product is deployed. 2026-12-09: `box_mpx_max` answered, 500 Mpx; the budget's two values asked after the build in which the access mark also weighs its blocks in files where its grid is made at once, built, deployed and measured (the user's "Evaluate the access rule first", then "Build it"). 2026-12-11: that build is built (5.7); its deploy and measurement come first. 2026-12-13: the budget's two values answered: 3.0 GB and 45 B a pixel, the user's word "3.0 GB + 45 B a pixel (Recommended)"; docs/performance.md, "The worker's shared memory budget" |
+| O6 | `box_mpx_max` and the budget's two values | by the server's measurement | – | after C2's by-product is deployed. 2026-12-09: `box_mpx_max` answered, 500 Mpx; the budget's two values asked after the build in which the access mark also weighs its blocks in files where its grid is made at once, built, deployed and measured (the user's "Evaluate the access rule first", then "Build it"). 2026-12-11: that build is built (5.7); its deploy and measurement come first. 2026-12-13: the budget's two values answered: 3.0 GB and 45 B a pixel, the user's word "3.0 GB + 45 B a pixel (Recommended)"; docs/performance.md, "The worker's shared memory budget". 2026-12-14: `box_mpx_max` raised again, 550 Mpx ("550 Mpx (Recommended)") |
 | O7 | `lines_max` | by `LINE_BYTES`, C8's table and the user's phone test | – | after C8. 2026-12-09: answered, 3 million (`LINE_BYTES` 900 → 1 000 B, the user's choice of 2026-12-09) |
 | O8 | C6: by how much a predicted gain must beat today's way before the rule takes the new one | from the build's table of predicted against measured | – | at C6's gate |
 | O9 | Which older bullets leave the full rule files, and where they go | each build's proposal | – | at each build's close, before `main` |
-| O10 | Section 3's two proposals: `area_km2_max` asked again after the first build is deployed and measured; one accepted long-line search measured before `max_length_max` is asked | yes; another order | as proposed | any time. 2026-12-09: the order answered, "Lines first, then both": `lines_max` first (answered the same day), then `area_km2_max` and `max_length_max` together, measured on the development PC at the share of two compute slots |
+| O10 | Section 3's two proposals: `area_km2_max` asked again after the first build is deployed and measured; one accepted long-line search measured before `max_length_max` is asked | yes; another order | as proposed | any time. 2026-12-09: the order answered, "Lines first, then both": `lines_max` first (answered the same day), then `area_km2_max` and `max_length_max` together, measured on the development PC at the share of two compute slots. 2026-12-14: both answered, 200 km² ("200 km² (Recommended)") and 3000 m ("3000 m for everything"); docs/performance.md, "The public site's `area_km2_max`" and "The public site's `max_length_max`" |
 
 The ids O1, O2, O3, O11 and O12 were answered on 2026-12-03 and are rows of 8.1. The names of things that do
 not exist yet (the two codes, the step, the metric, the parameter `more`, the new tests) are working names;

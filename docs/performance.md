@@ -833,7 +833,7 @@ lane's largest grid − 2 × 512 MiB of the download slots) / 3 = 4.89 GB, so 3 
 | 150 m (`typical`) | 452 m | 2 500 m | 3 404² = 11.6 Mpx | 1.85 |
 | 400 m (`long`) | 702 m | 2 000 m | 3 404² = 11.6 Mpx | 2.9 |
 | 1 000 m (the default) | 1 302 m | **500 m** | 3 104² = 9.6 Mpx | **38.5** |
-| 2 000 m (the public maximum) | 2 302 m | 500 m | 5 104² = 26 Mpx | **104** |
+| 2 000 m (the public maximum then; 3 000 m since 2026-12-14) | 2 302 m | 500 m | 5 104² = 26 Mpx | **104** |
 
 Steps 1 and 2 run on every pixel of a tile, so at the default 1 000 m a 1 m area costs about 38
 times its own pixels there; the jobs above show it as "anchor prominence and drop" of 13-60 s. The
@@ -1075,7 +1075,7 @@ exported; the wall times vary by ±10 s between identical runs (medians given), 
 | 150 m (`typical`) | 452 m | 2 500 m, 1.85 | 6 500 m, 1.30 (5 000 m, 1.39) | 9 000 m, 1.21 |
 | 400 m (`long`) | 702 m | 2 000 m, 2.9 | 6 000 m, 1.52 (4 500 m, 1.72) | 8 500 m, 1.36 |
 | 1 000 m (the default) | 1 302 m | 500 m, **38.5** | **4 500 m, 2.5** (3 000 m, 3.5) | 7 000 m, 1.9 |
-| 2 000 m (the public maximum) | 2 302 m | 500 m, **104** | 2 500 m, 8.1 (1 000 m, 31) | 5 000 m, 3.7 |
+| 2 000 m (the public maximum then; 3 000 m since 2026-12-14) | 2 302 m | 500 m, **104** | 2 500 m, 8.1 (1 000 m, 31) | 5 000 m, 3.7 |
 
 - The Gozo coast with 3 000 m cores (`--memory 3140000000`, what the VPS would get for the
   default lines with the site's 36 Mpx) against its 500 m cores (138 tiles, 347 s after 2a): 17 tiles of at most 5 104² px (26 Mpx) in 96.5 s (step 1 67.5 s, step 2 13.5 s), the peak 1 115 MB: 3.6 times faster than the 500 m cores (347 s: step 1 275 s, step 2 48.5 s; 680 MB) and 1.6 times slower than this PC's 5 km cores (60 s, 1 704 MB).
@@ -5200,10 +5200,11 @@ own `find_valid_lines`); a cheaper estimate is the roadmap's open item.
 A tile of 5 to 6 million anchors under the public limits on the server (on this PC under a slot's budget: 4.27
 million under the public limits, 9.03 million with `anchors_max` and `lines_max` lifted).
 
-## The public site's `area_km2_max`: 50 to 100 km² (2026-11-30, the search limits task)
+## The public site's `area_km2_max`: 50 to 100, then 200 km² (2026-11-30 and 12-14, the search limits task)
 
 `area_km2_max` (50 km² since 2026-10-28, with no reason written) bounds a drawn or named area. The user raised it to
-100 on 2026-11-30. A circle is one grid of at most `grid_mpx_max`, so `radius_max` stays at 3500 m (38.5 km²).
+100 on 2026-11-30 and to 200 on 2026-12-14 (below). A circle is one grid of at most `grid_mpx_max`, so `radius_max`
+stays at 3500 m (38.5 km²).
 
 ### What was measured
 
@@ -5224,7 +5225,8 @@ the whole times 5.3; its seconds here were beside other jobs) and the High Tatra
 about 36 (411.1 s exclusive times 5.3). Both are computed: no 100 km² search has run on the server.
 
 At the request's level, the worker's plan with the public limits: a drawn square of 99.99 km² is planned, one of
-100.5 km² is refused (`area_too_large`), a circle of 3500 m is planned and one of 3600 m refused, as before.
+100.5 km² is refused (`area_too_large`), a circle of 3500 m is planned and one of 3600 m refused, as before (at the
+limit of then, 100 km²; at 200 km² since 2026-12-14: below).
 
 ### What it gives and what it does not
 
@@ -5266,10 +5268,184 @@ steep ground, coasts and sources of 2 m and coarser.
 
 ### Not measured
 
-A 100 km² search on the server; lines over 300 m on 100 km²; the goal "everything" on ground whose tiles stay
-under `anchors_max`.
+A 100 km² search on the server; lines over 300 m on 100 km² (measured on 2026-12-14: "The public site's
+`max_length_max`"); the goal "everything" on ground whose tiles stay under `anchors_max`.
 
-## The public site's `box_mpx_max`: 190, then 500 Mpx (2026-12-01 and 12-09, the search limits task)
+### 200 km² (the user's choice of 2026-12-14)
+
+The user raised the limit to 200 km² on 2026-12-14 ("200 km² (Recommended)"), with the measurements below.
+
+**How it was measured.** This PC on 2026-12-13 and 14, the code of `main` 5f512b8d in a Linux container of 7 CPUs with
+a memory limit (`NUMBA_NUM_THREADS=7`, `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`, no network), each search given as its
+budget the memory share of one of two compute slots of a worker with that limit, planned and run as the worker's
+compute phase with the public limits of that code, only the limit a row is about lifted (here `area_km2_max` to 200
+for the rows over 100 km²), the data from the cache. The heavy lane of the test lock: the seconds are indicative, and
+each row says whether another command of the lock ran beside it ("alone", "not alone"). Squares at 1 m in Slovakia,
+the form's Basic search with the goal "best" (lines of 30 to 300 m, the sag model, the square rule 5, the access
+mark):
+
+| Ground, km² | Grid | Tiles | Outcome | The search, s | Anchors, the largest tile | Kept lines (found) | The work folder at most |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Low Tatras, 99.99 (no limit lifted) | 112.42 Mpx | 4 | done | 98.3, alone | 2 265 798 | 145 396 (4 527 642) | 1.84 GB |
+| Low Tatras, 149.99 | 165.15 Mpx | 4 | done | 135.1, alone | 2 644 873 | 230 031 (6 738 065) | 2.25 GB |
+| Low Tatras, 199.99 | 217.42 Mpx | 9 | done | 194.8, alone | 3 351 874 | 285 342 (7 932 955) | 3.27 GB |
+| gentle ground, 199.99 | 217.36 Mpx | 9 | done | 91.3, not alone | 348 000 | 1 632 (24 469) | 2.98 GB |
+| High Tatras, 99.99 (no limit lifted) | 112.43 Mpx | 4 | refused: too many anchors (`too_many_anchors`) | 7.5, alone | 9 113 798 in the first tile | – | 1.58 GB |
+| High Tatras, 149.99 | 165.16 Mpx | 4 | refused: too many anchors | 20.4, not alone | 12 472 445 in the first tile | – | 2.49 GB |
+| High Tatras, 199.99 | 217.47 Mpx | 9 | refused: too many anchors | 40.4, not alone | 14 110 331 in the first tile | – | 3.70 GB |
+
+The High Tatras rows are refused in the estimate's pass over the first tile, against `anchors_max` (6 million), as
+at 100 km² before; the other tiles are not reached.
+
+**What it gives.** Larger searches on moderately steep ground, on coasts and on coarser sources: the Low Tatras
+square of 200 km² ended in 194.8 s, about twice the 100 km² square's 98.3 s, its densest tile at 3.35 million
+anchors and its kept lines far under `lines_max`. The steepest ground stays bounded by `anchors_max` and `lines_max`
+at any size: the High Tatras squares were refused within 7.5 to 40.4 s here.
+
+**What it costs.**
+- **The shared budget.** At docs/deployment.md's example worker (a room of 18.06 GB) the 200 km² square's grid of
+  217.42 Mpx reserves 12.78 GB, so a second search computes beside it only while its grid stays under about 50.7 Mpx;
+  the 100 km² square's grid reserves 8.06 GB (computed with `search.compute_room` and `Limits.reservation`: "The
+  worker's shared memory budget").
+- **Long lines on a larger area.** With lines of 30 to 2000 m, allowed before, the 100 km² Low Tatras square is cut
+  into 16 tiles and took 436.9 s (not alone) with 676 200 kept lines (25 840 593 found); the 200 km² square with such
+  lines was planned (25 tiles, 5.50 pixels computed per pixel of a core against the 100 km² square's 5.48) and not
+  run. Lines to 3000 m: "The public site's `max_length_max`" below.
+- **The daily quota** does not bound it: `mpx_day_max` (2500) holds 12 searches of 200 km² at 1 m a day.
+- **The download limit** (`download_mb_max`, 3000 MB a search, not changed): a compact square is over it, while
+  nothing of it is cached, for 10 sources at 150 km² (9 at the typical placement) and 16 at 200 km² (12), against 9
+  at 100 km² (7); computed without a request by the method of the table above, whose 100 km² column it gives again
+  row for row:
+
+  | Source | MB at 150 km² | MB at 200 km² |
+  | --- | ---: | ---: |
+  | bavaria (nominal) | 8805 to 10212 | 11722 to 13338 |
+  | trento | 9100 to 9464 | 12180 to 12600 |
+  | shizuoka (nominal; Japan is off the public site) | 7499 to 7930 | 10195 to 10697 |
+  | swisstopo (nominal) | 6253 to 7252 | 8325 to 9472 |
+  | netherlands | 5824 to 6272 | 7680 to 8192 |
+  | scotland (nominal) | 5408 to 6272 | 7200 to 8192 |
+  | slovenia | 4732 to 5096 | 6240 to 6656 |
+  | schleswig_holstein (nominal) | 4563 to 5292 | 6075 to 6912 |
+  | hong_kong | 4153 to 4362 | 5417 to 5498 |
+  | yamanashi (nominal; Japan is off the public site) | 2898 to 3064 | 3940 to 4134 |
+  | ontario (nominal) | under 3000 | 3375 to 3840 |
+  | luxembourg | under 3000 | 3120 to 3328 |
+  | geoportal (Poland; nominal, at 1:5000 sheets) | under 3000 | 2940 to 3840 |
+  | saba, sint_eustatius, bonaire (each) | under 3000 | 2880 to 3072 |
+
+  For those sources the raise helps only once the data is cached. None would take the download phase's hour at the
+  code's 5 MB a second. Not settled by this method, as before: Tuscany's sheet size, Poland's 1:2500 sheets (up to
+  four times as many), and for the three Caribbean islands a 200 km² square larger than the island (the method
+  counts the tiles under the square).
+
+At the request's level, the worker's plan with the public limits (plan only, no request sent): a drawn square of
+199.99 km² is planned, one of 200.5 km² is refused (`area_too_large`: "The area covers 200.5 km², at most 200 km²
+on this site").
+
+**Not measured.** An area over 200 km²; a source of 2 m or coarser at 200 km²; a 200 km² area with lines over 300
+m; the download of a compact 150 or 200 km² (computed only); anything on a server.
+
+## The public site's `max_length_max`: 2000 to 3000 m (2026-12-14, the search limits task)
+
+`max_length_max` bounds the longest line a request may ask for (`--max-length`). The user raised it from 2000 to
+3000 m on 2026-12-14, for circles and areas alike: "3000 m for everything", chosen over a limit for circles only and
+over keeping 2000 m. Measured as the part "200 km²" of the section above describes (the same code, container,
+share and lane), only `max_length_max` lifted (to 3000 or 5000 m) for the rows over 2000 m.
+
+### In circles
+
+The High Tatras circles of "Searches over 1.5 million lines" (the same centre and options: anchor height
+difference 30 m, the sag model, the square rule 5, the access mark), with the lengths of each row; a circle is one
+grid:
+
+| Radius, lines | Outcome | The search, s | Kept lines (found) |
+| --- | --- | ---: | ---: |
+| 1500 m, 100 to 2000 m | done | 267.0, not alone | 885 851 (62 639 106) |
+| 1500 m, 100 to 3000 m | done, the same lines | 223.1, not alone | 885 851 (62 639 106) |
+| 1500 m, 1000 to 3000 m | done | 90.5, alone | 343 754 (17 266 824) |
+| 1500 m, 1000 to 5000 m | done, the same lines | 93.0, not alone | 343 754 (17 266 824) |
+| 1500 m, 2000 to 5000 m | no lines (`no_lines`) | 17.9, not alone | 0 |
+| 2500 m, 100 to 2000, to 3000, to 5000 m | refused by the estimate (`too_many_lines_estimate_stopped`) | 40.2 not alone, 32.7 not alone, 42.5 alone | – |
+| 2500 m, 1000 to 3000 m | done | 1169.3, not alone | 2 156 032 (139 149 249) |
+| 2500 m, 1000 to 5000 m | done, the same lines | 981.9, not alone | 2 156 032 (139 149 249) |
+| 2500 m, 2000 to 5000 m | done | 302.7, not alone | 160 337 (9 356 604) |
+| 3500 m, 100 to 3000, 1000 to 3000, 1000 to 5000 m | refused by the estimate | 65.7, 69.9, 72.8, not alone | – |
+| 3500 m, 2000 to 5000 m | done | 1427.8, not alone | 217 628 (12 467 773) |
+
+In circles, of the radii measured (1500, 2500 and 3500 m), lines over 2000 m add lines only in the 2500 and 3500 m
+circles: the 1500 m circle keeps the same 885 851 lines with lines to 2000 and to 3000 m, and with lines of 1000 to
+3000 m the same 343 754 as to 5000 m; it has no line of 2000 m or more. The 2500 m circle keeps the same lines to
+3000 as to 5000 m. The estimate refuses the 2500 m and 3500 m circles that keep too many lines within 32.7 to 72.8 s;
+the accepted 2500 m and 3500 m circles ran for 5 to 24 minutes here, each beside other commands.
+
+### In an area searched in tiles
+
+A tile's overlap is the longest line and the margin around it (`search._overlap`), so the tiles' cores shrink and
+their number grows with the length: more pixels are computed for each pixel of a core, in the estimate's pass, the
+anchors and the pairs of every tile (step 1 runs once on the whole grid). The Low Tatras square of 100 km² of the
+section above, the goal "best" with its longest line raised:
+
+| Lines | Tiles | Pixels computed per pixel of a core (by the plan) | Outcome | The search, s | Kept lines (found) |
+| --- | ---: | ---: | --- | ---: | ---: |
+| 30 to 300 m | 4 | 1.39 | done | 98.3, alone | 145 396 (4 527 642) |
+| 30 to 2000 m | 16 | 5.48 | done | 436.9, not alone | 676 200 (25 840 593) |
+| 30 to 2500 m | 36 | 12.33 | planned, not run | – | – |
+| 30 to 3000 m | 121 | 45.72 | done | 1958.1, alone | 678 229 (25 920 831) |
+
+Lines to 3000 m kept 2 029 more lines (0.3 %) than lines to 2000 m, for 4.5 times the seconds; most of the rise is
+in the estimate's pass (503.6 s against 63.0) and the anchors (634.6 s against 77.6). The steep 50 km² square with
+lines of 1000 to 3000 m (the circles' options) is 64 tiles, 40.67 pixels computed per pixel of a core: refused by
+the estimate (`too_many_lines_estimate_stopped`) after 153.0 s, not alone. The 200 km² square at 3000 m is 225
+tiles by its plan (`tiles_max` is 300), 48.61 pixels per pixel of a core; it was not run. It computes about twice
+the pixels of the 100 km² square at 3000 m (its tiles hold about 9 730 Mpx with their overlaps, against about 4 575;
+computed).
+
+### What the plan refuses with long lines
+
+Computed by the worker's plan, nothing run: at 1 m, with the public limits, at the share of docs/deployment.md's
+example worker (a tile's side is then bound by `grid_mpx_max`: 8000 pixels at 1 m), on a copy of the cache, no
+request sent. Each refusal comes before any terrain data is downloaded and before any computing. A tile's core is
+that side less twice the overlap (the longest line, the margin of the larger of `--prominence-span` and
+`--drop-radius`, and 2 pixels), in steps of 500 m and at least 500 m (`search.tile_core_size`); `tiles_max` counts
+the tiles over the area's whole box, and `grid_mpx_max` bounds a tile with its overlap (`search._check_tiles`).
+
+- **Lines over 2948 m with the default `--prominence-span` (300 m):** the core is 1000 m (at least 1500 m with lines
+  up to 2948 m), so an area whose box spans over 300 tiles of 1 km is refused (`too_many_tiles`) whatever its own
+  size (each side counted in whole kilometres, rounded up: a square box over 17 km a side, a long thin one from about
+  240 km²). A drawn diagonal band of 87.3 km² in a box of about 20 by 20 km is planned with lines to 2948 m (66 tiles
+  made, 196 counted over its box) and refused at 2949 and at 3000 m ("The area spans 420 tiles of 1000 m, at most
+  300 on this site"). Drawn compact squares of 99.99 and 199.99 km² at 3000 m are planned (118 and 225 tiles; the
+  Low Tatras square above had 121).
+- **A `--prominence-span` (or `--drop-radius`) over 498 m with lines to 3000 m:** the core is 500 m. A drawn
+  square of 50 km² is planned (225 tiles); squares of 99.99 and 199.99 km² are refused (441 and 841 tiles). Over
+  748 m a tile itself is over `grid_mpx_max` ("A tile would have 65 million pixels with its overlap, at most 64
+  million on this site"): every area searched in tiles is refused (`grid_too_large`). With lines to 2000 m and a span
+  of 1000 m both squares are planned (49 and 100 tiles), as before the raise: the search code is unchanged and no
+  limit was lowered, so nothing allowed before is refused now.
+- **A coast:** `--area coast --within osm:<name>` takes the coastline within the longest line's reach of the named
+  area (`area.from_spec`: the parts a line could reach from it, islets off its coast included), so a coast's box
+  grows with the longest line. The coast of the island of Malta by its name at 1 m is the same box of 531.94 Mpx
+  with lines up to 1500 m (12 to 26 tiles) at the default `--prominence-span`; with lines of 1600 m it is over
+  `box_mpx_max` ("551 million pixels with its margin"; 567 at 2000 m, 588 at 3000 m): refused
+  (`box_grid_too_large`). Nothing between 1500 and 1600 m was planned.
+
+### What it costs
+
+Said plainly: a search of an area with lines to 3000 m holds a compute slot for a long time (the 100 km² square took
+1958.1 s here against 436.9 s at 2000 m), and on a slower server such a search can reach `compute_seconds` (2
+hours), where it is stopped. The user chose the value knowing it ("3000 m for everything"), over a limit for circles
+only. Circles stay bounded by `grid_mpx_max` and `radius_max`, and every search by `lines_max` and the estimate.
+
+At the request's level, with the public limits: lines to 3000 m pass the web's check of a request and the worker's
+plan; 3001 m is refused by both (`at_most`: "max_length: at most 3000 on this site").
+
+### Not measured
+
+A 200 km² area with lines over 300 m; any long-line search on a server; lines to 3000 m on steep ground in tiles
+that passes the line estimate; how many of the 3500 m circle's lines are over 3000 m.
+
+## The public site's `box_mpx_max`: 190, 500, then 550 Mpx (2026-12-01, 12-09 and 12-14, the search limits task)
 
 `box_mpx_max` counts the whole grid of an area's search: the area's bounding box at the search's resolution, with
 its margin, empty parts included. Step 1 of a tiled search runs once on that grid, whatever its tiles, and writes
@@ -5283,7 +5459,8 @@ What it refuses, at the request's level (`search.plan_search`, before the tiles 
 asked for: `box_grid_too_large`): at 1 m a grid of 190 Mpx is a square of about 13.8 km a side, or a band of 5 km
 over 38 km; at 2 m four times that area (a square of 27.6 km). Since 2026-12-09 the limit is 500 Mpx (below): at
 1 m a square of about 22.4 km a side, or a band of about 6.7 km over the 75 km `bbox_km_max` allows; at 2 m a square
-of 44.7 km. The limit counts the rectangle, not the area: a thin
+of 44.7 km. Since 2026-12-14 it is 550 Mpx (below): at 1 m a square of about 23.5 km a side, or a band of about 7.3 km
+over those 75 km; at 2 m a square of 46.9 km. The limit counts the rectangle, not the area: a thin
 coast in a wide box is refused where a compact area of the same km² is planned (a square of 99.99 km² at 1 m is a
 grid of 112 Mpx). A circle stays one grid of at most `grid_mpx_max` and is not checked.
 
@@ -5336,6 +5513,37 @@ the square rule 5, the access mark) within three boxes, only `box_mpx_max` lifte
   holds every source's bound. What the guard still does not do: it
   compares the free space when a search is added and when a phase starts with the margin, never the folder that
   search will write, so two large searches at once may still need more than the margin between them.
+
+### 550 Mpx (the user's choice of 2026-12-14)
+
+The coast of the island of Malta by its name (`--source malta --area coast --buffer 100 --within "osm:Malta island"`,
+the goal "best") at 1 m is a grid of 23 972 by 22 190 pixels, 531.94 Mpx, which 500 Mpx refused ("532 million pixels
+with its margin"). The user raised the limit to 550 Mpx on 2026-12-14 ("550 Mpx (Recommended)"), just over the
+island's box. Measured as the part "200 km²" of "The public site's `area_km2_max`" describes (the same code,
+container, share and lane; each run alone):
+
+| The island's coast | Grid | Tiles | Outcome | The search, s | of it step 1, s | Kept lines (found) | The work folder at most | a pixel of the box |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 m, the public limits (500 Mpx) | 531.94 Mpx | – | refused by the plan (`box_grid_too_large`) | 0.65 | – | – | – | – |
+| 1 m, `box_mpx_max` lifted | 531.94 Mpx | 13 | done | 180.9 | 73.9 | 200 521 (5 491 056) | 9.40 GB | 17.7 B |
+| 2 m, the public limits | 133.00 Mpx | 4 | done | 51.3 | 21.6 | 39 365 (630 389) | 2.44 GB | 18.3 B |
+
+- **The whole island at 1 m is one search** at 550 Mpx with lines up to 1500 m and the default `--prominence-span`;
+  with lines of 1600 m or more its box is over 550 Mpx ("What the plan refuses with long lines" in "The public
+  site's `max_length_max`"). Nothing between 532 and 550 Mpx was run.
+- **At the request's level**, the worker's plan with the public limits (plan only, no request sent): the island's
+  coast at 1 m is planned (13 tiles); the coast `--within 35.888,14.15,36.10,14.45` is a grid of 549.01 Mpx and
+  planned, `--within 35.887,14.15,36.10,14.45` one of 552 million and refused (`box_grid_too_large`).
+- **The shared budget.** At docs/deployment.md's example worker the island's grid at 1 m reserves 26.94 GB, more
+  than the room of 18.06 GB: it computes alone and the searches behind it wait, as every box over about 335 Mpx there
+  (computed: "The worker's shared memory budget").
+- **The disk margin stays 30 GB, with less to spare.** The search's own upper bound of its work folder, computed as
+  for 500 Mpx above (every option that writes, each of the 103 sources): at 550 Mpx at most 29.4 GB
+  (british_columbia, 52 B a pixel; 26.8 GB at 500 Mpx), under 30 GB for every source, over 20 GB for 24 of them; the
+  margin would hold every source's bound up to a box of about 561 Mpx (560.9). The island held at most
+  9.40 GB in its work folder (measured), against malta's bound of 16.7 GB at 532 Mpx.
+
+**Not measured.** A box between 532 and 550 Mpx; the island on a server.
 
 ## The worker's shared memory budget (2026-12-01, the search limits task)
 

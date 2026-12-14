@@ -241,7 +241,7 @@ Rules for every step:
    - Check: the full regression set keeps every checksum (no flag that changes results is touched).
 6. **Step 1's label array of the whole grid** (added by the user, 2026-11-24; a task of its own, the next one
    after the access grid's). A tiled search's step 1 holds 4 to 5 B per pixel of its whole grid in memory; no memory
-   check of a plan counts it, and on the public site `box_mpx_max` (500 Mpx since 2026-12-09) bounds that grid. What
+   check of a plan counts it, and on the public site `box_mpx_max` (550 Mpx since 2026-12-14) bounds that grid. What
    was measured, why it matters and the candidates: *Step 1's label array of the whole grid*, below the access grid's entry.
 7. **`tools/ui_shots.py` pages for the lookup list and a first visit** (map-start's design review, N2; the user,
    2026-11-28: "On the roadmap"). No screenshot opens a picker or starts unpinned, so a visual review never sees the
@@ -562,14 +562,15 @@ next step after this session". Nothing started.
   The working set beside them is 22 to 23 B per pixel: file pages of the memory-mapped grids.
 - **Why it matters.** No memory check of a plan counts these bytes (read in `plan_search`, `_check_tiles` and
   `estimate_search`): the tiles are sized per pixel of a tile (`PIXEL_BYTES`), the estimate counts the work
-  folder's disk. On the public site `box_mpx_max` (500 Mpx since 2026-12-09, 190 before; docs/performance.md, "The
-  public site's `box_mpx_max`") bounds the whole grid of an area's search, so the array stays under about 2.6 GB
-  there (computed from the two measurements; under 1 GB at 190 Mpx); a search without limits (the command line,
-  the local app, an administrator) is bounded only by its machine. The limit of 100 km² on the area does not bound the array: it follows the box. The disk checks look only
-  at the space free when a job is added and when a phase starts (`free_disk_gb_min`), not at the work folder the
-  search will need; the public margin is 30 GB since 2026-12-09 (20 before; the user's choice), above the largest
-  work folder a box of 500 Mpx can need by the search's own estimate (26.8 GB; docs/performance.md, "The public
-  site's `box_mpx_max`").
+  folder's disk. On the public site `box_mpx_max` (550 Mpx since 2026-12-14, 500 from 2026-12-09, 190 before;
+  docs/performance.md, "The public site's `box_mpx_max`") bounds the whole grid of an area's search, so the array
+  stays within about 2.8 GB there (computed from the two measurements: 5.15 B a pixel; 2.6 GB at 500 Mpx, under 1 GB
+  at 190); a search without limits (the command line, the local app, an administrator) is bounded only by its
+  machine. The limit of 200 km² on the area (100 until 2026-12-14) does not bound the array: it follows the box. The
+  disk checks look only at the space free when a job is added and when a phase starts (`free_disk_gb_min`), not at
+  the work folder the search will need; the public margin is 30 GB since 2026-12-09 (20 before; the user's choice),
+  above the largest work folder a box of 550 Mpx can need by the search's own estimate (29.4 GB; 26.8 GB at 500 Mpx;
+  docs/performance.md, "The public site's `box_mpx_max`").
 - **Its place.** It is the ceiling right behind the access grid's: an access grid under about 4 B per pixel of the
   grid gains no wider box until this array is gone too. The country layer is not touched: each of its tiles runs
   step 1 on the tile's own grid, inside the worker's budget (`country.COUNT_PIXEL_BYTES`).
@@ -585,18 +586,18 @@ next step after this session". Nothing started.
 - **First step:** a wide box in the worker's container under a slot's limit, to see what happens today; then the
   choice among the candidates.
 
-### The public site's search limits (the user, 2026-11-28; specified 2026-12-03, the six builds built; the limits still open)
-The task checks the limits of `settings.PUBLIC` against measurements and looks for what would raise them. Decided
-so far by the user: `anchors_max` 3 → 6 million (2026-11-29) and `area_km2_max` 50 → 100 km² (2026-11-30;
-docs/performance.md, "The public site's `anchors_max`" and "The public site's `area_km2_max`"). Open from both: a
-request for "everything" or for long lines on steep ground is now refused only at the estimate, after minutes of
-a compute slot: **a cheaper estimate** (the 2 % sample computes the free directions twice per anchor; a refusal
-before the sample where the anchors and the goal already tell) is one of the candidates the task evaluates next.
-`box_mpx_max` (190 Mpx from 2026-12-01; 500 Mpx since 2026-12-09, the user's choice) refuses an area whose grid over
-its bounding box is larger, because step 1 of a tiled search holds and writes that whole grid (docs/performance.md,
-"The public site's `box_mpx_max`"; the entry "Step 1's label array of the whole grid" above). `lines_max` went from
-1.5 to 3 million on 2026-12-09 (docs/performance.md, "The public site's `lines_max`"); `search.LINE_BYTES` went from
-900 to 1 000 B with it (the user's choice of 2026-12-09).
+### The public site's search limits (the user, 2026-11-28; specified 2026-12-03, the six builds built; the limits answered 2026-12-14)
+The task checks the limits of `settings.PUBLIC` against measurements and looks for what would raise them. Decided so
+far by the user: `anchors_max` 3 → 6 million (2026-11-29) and `area_km2_max` 50 → 100 km² (2026-11-30; 200 since
+2026-12-14, below; docs/performance.md, "The public site's `anchors_max`" and "The public site's `area_km2_max`").
+Open from both: a request for "everything" or for long lines on steep ground is now refused only at the estimate,
+after minutes of a compute slot: **a cheaper estimate** (the 2 % sample computes the free directions twice per
+anchor; a refusal before the sample where the anchors and the goal already tell) is one of the candidates the task
+evaluates next. `box_mpx_max` (190 Mpx from 2026-12-01; 500 Mpx from 2026-12-09; 550 Mpx since 2026-12-14, the user's
+choices) refuses an area whose grid over its bounding box is larger, because step 1 of a tiled search holds and
+writes that whole grid (docs/performance.md, "The public site's `box_mpx_max`"; the entry "Step 1's label array of
+the whole grid" above). `lines_max` went from 1.5 to 3 million on 2026-12-09 (docs/performance.md, "The public site's
+`lines_max`"); `search.LINE_BYTES` went from 900 to 1 000 B with it (the user's choice of 2026-12-09).
 The user's choice of 2026-12-01, "Two slots now, budget next": the public worker computes two searches at once until
 **the worker's shared memory budget** is in (`Limits.memory_fixed_gb`, `memory_pixel_bytes`; docs/performance.md,
 "The worker's shared memory budget"): a computing search starts only when what it reserves (a fixed part and a
@@ -631,9 +632,17 @@ in files where its grid is made at once was deployed and measured (the user, 202
 first", then, after the evaluation on a branch that is never merged, "Build it"; built 2026-12-11, blocks in files
 only where no way from memory is taken: docs/search-limits/spec.md 5.7) and the cases were measured again; two
 compute slots stay (the user, 2026-12-09: "Two slots are the site (Recommended)").
-**Still open:** `area_km2_max` (100 km²) and `max_length_max` (2000 m), asked together after the line limit, with
-what the new line limit lets through measured on the development PC at the share of two compute slots (the user,
-2026-12-09: "Lines first, then both").
+**The area, the longest line and the box, answered** (2026-12-14): `area_km2_max` 100 → 200 km² ("200 km²
+(Recommended)"), `max_length_max` 2000 → 3000 m ("3000 m for everything", chosen over keeping 2000 m and over 3000 m
+for circles only), `box_mpx_max` 500 → 550 Mpx ("550 Mpx (Recommended)": the coast of the island of Malta at 1 m is a
+box of 532 Mpx), asked together after the line limit with what they let through measured on the development PC at the
+share of two compute slots (the user, 2026-12-09: "Lines first, then both"; docs/performance.md, "The public site's
+`area_km2_max`", "The public site's `max_length_max`" and "The public site's `box_mpx_max`").
+**Open after them:** the download limit for larger areas (`download_mb_max`, 3000 MB a search, unchanged: a compact
+square of 200 km² is over it for 16 sources while nothing of it is cached, two of them Japanese and off the public
+site, against 9 at 100 km²: computed); and a search of an area with long lines against the computing limit
+(`compute_seconds`, 2 hours): lines to 3000 m cut an area into many more tiles, so such a search holds a compute slot
+for a long time and on a slower machine can reach that limit, where it is stopped. Neither was measured on a server.
 **Not built and not specified** (never offered at the gate; each would need its own measurement first): a search
 of one grid keeping the estimate's free directions for its own pairs (0.4 to 3 s a circle, indicative; about 72
 bytes an open anchor held through the access stage); prominence and drop left out of a one-grid estimate too (the

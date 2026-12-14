@@ -373,16 +373,18 @@ the 1 m DEM; a result's terrain line names OPR's share as `usa`'s does ("53.6% U
   R114's centre): 2 index tiles per member, 4 surveys measured, 28.1 s cold with 80 USGS requests (TNM's API 4,
   prd-tnm.s3.amazonaws.com 76: WESM and the measurements) and Nominatim 1; warm, in a new process, 0.4 s and no
   request; `alaska` chosen. From the code, the most index tiles per member under the shapes the public site lets
-  through to the choice (`area_km2_max` 100 and `bbox_km_max` 75 are checked before it), over positions: a disc of
-  100 km² 4 at 58° N, 6 at 70° N; a strip 75 km east-west 14 and 18; north-south 8 and 8; two discs of 50 km² 70 km
-  apart east-west 8 and 8; a diagonal strip across a 75 km box 11 and 14. These are the shapes counted, not a bound: an
-  area of many small parts or a comb under 100 km² can still put a piece under every tile of a 75 km box, 28 at
-  58 to 61° N, 32 at 65° N and 36 at 70° N per member (what round 3's box asked for any shape that wide).
+  through to the choice (`area_km2_max` 100, 200 since 2026-12-14, and `bbox_km_max` 75 are checked before it), over
+  positions: a disc of 100 km² 4 at 58° N, 6 at 70° N; a strip 75 km east-west 14 and 18; north-south 8 and 8; two
+  discs of 50 km² 70 km apart east-west 8 and 8; a diagonal strip across a 75 km box 11 and 14. These are the shapes
+  counted, not a bound: an area of many small parts or a comb under 100 km² can still put a piece under every tile
+  of a 75 km box, 28 at 58 to 61° N, 32 at 65° N and 36 at 70° N per member (what round 3's box asked for any shape
+  that wide). A disc of 200 km² (the area limit since 2026-12-14) was not counted.
 - **The box limit after the choice** (main's `box_mpx_max`, read from the code, not changed): `_check_box_grid` runs
   after the source is chosen, on the chosen source's grid. An Alaskan area with lidar in it now takes `alaska` at
-  1 m, so a box over about 13.7 km a side (190 Mpx with its margin; 500 Mpx, about 22.3 km, since 2026-12-09) is
-  refused with the advice of a coarser `--resolution` (`alaska` at 5 m then runs), where before B-3 the same area ran
-  on the radar model at 5 m. Such a refused search has first paid for its cold choice.
+  1 m, so a box over about 13.7 km a side (190 Mpx with its margin; 500 Mpx, about 22.3 km, since 2026-12-09; 550
+  Mpx, about 23.4 km, since 2026-12-14) is refused with the advice of a coarser `--resolution` (`alaska` at 5 m then
+  runs), where before B-3 the same area ran on the radar model at 5 m. Such a refused search has first paid for its
+  cold choice.
 - **The download row** of Alaska fetches the lidar too (the user's "Yes, as usa's rows do"): phase 2 lists OPR over
   every square, as no 1 m block exists. The gate's estimates, not measured as a row: 5,181 more OPR answers on a first
   pass (about 180 to 250 MB), about 48,000 to 55,000 blocks of 1 km, 19 to 70 GB in the cache, 0.5 to 1 TB read from

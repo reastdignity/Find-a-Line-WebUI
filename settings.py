@@ -52,21 +52,24 @@ PUBLIC = {
     # PC (docs/performance.md, "The worker's shared memory budget"); the user's choice of 2026-12-13 (1.0 GB and
     # 125 B from 2026-12-01)
     "memory_fixed_gb": 3.0, "memory_pixel_bytes": 45,
-    "buffer_max": 500, "max_length_max": 2000, "prominence_span_max": 1000, "drop_radius_max": 1000,
+    # max_length_max: lines to 3000 m, for circles and areas alike (docs/performance.md, "The public site's
+    # `max_length_max`": in a tiled area the tiles' overlap grows with it), the user's choice of 2026-12-14 (2000
+    # before)
+    "buffer_max": 500, "max_length_max": 3000, "prominence_span_max": 1000, "drop_radius_max": 1000,
     "slope_threshold_min": 30, "group_distance_min_res": 2, "ortho_detail_max": 50,
     "end_zone_max": 5, "anchor_lift_max": 2,
     # the downloads are the site's to decide: the data source, water and gaps, the orthophoto, the cache
     "not_allowed": ["update", "threads", "tile_size", "source", "water", "shore_buffer", "fill_gaps", "coastline",
                     "ortho", "ortho_detail"],
     "radius_max": 3500, "resolution_max": 30,
-    # area_km2_max: a compact area of 100 km² at 1 m is a compute slot's search (docs/performance.md, "The public
+    # area_km2_max: a compact area of 200 km² at 1 m is a compute slot's search (docs/performance.md, "The public
     # site's `area_km2_max`"); a circle stays one grid of at most grid_mpx_max, so radius_max stays; the user's
-    # choice of 2026-11-30
-    "region_km2_max": 2500, "area_km2_max": 100, "bbox_km_max": 75, "grid_mpx_max": 64, "tiles_max": 300,
-    # box_mpx_max: step 1 of a tiled search holds and writes the whole box; a box of 497 Mpx ran to its end on the
-    # development PC at a search's share of two compute slots (docs/performance.md, "The public site's
-    # `box_mpx_max`"), the user's choice of 2026-12-09 (190 from 2026-12-01)
-    "box_mpx_max": 500,
+    # choice of 2026-12-14 (100 from 2026-11-30)
+    "region_km2_max": 2500, "area_km2_max": 200, "bbox_km_max": 75, "grid_mpx_max": 64, "tiles_max": 300,
+    # box_mpx_max: step 1 of a tiled search holds and writes the whole box; the island of Malta's coast at 1 m, a box
+    # of 532 Mpx, ran to its end on the development PC at a search's share of two compute slots (docs/performance.md,
+    # "The public site's `box_mpx_max`"), the user's choice of 2026-12-14 (500 from 2026-12-09, 190 from 2026-12-01)
+    "box_mpx_max": 550,
     # steep ground at 1 m holds 4 to 9 million anchors in one tile, which 3 million refused at any size; a tile of
     # 4.3 million ran with 3.3 GB of its own memory (docs/performance.md, "The public site's `anchors_max`"), the
     # user's choice of 2026-11-29
@@ -89,10 +92,10 @@ PUBLIC = {
     "link_profile_rate": "30/minute;500/hour", "link_patch_rate": "10/minute;120/hour",
     "link_reach_rate": "12/minute;200/hour",
     "queue_max": 50,
-    # free_disk_gb_min: the upper bound of a search's work folder (search.estimate_search) at box_mpx_max is over 20
-    # GB for nine sources (up to 26.8 GB) and under 30 GB for every source; the guard compares the free space, not
-    # the folder a search will write (docs/performance.md, "The public site's `box_mpx_max`"), the user's choice of
-    # 2026-12-09 (20 before)
+    # free_disk_gb_min: the upper bound of a search's work folder (search.estimate_search) at box_mpx_max is under 30
+    # GB for every source (up to 29.4 GB at 550 Mpx; 26.8 at 500); the guard compares the free space, not the folder a
+    # search will write (docs/performance.md, "The public site's `box_mpx_max`"), the user's choice of 2026-12-09 (20
+    # before)
     "free_disk_gb_min": 30,
 }
 # Limits on request values: field of Limits -> (parameter of SearchParams, "min" or "max")
