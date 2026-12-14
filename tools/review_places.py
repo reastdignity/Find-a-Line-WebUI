@@ -149,8 +149,8 @@ def python_hits(source: str, path: str) -> List[Tuple[str, int, str]]:
                     "url" in text.lower() or re.search(r"\{(e|err|error|exc)\b", text)):
                 add("raise_url", node, text)
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if "CREATE TABLE" in node.value:
-                add("create_table", node, node.value.strip().splitlines()[0])
+            for m in re.finditer(r"CREATE TABLE[^(]*", node.value):  # one place per table, at its own line
+                out.append(("create_table", node.lineno + node.value[:m.start()].count("\n"), m.group(0)[:120]))
             if node.value.endswith((".part", ".tmp")):
                 add("part_file", node, node.value)
         elif isinstance(node, ast.Call):
@@ -313,6 +313,7 @@ SIGNATURES: Dict[str, dict] = {
              "closest": "the bundles' modules by size come from the build's file list, not from this search"},
 }
 TOOL_SERVERS = ("tools/lan_app.py", "tools/device_page.py")
+_HITS: Dict[Tuple[str, str], List[Tuple[str, int, str]]] = {}  # (commit, path): the hits, for many sweeps at once
 
 
 def scanned_files(files: Sequence[str]) -> Tuple[List[str], List[str]]:
@@ -355,12 +356,18 @@ def find_places(git: rc.Git, commit: str, unit_map: dict, sweep: str, files: Opt
     found: Dict[str, List[Tuple[str, int, str]]] = {}
     if wanted - set(TS_PATTERNS):
         for path in py:
-            hits = [h for h in python_hits(git.text(commit, path) or "", path) if h[0] in wanted]
+            key = (commit, path)
+            if key not in _HITS:
+                _HITS[key] = python_hits(git.text(commit, path) or "", path)
+            hits = [h for h in _HITS[key] if h[0] in wanted]
             if hits:
                 found[path] = hits
     if wanted & set(TS_PATTERNS):
         for path in ts:
-            hits = [h for h in ts_hits(git.text(commit, path) or "") if h[0] in wanted]
+            key = (commit, path)
+            if key not in _HITS:
+                _HITS[key] = ts_hits(git.text(commit, path) or "")
+            hits = [h for h in _HITS[key] if h[0] in wanted]
             if hits:
                 found[path] = hits
     if "tool_server" in wanted:
@@ -761,10 +768,17 @@ def packet(args) -> int:
                 leads.append(r)
     written.append(rc.write_json(folder, "leads.json", {"notes": lead_notes, "leads": leads}))
     verdicts, vfolder = [], os.path.join(private, "verdicts")
+    stale = set()  # in the catch-up: a verdict on code that changed since no longer holds (section 3.13)
+    if late:
+        caught = _read_json(os.path.join(private, "late", "changed.json")) or {}
+        stale = {(x["file"], x["name"]) for u in caught.get("units", []) if not u.get("half_of")
+                 for x in u.get("changed", [])}
     if os.path.isdir(vfolder):
         for name in sorted(os.listdir(vfolder)):
             rows = _read_json(os.path.join(vfolder, name)) if name.endswith(".json") else None
             for r in rows if isinstance(rows, list) else []:
+                if (r.get("file"), r.get("function") or "<module>") in stale:
+                    continue
                 if r.get("file") in files and r.get("sweep") != sweep:
                     verdicts.append([r.get("sweep"), r.get("file"), r.get("function"), r.get("line"), r.get("verdict"),
                                      r.get("why", "")])

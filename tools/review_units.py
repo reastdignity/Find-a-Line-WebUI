@@ -578,10 +578,10 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         if places_file:
             with open(places_file, encoding="utf-8") as f:
                 listed = json.load(f)
-            want_part = part if sid != "late" else part
+            names = {part, f"{sid}{part}", f"{sid}p{part}"}  # part=p1 or part=1 of SW2: SW2p1; late: its id
             count = None
             for p in listed.get("parts", []):
-                if p.get("id") in (want_part, f"{sid}{part}" if part.isdigit() else part):
+                if p.get("id") in names:
                     count = len(p.get("places", []))
             if count is None:
                 problems.append(f"the places file has no part {part}")
@@ -651,7 +651,9 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         else:
             with open(late_file, encoding="utf-8") as f:
                 picked = json.load(f)
-            unit_late = next((u for u in picked.get("units", []) if u.get("id") in (base, unit["id"])), None)
+            rows = picked.get("units", [])
+            unit_late = next((u for u in rows if u.get("id") == base), None) or \
+                next((u for u in rows if u.get("id") == unit["id"]), None)  # a half's own row first
             if unit_late is None:
                 problems.append(f"the late code of `changed --picked` has no unit {base}")
             else:
@@ -739,18 +741,12 @@ def parser() -> argparse.ArgumentParser:
     led.add_argument("--findings", help="counts by grade and verdict: A=1,B=2,C=5,confirmed=1")
     led.add_argument("--file", action="append", help="a path of its findings, account, card or verdicts (repeat)")
     led.add_argument("--json", action="store_true", help="print the rows as JSON")
-    try:
-        import review_measures
-        review_measures.add_parsers(add)
-    except ImportError:
-        pass
-    try:
-        import review_places
-        review_places.add_parsers(add)
-        import review_changed
-        review_changed.add_parsers(add)
-    except ImportError:
-        pass
+    import review_changed
+    import review_measures
+    import review_places
+    review_measures.add_parsers(add)
+    review_places.add_parsers(add)
+    review_changed.add_parsers(add)
     return p
 
 

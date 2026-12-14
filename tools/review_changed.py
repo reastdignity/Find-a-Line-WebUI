@@ -191,8 +191,8 @@ class Differ:
     def changes(self, old_commit: Optional[str], new_commit: str, paths: Sequence[str],
                 pool_paths: Optional[Sequence[str]] = None) -> Tuple[List[Change], List[str]]:
         old_texts = {p: (self.git.text(old_commit, p) if old_commit else None) for p in paths}
-        new_texts = {p: self.git.text(new_commit, p) for p in paths}
         pool_paths = sorted(set(pool_paths or paths))
+        new_texts = {p: self.git.text(new_commit, p) for p in set(paths) | set(pool_paths)}
         pool_texts = {p: (self.git.text(old_commit, p) if old_commit else None) for p in pool_paths}
         notes = []
         ts_in = {}
@@ -219,19 +219,24 @@ class Differ:
 
         old_blocks = {p: blocks_of(t, outline("a", p, t)) if outline("a", p, t) is not None else None
                       for p, t in {**pool_texts, **old_texts}.items()}
+        new_all = {}
+        for p in set(paths) | set(pool_paths):
+            new = new_texts[p]
+            fns = outline("b", p, new)
+            new_all[p] = blocks_of(new, fns) if new is not None and fns is not None else None
+        # a body counts as moved only when the function it was is gone from where it stood (or changed there):
+        # a new copy of a body that still stands is new code
         moved: Dict[Tuple[str, ...], str] = {}
         by_name: Dict[str, List[Block]] = defaultdict(list)
         for p, blocks in old_blocks.items():
             for b in (blocks or {}).values():
-                if b.kind == "function" and b.body:
+                there = (new_all.get(p) or {}).get(b.name)
+                if b.kind == "function" and b.body and (there is None or there.body != b.body):
                     moved.setdefault(b.body, p)
                 by_name[b.name.rsplit(".", 1)[-1]].append(b)
         out = []
         for p in paths:
-            new = new_texts[p]
-            new_fns = outline("b", p, new)
-            new_blocks = blocks_of(new, new_fns) if new is not None and new_fns is not None else None
-            out += compare(p, old_texts[p], new, old_blocks.get(p), new_blocks, moved, by_name)
+            out += compare(p, old_texts[p], new_texts[p], old_blocks.get(p), new_all.get(p), moved, by_name)
         return out, notes
 
 
@@ -346,21 +351,24 @@ class CatchUp:
                 mine = [n for n in c.changed_lines if blamed.get(n) in picked_set]
                 hit = mine or any((c.path, c.block.name) in own_diff[s] for s in picked)
                 if hit:
-                    late.append({"file": c.path, **c.block.to_json(), "how": c.how, "late_lines": len(mine)})
+                    late.append({"file": c.path, **c.block.to_json(), "how": c.how, "late_lines": len(mine),
+                                 "at": mine or c.changed_lines})
                     late_lines.update((c.path, n) for n in mine)
             total = sum(rc.line_count(self.git.blob(self.commit, p)) for p in files
                         if not rc.is_data(p, self.git.blob(self.commit, p), self.marked))
             row = {"id": unit["id"], "area": unit.get("area"), "read": unit.get("read"), "base": base,
                    "read_before": was_read, "lines": total,
                    "changed": [{"file": c.path, **c.block.to_json(), "how": c.how,
-                                "changed_lines": len(c.changed_lines)} for c in changes],
+                                "changed_lines": len(c.changed_lines), "at": c.changed_lines} for c in changes],
                    "late": late, "late_lines": len(late_lines), "notes": notes}
             row["share"] = round(len(late_lines) / total, 3) if total else 0.0
             rows.append(row)
             for half in self.halves(unit):
-                inside = lambda item: half["start"] <= item["start"] <= half["end"]  # noqa: E731
+                # a block goes to the half that holds its changed lines (a module's block can span both)
+                inside = lambda item: any(half["start"] <= n <= half["end"]  # noqa: E731
+                                          for n in (item.get("at") or [item["start"]]))
                 h_late = [x for x in late if inside(x)]
-                h_lines = sum(x["late_lines"] for x in h_late)
+                h_lines = sum(1 for path, n in late_lines if half["start"] <= n <= half["end"])
                 n = half["end"] - half["start"] + 1
                 rows.append({"id": half["id"], "half_of": unit["id"], "area": unit.get("area"),
                              "read": unit.get("read"), "base": base, "read_before": was_read, "lines": n,
@@ -381,20 +389,25 @@ class CatchUp:
         for r in added if isinstance(added, list) else []:
             places.append({**r, "what": r.get("what", "added by hand")})
         late_files = {path for path, _ in late}
+        rules = {r.name: r for r in rc.rules_at(self.git, self.commit, self.files)} if sweep == "SW1" else {}
+        in_unit = lambda f: bool(self.of.get(f)) and not self.of[f].startswith("outside:")  # noqa: E731
         out = []
         for p in places:
             area_file = p["file"]
             if sweep == "SW1":
                 named = rc.named_files(p.get("what", ""), self.files)
-                in_units = [f for f in named if self.of.get(f) and not self.of[f].startswith("outside:")]
-                area_file = in_units[0] if in_units else p["file"]  # the area whose code it names first
+                # the area whose code the bullet names first; else the first code its rule's paths: match
+                candidates = [f for f in named if in_unit(f)]
+                if not candidates and p.get("rule") in rules:
+                    candidates = [f for f in self.files if in_unit(f) and rules[p["rule"]].matches(f)][:1]
+                area_file = candidates[0] if candidates else p["file"]
                 hit = p["what"] in rules_changed or late_files & set(named)
             elif sweep == "FL7":
                 hit = p["file"] in late_files
             else:
                 hit = (p["file"], p.get("function") or "<module>") in late
-            if hit:
-                out.append({**p, "area": rc.area_of(self.map, self.of.get(area_file))})
+            if hit:  # an area of the map; a file outside the units goes by its group's name (no colon: an id)
+                out.append({**p, "area": rc.area_of(self.map, self.of.get(area_file)).split(":")[-1]})
         return out
 
 
@@ -456,8 +469,23 @@ def changed_data(args) -> dict:
             row["blocks"] += 1
             row["lines"] += len(c.changed_lines)
         own = any(p.startswith(OWN_PATHS) or OWN_TOOLS.match(p) for p in paths)
+        index = {(c.path, c.block.name) for c in changes}
+        places: Dict[str, int] = {}
+        for sweep in rp.SIGNATURES:
+            if sweep == "SW1":
+                if any(p.startswith(".claude/rules/") for p in paths):
+                    n = len(rule_texts_changed(git, parent, sha))
+                    if n:
+                        places[sweep] = n
+                continue
+            if not in_units:
+                continue
+            found, _ = rp.find_places(git, sha, unit_map, sweep, in_units)
+            n = sum(1 for p in found if sweep == "FL7" or (p["file"], p.get("function") or "<module>") in index)
+            if n:
+                places[sweep] = n
         commits.append({"commit": sha, "subject": subject, "own": own, "files": len(paths),
-                        "units": dict(sorted(per_unit.items())),
+                        "units": dict(sorted(per_unit.items())), "places": places,
                         "changes": [{"file": c.path, **c.block.to_json(), "how": c.how,
                                      "changed_lines": len(c.changed_lines)} for c in changes]})
     data = {"since": since, "commit": commit, "without": sorted(without), "fix_tasks_left_out": sorted(fixes),
@@ -507,10 +535,12 @@ def changed_markdown(data: dict) -> List[str]:
     out = [f"# Changed after {data['since'][:10]} up to {data['commit'][:10]}", "",
            f"{len(data['commits'])} commits of main's first-parent history (without {len(data['without'])} named and "
            f"{len(data['fix_tasks_left_out'])} fix tasks of the programme). Costs are estimates.", ""]
-    out += rc.table(["commit", "subject", "own", "files", "units (blocks/lines)", "runs (estimate)"],
+    out += rc.table(["commit", "subject", "own", "files", "units (blocks/lines)", "places per sweep",
+                     "runs (estimate)"],
                     [[c["commit"][:10], c["subject"][:70], "own" if c["own"] else "", c["files"],
                       ", ".join(f"{u} {v['blocks']}/{v['lines']}" for u, v in c["units"].items()),
-                      c.get("cost", {}).get("runs", "")] for c in data["commits"]], "lllrll")
+                      ", ".join(f"{s} {n}" for s, n in c["places"].items()),
+                      c.get("cost", {}).get("runs", "")] for c in data["commits"]], "lllrlll")
     if "picked" not in data:
         return out
     out += ["", f"## The pick as a whole: {', '.join(p[:10] for p in data['picked'])}", ""]

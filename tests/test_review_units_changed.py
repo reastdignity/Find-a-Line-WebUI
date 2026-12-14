@@ -138,6 +138,71 @@ def test_the_catch_up_packet_and_account(tmp_path, capsys):
     assert code == 1 and "counts 3 late functions and blocks, `changed --picked` lists 2" in text
 
 
+def test_a_copy_of_a_body_that_still_stands_is_new(tmp_path, capsys):
+    repo, map_path, start = make_repo(tmp_path)
+    beta = (repo / "core" / "beta.py").read_text(encoding="utf-8")
+    copied = "\n\ndef save_again" + SAVE + "\n"
+    p1 = commit(repo, {"core/beta.py": beta + copied}, "P1", date="2026-01-02T12:00:00")
+    out = tmp_path / "late"
+    code, text, _ = run(capsys, "changed", "--since", start, "--picked", p1, "--repo", repo, "--map", map_path,
+                        "--out", out, "--sweeps", _sweeps(tmp_path))
+    assert code == 0, text
+    u1 = next(u for u in json.loads((out / "changed.json").read_text())["units"] if u["id"] == "U1")
+    assert [(x["name"], x["how"]) for x in u1["late"]] == [("save_again", "new")]
+
+
+def test_a_half_counts_its_own_late_code(tmp_path, capsys):
+    repo, map_path, start = make_repo(tmp_path)
+    app = (repo / "web" / "app.py").read_text(encoding="utf-8")
+    p1 = commit(repo, {"web/app.py": app.replace("return 2", "return 3")}, "P1", date="2026-01-02T12:00:00")
+    private = tmp_path / "private"
+    code, text, _ = run(capsys, "changed", "--since", start, "--picked", p1, "--repo", repo, "--map", map_path,
+                        "--out", private / "late", "--sweeps", _sweeps(tmp_path))
+    assert code == 0, text
+    units = {u["id"]: u for u in json.loads((private / "late" / "changed.json").read_text())["units"]}
+    assert [x["name"] for x in units["U2b"]["late"]] == ["create_app.second"]
+    assert "U2a" not in units  # no late or changed code in the first half
+    assert units["U2b"]["late_lines"] == 1 and units["U2"]["late_lines"] == 1
+    findings = tmp_path / "findings.json"
+    findings.write_text("[]", encoding="utf-8")
+    account = tmp_path / "account.md"
+    account.write_text("web/app.py: 1 of 1\nEND unit=late-U2b files=1 functions=1/1 findings=0 claims=0\n",
+                       encoding="utf-8")
+    code, text, _ = run(capsys, "validate", findings, "--account", account, "--late", private / "late" /
+                        "changed.json", "--repo", repo, "--map", map_path, "--commit", p1)
+    assert code == 0, text  # counted against U2b's own row, not the whole of U2
+
+
+def test_a_rule_bullet_gets_an_area_and_stale_verdicts_leave_the_packet(tmp_path, capsys):
+    repo, map_path, start, p1, p2, sweeps = _history(tmp_path)
+    rule = (repo / ".claude" / "rules" / "core-rule.md").read_text(encoding="utf-8")
+    p3 = commit(repo, {".claude/rules/core-rule.md": rule.replace(
+        "## Pitfalls", "- A new pair that names no file.\n\n## Pitfalls")}, "P3", date="2026-01-04T12:00:00")
+    with open(sweeps, "a", encoding="utf-8") as f:
+        f.write("\n### SW1: a rule repeated\n- **Runs:** 1.\n")
+    private = tmp_path / "private"
+    (private / "verdicts").mkdir(parents=True)
+    (private / "verdicts" / "SW6p1.json").write_text(json.dumps([
+        {"file": "core/alpha.py", "function": "outer.inner", "line": 9, "sweep": "SW6", "verdict": "fine"},
+        {"file": "core/alpha.py", "function": "Box.grow", "line": 19, "sweep": "SW6", "verdict": "fine"}]))
+    code, text, _ = run(capsys, "changed", "--since", start, "--picked", f"{p1},{p3}", "--repo", repo, "--map",
+                        map_path, "--sweeps", sweeps, "--out", private / "late")
+    assert code == 0, text
+    data = json.loads((private / "late" / "changed.json").read_text(encoding="utf-8"))
+    bullet = next(p for p in data["places"]["SW1"] if "names no file" in p["what"])
+    assert bullet["area"] == "core"  # from the rule's paths:, not a group outside the units
+    code, text, _ = run(capsys, "packet", "late-U1", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text
+    verdicts = (private / "packets" / "late-U1" / "verdicts.md").read_text(encoding="utf-8")
+    assert "Box.grow" in verdicts and "outer.inner" not in verdicts
+
+
+def _sweeps(tmp_path):
+    path = tmp_path / "sweeps.md"
+    path.write_text(SWEEPS, encoding="utf-8")
+    return str(path)
+
+
 def test_blocks_and_moves():
     old = "def a():\n    return 1\n\n\ndef b():\n    x = 1\n    return x\n"
     new = "def renamed():\n    return 1\n\n\ndef b():\n    x = 2\n    return x\n"

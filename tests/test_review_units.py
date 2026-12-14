@@ -4,6 +4,7 @@ tests/test_review_units_places.py."""
 
 import json
 import os
+import re
 import shutil
 
 import pytest
@@ -226,6 +227,34 @@ def test_ledger_refuses_an_unknown_state_kind_or_stage(tmp_path, capsys):
     assert not (private / "ledger.json").exists()
 
 
+# ---------------------------------------------------------------- the pairs of spec.md, section 6
+
+def _section(path, heading):
+    with open(os.path.join(REPO, *path.split("/")), encoding="utf-8") as f:
+        text = f.read()
+    return text.split(heading, 1)[1].split("\n## ", 1)[0]
+
+
+def test_the_findings_fields_are_those_of_common_md():
+    """instructions/common.md's table of the finding and the fields validate checks."""
+    table = _section("docs/code-review/instructions/common.md", "## The finding")
+    rows = [line.split("|")[1] for line in table.splitlines() if line.startswith("| `")]
+    named = [name for cell in rows for name in re.findall(r"`(\w+)`", cell)]
+    assert named == list(review_units.FIELDS)
+    nullable = [re.findall(r"`(\w+)`", line.split("|")[1])[0] for line in table.splitlines()
+                if line.startswith("| `") and "null" in line.split("|")[2]]
+    assert set(review_units.NULLABLE) <= set(nullable)
+
+
+def test_the_ledgers_states_and_kinds_are_those_of_templates_md():
+    """instructions/templates.md's ledger and the states and kinds ledger accepts (the stages of section 3.2)."""
+    table = _section("docs/code-review/instructions/templates.md", "## The ledger")
+    state = next(line for line in table.splitlines() if line.startswith("| `state`"))
+    assert re.findall(r"`([a-z ]+)`", state.split("|")[2]) == list(review_units.STATES)
+    kind = next(line for line in table.splitlines() if line.startswith("| `kind`"))
+    assert all(k in kind for k in review_units.KINDS) and "`catch-up`" in kind and "0 to 5" in kind
+
+
 # ---------------------------------------------------------------- validate
 
 def _finding(**changes):
@@ -322,6 +351,13 @@ def test_validate_checks_a_sweeps_closing_line(tmp_path, capsys):
                "END sweep=SW2 part=p1 places=3/4 findings=1\n")
     code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2")], account)
     assert code == 0, out
+    places = tmp_path / "SW2.json"
+    places.write_text(json.dumps({"parts": [{"id": "SW2p1", "places": [{}] * 4}, {"id": "SW2p2", "places": [{}]}]}))
+    code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2")], account, "--places", places)
+    assert code == 0, out  # part=p1 of SW2 is the part SW2p1 of the places file, of 4 places
+    places.write_text(json.dumps({"parts": [{"id": "SW2p1", "places": [{}] * 5}]}))
+    code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2")], account, "--places", places)
+    assert code == 1 and "the closing line says 4 places given, the places file has 5" in out
     code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2")],
                              account.replace("places=3/4 findings=1", "places=2/4 findings=2"))
     assert code == 1
