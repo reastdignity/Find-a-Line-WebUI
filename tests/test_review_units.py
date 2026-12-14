@@ -357,10 +357,13 @@ def test_validate_checks_a_sweeps_closing_line(tmp_path, capsys):
     code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2")], account)
     assert code == 0, out
     places = tmp_path / "SW2.json"
-    places.write_text(json.dumps({"parts": [{"id": "SW2p1", "places": [{}] * 4}, {"id": "SW2p2", "places": [{}]}]}))
+    four = [_place("core/beta.py", "save", 5), _place("core/beta.py", "load", 10), _place("core/alpha.py", "outer", 7),
+            _place("core/beta.py", "use", 19)]
+    places.write_text(json.dumps({"parts": [{"id": "SW2p1", "places": four}, {"id": "SW2p2", "places": four[:1]}]}))
     code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2")], account, "--places", places)
     assert code == 0, out  # part=p1 of SW2 is the part SW2p1 of the places file, of 4 places
-    places.write_text(json.dumps({"parts": [{"id": "SW2p1", "places": [{}] * 5}]}))
+    assert "NOTE 1 places of SW2p1 without a row, as the closing line says: core/beta.py:19 (use)" in out
+    places.write_text(json.dumps({"parts": [{"id": "SW2p1", "places": four + [_place("core/beta.py", "use", 18)]}]}))
     code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2")], account, "--places", places)
     assert code == 1 and "the closing line says 4 places given, the places file has 5" in out
     code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2")],
@@ -372,6 +375,10 @@ def test_validate_checks_a_sweeps_closing_line(tmp_path, capsys):
 
 def _claim():
     return {"id": "U1-C1", "addressed_to": "x", "what": "y"}
+
+
+def _place(file, function, line):
+    return {"file": file, "function": function, "line": line, "kind": "write_open", "what": "a made-up write"}
 
 
 def test_validate_wants_the_names_of_functions_not_read(tmp_path, capsys):
@@ -778,6 +785,53 @@ def test_validate_reads_a_sweep_table_without_bars_and_its_added_rows(tmp_path, 
     assert code == 1 and "a place says fault SW2p1-9, no finding has that id" in out
 
 
+SW2P1 = [_place("core/beta.py", "save", 5), _place("core/beta.py", "load", 10), _place("core/alpha.py", "outer", 7)]
+
+
+def test_validate_compares_a_sweeps_rows_with_its_places(tmp_path, capsys):
+    """With --places, the given rows are the part's places by file and line: a place without a row and a row that
+    is no place are named; the rows marked added are not."""
+    places = tmp_path / "places.json"
+    places.write_text(json.dumps({"parts": [{"id": "SW2p1", "places": SW2P1}]}), encoding="utf-8")
+    twice = ("core/beta.py | save | 5 | fine: one writer\ncore/beta.py | save | 5 | fine: one writer, again\n"
+             "core/beta.py | load | 10 | fine: reads only\nEND sweep=SW2 part=p1 places=3/3 findings=0\n")
+    code, out, _ = _validate(tmp_path, capsys, [], twice, "--places", places)
+    assert code == 1 and "PROBLEM core/alpha.py:7 (outer): a place of SW2p1 without a row in the table" in out
+    assert "PROBLEM core/beta.py:5 (save): a row that is no place of SW2p1 (or a second row of one)" in out
+    unmarked = twice.replace("core/beta.py | save | 5 | fine: one writer, again",
+                             "core/alpha.py | Box.grow | 19 | fine: added by the agent, not marked")
+    code, out, _ = _validate(tmp_path, capsys, [], unmarked, "--places", places)
+    assert code == 1 and "core/alpha.py:7 (outer): a place of SW2p1 without a row" in out
+    assert "core/alpha.py:19 (Box.grow): a row that is no place of SW2p1" in out
+    marked = unmarked.replace("| fine: added by the agent", "| added; fine: added by the agent").replace(
+        "places=3/3", "places=2/3")
+    code, out, _ = _validate(tmp_path, capsys, [], marked, "--places", places)
+    assert code == 0, out  # a place the closing line says was not judged: named in a note
+    assert "NOTE 1 places of SW2p1 without a row, as the closing line says: core/alpha.py:7 (outer)" in out
+    right = marked.replace("core/alpha.py | Box.grow | 19 | added; fine", "core/alpha.py | outer | 7 | fine").replace(
+        "places=2/3", "places=3/3")
+    code, out, _ = _validate(tmp_path, capsys, [], right, "--places", places)
+    assert code == 0 and "without a row" not in out, out
+    code, out, _ = _validate(tmp_path, capsys, [], right)
+    assert code == 0, out  # without --places the rows are counted only
+
+
+def test_validate_leaves_a_summary_table_out_of_the_rows(tmp_path, capsys):
+    places = tmp_path / "places.json"
+    places.write_text(json.dumps({"parts": [{"id": "SW2p1", "places": SW2P1}]}), encoding="utf-8")
+    table = ("core/beta.py | save | 5 | fine: one writer\ncore/beta.py | load | 10 | fine: reads only\n"
+             "core/alpha.py | outer | 7 | fine: no file\n\nSummary:\n| sweep | part | places | fine | unclear | fault |\n"
+             "|---|---|---|---|---|---|\n| SW2 | p1 | 3 | 3 | 0 | 0 |\nEND sweep=SW2 part=p1 places=3/3 findings=0\n")
+    for account in (table, table.replace("|---|---|---|---|---|---|\n", "")):
+        code, out, _ = _validate(tmp_path, capsys, [], account, "--places", places)
+        assert code == 0, (account, out)
+    # a second table of places, under its own `file` header, goes on counting
+    split = table.replace("core/alpha.py | outer | 7 | fine: no file\n",
+                          "\nfile | function | line | verdict\n---|---|---|---\n| core/alpha.py | outer | 7 | fine |\n")
+    code, out, _ = _validate(tmp_path, capsys, [], split, "--places", places)
+    assert code == 0, out
+
+
 def _form_examples():
     """The two example blocks of common.md's "The form, exactly", as they stand."""
     with open(os.path.join(REPO, "docs", "code-review", "instructions", "common.md"), encoding="utf-8") as f:
@@ -838,7 +892,7 @@ def test_the_examples_of_common_md_pass(tmp_path, capsys):
     places = tmp_path / "places.json"
     places.write_text(json.dumps({"parts": [{"id": "SW99p1", "places": [
         {"file": "shop/cart.py", "function": "add_item", "line": 52},
-        {"file": "shop/cart.py", "function": "Cart.save", "line": 140},
+        {"file": "shop/cart.py", "function": "Cart.save", "line": 180},  # the rows are compared with the places
         {"file": "shop/tax.py", "function": "load_rates", "line": 18}]}]}), encoding="utf-8")
     code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW99p1-1", family="SW2")], sweep_text,
                              "--places", places)

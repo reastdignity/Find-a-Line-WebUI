@@ -466,6 +466,8 @@ NONE_READ = re.compile(r"^\W*(?:none|nothing)\b", re.IGNORECASE)  # `not read: n
 PLACE_CELL = re.compile(r"(?:^|\||:)\s*(?:[-*]\s*)?`?(?:fault\s+[\w-]+|fine\b|unclear\b)", re.IGNORECASE)
 VERDICT = re.compile(r"^`?(?:fault\s+([\w-]+)|fine\b|unclear\b)", re.IGNORECASE)
 ADDED = re.compile(r"^added\s*[;:,]\s*", re.IGNORECASE)  # a row the agent added: `added; fine: ...`, `added: <file> |`
+SEPARATOR = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")  # `---|---`: under a table's header
+LINE_CELL = re.compile(r"^(?:|.*\d.*|\W+)$")  # a place's line: a number, or empty or a dash where it has none
 LINE_ITEM = r"\d+(?:\s*[-–]\s*\d+)?"
 LINES_SEGMENT = re.compile(rf"(?:(?P<file>[\w./-]*[A-Za-z_][\w./-]*(?:\.[A-Za-z0-9]+|/[\w.-]+))\s+)?"
                            rf"(?P<items>{LINE_ITEM}(?:\s*,\s*{LINE_ITEM})*)")
@@ -626,35 +628,87 @@ def _not_read_names(text: str) -> set:
     return out
 
 
-def place_rows(lines: Sequence[str]) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
-    """The rows of a sweep agent's table that carry a verdict, as (line, verdict), split into the rows of the places
-    given and the rows the agent added (sweep.md, step 4). A row: `file | function | line | verdict`, in a run of
-    late places `file | function | line | sweep | verdict`, the bars at its ends optional; the verdict is the first
-    cell from the fourth on that begins `fault <id>`, `fine` or `unclear` (a bar inside its text is kept). An added
-    row is marked `added` in front of its first cell (`added: file | ...`) or of its verdict (`added; fine: ...`).
-    Without any such row, bulleted lines that carry a verdict after a colon are the rows, as before."""
-    given: List[Tuple[str, str]] = []
-    added: List[Tuple[str, str]] = []
-    for ln in lines:
+def place_rows(lines: Sequence[str]) -> Tuple[List[Tuple[str, str, Optional[tuple]]],
+                                              List[Tuple[str, str, Optional[tuple]]]]:
+    """The rows of a sweep agent's table that carry a verdict, as (line, verdict, (file, line number or None,
+    function)), split into the rows of the places given and the rows the agent added (sweep.md, step 4). A row:
+    `file | function | line | verdict`, in a run of late places `file | function | line | sweep | verdict`, the bars
+    at its ends optional; its third cell a number (or empty or a dash); the verdict is the first cell from the fourth
+    on that begins `fault <id>`, `fine` or `unclear` (a bar inside its text is kept). An added row is marked `added`
+    in front of its first cell (`added: file | ...`) or of its verdict (`added; fine: ...`). A table's header (the
+    line above a `---|---` line) is no row, and a second table after the rows began (a summary) ends them, unless
+    its header begins with `file`. Without any such row, bulleted lines that carry a verdict after a colon are the
+    rows, as before (their place None)."""
+    given: List[Tuple[str, str, Optional[tuple]]] = []
+    added: List[Tuple[str, str, Optional[tuple]]] = []
+    for i, ln in enumerate(lines):
+        if SEPARATOR.match(ln):
+            if given or added:  # a second table after the rows began: the places' go on only under a `file` header
+                head = [c.strip(" `*").lower() for c in lines[i - 1].strip().strip("|").split("|")]
+                if head[0] != "file":
+                    break
+            continue
+        if i + 1 < len(lines) and SEPARATOR.match(lines[i + 1]):
+            continue  # a table's header
         s = re.sub(r"^[-*+]\s+", "", ln.strip())
         mark = ADDED.match(s)
         if mark:
             s = s[mark.end():]
         cells = [c.strip() for c in s.strip().strip("|").split("|")]
-        if len(cells) < 4:
+        if len(cells) < 4 or not LINE_CELL.match(cells[2]):  # the third cell of a place's row is its line
             continue
-        for i in range(3, len(cells)):
-            verdict = "|".join(cells[i:]).strip()
+        for k in range(3, len(cells)):
+            verdict = "|".join(cells[k:]).strip()
             late_mark = ADDED.match(verdict)
             if late_mark:
                 verdict = verdict[late_mark.end():]
             if VERDICT.match(verdict):
-                (added if mark or late_mark else given).append((ln, verdict))
+                number = re.search(r"\d+", cells[2])
+                place = (cells[0].strip(" `*").replace("\\", "/"), int(number.group()) if number else None,
+                         cells[1].strip(" `*"))
+                (added if mark or late_mark else given).append((ln, verdict, place))
                 break
     if not given and not added:  # a list of bullets instead of a table
         bullets = [ln for ln in lines if re.match(r"^\s*[-*]\s", ln)]
-        given = [(ln, ln) for ln in bullets if PLACE_CELL.search(ln)]
+        given = [(ln, ln, None) for ln in bullets if PLACE_CELL.search(ln)]
     return given, added
+
+
+def _place_key(file: Optional[str], line, function: Optional[str]) -> tuple:
+    """A place by its file and line; one without a line by its file and function."""
+    if isinstance(line, int) or (isinstance(line, str) and line.strip().isdigit()):
+        return file, int(line)
+    return file, function or ""
+
+
+def compare_places(rows: Sequence[Tuple[str, str, Optional[tuple]]], places: Sequence[dict], pid: str,
+                   unjudged: int, notes: List[str]) -> List[str]:
+    """The given rows of a sweep's table against the places of its part, by file and line (by file and function
+    where a place has no line): a place without a row, and a row that is no place of the part (or a second row of
+    one), are each named. Places without a row are a note where the closing line says that many were not judged
+    (`places=<judged>/<given>`, `unjudged` the difference), else problems."""
+    if any(place is None for _, _, place in rows):
+        notes.append("the table's rows are bullets: not compared with the places of the part")
+        return []
+    want: Dict[tuple, List[dict]] = {}
+    for p in places:
+        want.setdefault(_place_key(p.get("file"), p.get("line"), p.get("function")), []).append(p)
+    extra = []
+    for ln, _, (file, line, function) in rows:
+        matched = want.get(_place_key(file, line, function))
+        if matched:
+            matched.pop()
+        else:
+            extra.append(f"{file}:{line if line is not None else ''} ({function})")
+    missing = [f"{p.get('file')}:{p.get('line') or ''} ({p.get('function') or 'module level'})"
+               for left in want.values() for p in left]
+    problems = [f"{x}: a row that is no place of {pid} (or a second row of one); a place you add is marked "
+                "`added; ` before its verdict" for x in extra]
+    if missing and len(missing) <= unjudged:
+        notes.append(f"{len(missing)} places of {pid} without a row, as the closing line says: {', '.join(missing)}")
+    else:
+        problems += [f"{x}: a place of {pid} without a row in the table" for x in missing]
+    return problems
 
 
 def check_sweep_account(lines: Sequence[str], end: "re.Match", findings: List[dict], n_findings: int,
@@ -674,7 +728,7 @@ def check_sweep_account(lines: Sequence[str], end: "re.Match", findings: List[di
     if added:
         notes.append(f"{len(added)} rows marked added (sweep.md, step 4): not counted in places={judged}/{given}")
     ids = {f.get("id") for f in findings if isinstance(f, dict)}
-    for _, verdict in rows + added:
+    for _, verdict, _ in rows + added:
         for m in re.finditer(r"\bfault\s+([\w-]+)", verdict):
             if m.group(1) not in ids:
                 problems.append(f"a place says fault {m.group(1)}, no finding has that id")
@@ -682,14 +736,17 @@ def check_sweep_account(lines: Sequence[str], end: "re.Match", findings: List[di
         with open(places_file, encoding="utf-8") as f:
             listed = json.load(f)
         names = {part, f"{sid}{part}", f"{sid}p{part}"}  # part=p1 or part=1 of SW2: SW2p1; late: its id
-        count = None
+        mine = None
         for p in listed.get("parts", []):
             if p.get("id") in names:
-                count = len(p.get("places", []))
-        if count is None:
+                mine = p
+        if mine is None:
             problems.append(f"the places file has no part {part}")
-        elif count != given:
-            problems.append(f"the closing line says {given} places given, the places file has {count}")
+        else:
+            if len(mine.get("places", [])) != given:
+                problems.append(f"the closing line says {given} places given, the places file has "
+                                f"{len(mine.get('places', []))}")
+            problems += compare_places(rows, mine.get("places", []), mine.get("id"), max(0, given - judged), notes)
     return problems
 
 
