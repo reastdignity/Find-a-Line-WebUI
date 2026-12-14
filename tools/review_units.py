@@ -10,6 +10,7 @@ TypeScript compiler already in viewer/node_modules, when Node is there).
     python tools/review_units.py places   SWEEP [--commit C] [--parts K | --per-run N] [--chain FILE]
                                           [--since C --picked A,B] [--out DIR]
     python tools/review_units.py packet   ID --private DIR [--commit C]   # S2, W1a, SW2p1, late-W2a, late-web
+                                          [--all-leads] [--digest-unmatched]
     python tools/review_units.py changed  --since C [--commit D] [--without A,B] [--picked A,B] [--private DIR]
                                           [--out DIR]
     python tools/review_units.py validate FINDINGS.json [--account FILE] [--commit C] [--places F] [--late F]

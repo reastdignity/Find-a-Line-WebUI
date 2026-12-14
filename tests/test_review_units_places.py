@@ -3,11 +3,13 @@ of docs/code-review/spec.md, section 6: the sweeps' ids in sweeps.md and the too
 
 import json
 import os
+import re
 
 import pytest
 
 from test_review_units_tree import REPO, make_repo, run, unit_map
 
+import review_common as rc
 import review_places as rp
 
 SWEEPS = """# Made-up sweeps
@@ -234,6 +236,9 @@ def test_packet_writes_its_files(tmp_path, capsys):
                                           "outline.md", "pairs.md", "tests.md", "verdicts.md"]
     assert "core/alpha.py: lines 1-" in (folder / "job.md").read_text(encoding="utf-8")
     assert "a made-up decision" in (folder / "digest.md").read_text(encoding="utf-8")
+    # BLE001 is not of the tools that stay in packets (spec.md, item 38): left out, --all-leads gives it
+    assert json.loads((folder / "leads.json").read_text())["leads"] == []
+    run(capsys, "packet", "U1", "--private", private, "--repo", repo, "--map", map_path, "--all-leads")
     assert [lead["rule"] for lead in json.loads((folder / "leads.json").read_text())["leads"]] == ["BLE001"]
     outline = (folder / "outline.md").read_text(encoding="utf-8")
     assert "`outer.inner`" in outline and "`Box.grow`" in outline
@@ -264,6 +269,100 @@ def test_packet_of_a_half_and_of_a_sweeps_part(tmp_path, capsys):
     code, _, err = run(capsys, "packet", "SW2p9", "--private", private, "--repo", repo, "--map", map_path,
                        "--sweeps", sweeps)
     assert code == 2 and "has no part SW2p9" in err
+
+
+LEADS = [{"file": "core/beta.py", "line": 6, "tool": "ruff", "rule": "C901", "text": "save is complex"},
+         {"file": "core/beta.py", "line": 6, "tool": "ruff", "rule": "BLE001", "text": "not on the short list"},
+         {"file": "core/beta.py", "line": 11, "tool": "ruff", "rule": "PLR0913", "text": "load: not a place"},
+         {"file": "core/beta.py", "line": 18, "tool": "jscpd", "rule": "", "text": "a copy"},
+         {"file": "core/alpha.py", "line": 30, "tool": "vulture", "rule": "", "text": "unused, stage 3 only"},
+         {"file": "core/alpha.py", "line": 9, "tool": "ruff", "rule": "F811", "text": "redefined"}]
+
+DIGEST = """# Made-up digest of the area core
+Known and decided items, all made up.
+
+K-core-1 [core] core/beta.py save: a made-up known fault
+D-core-2 [core] beta.save writes its file in place, decided
+D-core-3 [core] core.beta.load reads what save wrote
+  and a line that runs on
+D-core-4 [core] one_file keeps its handle open
+D-core-5 [core] beta.md says nothing of the code
+D-core-6 [core] save and main alone name nothing
+D-core-7 [core] alpha.outer is decided
+X-core-8 [core] writers.py by its base name
+"""
+
+
+def test_packet_carries_the_short_list_of_leads_and_the_second_digest(tmp_path, capsys):
+    repo, map_path, sweeps, sha = _repo(tmp_path)
+    private = tmp_path / "private"
+    (private / "digest").mkdir(parents=True)
+    (private / "digest" / "core.md").write_text("D-core-1 core/beta.py: the capped items\n", encoding="utf-8")
+    (private / "digest" / "core-more.md").write_text("D-core-9 core/beta.py: the overflow\n", encoding="utf-8")
+    (private / "leads").mkdir()
+    (private / "leads" / "U1.json").write_text(json.dumps(LEADS), encoding="utf-8")
+    code, text, _ = run(capsys, "packet", "U1", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text
+    folder = private / "packets" / "U1"
+    assert "the capped items" in (folder / "digest.md").read_text(encoding="utf-8")
+    assert "the overflow" in (folder / "digest-more.md").read_text(encoding="utf-8")
+    leads = json.loads((folder / "leads.json").read_text(encoding="utf-8"))
+    assert [(x["tool"], x["rule"]) for x in leads["leads"]] == [("ruff", "C901"), ("ruff", "PLR0913"), ("jscpd", ""),
+                                                                ("ruff", "F811")]
+    assert "4 of 6 leads" in leads["notes"][-1]
+    code, text, _ = run(capsys, "packet", "U1", "--private", private, "--repo", repo, "--map", map_path,
+                        "--all-leads")
+    assert len(json.loads((folder / "leads.json").read_text(encoding="utf-8"))["leads"]) == 6
+    (private / "digest" / "core-more.md").unlink()
+    run(capsys, "packet", "U1", "--private", private, "--repo", repo, "--map", map_path)
+    assert not (folder / "digest-more.md").exists()  # no second file (the earlier one removed), and no note of it
+    assert "-more" not in (folder / "digest.md").read_text(encoding="utf-8")
+
+
+def test_a_sweep_parts_packet_carries_what_concerns_its_places(tmp_path, capsys):
+    repo, map_path, sweeps, sha = _repo(tmp_path, {"core/writers.py": WRITERS})
+    private = tmp_path / "private"
+    (private / "digest").mkdir(parents=True)
+    (private / "digest" / "core.md").write_text(DIGEST, encoding="utf-8")
+    (private / "digest" / "core-more.md").write_text("D-core-10 [core] rebound is not a word here\n"
+                                                    "D-core-11 [core] writers.rebound in the overflow\n",
+                                                    encoding="utf-8")
+    (private / "leads").mkdir()
+    (private / "leads" / "U1.json").write_text(json.dumps(LEADS), encoding="utf-8")
+    code, text, _ = run(capsys, "packet", "SW2p1", "--private", private, "--repo", repo, "--map", map_path,
+                        "--sweeps", sweeps)
+    assert code == 0, text
+    folder = private / "packets" / "SW2p1"
+    digest = (folder / "digest.md").read_text(encoding="utf-8")
+    kept = sorted(set(re.findall(r"^[KDX]-core-\d+", digest, re.M)))
+    assert kept == ["D-core-11", "D-core-2", "D-core-3", "D-core-4", "K-core-1", "X-core-8"], digest
+    assert "and a line that runs on" in digest  # an item's indented lines go with it
+    assert "5 of 8 items" in digest and "1 of 2 items" in digest
+    assert not (folder / "digest-more.md").exists()
+    assert "digest items kept: 6 of 10" in text
+    leads = json.loads((folder / "leads.json").read_text(encoding="utf-8"))
+    assert [(x["rule"], x["line"]) for x in leads["leads"]] == [("C901", 6)]  # in save; load and alpha hold no place
+    run(capsys, "packet", "SW2p1", "--private", private, "--repo", repo, "--map", map_path, "--sweeps", sweeps,
+        "--digest-unmatched")
+    more = (folder / "digest-more.md").read_text(encoding="utf-8")
+    assert sorted(set(re.findall(r"^[KDX]-core-\d+", more, re.M))) == ["D-core-10", "D-core-5", "D-core-6",
+                                                                       "D-core-7"]
+
+
+def test_the_lines_a_places_leads_come_from():
+    fns = [rc.Fn(name="save", kind="function", start=5, end=7), rc.Fn(name="Box", kind="class", start=10, end=30),
+           rc.Fn(name="Box.grow", kind="method", start=12, end=14), rc.Fn(name="Box.grow", kind="method", start=20,
+                                                                          end=22)]
+    places = [{"file": "a.py", "function": "save", "line": 6},
+              {"file": "a.py", "function": "Box.grow", "line": 21},  # the second of two of its name
+              {"file": "a.py", "function": None, "line": 40},  # outside any function: 35-45
+              {"file": "deploy/x.conf", "function": None, "line": 1}]  # not code the outline reads: the file
+    spans = rp.place_spans(places, {"a.py": fns}, "SW2")
+    assert spans["a.py"] == [(5, 7), (20, 22), (40 - rp.MODULE_LEAD_LINES, 40 + rp.MODULE_LEAD_LINES)]
+    assert rp.in_spans(spans, "deploy/x.conf", 900) and not rp.in_spans(spans, "a.py", 13)
+    whole = rp.place_spans([{"file": "a.py", "function": None, "line": 1}], {"a.py": fns}, "FL7")
+    assert rp.in_spans(whole, "a.py", 25)  # FL7's place is the whole file
+    assert rp.on_short_list({"tool": "tsc", "rule": "6133"}) and not rp.on_short_list({"tool": "knip", "rule": ""})
 
 
 def test_the_packets_count_is_the_one_validate_takes(tmp_path, capsys):

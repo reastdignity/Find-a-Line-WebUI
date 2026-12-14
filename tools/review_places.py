@@ -14,10 +14,23 @@ section 3.13 (tools/review_changed.py).
 
 **packet ID --private DIR** writes `packets/<ID>/` under the private folder with the files of section 5.2, for a unit
 (`S2`), a half (`W1a`) or a sweep's part (`SW2p1`), and for the catch-up's ids (`late-W2a`, `late-web`,
-`late-SW6`) also `late.md`: `job.md`, `outline.md`, for a sweep `places.md`, `digest.md`, `leads.json`,
-`verdicts.md`, `calls.md`, `tests.md`, `pairs.md`, `candidates.json`. For a unit or a half, job.md and outline.md
-give per file the entries the reader counts as `<all>` (review_common.counted_entries, what `validate` checks
-against) and job.md the number of files (the closing line's `files=`). It reads, where they exist, the private
+`late-SW6`) also `late.md`: `job.md`, `outline.md`, for a sweep `places.md`, `digest.md` (and `digest-more.md`),
+`leads.json`, `verdicts.md`, `calls.md`, `tests.md`, `pairs.md`, `candidates.json`. For a unit or a half, job.md and
+outline.md give per file the entries the reader counts as `<all>` (review_common.counted_entries, what `validate`
+checks against) and job.md the number of files (the closing line's `files=`).
+- **The digest** (spec.md, items 36 and 40): a unit or a half gets its area's `digest/<area>.md` as digest.md and,
+  where it exists, `digest/<area>-more.md` (what the cap left out) as digest-more.md. A sweep's part and a run of
+  late places (`late-<area>`, `late-<sweep>`: the same agent, sweep.md) get in digest.md only the items of their
+  areas' two files that concern their places (`digest_matcher`: an item names a place's file by path, glob, folder
+  or a base name one tracked file has, its module in a dotted name, or a place's function by its qualified name or
+  by its own name where that holds an underscore or a capital); the others are left out, or written as
+  digest-more.md with `--digest-unmatched`.
+- **The leads** (item 38): only those of the tools that stay in packets (`PACKET_LEADS`: tsc and jscpd whole, ruff's
+  C901, PLR0911, PLR0912, PLR0913, PLR0915, F402, B020, B018, F811); `--all-leads` gives every lead, for a check.
+  For a sweep's part or a run of late places only the leads in the function that holds a place, within
+  MODULE_LEAD_LINES (5) lines of a place outside any function, anywhere in a file that is a place as a whole (FL7's,
+  a tool server's, a file the outline does not read: `place_spans`). candidates.json is not filtered.
+It reads, where they exist, the private
 folder's `digest/<area>.md`, `leads/<unit>.json` (lists of {file, line, tool, rule, text}), `verdicts/*.json`
 (lists of {file, function, line, sweep, verdict, why}), `places/<sweep>.json` (the output of `places --out`),
 `unused/unused.json` (the output of `unused --out`) and, for the catch-up, `late/changed.json` (the output of
@@ -635,6 +648,120 @@ def _read_json(path: str):
         return None
 
 
+# ---------------------------------------------------------------- what of the leads and the digest a packet carries
+
+# the tools whose leads stay in readers' packets (spec.md, item 38): every lead of the viewer's compiler (its unused
+# flags) and of jscpd; of ruff the complexity numbers and four rare rules. `packet --all-leads` gives every lead.
+PACKET_LEADS: Dict[str, Optional[Tuple[str, ...]]] = {
+    "tsc": None,
+    "jscpd": None,
+    "ruff": ("C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "F402", "B020", "B018", "F811"),
+}
+MODULE_LEAD_LINES = 5  # a place outside any function: the leads within this many lines of its line
+WHOLE_FILE_SWEEPS = ("FL7",)  # sweeps whose place is a whole file
+
+
+def on_short_list(lead: dict) -> bool:
+    """Whether a lead is of the tools that stay in packets (PACKET_LEADS)."""
+    tool = lead.get("tool")
+    if tool not in PACKET_LEADS:
+        return False
+    rules = PACKET_LEADS[tool]
+    return rules is None or lead.get("rule") in rules
+
+
+def place_spans(places: Sequence[dict], outlines: Dict[str, List[rc.Fn]], sweep: Optional[str]
+                ) -> Dict[str, List[Tuple[int, int]]]:
+    """{file: [(first, last)]}: the lines whose leads concern a sweep part's places. A place in a function: that
+    function's whole range (the function the place names that holds its line, else the innermost function at its
+    line); a place outside any function: its line and MODULE_LEAD_LINES lines on each side; a whole file (a place of
+    FL7, a tool server's place, a file the outline does not read): every line."""
+    spans: Dict[str, List[Tuple[int, int]]] = defaultdict(list)
+    whole = (1, 10 ** 9)
+    for p in places:
+        path, line, name = p.get("file"), p.get("line"), p.get("function")
+        fns = outlines.get(path)
+        if fns is None or sweep in WHOLE_FILE_SWEEPS or set(p.get("sweeps") or ()) & set(WHOLE_FILE_SWEEPS) or \
+                p.get("kind") == "tool_server":
+            spans[path].append(whole)
+            continue
+        fn = None
+        if name:
+            named = [f for f in fns if f.is_function and (f.name == name or f.name.endswith("." + name))]
+            fn = next((f for f in named if line and f.start <= line <= f.end), None) or \
+                (named[0] if named and not line else None)
+        if fn is None and line and name:
+            fn = rc.innermost(fns, line)
+        if fn is not None:
+            spans[path].append((fn.start, fn.end))
+        elif line:
+            spans[path].append((max(1, line - MODULE_LEAD_LINES), line + MODULE_LEAD_LINES))
+    return spans
+
+
+def in_spans(spans: Dict[str, List[Tuple[int, int]]], path: str, line: Optional[int]) -> bool:
+    if path not in spans:
+        return False
+    return not line or any(a <= line <= b for a, b in spans[path])
+
+
+DIGEST_ITEM = re.compile(r"^\s*(?:[-*]\s+)?[`*]*[KDPX]-[A-Za-z0-9][\w-]*")
+
+
+def digest_items(text: str) -> Tuple[List[str], List[str]]:
+    """(the lines before the first item, the items) of a digest file: an item is a line that begins with a digest
+    id (K-, D-, P-, X-), with the indented lines that run on after it."""
+    head: List[str] = []
+    items: List[str] = []
+    for line in text.splitlines():
+        if DIGEST_ITEM.match(line):
+            items.append(line)
+        elif items and line.strip() and line[:1] in (" ", "\t"):
+            items[-1] += "\n" + line
+        elif not items:
+            head.append(line)
+    return head, items
+
+
+def digest_matcher(places: Sequence[dict], tracked: Sequence[str]):
+    """A test of a digest item: does it name one of the places? It does when it names a place's file (its path, a
+    glob or folder that holds it, or its base name where only one tracked file has that name: review_common's
+    named_files, as pairs.md reads a rule), the module of a Python place in a dotted name (`store.save`,
+    `shop.store.save`, `shop/store.save`; not a file name such as `store.md`; not for a package's __init__.py), or a
+    function of a place (its qualified name, `Cart.save`, as a whole word; its own name alone, `save_state`, only
+    where that name holds an underscore or a capital after its first letter, is 4 characters or more and is no
+    `__dunder__`, and not after a dot: `main` or `update` alone match nothing). Words are whole: no letter, digit or
+    underscore on either side."""
+    files = {p["file"] for p in places if p.get("file")}
+    by_base: Dict[str, List[str]] = {}
+    for path in tracked:
+        by_base.setdefault(path.rsplit("/", 1)[-1], []).append(path)
+    tails = "|".join(sorted({s[1:] for s in rc.FILE_SUFFIXES}, key=len, reverse=True))
+    attr = rf"\.(?!(?:{tails})\b)[A-Za-z_]\w*"
+    words: List[str] = []
+    for path in sorted(files):
+        if not path.endswith(".py") or path.endswith("__init__.py"):
+            continue
+        module = rc.module_name(path) or ""
+        names = {module, module.rsplit(".", 1)[-1]} - {""}
+        words += [rf"(?<![\w./]){re.escape(n)}{attr}" for n in sorted(names)]
+        words.append(rf"(?<![\w./-]){re.escape(path[:-3])}{attr}")
+    for name in sorted({p.get("function") for p in places if p.get("function")}):
+        if "." in name:
+            words.append(rf"(?<!\w){re.escape(name)}(?!\w)")
+        short = name.rsplit(".", 1)[-1]
+        if len(short) >= 4 and not (short.startswith("__") and short.endswith("__")) and \
+                ("_" in short or re.search(r"[A-Z]", short[1:])):
+            words.append(rf"(?<![\w.]){re.escape(short)}(?!\w|\.[A-Za-z])")
+    pattern = re.compile("|".join(words)) if words else None
+
+    def concerns(item: str) -> bool:
+        if pattern is not None and pattern.search(item):
+            return True
+        return bool(files & set(rc.named_files(item, tracked, by_base)))
+    return concerns
+
+
 def count_line(fns: Sequence[rc.Fn], half: Optional[dict] = None) -> str:
     """The `<all>` of a file's line in a unit reader's account, as review_common.counted_entries counts it."""
     n = len(rc.counted_entries(fns, half))
@@ -896,26 +1023,71 @@ def packet(args) -> int:
             text += outline_lines(path, fns, half, count=not rc.outline_unmade(path, notes))
     write("job.md", "\n".join(job))
     write("outline.md", "\n".join(text))
+    # a sweep's part and a run of late places (`sweep` set) carry only the digest items and the leads that concern
+    # their places (spec.md, section 5.2; sweep.md, "What you get"); a unit or a half its area's whole digest
+    by_places = sweep is not None
     areas = sorted({area} if area else {rc.area_of(unit_map, of.get(p)) for p in files})
-    digest = []
+    digest: List[str] = []
+    more: List[str] = []
+    kept = given = 0
+    concerns = digest_matcher(places, all_files) if by_places else None
+    if by_places:
+        digest += ["# The digest's items that concern your places", "",
+                   "Only the items that name a file of your places (its path, or a base name one tracked file has), "
+                   "its module in a dotted name (`store.save`), or a function of a place (its qualified name; its "
+                   "own name alone where that holds an underscore or a capital). Each item is known or decided, not "
+                   "a finding: where one matches what you judge, give its id and keep it.", ""]
     for a in areas:
-        path = os.path.join(private, "digest", f"{a}.md")
-        if os.path.exists(path):
+        for suffix in ("", "-more"):
+            path = os.path.join(private, "digest", f"{a}{suffix}.md")
+            if not os.path.exists(path):
+                if not suffix:
+                    digest += [f"No digest for the area {a}: {path} does not exist.", ""]
+                continue
             with open(path, encoding="utf-8") as f:
-                digest += [f"<!-- {path} -->", f.read(), ""]
-        else:
-            digest += [f"No digest for the area {a}: {path} does not exist.", ""]
+                text = f.read()
+            if not by_places:  # the capped items, and the overflow as a second file to search (item 36)
+                (more if suffix else digest).extend([f"<!-- {path} -->", text, ""])
+                continue
+            _, items = digest_items(text)
+            hits = [item for item in items if concerns(item)]
+            kept, given = kept + len(hits), given + len(items)
+            digest += [f"<!-- {path}: {len(hits)} of {len(items)} items -->"] + hits + [""]
+            if getattr(args, "digest_unmatched", False):
+                rest = [item for item in items if item not in hits]
+                more += [f"<!-- {path}: {len(rest)} items that name none of the places -->"] + rest + [""]
     write("digest.md", "\n".join(digest))
+    if more:
+        write("digest-more.md", "\n".join(more))
+    elif os.path.exists(os.path.join(folder, "digest-more.md")):  # an earlier packet's, made with other inputs
+        os.remove(os.path.join(folder, "digest-more.md"))
     owners_of = sorted({of.get(p) for p in files if of.get(p) and not of[p].startswith("outside:")})
-    leads, lead_notes = [], []
+    all_leads = bool(getattr(args, "all_leads", False))
+    spans = place_spans(places, outlines, sweep) if by_places else {}
+    leads, lead_notes, seen = [], [], 0
     for uid in owners_of:
         rows = _read_json(os.path.join(private, "leads", f"{uid}.json"))
         if rows is None:
             lead_notes.append(f"no leads file {private}/leads/{uid}.json")
             continue
         for r in rows if isinstance(rows, list) else []:
-            if r.get("file") in files and (not half or not r.get("line") or half["start"] <= r["line"] <= half["end"]):
+            if r.get("file") not in files:
+                continue
+            if by_places:
+                if not in_spans(spans, r["file"], r.get("line")):
+                    continue
+            elif half and r.get("line") and not half["start"] <= r["line"] <= half["end"]:
+                continue
+            seen += 1
+            if all_leads or on_short_list(r):
                 leads.append(r)
+    short = "; ".join(f"{tool}: {', '.join(rules) if rules else 'all'}" for tool, rules in PACKET_LEADS.items())
+    lead_summary = f"every lead (--all-leads): {len(leads)}" if all_leads else \
+        f"the tools that stay in packets (spec.md, item 38; {short}): {len(leads)} of {seen} leads"
+    lead_notes.append(lead_summary)
+    if by_places:
+        lead_notes.append(f"only the leads in the functions of the places (a place outside a function: within "
+                          f"{MODULE_LEAD_LINES} lines of it; a whole file's place: the file)")
     written.append(rc.write_json(folder, "leads.json", {"notes": lead_notes, "leads": leads}))
     verdicts, vfolder = [], os.path.join(private, "verdicts")
     # in the catch-up: a sweep's verdict on code that changed since that sweep ran no longer holds (section 3.13)
@@ -951,7 +1123,8 @@ def packet(args) -> int:
             rows = [c for uid in owners_of for c in unused.get("by_unit", {}).get(uid, []) if c.get("file") in files]
             cands = {"commit": unused.get("commit"), "candidates": rows}
         written.append(rc.write_json(folder, "candidates.json", cands))
-    print(f"packet {pid} at {commit[:10]}: {len(files)} files")
+    print(f"packet {pid} at {commit[:10]}: {len(files)} files; leads: {lead_summary}"
+          + (f"; digest items kept: {kept} of {given}" if by_places else ""))
     for path in written:
         print("written", path)
     return 0
@@ -988,4 +1161,9 @@ def add_parsers(add) -> None:
     k.add_argument("--parts", type=int, help="for a sweep's part: the parts of the sweep (default: its Runs)")
     k.add_argument("--per-run", type=int, help="for a sweep's part: places per part")
     k.add_argument("--chain", help="for a chain sweep's part: the coordinator's chain")
+    k.add_argument("--all-leads", action="store_true", help="every lead of the files in leads.json, not only those of "
+                                                            "the tools that stay in packets (for a check)")
+    k.add_argument("--digest-unmatched", action="store_true", help="for a sweep's part or a run of late places: write "
+                                                                   "the digest's items that name none of its places "
+                                                                   "as digest-more.md (default: left out)")
     k.set_defaults(run=packet)
