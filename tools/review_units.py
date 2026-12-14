@@ -35,9 +35,11 @@ repository ignores (`local/`): the tool refuses the tracked tree, since the repo
   (`check_account`): per file `<file>: <read> of <all>` against the outline's entries (review_common's
   `counted_entries`, the number `packet` prints), one file line a file, a function the unit's outline lacks named
   in a function's form, a function over 40 lines without a line that is its own (`_tie`) or a `not read:` name
-  under its file's line (`_not_read_entries`), the count of `not read:` names, the closing line and its counts
+  under its file's line (`_not_read_entries`), the count of `not read:` names (names only: a sentence names
+  nothing), a `not read:` name of an entry whose file's line says every entry read, the closing line and its counts
   (`files=` the unit's files); a sweep agent's table (`place_rows`: rows with or without bars, the rows marked
-  `added` not counted in `places=`, a second table's rows only in a place's shape, a summary's not; with
+  `added` not counted in `places=`, a second table's rows only in a place's shape (a root file without a suffix
+  there: one of the part's places, or under the places' own header), a summary's rows not; with
   `--places` the rows compared with the part's places by file and line: `compare_places`); the catch-up's two
   forms. With `--account` also the findings' files against the commit (`check_finding_files`: a file it does not
   have, a line beyond a file's end); without it, and where the commit cannot be read (a note says so), `lines` is
@@ -54,7 +56,7 @@ import json
 import os
 import re
 import sys
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Collection, Dict, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import review_common as rc  # noqa: E402
@@ -683,12 +685,19 @@ def _entry_key(path: str, fn: rc.Fn) -> Tuple[str, str, int]:
 
 
 def _not_read_names(text: str) -> set:
-    """The names of a `not read:` line's own text: the first word of each piece between commas and semicolons."""
+    """The names of a `not read:` line's own text, names only as in the lines under it (`_listed_names`):
+    parenthesised text left out (a name's reason: `Box.grow (no caller)`), split at commas and semicolons, each
+    piece a name alone or a name with its reason after a colon (`Box.grow: no caller`). From the first piece that is
+    more, a sentence, the text is prose and names nothing: `Box.grow; long_one is covered above` names `Box.grow`
+    alone."""
     out = set()
-    for piece in re.split(r"[,;]", text):
-        word = re.match(r"\s*`?([A-Za-z_$][\w$.<>]*)", piece)
-        if word:
-            out.add(word.group(1))
+    for piece in re.split(r"[,;]", re.sub(r"\([^()]*\)", "", text)):
+        if not piece.strip():
+            continue  # the comma at the end of a wrapped line
+        name = re.fullmatch(r"\s*`?([A-Za-z_$][\w$.<>]*)`?\.?\s*", piece.split(":", 1)[0])
+        if not name:
+            break  # a sentence: the rest of the line is its prose
+        out.add(name.group(1).rstrip("."))
     return out
 
 
@@ -726,8 +735,11 @@ def _not_read_entries(name: str, block: Optional[str],
     return [(p, fn) for p, fn in found if p == block or _qualified(name, p, fn)]
 
 
-def place_rows(lines: Sequence[str]) -> Tuple[List[Tuple[str, str, Optional[tuple]]],
-                                              List[Tuple[str, str, Optional[tuple]]]]:
+PLACES_HEADER = ("file", "function", "line")  # the first cells of the places' own header (sweep.md, common.md)
+
+
+def place_rows(lines: Sequence[str], files: Collection[str] = ()) -> Tuple[List[Tuple[str, str, Optional[tuple]]],
+                                                                        List[Tuple[str, str, Optional[tuple]]]]:
     """The rows of a sweep agent's table that carry a verdict, as (line, verdict, (file, line number or None,
     function)), split into the rows of the places given and the rows the agent added (sweep.md, step 4). A row:
     `file | function | line | verdict`, in a run of late places `file | function | line | sweep | verdict`, the bars
@@ -735,15 +747,20 @@ def place_rows(lines: Sequence[str]) -> Tuple[List[Tuple[str, str, Optional[tupl
     on that begins `fault <id>`, `fine` or `unclear` (a bar inside its text is kept). An added row is marked `added`
     in front of its first cell (`added: file | ...`) or of its verdict (`added; fine: ...`). A table's header (the
     line above a `---|---` line) is no row. In a second table after the rows began, whatever its header, a row
-    counts only in a place's shape: a file in its first cell (a slash or a file suffix), a number in its third and a
-    verdict; a summary's rows (`| SW2 | p1 | 3 | fine: 3 |`) are not. Without any such row, bulleted lines that
-    carry a verdict after a colon are the rows, as before (their place None)."""
+    counts only in a place's shape: a file in its first cell, a number in its third and a verdict; a summary's rows
+    (`| SW2 | p1 | 3 | fine: 3 |`) are not. A file there: a slash or a file suffix; a root file without either (a
+    `Taskfile`) where it is one of `files`, the files of the part's places (`--places`), or where the table's header
+    is the places' own (`file | function | line | ...`) and the cell one word. Without any such row, bulleted lines
+    that carry a verdict after a colon are the rows, as before (their place None)."""
     given: List[Tuple[str, str, Optional[tuple]]] = []
     added: List[Tuple[str, str, Optional[tuple]]] = []
     later = False  # a second table after the rows began: only rows of a place's shape count
+    places_header = False  # the current table's header is the places' own
     for i, ln in enumerate(lines):
         if SEPARATOR.match(ln):
             later = later or bool(given or added)
+            head = [c.strip(" `*").lower() for c in lines[i - 1].strip().strip("|").split("|")] if i else []
+            places_header = tuple(head[:len(PLACES_HEADER)]) == PLACES_HEADER
             continue
         if i + 1 < len(lines) and SEPARATOR.match(lines[i + 1]):
             continue  # a table's header
@@ -754,7 +771,9 @@ def place_rows(lines: Sequence[str]) -> Tuple[List[Tuple[str, str, Optional[tupl
         cells = [c.strip() for c in s.strip().strip("|").split("|")]
         if len(cells) < 4 or not LINE_CELL.match(cells[2]):  # the third cell of a place's row is its line
             continue
-        if later and not (rc.is_file_name(cells[0].strip(" `*")) and re.search(r"\d", cells[2])):
+        first = cells[0].strip(" `*")
+        a_file = rc.is_file_name(first) or first in files or (places_header and re.fullmatch(r"[\w.-]+", first))
+        if later and not (a_file and re.search(r"\d", cells[2])):
             continue  # a second table's row that is no place: a summary's
         for k in range(3, len(cells)):
             verdict = "|".join(cells[k:]).strip()
@@ -816,7 +835,16 @@ def check_sweep_account(lines: Sequence[str], end: "re.Match", findings: List[di
     problems: List[str] = []
     sid, part, judged, given, k = end.groups()
     judged, given, k = int(judged), int(given), int(k)
-    rows, added = place_rows(lines)
+    mine = None
+    if places_file:
+        with open(places_file, encoding="utf-8") as f:
+            listed = json.load(f)
+        names = {part, f"{sid}{part}", f"{sid}p{part}"}  # part=p1 or part=1 of SW2: SW2p1; late: its id
+        for p in listed.get("parts", []):
+            if p.get("id") in names:
+                mine = p
+    rows, added = place_rows(lines, {p.get("file") for p in (mine or {}).get("places", [])
+                                     if isinstance(p, dict) and isinstance(p.get("file"), str)})
     if k != n_findings:
         problems.append(f"the closing line says findings={k}, the findings file holds {n_findings}")
     if judged > given:
@@ -832,13 +860,6 @@ def check_sweep_account(lines: Sequence[str], end: "re.Match", findings: List[di
             if m.group(1) not in ids:
                 problems.append(f"a place says fault {m.group(1)}, no finding has that id")
     if places_file:
-        with open(places_file, encoding="utf-8") as f:
-            listed = json.load(f)
-        names = {part, f"{sid}{part}", f"{sid}p{part}"}  # part=p1 or part=1 of SW2: SW2p1; late: its id
-        mine = None
-        for p in listed.get("parts", []):
-            if p.get("id") in names:
-                mine = p
         if mine is None:
             problems.append(f"the places file has no part {part}")
         else:
@@ -862,8 +883,10 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
     function over 40 lines; `not read: <names>` or `not read: none`, the names may go on in deeper indented lines
     or, after a bare `not read:`, in bullets under it, as long as those lines are lists of names (`_listed_names`:
     `Box.shrink,`, `` - `Box.grow`: no caller ``); from a line that is a sentence on (`long_one calls it ...`) they
-    are the list's prose and add no name; the closing line, whose `files=` counts the unit's files as job.md lists
-    them (a data file too: a file without outline entries needs no line of its own). What a line is:
+    are the list's prose and add no name; the `not read:` line's own text names only its names, up to a piece that
+    is a sentence (`_not_read_names`: `not read: Box.grow; long_one is covered above` names Box.grow); the closing
+    line, whose `files=` counts the unit's files as job.md lists them (a data file too: a file without outline
+    entries needs no line of its own). What a line is:
     - a line in a function's form, `<name>: <text>` with a bullet or a line range after the name
       (`- add_item (40-95): ...`, `Cart (120-171, class): ...`), names a function wherever it stands; a name the
       unit's outline lacks (functions and classes of its files, both halves) is a problem, unless it names a file
@@ -881,7 +904,10 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
     it alone, or when `not read:` names it under its own file's line (`_not_read_entries`: a bare name excuses only
     entries of the block it stands in, a qualified one its module's); a line that could mean several entries covers
     none, and where one of them is a function over 40 lines without a line, the problem names every entry it could
-    mean. The count of a file's names not read takes the names of every `not read:` list, wherever it stands.
+    mean. The count of a file's names not read takes the names of every `not read:` list, wherever it stands. A file
+    line that says every entry read (`6 of 6`) and a `not read:` name that excuses one of that file's counted entries
+    (`_not_read_entries`, wherever the name stands: `alpha.long_one` under another file's line too) contradict each
+    other: a problem names the file and the entry (not in a read of late code, whose counts are of late code).
     """
     notes = notes if notes is not None else []
     # a closing line may stand in backticks or as a bullet
@@ -1025,6 +1051,13 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         if entry not in covered and entry not in excused:
             problems.append(f"{fn.name} ({fn.lines} lines): a function over 40 lines without its line "
                             f"({path} {fn.start}-{fn.end})")
+    if not late:  # a file line that says every entry read, against a `not read:` name of one of its entries
+        said_all = {path: (r, a) for path, r, a in file_rows if r == a and path in files and path not in unchecked}
+        counted = {_entry_key(p, fn): (p, fn) for p in said_all for fn in outline[p]}
+        for entry in sorted(excused & set(counted)):
+            path, fn = counted[entry]
+            problems.append(f"{path}: the file line says {said_all[path][0]} of {said_all[path][1]} entries read, "
+                            f"yet `not read:` names its {fn.name} ({fn.start}-{fn.end})")
     not_read_names = {n for _, n in not_read}  # the count of names per file reads them wherever they stand
     for path, r, a in file_rows:  # common.md: the names of the functions not read
         if r < a and path in files and path not in unchecked:

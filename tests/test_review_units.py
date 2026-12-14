@@ -813,6 +813,60 @@ def test_validate_takes_no_name_from_a_sentence_under_not_read(tmp_path, capsys)
         assert code == 0, (listing, out)
 
 
+def test_validate_takes_only_names_from_the_not_read_lines_own_text(tmp_path, capsys):
+    """The `not read:` line's own text names as the lines under it do: a name alone, with a reason in parentheses or
+    after a colon; from a piece that is a sentence on, nothing. `none` and `nothing` stay as they are."""
+    repo, map_path, sha = make_repo(tmp_path)
+    findings = [_finding(commit=sha[:8]), _claim()]
+    head = "core/alpha.py: 5 of 6\n"
+    end = "core/beta.py: 3 of 3\nEND unit=U1 files=2 functions=8/9 findings=1 claims=1\n"
+    for text in ("Box.grow; long_one is covered above", "Box.grow, long_one calls it",
+                 "Box.grow (no caller), which long_one calls, long_one"):
+        code, out, _ = _validate(tmp_path, capsys, findings, head + "not read: " + text + "\n" + end, "--repo", repo,
+                                 "--map", map_path)
+        assert code == 1, (text, out)
+        assert "long_one (48 lines): a function over 40 lines without its line (core/alpha.py 25-72)" in out
+        assert "entries not read" not in out  # Box.grow is named
+    for text in ("Box.grow (no caller, no test), long_one", "Box.grow: no caller; long_one: left for later",
+                 "`Box.grow`, `long_one()`."):
+        code, out, _ = _validate(tmp_path, capsys, findings, head.replace("5 of 6", "4 of 6") + "not read: " + text +
+                                 "\n" + end.replace("8/9", "7/9"), "--repo", repo, "--map", map_path)
+        assert code == 0, (text, out)
+    code, out, _ = _validate(tmp_path, capsys, findings, "core/alpha.py: 6 of 6\n- long_one (25-72): x\n"
+                             "not read: none; long_one is covered above\n" + end.replace("8/9", "9/9"),
+                             "--repo", repo, "--map", map_path)
+    assert code == 0, out
+
+
+def test_validate_names_a_not_read_entry_of_a_file_whose_line_says_all_read(tmp_path, capsys):
+    """A file line that says every entry read and a `not read:` name that excuses an entry of that file contradict
+    each other, wherever the name stands: a name its module qualifies under another file's line too. A half's name
+    of the other half's function, which its file line does not count, is no contradiction."""
+    repo, map_path, sha = make_repo(tmp_path, {"core/gamma.py": GAMMA})
+    findings = [_finding(commit=sha[:8]), _claim()]
+
+    def check(account, *extra):
+        return _validate(tmp_path, capsys, findings, account, "--repo", repo, "--map", map_path, *extra)
+    files = "core/alpha.py: 6 of 6\ncore/beta.py: 3 of 3\ncore/gamma.py: 0 of 1\n"
+    end = "END unit=U1 files=3 functions=9/10 findings=1 claims=1\n"
+    code, out, _ = check(files + "not read: alpha.long_one, long_one\n" + end)
+    assert code == 1, out
+    assert "core/alpha.py: the file line says 6 of 6 entries read, yet `not read:` names its long_one (25-72)" in out
+    assert out.count("PROBLEM") == 1, out
+    code, out, _ = check("core/alpha.py: 6 of 6\n- long_one (25-72): x\nnot read: Box.grow\ncore/beta.py: 3 of 3\n"
+                         "core/gamma.py: 0 of 1\nnot read: long_one\n" + end)
+    assert code == 1 and "core/alpha.py: the file line says 6 of 6 entries read, yet `not read:` names its " \
+        "Box.grow (18-19)" in out, out
+    assert "core/gamma.py" not in out  # gamma's line says 0 of 1: its long_one not read is no contradiction
+    code, out, _ = check("core/alpha.py: 6 of 6\n- long_one (25-72): x\ncore/beta.py: 3 of 3\ncore/gamma.py: 0 of 1\n"
+                         "not read: long_one\n" + end)
+    assert code == 0, out
+    half = "web/app.py: 3 of 3\nnot read: helper (the other half's)\nEND unit=U2b files=1 functions=3/3 findings=0 " \
+        "claims=0\n"
+    code, out, _ = _validate(tmp_path, capsys, [], half, "--repo", repo, "--map", map_path, "--commit", sha)
+    assert code == 0, out
+
+
 def test_validate_names_a_file_given_two_file_lines(tmp_path, capsys):
     repo, map_path, sha = make_repo(tmp_path)
     twice = ACCOUNT.replace("core/beta.py: 3 of 3", "core/beta.py: 3 of 3\ncore/alpha.py: 6 of 6").replace(
@@ -948,6 +1002,30 @@ def test_validate_counts_a_second_places_table_whatever_its_header(tmp_path, cap
                "| sweep | part | places | verdicts |\n|---|---|---|---|\n| SW2 | p1 | 3 | fine: 3 of 3 |\n" + end)
     code, out, _ = _validate(tmp_path, capsys, [], summary, "--places", places)
     assert code == 0, out
+
+
+def test_validate_counts_a_root_file_in_a_second_places_table(tmp_path, capsys):
+    """A root file without a slash and a suffix (a made-up `Taskfile`) in a second table's first cell is a place's
+    row where it is a file of the part's places (--places), or where its table has the places' own header; a
+    summary's row whose first cell is a word still counts nothing, with --places or without."""
+    places = tmp_path / "places.json"
+    places.write_text(json.dumps({"parts": [{"id": "SW2p1", "places": [
+        _place("core/beta.py", "save", 5), _place("Taskfile", None, 3)]}]}), encoding="utf-8")
+    first = "file | function | line | verdict\n---|---|---|---\ncore/beta.py | save | 5 | fine: one writer\n\n"
+    end = "END sweep=SW2 part=p1 places=2/2 findings=0\n"
+    row = "\n|---|---|---|---|\n| Taskfile | - | 3 | fine: one task |\n"
+    for header in ("| file | function | line | verdict |", "| where | what | at | judged |"):
+        code, out, _ = _validate(tmp_path, capsys, [], first + header + row + end, "--places", places)
+        assert code == 0, (header, out)
+    code, out, _ = _validate(tmp_path, capsys, [], first + "| File | Function | Line | Verdict |" + row + end)
+    assert code == 0, out  # without --places: the places' own header
+    code, out, _ = _validate(tmp_path, capsys, [], first + "| where | what | at | judged |" + row + end)
+    assert code == 1 and "the closing line says 2 places judged, the table gives a verdict in 1 rows" in out
+    summary = (first.replace("\n\n", "\nTaskfile | - | 3 | fine: one task\n\n") +
+               "| sweep | part | places | verdicts |\n|---|---|---|---|\n| SW2 | p1 | 2 | fine: 2 of 2 |\n" + end)
+    for extra in ((), ("--places", places)):
+        code, out, _ = _validate(tmp_path, capsys, [], summary, *extra)
+        assert code == 0, (extra, out)
 
 
 def _form_examples():
