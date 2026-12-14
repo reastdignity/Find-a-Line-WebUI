@@ -30,13 +30,17 @@ repository ignores (`local/`): the tool refuses the tracked tree, since the repo
   of a file with its range, cut at the name the map gives.
 - `validate`: a findings file against instructions/common.md (every field, `null` only for `known` and `fix`, the
   id's form, `lens`, `grade`, `bites`, `evidence`, `known`, `changes`, `private`; `lines` a line, a range or
-  several, other files' lines after a semicolon; claims, whose `grade` is left out, null or empty; a verifier's
-  fields), and with `--account` the read account in the form of common.md's "The form, exactly"
+  several, other files' lines after a semicolon, from line 1; claims, whose `grade` is left out, null or empty; a
+  verifier's fields), and with `--account` the read account in the form of common.md's "The form, exactly"
   (`check_account`): per file `<file>: <read> of <all>` against the outline's entries (review_common's
-  `counted_entries`, the number `packet` prints), a function the unit's outline lacks named in a function's form, a
-  function over 40 lines without its line, `not read:` names, the closing line and its counts (`files=` the unit's
-  files); a sweep agent's table (`place_rows`: rows with or without bars, the rows marked `added` not counted in
-  `places=`); the catch-up's two forms. Exit 1 on any problem, each named.
+  `counted_entries`, the number `packet` prints), one file line a file, a function the unit's outline lacks named
+  in a function's form, a function over 40 lines without a line that is its own (`_tie`), `not read:` names, the
+  closing line and its counts (`files=` the unit's files); a sweep agent's table (`place_rows`: rows with or
+  without bars, the rows marked `added` not counted in `places=`, a second table not rows; with `--places` the
+  rows compared with the part's places by file and line: `compare_places`); the catch-up's two forms. With
+  `--account` also the findings' files against the commit (`check_finding_files`: a file it does not have, a line
+  beyond a file's end); without it, and where the commit cannot be read (a note says so), `lines` is checked for
+  its form only. Exit 1 on any problem, each named.
 - `ledger`: adds or updates a row of `ledger.json` in `--private DIR` (instructions/templates.md) and prints the
   table; an unknown kind, stage or state is refused.
 - The others: tools/review_measures.py (`measures`, `unused`), tools/review_places.py (`places`, `packet`) and
@@ -475,7 +479,9 @@ LINES_SEGMENT = re.compile(rf"(?:(?P<file>[\w./-]*[A-Za-z_][\w./-]*(?:\.[A-Za-z0
 
 def _lines_ok(value) -> bool:
     """`lines`: a line (12), a range ("12-40", [12, 40]) or several ("12-40, 88-91", "12-40; 88"), and where a
-    fault spans files, the other files' lines after a semicolon with the file first ("12-40; store.py 88-91")."""
+    fault spans files, the other files' lines after a semicolon with the file first ("12-40; store.py 88-91").
+    Lines count from 1, a range's start is not after its end. Its form only: the files and their ends are checked
+    by `check_finding_files`, where `validate` knows the commit."""
     if isinstance(value, int) and value > 0:
         return True
     if isinstance(value, list) and len(value) == 2 and all(isinstance(v, int) and v > 0 for v in value):
@@ -487,10 +493,68 @@ def _lines_ok(value) -> bool:
                 return False
             for item in match.group("items").split(","):
                 ends = [int(x) for x in re.split(r"[-–]", item)]
-                if ends[0] > ends[-1]:
+                if ends[0] < 1 or ends[0] > ends[-1]:
                     return False
         return True
     return False
+
+
+def _line_segments(value, own: str) -> List[Tuple[str, bool, int]]:
+    """(file, named after a semicolon, its last line) of each part of a `lines` value of the right form."""
+    if isinstance(value, int):
+        return [(own, False, value)]
+    if isinstance(value, list):
+        return [(own, False, value[1])]
+    out = []
+    for segment in value.split(";"):
+        match = LINES_SEGMENT.fullmatch(segment.strip())
+        top = max(int(x) for x in re.findall(r"\d+", match.group("items")))
+        out.append((match.group("file") or own, bool(match.group("file")), top))
+    return out
+
+
+def _tracked_file(name: str, tracked: set, by_base: Dict[str, List[str]]) -> Optional[str]:
+    """The tracked file a finding's file name is: its path, or the one file whose path ends with it (a base name
+    `tiles.py`, a tail `readers/tiles.py`); "" where several have it; None where none."""
+    name = name.strip().replace("\\", "/")
+    name = name[2:] if name.startswith("./") else name
+    if name in tracked:
+        return name
+    hits = by_base.get(name, []) if "/" not in name else [p for p in tracked if p.endswith("/" + name)]
+    return hits[0] if len(hits) == 1 else ("" if hits else None)
+
+
+def check_finding_files(findings: List[dict], ctx: "Context") -> List[str]:
+    """`lines` against the commit (validate with an account, whose check knows the commit): every file a finding
+    names, its `file` and a file after a semicolon in `lines` (by path, or by a name only one tracked file ends
+    with), is a file of the commit, and no line it gives lies beyond that file's end. A name several files end with
+    is not checked. Without an account `validate` checks the form of `lines` only."""
+    if not any(isinstance(f, dict) and f.get("file") and f.get("lines") is not None for f in findings):
+        return []
+    tracked = set(ctx.files)
+    by_base: Dict[str, List[str]] = {}
+    for p in ctx.files:
+        by_base.setdefault(p.rsplit("/", 1)[-1], []).append(p)
+    out: List[str] = []
+    for n, f in enumerate(findings, 1):
+        if not isinstance(f, dict) or CLAIM_ID.match(str(f.get("id", ""))) or not isinstance(f.get("file"), str) \
+                or not f["file"].strip() or f.get("lines") is None or not _lines_ok(f["lines"]):
+            continue
+        where = f"finding {n} ({f.get('id', 'no id')})"
+        problems: List[str] = []
+        for name, after_semicolon, top in _line_segments(f["lines"], f["file"]):
+            path = _tracked_file(name, tracked, by_base)
+            if path is None:
+                problems.append(f"{where}: `lines` names {name}, a file the commit {ctx.short} does not have"
+                                if after_semicolon else f"{where}: `file` {name} is no file of the commit {ctx.short}")
+            elif path:
+                data = ctx.git.blob(ctx.commit, path) or b""
+                n_lines = data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+                if top > n_lines:
+                    problems.append(f"{where}: `lines` gives line {top} of {path}, which has {n_lines} lines at "
+                                    f"{ctx.short}")
+        out += list(dict.fromkeys(problems))  # the finding's own file once, however many parts name it
+    return out
 
 
 def check_finding(f: dict, n: int) -> List[str]:
@@ -972,7 +1036,22 @@ def cmd_validate(args) -> int:
             if len(commits) == 1:
                 args.commit = commits.pop()
         notes: List[str] = []
-        problems += check_account(account, findings, lambda: Context(args), args.places, args.late, notes)
+        made: Dict[str, object] = {}
+
+        def context() -> Context:  # made once: the account's check and the findings' files share it
+            if "ctx" not in made:
+                try:
+                    made["ctx"] = Context(args)
+                except rc.Refused as e:
+                    made["ctx"] = e
+            if isinstance(made["ctx"], rc.Refused):
+                raise made["ctx"]
+            return made["ctx"]
+        problems += check_account(account, findings, context, args.places, args.late, notes)
+        try:
+            problems += check_finding_files(findings, context())
+        except rc.Refused as e:
+            notes.append(f"the findings' files and lines are not checked against the commit: {e}")
         for note in notes:
             print("NOTE", note)
     for p in problems:

@@ -550,8 +550,38 @@ def test_validate_reads_lines_of_several_ranges_and_files():
                   "5-9; shop/io.py 70; shop/sub/tiles.py 21, 33", "10-20, 40-50; tiles.py 7-9"):
         assert review_units._lines_ok(value), value
     for value in ("about 120", "12-", "40-12", "12-40 and 88", "", "12-40;", "see above", [40, 12], 0,
-                  "12-40, 50-45", "io.py", "12-40; io.py"):
+                  "12-40, 50-45", "io.py", "12-40; io.py", "0", "0-0", "0-12", "12-40, 0", "5; io.py 0"):
         assert not review_units._lines_ok(value), value
+
+
+def test_validate_checks_a_findings_lines_against_the_commit(tmp_path, capsys):
+    """With an account the commit is known: a file a finding names that the commit lacks, and a line beyond a
+    file's end, are problems; a base name one tracked file has is that file. Without an account, the form only."""
+    repo, map_path, sha = make_repo(tmp_path)
+
+    def check(lines, **changes):
+        finding = _finding(commit=sha[:8], lines=lines, **changes)
+        return _validate(tmp_path, capsys, [finding, _claim()], ACCOUNT, "--repo", repo, "--map", map_path)
+    code, out, _ = check("10-15; alpha.py 30, 70-72")
+    assert code == 0, out  # core/beta.py has 19 lines, core/alpha.py 72
+    code, out, _ = check("10-99")
+    assert code == 1 and "finding 1 (U1-1): `lines` gives line 99 of core/beta.py, which has 19 lines at" in out
+    code, out, _ = check("10-15; core/nosuch.py 5; alpha.py 300")
+    assert code == 1 and "`lines` names core/nosuch.py, a file the commit" in out and "does not have" in out
+    assert "`lines` gives line 300 of core/alpha.py, which has 72 lines" in out
+    code, out, _ = check("3-4", file="core/gone.py")
+    assert code == 1 and "`file` core/gone.py is no file of the commit" in out
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8], lines="10-99")])
+    assert code == 0, out  # no account: the form of `lines` only
+    sweep = "| core/beta.py | load | 10 | fault SW2p1-1 |\nEND sweep=SW2 part=p1 places=1/1 findings=1\n"
+    swept = _finding(id="SW2p1-1", family="SW2", commit=sha[:8], lines="10-99")
+    code, out, _ = _validate(tmp_path, capsys, [swept], sweep, "--repo", repo, "--map", map_path)
+    assert code == 1 and "finding 1 (SW2p1-1): `lines` gives line 99 of core/beta.py" in out
+    assert out.count("PROBLEM") == 1, out
+    code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2", lines="10-99")], sweep,
+                             "--repo", repo, "--map", map_path)
+    assert code == 0 and "NOTE the findings' files and lines are not checked against the commit: no such commit" \
+        in out, out  # the made-up commit abcdef1 is not in the repository
 
 
 def test_validate_takes_a_claim_without_a_grade(tmp_path, capsys):
