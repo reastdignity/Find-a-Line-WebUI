@@ -56,6 +56,7 @@ class Git:
         self.repo = os.path.abspath(repo or os.getcwd())
         self.top = self.run("rev-parse", "--show-toplevel").strip()
         self._batch = None
+        self._check = None
         self._cache: Dict[Tuple[str, str], Optional[bytes]] = {}
 
     def run(self, *args: str, check: bool = True, input: Optional[str] = None) -> str:
@@ -124,15 +125,36 @@ class Git:
             left -= len(chunk)
         return b"".join(chunks)
 
+    def info(self, commit: str, path: str) -> Optional[Tuple[str, str, int]]:
+        """(type, object id, size) of a path at a commit, None where it does not exist."""
+        if self._check is None:
+            self._check = subprocess.Popen(["git", "-C", self.repo, "cat-file", "--batch-check"],
+                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self._check.stdin.write(f"{commit}:{path}\n".encode("utf-8"))
+        self._check.stdin.flush()
+        header = self._check.stdout.readline().decode("utf-8", "replace").split()
+        if len(header) < 3 or header[1] == "missing":
+            return None
+        return header[1], header[0], int(header[2])
+
     def text(self, commit: str, path: str) -> Optional[str]:
         data = self.blob(commit, path)
         return None if data is None else data.decode("utf-8", "replace")
 
     def close(self) -> None:
-        if self._batch is not None:
-            self._batch.stdin.close()
-            self._batch.wait(timeout=30)
-            self._batch = None
+        for name in ("_batch", "_check"):
+            process = getattr(self, name, None)
+            if process is not None:
+                process.stdin.close()
+                process.wait(timeout=30)
+                process.stdout.close()
+                setattr(self, name, None)
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:  # noqa: BLE001 - at interpreter exit the pipes may be gone
+            pass
 
 
 # ---------------------------------------------------------------- the map
@@ -604,6 +626,147 @@ def code_lines(path: str, text: str) -> Tuple[set, Optional[str]]:
         if s and not s.startswith(("#", "//", ";")):
             out.add(number)
     return out, None
+
+
+# ---------------------------------------------------------------- modules and imports
+
+def module_name(path: str) -> Optional[str]:
+    """The module a Python file is imported as: `sources/net.py` -> sources.net, `x/__init__.py` -> x; a tool
+    (`tools/x.py`) and a test helper by its stem, since tests put tools/ and tests/ on the path."""
+    if not path.endswith(".py"):
+        return None
+    parts = path[:-3].split("/")
+    if parts[0] in ("tools", "tests") and len(parts) == 2:
+        return parts[1]
+    if parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts) if parts else None
+
+
+def imports_of(source: str, path: str) -> set:
+    """The modules a Python file imports (absolute dotted names, relative imports resolved; for `from a import b`
+    both `a` and `a.b`)."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return set()
+    package = path[:-3].split("/")[:-1] if path.endswith(".py") else []
+    if path.endswith("__init__.py"):
+        package = path.split("/")[:-1]
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                out.add(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = package[:len(package) - node.level + 1] if node.level > 1 else package
+                stem = ".".join(base + ([node.module] if node.module else []))
+            else:
+                stem = node.module or ""
+            if stem:
+                out.add(stem)
+            for alias in node.names:
+                out.add(f"{stem}.{alias.name}" if stem else alias.name)
+    return out
+
+
+# ---------------------------------------------------------------- the rules
+
+@dataclass
+class Rule:
+    """A rule file of `.claude/rules/`: its name, text (CRLF made LF), `paths:` globs, and its bullets under
+    "Must stay in sync" as (first line, text)."""
+    name: str
+    text: str
+    globs: List[str]
+    bullets: List[Tuple[int, str]]
+
+    def matches(self, path: str) -> bool:
+        return any(rule_regex(g).match(path) for g in self.globs)
+
+    @property
+    def bytes(self) -> int:
+        return len(self.text.encode("utf-8"))
+
+
+def parse_rule(name: str, text: str) -> Rule:
+    text = text.replace("\r\n", "\n")
+    lines = text.split("\n")
+    globs = []
+    if lines and lines[0] == "---" and "---" in lines[1:]:
+        end = lines.index("---", 1)
+        globs = [m.group(1) for m in (re.fullmatch(r'\s+-\s+"([^"]+)"', ln) for ln in lines[1:end]) if m]
+    bullets: List[Tuple[int, str]] = []
+    inside = False
+    for number, line in enumerate(lines, 1):
+        if line.startswith("## "):
+            inside = line.strip().lower().startswith("## must stay in sync")
+            continue
+        if not inside:
+            continue
+        if line.startswith("- "):
+            bullets.append((number, line[2:].strip()))
+        elif line.startswith((" ", "\t")) and bullets and line.strip():
+            bullets[-1] = (bullets[-1][0], bullets[-1][1] + " " + line.strip())
+    return Rule(name=name, text=text, globs=globs, bullets=bullets)
+
+
+def rules_at(git: Git, commit: str, files: Optional[Sequence[str]] = None) -> List[Rule]:
+    files = files if files is not None else git.files(commit)
+    out = []
+    for path in files:
+        if path.startswith(".claude/rules/") and path.endswith(".md") and path.count("/") == 2:
+            out.append(parse_rule(path.rsplit("/", 1)[1][:-3], git.text(commit, path) or ""))
+    return out
+
+
+PATH_WORD = re.compile(r"[\w.*/-]*[\w*]\.(?:py|ts|tsx|js|mjs|css|json|yaml|yml|toml|sh|md|conf|html|sql|bat|"
+                       r"command|ps1|txt|env|example)\b|[\w.-]+(?:/[\w.*-]+)+/?")
+
+
+def named_files(text: str, tracked: Sequence[str], by_base: Optional[Dict[str, List[str]]] = None) -> List[str]:
+    """The tracked files a text names: by path (`deploy/vps.sh`), by a glob or folder (`deploy/monitoring/`), or
+    by a file name that only one tracked file has (`metrics.py`)."""
+    tracked_set = set(tracked)
+    if by_base is None:
+        by_base = {}
+        for p in tracked:
+            by_base.setdefault(p.rsplit("/", 1)[-1], []).append(p)
+    out: List[str] = []
+    for m in PATH_WORD.finditer(text):
+        word = m.group(0).split("::", 1)[0].strip("./") if not m.group(0).startswith("./") else m.group(0)[2:]
+        word = word.rstrip(".,;:)")
+        if not word or word.startswith(("http", "www.")):
+            continue
+        if word in tracked_set:
+            out.append(word)
+        elif "*" in word:
+            rx = map_regex(word)
+            out += [p for p in tracked if rx.match(p)]
+        elif "/" in word and m.group(0).endswith("/"):  # a folder, written with its slash
+            prefix = word.rstrip("/") + "/"
+            out += [p for p in tracked if p.startswith(prefix)]
+        elif "/" not in word and len(by_base.get(word, [])) == 1:  # a file name only one tracked file has
+            out += by_base[word]
+    seen, unique = set(), []
+    for p in out:
+        if p not in seen:
+            seen.add(p)
+            unique.append(p)
+    return unique
+
+
+LANGUAGES = {".py": "python", ".ts": "typescript", ".tsx": "typescript", ".js": "javascript", ".mjs": "javascript",
+             ".css": "css", ".sh": "shell", ".yaml": "config", ".yml": "config", ".json": "data", ".toml": "config",
+             ".conf": "config", ".html": "html", ".sql": "sql", ".md": "docs"}
+
+
+def language(path: str) -> str:
+    base = path.rsplit("/", 1)[-1]
+    if base == "Dockerfile":
+        return "config"
+    return LANGUAGES.get(os.path.splitext(base)[1], "other")
 
 
 # ---------------------------------------------------------------- where the tool writes

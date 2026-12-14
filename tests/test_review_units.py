@@ -79,7 +79,7 @@ def test_check_compares_the_maps_files_at_its_own_commit(tmp_path, capsys):
         json.dump(m, f)
     code, out, _ = run(capsys, "check", "--repo", repo, "--map", map_path)
     assert code == 1
-    alpha_lines = len(open(os.path.join(repo, "core", "alpha.py"), encoding="utf-8").read().splitlines())
+    alpha_lines = len((repo / "core" / "alpha.py").read_text(encoding="utf-8").splitlines())
     assert f"PROBLEM the map's lines differ: U1 core/alpha.py 1 against {alpha_lines}" in out
 
 
@@ -124,7 +124,7 @@ def test_sizes_cuts_a_file_in_two_at_the_maps_name(tmp_path, capsys):
     assert code == 0, out
     data = json.loads((out_dir / "sizes.json").read_text(encoding="utf-8"))
     u2 = next(u for u in data["units"] if u["id"] == "U2")
-    app = open(os.path.join(repo, "web", "app.py"), encoding="utf-8").read().splitlines()
+    app = (repo / "web" / "app.py").read_text(encoding="utf-8").splitlines()
     second = next(i for i, line in enumerate(app, 1) if '"/api/second"' in line)
     assert [(h["id"], h["start"], h["end"]) for h in u2["parts"]] == [("U2a", 1, second - 1),
                                                                          ("U2b", second, len(app))]
@@ -141,12 +141,12 @@ def test_sizes_counts_lines_and_tokens_per_unit(tmp_path, capsys):
     assert code == 0, out
     data = json.loads((out_dir / "sizes.json").read_text(encoding="utf-8"))
     u1 = next(u for u in data["units"] if u["id"] == "U1")
-    texts = [open(os.path.join(repo, "core", n), "rb").read() for n in ("alpha.py", "beta.py")]
+    texts = [(repo / "core" / n).read_bytes() for n in ("alpha.py", "beta.py")]
     assert u1["lines"] == sum(t.count(b"\n") for t in texts)
     assert u1["files"] == 2
     assert u1["tokens"] == round(sum(len(t) for t in texts) / rc.BYTES_PER_TOKEN)
     u4 = next(u for u in data["units"] if u["id"] == "U4")
-    widget = open(os.path.join(repo, "viewer", "src", "widget.ts"), "rb").read()
+    widget = (repo / "viewer" / "src" / "widget.ts").read_bytes()
     assert (u4["files"], u4["lines"]) == (2, widget.count(b"\n"))  # the data file's lines are not counted
     npz = next(f for f in u4["file_list"] if f["path"] == "viewer/src/table.npz")
     assert npz["data"] and npz["lines"] is None
