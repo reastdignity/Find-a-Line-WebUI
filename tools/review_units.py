@@ -34,13 +34,14 @@ repository ignores (`local/`): the tool refuses the tracked tree, since the repo
   verifier's fields), and with `--account` the read account in the form of common.md's "The form, exactly"
   (`check_account`): per file `<file>: <read> of <all>` against the outline's entries (review_common's
   `counted_entries`, the number `packet` prints), one file line a file, a function the unit's outline lacks named
-  in a function's form, a function over 40 lines without a line that is its own (`_tie`), `not read:` names, the
-  closing line and its counts (`files=` the unit's files); a sweep agent's table (`place_rows`: rows with or
-  without bars, the rows marked `added` not counted in `places=`, a second table not rows; with `--places` the
-  rows compared with the part's places by file and line: `compare_places`); the catch-up's two forms. With
-  `--account` also the findings' files against the commit (`check_finding_files`: a file it does not have, a line
-  beyond a file's end); without it, and where the commit cannot be read (a note says so), `lines` is checked for
-  its form only. Exit 1 on any problem, each named.
+  in a function's form, a function over 40 lines without a line that is its own (`_tie`) or a `not read:` name
+  under its file's line (`_not_read_entries`), the count of `not read:` names, the closing line and its counts
+  (`files=` the unit's files); a sweep agent's table (`place_rows`: rows with or without bars, the rows marked
+  `added` not counted in `places=`, a second table's rows only in a place's shape, a summary's not; with
+  `--places` the rows compared with the part's places by file and line: `compare_places`); the catch-up's two
+  forms. With `--account` also the findings' files against the commit (`check_finding_files`: a file it does not
+  have, a line beyond a file's end); without it, and where the commit cannot be read (a note says so), `lines` is
+  checked for its form only. Exit 1 on any problem, each named.
 - `ledger`: adds or updates a row of `ledger.json` in `--private DIR` (instructions/templates.md) and prints the
   table; an unknown kind, stage or state is refused.
 - The others: tools/review_measures.py (`measures`, `unused`), tools/review_places.py (`places`, `packet`) and
