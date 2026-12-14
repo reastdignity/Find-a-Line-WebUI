@@ -40,7 +40,8 @@ WRITE_MODES = ("w", "wb", "w+", "wt", "a", "ab", "x", "xb", "r+", "rb+", "a+")
 ROUND = ("ceil", "floor", "round", "rint", "trunc")
 SUBPROCESS = ("run", "Popen", "check_output", "check_call", "call")
 HTTP = ("get", "post", "head", "put", "delete", "request", "urlopen")
-ROUTE_VERBS = ("get", "post", "put", "delete", "patch", "websocket", "api_route", "route")
+ROUTE_VERBS = ("get", "post", "put", "delete", "patch", "websocket", "api_route", "route", "middleware",
+               "exception_handler")
 GUARD_NAMES = re.compile(r"clean_error|clean_url|commonpath|is_relative_to|relative_to|realpath|escape|owner|"
                          r"require_|_allowed|check_access|can_")
 

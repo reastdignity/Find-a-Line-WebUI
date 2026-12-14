@@ -1082,6 +1082,17 @@ seconds per file side by side; exit 1 on a difference; a serial and a pytest-xdi
 / call / teardown from pytest's `--durations` lines (`durations LOG`); standard library only;
 `tests/test_test_times.py`
 
+## `tools/review_units.py`, `tools/review_*.py`
+
+Run by hand: the code review programme's helper (docs/code-review/spec.md, section 5.3), one command line over git,
+`ast` and the unit map; files read from a commit through git, never the folder tree; output only outside a
+repository or under an ignored folder (`review_common.private_dir`). `review_units.py`: `check`, `sizes`, `ledger`,
+`validate` and the command line; `review_common.py`: git, the map's patterns, the outline (Python by `ast`, the
+viewer by TypeScript 7's API in `viewer/node_modules`), rules, imports; `review_measures.py`: `measures` (section
+3.9), `unused` (section 3.8); `review_places.py`: `places` (its `SIGNATURES` and sweeps.md's ids are a pair),
+`packet`; `review_changed.py`: `changed` and the catch-up's forms (section 3.13); standard library only;
+`tests/test_review_units*.py` (made-up git repositories, `tests/test_review_units_tree.py`)
+
 ## `tools/flaky_repeat.py`
 
 Run by hand, wrapped in `test_lock.py run --heavy`: a failure rate of one test or a few, `k failed of n runs (load K)`
