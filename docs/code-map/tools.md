@@ -1088,7 +1088,8 @@ Run by hand: the code review programme's helper (docs/code-review/spec.md, secti
 `ast` and the unit map; files read from a commit through git, never the folder tree; output only outside a
 repository or under an ignored folder (`review_common.private_dir`). `review_units.py`: `check`, `sizes`, `ledger`,
 `validate` (the account in the form of instructions/common.md, whose two examples a test runs; `check_account`, a
-function's line tied to one entry by its file block, module or range: `_tie`; `place_rows`, with `--places` the
+function's line tied to one entry by its file block, module or range: `_tie`, a `not read:` name by its file block or
+module: `_not_read_entries`; `place_rows`, a second table's rows by their shape, with `--places` the
 rows against the part's places: `compare_places`; with an account the findings' files and lines against the commit:
 `check_finding_files`) and the command line; `review_common.py`: git, the map's patterns, the outline (Python by `ast`, the
 viewer by TypeScript 7's API in `viewer/node_modules`), the count of an account's `<all>` (`counted_entries`, which

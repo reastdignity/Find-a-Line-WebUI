@@ -715,7 +715,7 @@ def test_validate_ties_a_function_line_to_its_files_entry(tmp_path, capsys):
 
 def test_validate_takes_deeper_lines_as_the_text_of_the_line_above(tmp_path, capsys):
     """A line indented deeper than the function line above it runs on, even in a function's form; a bullet of its
-    own is a line."""
+    own with its line range is a line."""
     repo, map_path, sha = make_repo(tmp_path)
     findings = [_finding(commit=sha[:8]), _claim()]
     run_on = ("core/alpha.py: 6 of 6\n- outer (7-11): calls inner once; what could fail is the\n"
@@ -725,6 +725,26 @@ def test_validate_takes_deeper_lines_as_the_text_of_the_line_above(tmp_path, cap
     assert code == 1 and "long_one (48 lines): a function over 40 lines without its line" in out
     nested = run_on.replace("    long_one: call below it", "  - long_one (25-72): a line of its own, nested")
     code, out, _ = _validate(tmp_path, capsys, findings, nested, "--repo", repo, "--map", map_path)
+    assert code == 0, out
+
+
+def test_validate_takes_a_deeper_bullet_without_its_range_as_a_detail(tmp_path, capsys):
+    """A bullet indented deeper than a function's line is a detail of that line, even where it starts with a long
+    function's name and a colon; only its line range after the name makes it a line of its own."""
+    repo, map_path, sha = make_repo(tmp_path)
+    findings = [_finding(commit=sha[:8]), _claim()]
+    detail = ("core/alpha.py: 6 of 6\n- outer (7-11): calls inner\n  - long_one: is called after it\n"
+              "core/beta.py: 3 of 3\nEND unit=U1 files=2 functions=9/9 findings=1 claims=1\n")
+    code, out, _ = _validate(tmp_path, capsys, findings, detail, "--repo", repo, "--map", map_path)
+    assert code == 1 and "long_one (48 lines): a function over 40 lines without its line (core/alpha.py 25-72)" in out
+    for own in ("  - long_one (25-72): a line of its own", "  * `long_one` (lines 25-72): a line of its own"):
+        code, out, _ = _validate(tmp_path, capsys, findings, detail.replace("  - long_one: is called after it", own),
+                                 "--repo", repo, "--map", map_path)
+        assert code == 0, (own, out)
+    # the function lines a reader indents under its file's line, one under another, stay lines
+    level = ("core/alpha.py: 6 of 6\n  - outer (7-11): calls inner\n    once only\n  - long_one: the sum\n"
+             "core/beta.py: 3 of 3\nEND unit=U1 files=2 functions=9/9 findings=1 claims=1\n")
+    code, out, _ = _validate(tmp_path, capsys, findings, level, "--repo", repo, "--map", map_path)
     assert code == 0, out
 
 
@@ -741,6 +761,56 @@ def test_validate_reads_a_wrapped_or_bulleted_not_read_list(tmp_path, capsys):
     code, out, _ = _validate(tmp_path, capsys, findings, head + "not read: Box.grow\nBox.shrink was read\n" + end,
                              "--repo", repo, "--map", map_path)
     assert code == 1 and "core/alpha.py: 2 entries not read, the account names 1 of them" in out
+
+
+def test_validate_ties_a_not_read_name_to_its_files_block(tmp_path, capsys):
+    """A bare name under `not read:` excuses a function over 40 lines only of the file whose line it stands under,
+    never another file's entry of that name; a name its module qualifies, that module's entry."""
+    repo, map_path, sha = make_repo(tmp_path, {"core/gamma.py": GAMMA})
+    findings = [_finding(commit=sha[:8]), _claim()]
+
+    def check(account):
+        return _validate(tmp_path, capsys, findings, account, "--repo", repo, "--map", map_path)
+    end = "END unit=U1 files=3 functions=9/10 findings=1 claims=1\n"
+    # gamma's long_one not read, alpha's left without a line: the name under gamma's line is gamma's alone
+    without = "long_one (48 lines): a function over 40 lines without its line (core/alpha.py 25-72)"
+    files = "core/alpha.py: 6 of 6\ncore/beta.py: 3 of 3\ncore/gamma.py: 0 of 1\n"
+    code, out, _ = check(files + "not read: long_one\n" + end)
+    assert code == 1 and without in out and "core/gamma.py 4-51" not in out, out
+    code, out, _ = check(files + "not read: helper_of_gamma,\n  long_one is gamma's, left for later\n" + end)
+    assert code == 1 and without in out, out
+    code, out, _ = check("core/alpha.py: 6 of 6\n- long_one (25-72): x\ncore/beta.py: 3 of 3\ncore/gamma.py: 0 of 1\n"
+                         "not read: long_one\n" + end)
+    assert code == 0, out
+    # a qualified name under another file's line: its module's entry
+    code, out, _ = check("core/alpha.py: 6 of 6\n- long_one (25-72): x\ncore/beta.py: 3 of 3\n"
+                         "not read: gamma.long_one\ncore/gamma.py: 0 of 1\n" + end)
+    assert code == 0, out
+    # before any file line a bare name that fits two entries excuses neither
+    code, out, _ = check("not read: long_one\n" + files + end)
+    assert code == 1 and "(core/alpha.py 25-72)" in out and "(core/gamma.py 4-51)" in out
+
+
+def test_validate_takes_no_name_from_a_sentence_under_not_read(tmp_path, capsys):
+    """The lines under `not read:` add names only while they are lists of names: a sentence that starts with a
+    function's name adds none, nor does any line after the list became a sentence."""
+    repo, map_path, sha = make_repo(tmp_path)
+    findings = [_finding(commit=sha[:8]), _claim()]
+    head = "core/alpha.py: 5 of 6\n"
+    end = "core/beta.py: 3 of 3\nEND unit=U1 files=2 functions=8/9 findings=1 claims=1\n"
+    for listing in ("not read: Box.grow,\n  long_one calls it, so it was read with it\n",
+                    "not read: Box.grow, which only\n  long_one\n  calls\n",
+                    "not read:\n- Box.grow\n- long_one calls it, read with it\n"):
+        code, out, _ = _validate(tmp_path, capsys, findings, head + listing + end, "--repo", repo, "--map", map_path)
+        assert code == 1, (listing, out)
+        assert "long_one (48 lines): a function over 40 lines without its line (core/alpha.py 25-72)" in out
+        assert "entries not read" not in out  # Box.grow is named
+    # lists of names, wrapped or in bullets with their reasons, go on
+    for listing in ("not read: Box.grow,\n  long_one\n", "not read:\n- `Box.grow`: no caller, none in the tests\n"
+                    "- long_one (the sum): left for later\n"):
+        code, out, _ = _validate(tmp_path, capsys, findings, head.replace("5 of 6", "4 of 6") + listing +
+                                 end.replace("8/9", "7/9"), "--repo", repo, "--map", map_path)
+        assert code == 0, (listing, out)
 
 
 def test_validate_names_a_file_given_two_file_lines(tmp_path, capsys):
@@ -859,6 +929,24 @@ def test_validate_leaves_a_summary_table_out_of_the_rows(tmp_path, capsys):
     split = table.replace("core/alpha.py | outer | 7 | fine: no file\n",
                           "\nfile | function | line | verdict\n---|---|---|---\n| core/alpha.py | outer | 7 | fine |\n")
     code, out, _ = _validate(tmp_path, capsys, [], split, "--places", places)
+    assert code == 0, out
+
+
+def test_validate_counts_a_second_places_table_whatever_its_header(tmp_path, capsys):
+    """A second table goes on counting the rows in a place's shape (a file first, a line third, a verdict), whatever
+    its header says; a summary's rows, a verdict in them or not, still do not count."""
+    places = tmp_path / "places.json"
+    places.write_text(json.dumps({"parts": [{"id": "SW2p1", "places": SW2P1}]}), encoding="utf-8")
+    first = ("file | function | line | verdict\n---|---|---|---\ncore/beta.py | save | 5 | fine: one writer\n"
+             "core/beta.py | load | 10 | fine: reads only\n\n")
+    end = "END sweep=SW2 part=p1 places=3/3 findings=0\n"
+    for header in ("| Place | function | line | verdict |", "| where | what | at | judged |"):
+        split = first + header + "\n|---|---|---|---|\n| core/alpha.py | outer | 7 | fine: no file |\n" + end
+        code, out, _ = _validate(tmp_path, capsys, [], split, "--places", places)
+        assert code == 0, (header, out)
+    summary = (first.replace("\n\n", "\ncore/alpha.py | outer | 7 | fine: no file\n\n") +
+               "| sweep | part | places | verdicts |\n|---|---|---|---|\n| SW2 | p1 | 3 | fine: 3 of 3 |\n" + end)
+    code, out, _ = _validate(tmp_path, capsys, [], summary, "--places", places)
     assert code == 0, out
 
 
