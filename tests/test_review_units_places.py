@@ -61,6 +61,42 @@ def test_a_signature_finds_its_places(tmp_path, capsys):
     assert code == 0 and "| core/beta.py | load |" in text and "except Exception" in text
 
 
+WRITERS = '''\
+import shutil
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+
+def writers(path, mode, data, image):
+    grid = np.lib.format.open_memmap(path, mode="w+", dtype="f4", shape=(2, 2))
+    data.tofile(path)
+    with tempfile.NamedTemporaryFile(dir=path, delete=False) as f:
+        f.write(b"x")
+    fd, name = tempfile.mkstemp()
+    with open(path, mode) as f:
+        f.write("y")
+    Path(path).open("w").close()
+    shutil.copy2(path, path + ".bak")
+    image.open(path)
+    with tempfile.NamedTemporaryFile("r") as reader:
+        reader.read()
+    return grid
+'''
+
+
+def test_sw2_sees_every_kind_of_write(tmp_path, capsys):
+    repo, map_path, sweeps, _ = _repo(tmp_path, {"core/writers.py": WRITERS})
+    out = tmp_path / "out"
+    code, text, _ = run(capsys, "places", "SW2", "--repo", repo, "--map", map_path, "--sweeps", sweeps, "--out", out)
+    assert code == 0, text
+    data = json.loads((out / "SW2.json").read_text(encoding="utf-8"))
+    kinds = [p["kind"] for part in data["parts"] for p in part["places"] if p["file"] == "core/writers.py"]
+    assert kinds == ["write_open", "array_write", "temp_file", "temp_file", "write_open", "write_open", "copy"]
+    assert "a mode set at run time" in text and "not seen:" in data["search"] and "SQLite" in data["search"]
+
+
 def test_places_are_grouped_into_parts(tmp_path, capsys):
     repo, map_path, sweeps, _ = _repo(tmp_path, {"core/gamma.py": MANY, "core/delta.py": MANY})
     out = tmp_path / "out"

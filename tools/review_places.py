@@ -36,7 +36,8 @@ import review_common as rc  # noqa: E402
 
 CHAIN_SWEEPS = ("SW3", "FL1", "FL5", "FL6", "FL9", "FL11")
 MEASURED_SWEEPS = ("FL12",)
-WRITE_MODES = ("w", "wb", "w+", "wt", "a", "ab", "x", "xb", "r+", "rb+", "a+")
+WRITE_MODES = ("w", "wb", "w+", "wt", "a", "ab", "x", "xb", "r+", "rb+", "r+b", "a+")
+MODULE_OPENS = ("io", "gzip", "bz2", "lzma", "codecs", "rasterio", "tarfile", "zipfile", "builtins", "np", "numpy")
 ROUND = ("ceil", "floor", "round", "rint", "trunc")
 SUBPROCESS = ("run", "Popen", "check_output", "check_call", "call")
 HTTP = ("get", "post", "head", "put", "delete", "request", "urlopen")
@@ -157,16 +158,39 @@ def python_hits(source: str, path: str) -> List[Tuple[str, int, str]]:
             func = _name(node.func)
             last = func.rsplit(".", 1)[-1]
             keywords = {k.arg for k in node.keywords}
-            if func == "open" or func.endswith(".open") and last == "open" and not func.startswith(
-                    ("zipfile", "tarfile", "Image", "rasterio", "gdal")):
-                mode = None
-                if len(node.args) > 1 and isinstance(node.args[1], ast.Constant):
-                    mode = node.args[1].value
+            if last in ("open", "ZipFile", "open_memmap", "memmap", "NamedTemporaryFile", "TemporaryFile"):
+                # the mode: the second argument of a module's open (open, io/gzip/bz2/lzma/codecs/rasterio.open,
+                # ZipFile), the first of a path's method (Path.open("w")), or the keyword
+                head = func.split(".", 1)[0]
+                by_module = func == "open" or head in MODULE_OPENS or last in ("ZipFile", "open_memmap", "memmap")
+                index = 1 if by_module else 0
+                mode, given, named = None, None, False
+                if len(node.args) > index:
+                    given = node.args[index]
                 for k in node.keywords:
-                    if k.arg == "mode" and isinstance(k.value, ast.Constant):
-                        mode = k.value.value
-                if mode in WRITE_MODES:
+                    if k.arg == "mode":
+                        given, named = k.value, True
+                if isinstance(given, ast.Constant):
+                    mode = given.value
+                if last in ("NamedTemporaryFile", "TemporaryFile"):
+                    if not (isinstance(mode, str) and "r" in mode and "+" not in mode):
+                        add("temp_file", node, func)
+                elif isinstance(mode, str) and mode in WRITE_MODES + ("w+b", "wb+", "a+b"):
                     add("write_open", node, f"{func}(..., {mode!r})")
+                elif given is not None and not isinstance(given, ast.Constant) and last == "open" and \
+                        (by_module or named):
+                    add("write_open", node, f"{func}(..., mode={_name(given)[:30]}): a mode set at run time")
+            if func in ("tempfile.mkstemp", "mkstemp"):
+                add("temp_file", node, func)
+            if last in ("tofile", "to_csv", "to_parquet", "to_feather", "savetxt", "write_table", "write_feather",
+                        "new_file", "new_stream", "RecordBatchFileWriter", "RecordBatchStreamWriter") and \
+                    isinstance(node.func, ast.Attribute):
+                add("array_write", node, func)
+            if func in ("shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree"):
+                add("copy", node, func)
+            if func in ("gdal.Translate", "gdal.Warp", "gdal.BuildVRT") or last in ("Create", "CreateCopy") and \
+                    "driver" in func.lower():
+                add("raster_write", node, func)
             if last in ("write_text", "write_bytes"):
                 add("write_text", node, func)
             if func in ("os.replace", "os.rename", "shutil.move", "Path.replace") or (
@@ -261,10 +285,17 @@ def ts_hits(source: str) -> List[Tuple[str, int, str]]:
 # a signature: (the kinds it takes, which files, what it searches, whether sweeps.md says it only in words)
 SIGNATURES: Dict[str, dict] = {
     "SW1": {"kinds": ("bullet",), "what": "the bullets under \"Must stay in sync\" of the rule files", "closest": False},
-    "SW2": {"kinds": ("write_open", "write_text", "dump", "replace"),
-            "what": "open in a write mode, write_text/write_bytes, json.dump/pickle.dump/np.save, os.replace/"
-                    "os.rename/shutil.move", "closest": "the tools are all listed: sweeps.md keeps only those that "
-                                                     "write the cache, a mirror or stored data, and their readers"},
+    "SW2": {"kinds": ("write_open", "write_text", "dump", "replace", "temp_file", "array_write", "copy",
+                      "raster_write"),
+            "what": "every write of a file by these calls: open, Path.open, ZipFile, np.lib.format.open_memmap and "
+                    "np.memmap in a write mode (or a mode set at run time), write_text/write_bytes, json.dump/"
+                    "pickle.dump/np.save*, tempfile's NamedTemporaryFile/mkstemp, ndarray.tofile and the table "
+                    "writers (to_csv, to_parquet, savetxt, Arrow's file and stream writers, write_table), shutil's "
+                    "copies, GDAL's Translate/Warp/Create, os.replace/os.rename/shutil.move",
+            "closest": "not seen: a write through a helper that takes an open file or a path under another name, "
+                       "an image's or a library's own save method, a file written by a subprocess, SQLite's files "
+                       "(FL4's); the readers of each file are the agent's to find; the tools are all listed, where "
+                       "sweeps.md keeps only those that write the cache, a mirror or stored data"},
     "SW4": {"kinds": ("net_get", "body_read", "archive", "image"),
             "what": "net._get and range readers, reads of a response's body, archives, decoded images",
             "closest": "the calls by name; a body read through another name is not found"},
