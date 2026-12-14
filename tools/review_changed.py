@@ -30,9 +30,11 @@ What counts (section 3.13, the specification's proposal):
   that names a file with late code; FL12 is left out; the chain sweeps need their chains (`--chain-dir DIR`:
   `<sweep>.json` or `<sweep>.md`). Places added by hand to a sweep's list: `<private>/places/<sweep>-added.json`.
 - **The cost** (an estimate, section 10): one read run per unit that was read and holds late code (the whole unit
-  again when above the share), one run of late places per area per `--per-run` places (40, a guess until the pilot
-  measures it), one more per sweep that keeps a run of its own (at least half a run's places), two for unused
-  code, one verifier.
+  again when above the share), one run of late places per area per `--per-run` places (review_common's
+  LATE_PER_RUN, 150, as the pilot measured: a sweep's run judged about 150 places; gate 1, item 39), one more per
+  sweep that keeps a run of its own (at least half of `--per-run`, so 75 by default), two for unused code, one
+  verifier. `packet late-<area>` cuts an area's late places into runs by its own `--per-run`, LATE_PER_RUN when
+  not given.
 """
 
 import difflib
@@ -53,6 +55,7 @@ READ_STATES = ("returned", "read in full", "verified", "at the gate", "decided")
 OWN_LISTED = ("removal", "refactor")  # ids of the ledger's fix-task rows that are listed as the programme's own
 OWN_PATHS = ("docs/code-review/",)
 OWN_TOOLS = re.compile(r"^tools/review_\w+\.py$")
+LATE_PER_RUN = rc.LATE_PER_RUN  # late places one run judges (review_common: `packet late-<area>` uses it too)
 
 
 # ---------------------------------------------------------------- blocks of a file
@@ -890,7 +893,7 @@ def late_area_packet(git, commit, unit_map, pid, private, write, args) -> Tuple[
             if sweep not in row["sweeps"]:
                 row["sweeps"].append(sweep)
     places = sorted(rows.values(), key=lambda r: (r["file"], r.get("line") or 0))
-    per_run = getattr(args, "per_run", None) or 40
+    per_run = getattr(args, "per_run", None) or LATE_PER_RUN
     parts = rp.group(places, max(1, math.ceil(len(places) / per_run))) if places else []
     if k > max(len(parts), 1):
         raise rc.Refused(f"the area {area} has {len(parts)} runs of late places, not {k}")
@@ -929,7 +932,9 @@ def add_parsers(add) -> None:
                                      "fix tasks")
     c.add_argument("--sweeps", help="the catalogue (default: docs/code-review/sweeps.md of the working tree)")
     c.add_argument("--chain-dir", help="a folder with the chains of SW3, FL1, FL5, FL6, FL9, FL11 (<sweep>.json)")
-    c.add_argument("--per-run", type=int, default=40, help="late places one run judges (default 40, a guess)")
+    c.add_argument("--per-run", type=int, default=LATE_PER_RUN, help=f"late places one run judges (default "
+                                                                     f"{LATE_PER_RUN}, as the pilot measured); a sweep "
+                                                                     "with at least half as many keeps a run of its own")
     c.add_argument("--whole-share", type=float, default=0.33, help="above this share of late lines a unit is read "
                                                                    "whole again (default 0.33)")
     c.add_argument("--out", help="write changed.json and changed.md into this folder (outside the tracked tree)")

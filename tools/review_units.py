@@ -10,6 +10,7 @@ TypeScript compiler already in viewer/node_modules, when Node is there).
     python tools/review_units.py places   SWEEP [--commit C] [--parts K | --per-run N] [--chain FILE]
                                           [--since C --picked A,B] [--out DIR]
     python tools/review_units.py packet   ID --private DIR [--commit C]   # S2, W1a, SW2p1, late-W2a, late-web
+                                          [--all-leads] [--digest-unmatched]
     python tools/review_units.py changed  --since C [--commit D] [--without A,B] [--picked A,B] [--private DIR]
                                           [--out DIR]
     python tools/review_units.py validate FINDINGS.json [--account FILE] [--commit C] [--places F] [--late F]
@@ -28,10 +29,21 @@ repository ignores (`local/`): the tool refuses the tracked tree, since the repo
   (estimated as bytes / 3.5, review_common.BYTES_PER_TOKEN); per file its functions with their line ranges; a half
   of a file with its range, cut at the name the map gives.
 - `validate`: a findings file against instructions/common.md (every field, `null` only for `known` and `fix`, the
-  id's form, `lens`, `grade`, `bites`, `evidence`, `known`, `changes`, `private`; claims; a verifier's fields),
-  and with `--account` the read account: per file the functions read against the outline, a function the map's
-  files lack, a function over 40 lines without its line, the closing line and its counts (a unit read, a sweep's
-  part, the catch-up's two forms). Exit 1 on any problem, each named.
+  id's form, `lens`, `grade`, `bites`, `evidence`, `known`, `changes`, `private`; `lines` a line, a range or
+  several, other files' lines after a semicolon, from line 1; claims, whose `grade` is left out, null or empty; a
+  verifier's fields), and with `--account` the read account in the form of common.md's "The form, exactly"
+  (`check_account`): per file `<file>: <read> of <all>` against the outline's entries (review_common's
+  `counted_entries`, the number `packet` prints), one file line a file, a function the unit's outline lacks named
+  in a function's form, a function over 40 lines without a line that is its own (`_tie`) or a `not read:` name
+  under its file's line (`_not_read_entries`), the count of `not read:` names (names only: a sentence names
+  nothing), a `not read:` name of an entry whose file's line says every entry read, the closing line and its counts
+  (`files=` the unit's files); a sweep agent's table (`place_rows`: rows with or without bars, the rows marked
+  `added` not counted in `places=`, a second table's rows only in a place's shape (a root file without a suffix
+  there: one of the part's places, or under the places' own header), a summary's rows not; with
+  `--places` the rows compared with the part's places by file and line: `compare_places`); the catch-up's two
+  forms. With `--account` also the findings' files against the commit (`check_finding_files`: a file it does not
+  have, a line beyond a file's end); without it, and where the commit cannot be read (a note says so), `lines` is
+  checked for its form only. Exit 1 on any problem, each named.
 - `ledger`: adds or updates a row of `ledger.json` in `--private DIR` (instructions/templates.md) and prints the
   table; an unknown kind, stage or state is refused.
 - The others: tools/review_measures.py (`measures`, `unused`), tools/review_places.py (`places`, `packet`) and
@@ -44,7 +56,7 @@ import json
 import os
 import re
 import sys
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Collection, Dict, List, Optional, Sequence, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import review_common as rc  # noqa: E402
@@ -451,20 +463,101 @@ COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
 END_UNIT = re.compile(r"^END unit=(\S+) files=(\d+) functions=(\d+)/(\d+) findings=(\d+) claims=(\d+)\s*$")
 END_SWEEP = re.compile(r"^END sweep=(\S+) part=(\S+) places=(\d+)/(\d+) findings=(\d+)\s*$")
 ACCOUNT_FILE = re.compile(r"^[-*\s]*`?([\w./-]+\.[A-Za-z0-9]+)`?\s*:\s*(\d+) of (\d+)\b")
-ACCOUNT_FUNCTION = re.compile(r"^[-*\s]*`?([A-Za-z_$][\w$.<>]*)(?:\(\))?`?\s*:\s*(\S.*)$")
+# a function's line of an account: `- add_item (40-95): what could fail`, the bullet, the backticks and the range
+# optional; the range may carry a word (`(30-80, class)`, `(class, 30-80)`, `(lines 40-95)`)
+LINE_RANGE = r"\(\s*(?:[A-Za-z]+\s*,\s*)?(?:lines?\s+)?\d+(?:\s*[-–]\s*\d+)?(?:\s*,\s*[A-Za-z][A-Za-z ]*)?\s*\)"
+ACCOUNT_FUNCTION = re.compile(r"^\s*(?P<bullet>[-*+]\s+)?`?(?P<name>[A-Za-z_$][\w$.<>]*)(?:\(\))?`?\s*"
+                              rf"(?P<range>{LINE_RANGE})?\s*:\s*(?P<text>\S.*)$")
 NOT_READ = re.compile(r"^[-*\s]*(?:functions )?not read\s*:\s*(.*)$", re.IGNORECASE)
+NONE_READ = re.compile(r"^\W*(?:none|nothing)\b", re.IGNORECASE)  # `not read: none`, `not read: nothing; ...`
 PLACE_CELL = re.compile(r"(?:^|\||:)\s*(?:[-*]\s*)?`?(?:fault\s+[\w-]+|fine\b|unclear\b)", re.IGNORECASE)
+VERDICT = re.compile(r"^`?(?:fault\s+([\w-]+)|fine\b|unclear\b)", re.IGNORECASE)
+ADDED = re.compile(r"^added\s*[;:,]\s*", re.IGNORECASE)  # a row the agent added: `added; fine: ...`, `added: <file> |`
+SEPARATOR = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")  # `---|---`: under a table's header
+LINE_CELL = re.compile(r"^(?:|.*\d.*|\W+)$")  # a place's line: a number, or empty or a dash where it has none
+LINE_ITEM = r"\d+(?:\s*[-–]\s*\d+)?"
+LINES_SEGMENT = re.compile(rf"(?:(?P<file>[\w./-]*[A-Za-z_][\w./-]*(?:\.[A-Za-z0-9]+|/[\w.-]+))\s+)?"
+                           rf"(?P<items>{LINE_ITEM}(?:\s*,\s*{LINE_ITEM})*)")
 
 
 def _lines_ok(value) -> bool:
+    """`lines`: a line (12), a range ("12-40", [12, 40]) or several ("12-40, 88-91", "12-40; 88"), and where a
+    fault spans files, the other files' lines after a semicolon with the file first ("12-40; store.py 88-91").
+    Lines count from 1, a range's start is not after its end. Its form only: the files and their ends are checked
+    by `check_finding_files`, where `validate` knows the commit."""
     if isinstance(value, int) and value > 0:
         return True
     if isinstance(value, list) and len(value) == 2 and all(isinstance(v, int) and v > 0 for v in value):
         return value[0] <= value[1]
     if isinstance(value, str):
-        match = re.fullmatch(r"\s*(\d+)\s*(?:[-–]\s*(\d+)\s*)?", value)
-        return bool(match) and (match.group(2) is None or int(match.group(1)) <= int(match.group(2)))
+        for segment in value.split(";"):
+            match = LINES_SEGMENT.fullmatch(segment.strip())
+            if not match:
+                return False
+            for item in match.group("items").split(","):
+                ends = [int(x) for x in re.split(r"[-–]", item)]
+                if ends[0] < 1 or ends[0] > ends[-1]:
+                    return False
+        return True
     return False
+
+
+def _line_segments(value, own: str) -> List[Tuple[str, bool, int]]:
+    """(file, named after a semicolon, its last line) of each part of a `lines` value of the right form."""
+    if isinstance(value, int):
+        return [(own, False, value)]
+    if isinstance(value, list):
+        return [(own, False, value[1])]
+    out = []
+    for segment in value.split(";"):
+        match = LINES_SEGMENT.fullmatch(segment.strip())
+        top = max(int(x) for x in re.findall(r"\d+", match.group("items")))
+        out.append((match.group("file") or own, bool(match.group("file")), top))
+    return out
+
+
+def _tracked_file(name: str, tracked: set, by_base: Dict[str, List[str]]) -> Optional[str]:
+    """The tracked file a finding's file name is: its path, or the one file whose path ends with it (a base name
+    `tiles.py`, a tail `readers/tiles.py`); "" where several have it; None where none."""
+    name = name.strip().replace("\\", "/")
+    name = name[2:] if name.startswith("./") else name
+    if name in tracked:
+        return name
+    hits = by_base.get(name, []) if "/" not in name else [p for p in tracked if p.endswith("/" + name)]
+    return hits[0] if len(hits) == 1 else ("" if hits else None)
+
+
+def check_finding_files(findings: List[dict], ctx: "Context") -> List[str]:
+    """`lines` against the commit (validate with an account, whose check knows the commit): every file a finding
+    names, its `file` and a file after a semicolon in `lines` (by path, or by a name only one tracked file ends
+    with), is a file of the commit, and no line it gives lies beyond that file's end. A name several files end with
+    is not checked. Without an account `validate` checks the form of `lines` only."""
+    if not any(isinstance(f, dict) and f.get("file") and f.get("lines") is not None for f in findings):
+        return []
+    tracked = set(ctx.files)
+    by_base: Dict[str, List[str]] = {}
+    for p in ctx.files:
+        by_base.setdefault(p.rsplit("/", 1)[-1], []).append(p)
+    out: List[str] = []
+    for n, f in enumerate(findings, 1):
+        if not isinstance(f, dict) or CLAIM_ID.match(str(f.get("id", ""))) or not isinstance(f.get("file"), str) \
+                or not f["file"].strip() or f.get("lines") is None or not _lines_ok(f["lines"]):
+            continue
+        where = f"finding {n} ({f.get('id', 'no id')})"
+        problems: List[str] = []
+        for name, after_semicolon, top in _line_segments(f["lines"], f["file"]):
+            path = _tracked_file(name, tracked, by_base)
+            if path is None:
+                problems.append(f"{where}: `lines` names {name}, a file the commit {ctx.short} does not have"
+                                if after_semicolon else f"{where}: `file` {name} is no file of the commit {ctx.short}")
+            elif path:
+                data = ctx.git.blob(ctx.commit, path) or b""
+                n_lines = data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+                if top > n_lines:
+                    problems.append(f"{where}: `lines` gives line {top} of {path}, which has {n_lines} lines at "
+                                    f"{ctx.short}")
+        out += list(dict.fromkeys(problems))  # the finding's own file once, however many parts name it
+    return out
 
 
 def check_finding(f: dict, n: int) -> List[str]:
@@ -478,8 +571,9 @@ def check_finding(f: dict, n: int) -> List[str]:
         for name in ("addressed_to", "what"):
             if not isinstance(f.get(name), str) or not f[name].strip():
                 out.append(f"{where}: a claim needs `{name}`")
-        if "grade" in f:
-            out.append(f"{where}: a claim carries no grade")
+        grade = f.get("grade")  # left out, null or an empty text: no grade
+        if grade is not None and not (isinstance(grade, str) and not grade.strip()):
+            out.append(f"{where}: a claim carries no grade (leave the field out, or null)")
         return out
     out = []
     for name in FIELDS:
@@ -495,7 +589,8 @@ def check_finding(f: dict, n: int) -> List[str]:
     if f.get("commit") is not None and not (isinstance(f["commit"], str) and COMMIT.match(f["commit"])):
         out.append(f"{where}: `commit` is not a commit's hash")
     if f.get("lines") is not None and not _lines_ok(f["lines"]):
-        out.append(f"{where}: `lines` is not a line or a range (12, \"12-40\", [12, 40])")
+        out.append(f"{where}: `lines` is not a line, a range or several (12, \"12-40\", \"12-40, 88-91\", "
+                   "\"12-40; store.py 88\", [12, 40])")
     if f.get("lens") is not None:
         if f["lens"] not in LENSES:
             out.append(f"{where}: unknown lens {f['lens']!r} (one of: {', '.join(LENSES)})")
@@ -537,6 +632,8 @@ def check_finding(f: dict, n: int) -> List[str]:
 
 
 def _match_function(name: str, fns: Sequence[rc.Fn]) -> bool:
+    """Whether a name of a `not read:` list names one of these entries, by any spelling of it: the count of a
+    file's names not read. Which function over 40 lines a name excuses: `_not_read_entries`."""
     name = name.strip("`").rstrip("()")
     for fn in fns:
         if fn.name == name or fn.name.endswith("." + name) or name.endswith("." + fn.name) or \
@@ -545,11 +642,273 @@ def _match_function(name: str, fns: Sequence[rc.Fn]) -> bool:
     return False
 
 
+def _module_names(path: str) -> set:
+    """The names a qualified name may give a file by, in front of an entry's name: its module and every tail of it
+    (`shop.cart`, `cart`), and its stem (`widget` of `viewer/src/widget.ts`)."""
+    stem = path.rsplit("/", 1)[-1].split(".", 1)[0]
+    parts = (rc.module_name(path) or path.rsplit(".", 1)[0].replace("/", ".")).split(".")
+    return {".".join(parts[i:]) for i in range(len(parts))} | {stem}
+
+
+def _name_fits(name: str, path: str, fn: rc.Fn) -> bool:
+    """Whether a function line's name names an entry of a file: its qualified name (`Box.grow`), a tail of it (`grow`,
+    `nested.step`), or the qualified name after the file's module (`alpha.long_one`). A name whose part in front
+    is no module of the entry's file (`gadget.long_one` for core/alpha.py) names code outside it."""
+    return fn.name == name or fn.name.endswith("." + name) or _qualified(name, path, fn)
+
+
+def _range_of(text: Optional[str]) -> Optional[Tuple[int, int]]:
+    """The line range a function's line gives after its name (`(40-95)`, `(lines 40-95)`, `(30-80, class)`)."""
+    numbers = [int(x) for x in re.findall(r"\d+", text or "")]
+    return (numbers[0], numbers[-1]) if numbers else None
+
+
+def _tie(name: str, given: Optional[Tuple[int, int]], block: Optional[str],
+         entries: Sequence[Tuple[str, rc.Fn]]) -> Optional[List[Tuple[str, rc.Fn]]]:
+    """The entries of the unit's files (path, entry) a function's line can be tied to; None where no entry has the
+    name. The file block the line stands under (the last file line above it) picks among entries of the name where
+    its file has one, else all the unit's files are looked at; a line range picks the entries whose range it is,
+    else those it overlaps (the block's first). One entry: the line is that entry's; several: it could mean any of
+    them; none: its range lies in no entry of the name."""
+    found = [(p, fn) for p, fn in entries if _name_fits(name, p, fn)]
+    if not found:
+        return None
+    if given:
+        exact = [x for x in found if (x[1].start, x[1].end) == given]
+        near = exact or [x for x in found if x[1].start <= given[1] and given[0] <= x[1].end]
+        return [x for x in near if x[0] == block] or near
+    return [x for x in found if x[0] == block] or found
+
+
+def _entry_key(path: str, fn: rc.Fn) -> Tuple[str, str, int]:
+    return path, fn.name, fn.start
+
+
+def _not_read_names(text: str) -> set:
+    """The names of a `not read:` line's own text, names only as in the lines under it (`_listed_names`): its text
+    before the first colon (what follows a colon is a reason, `Box.grow: called from outer, long_one` names
+    `Box.grow`), parenthesised text left out (`Box.grow (no caller)`), split at commas and semicolons, each piece a
+    name alone. From the first piece that is more, a sentence, the text is prose and names nothing:
+    `Box.grow; long_one is covered above` names `Box.grow` alone."""
+    out = set()
+    for piece in re.split(r"[,;]", re.sub(r"\([^()]*\)", "", text).split(":", 1)[0]):
+        if not piece.strip():
+            continue  # the comma at the end of a wrapped line
+        name = re.fullmatch(r"\s*`?([A-Za-z_$][\w$.<>]*)`?\.?\s*", piece)
+        if not name:
+            break  # a sentence: the rest of the line is its prose
+        out.add(name.group(1).rstrip("."))
+    return out
+
+
+def _listed_names(text: str) -> Optional[set]:
+    """The names of a line of a `not read:` list when the line is a list of names: its text before the first colon
+    (what follows a colon is a name's reason), parenthesised text left out, split at commas and semicolons, each
+    piece a name alone (`Box.grow`, `` `Box.shrink` ``, `grow()`). None where a piece is more than a name: a
+    sentence (`long_one calls it, ...`), which continues no list of names."""
+    head = re.sub(r"\([^()]*\)", " ", text).split(":", 1)[0]
+    out = set()
+    for piece in re.split(r"[,;]", head):
+        if not piece.strip():
+            continue  # the comma at the end of a wrapped line
+        name = re.fullmatch(r"\s*`?([A-Za-z_$][\w$.<>]*)`?\s*", piece)
+        if not name:
+            return None
+        out.add(name.group(1).rstrip("."))
+    return out
+
+
+def _qualified(name: str, path: str, fn: rc.Fn) -> bool:
+    """Whether a name gives an entry with its file's module in front (`gamma.long_one`, `core.gamma.long_one`)."""
+    return name.endswith("." + fn.name) and name[:-len(fn.name) - 1] in _module_names(path)
+
+
+def _not_read_entries(name: str, block: Optional[str],
+                      entries: Sequence[Tuple[str, rc.Fn]]) -> List[Tuple[str, rc.Fn]]:
+    """The entries (path, entry) a name of a `not read:` list stands for, as a function's line is tied to its file
+    block: a bare name (`grow`, `Box.grow`) only entries of the file whose block it stands under (the last file
+    line above it), never another file's; a name its module qualifies that module's entry, wherever it stands.
+    Before any file line, a bare name the one entry of the unit it fits, none where it fits several."""
+    found = [(p, fn) for p, fn in entries if _name_fits(name, p, fn)]
+    if block is None:
+        return found if len(found) == 1 else []
+    return [(p, fn) for p, fn in found if p == block or _qualified(name, p, fn)]
+
+
+PLACES_HEADER = ("file", "function", "line")  # the first cells of the places' own header (sweep.md, common.md)
+
+
+def place_rows(lines: Sequence[str], files: Collection[str] = ()) -> Tuple[List[Tuple[str, str, Optional[tuple]]],
+                                                                        List[Tuple[str, str, Optional[tuple]]]]:
+    """The rows of a sweep agent's table that carry a verdict, as (line, verdict, (file, line number or None,
+    function)), split into the rows of the places given and the rows the agent added (sweep.md, step 4). A row:
+    `file | function | line | verdict`, in a run of late places `file | function | line | sweep | verdict`, the bars
+    at its ends optional; its third cell a number (or empty or a dash); the verdict is the first cell from the fourth
+    on that begins `fault <id>`, `fine` or `unclear` (a bar inside its text is kept). An added row is marked `added`
+    in front of its first cell (`added: file | ...`) or of its verdict (`added; fine: ...`). A table's header (the
+    line above a `---|---` line) is no row. In a second table after the rows began, whatever its header, a row
+    counts only in a place's shape: a file in its first cell, a number in its third and a verdict; a summary's rows
+    (`| SW2 | p1 | 3 | fine: 3 |`) are not. A file there: a slash or a file suffix; a root file without either (a
+    `Taskfile`) where it is one of `files`, the files of the part's places (`--places`), or where the table's header
+    is the places' own (`file | function | line | ...`) and the cell one word. Without any such row, bulleted lines
+    that carry a verdict after a colon are the rows, as before (their place None)."""
+    given: List[Tuple[str, str, Optional[tuple]]] = []
+    added: List[Tuple[str, str, Optional[tuple]]] = []
+    later = False  # a second table after the rows began: only rows of a place's shape count
+    places_header = False  # the current table's header is the places' own
+    for i, ln in enumerate(lines):
+        if SEPARATOR.match(ln):
+            later = later or bool(given or added)
+            head = [c.strip(" `*").lower() for c in lines[i - 1].strip().strip("|").split("|")] if i else []
+            places_header = tuple(head[:len(PLACES_HEADER)]) == PLACES_HEADER
+            continue
+        if i + 1 < len(lines) and SEPARATOR.match(lines[i + 1]):
+            continue  # a table's header
+        s = re.sub(r"^[-*+]\s+", "", ln.strip())
+        mark = ADDED.match(s)
+        if mark:
+            s = s[mark.end():]
+        cells = [c.strip() for c in s.strip().strip("|").split("|")]
+        if len(cells) < 4 or not LINE_CELL.match(cells[2]):  # the third cell of a place's row is its line
+            continue
+        first = cells[0].strip(" `*")
+        a_file = rc.is_file_name(first) or first in files or (places_header and re.fullmatch(r"[\w.-]+", first))
+        if later and not (a_file and re.search(r"\d", cells[2])):
+            continue  # a second table's row that is no place: a summary's
+        for k in range(3, len(cells)):
+            verdict = "|".join(cells[k:]).strip()
+            late_mark = ADDED.match(verdict)
+            if late_mark:
+                verdict = verdict[late_mark.end():]
+            if VERDICT.match(verdict):
+                number = re.search(r"\d+", cells[2])
+                place = (cells[0].strip(" `*").replace("\\", "/"), int(number.group()) if number else None,
+                         cells[1].strip(" `*"))
+                (added if mark or late_mark else given).append((ln, verdict, place))
+                break
+    if not given and not added:  # a list of bullets instead of a table
+        bullets = [ln for ln in lines if re.match(r"^\s*[-*]\s", ln)]
+        given = [(ln, ln, None) for ln in bullets if PLACE_CELL.search(ln)]
+    return given, added
+
+
+def _place_key(file: Optional[str], line, function: Optional[str]) -> tuple:
+    """A place by its file and line; one without a line by its file and function."""
+    if isinstance(line, int) or (isinstance(line, str) and line.strip().isdigit()):
+        return file, int(line)
+    return file, function or ""
+
+
+def compare_places(rows: Sequence[Tuple[str, str, Optional[tuple]]], places: Sequence[dict], pid: str,
+                   unjudged: int, notes: List[str]) -> List[str]:
+    """The given rows of a sweep's table against the places of its part, by file and line (by file and function
+    where a place has no line): a place without a row, and a row that is no place of the part (or a second row of
+    one), are each named. Places without a row are a note where the closing line says that many were not judged
+    (`places=<judged>/<given>`, `unjudged` the difference), else problems."""
+    if any(place is None for _, _, place in rows):
+        notes.append("the table's rows are bullets: not compared with the places of the part")
+        return []
+    want: Dict[tuple, List[dict]] = {}
+    for p in places:
+        want.setdefault(_place_key(p.get("file"), p.get("line"), p.get("function")), []).append(p)
+    extra = []
+    for ln, _, (file, line, function) in rows:
+        matched = want.get(_place_key(file, line, function))
+        if matched:
+            matched.pop()
+        else:
+            extra.append(f"{file}:{line if line is not None else ''} ({function})")
+    missing = [f"{p.get('file')}:{p.get('line') or ''} ({p.get('function') or 'module level'})"
+               for left in want.values() for p in left]
+    problems = [f"{x}: a row that is no place of {pid} (or a second row of one); a place you add is marked "
+                "`added; ` before its verdict" for x in extra]
+    if missing and len(missing) <= unjudged:
+        notes.append(f"{len(missing)} places of {pid} without a row, as the closing line says: {', '.join(missing)}")
+    else:
+        problems += [f"{x}: a place of {pid} without a row in the table" for x in missing]
+    return problems
+
+
+def check_sweep_account(lines: Sequence[str], end: "re.Match", findings: List[dict], n_findings: int,
+                        places_file: Optional[str], notes: List[str]) -> List[str]:
+    """The problems of a sweep agent's table and closing line (common.md, "The form, exactly")."""
+    problems: List[str] = []
+    sid, part, judged, given, k = end.groups()
+    judged, given, k = int(judged), int(given), int(k)
+    mine = None
+    if places_file:
+        with open(places_file, encoding="utf-8") as f:
+            listed = json.load(f)
+        names = {part, f"{sid}{part}", f"{sid}p{part}"}  # part=p1 or part=1 of SW2: SW2p1; late: its id
+        for p in listed.get("parts", []):
+            if p.get("id") in names:
+                mine = p
+    rows, added = place_rows(lines, {p.get("file") for p in (mine or {}).get("places", [])
+                                     if isinstance(p, dict) and isinstance(p.get("file"), str)})
+    if k != n_findings:
+        problems.append(f"the closing line says findings={k}, the findings file holds {n_findings}")
+    if judged > given:
+        problems.append(f"the closing line judges {judged} of {given} places")
+    if len(rows) != judged:
+        problems.append(f"the closing line says {judged} places judged, the table gives a verdict in {len(rows)} "
+                        "rows" + (f" (and {len(added)} rows marked added)" if added else ""))
+    if added:
+        notes.append(f"{len(added)} rows marked added (sweep.md, step 4): not counted in places={judged}/{given}")
+    ids = {f.get("id") for f in findings if isinstance(f, dict)}
+    for _, verdict, _ in rows + added:
+        for m in re.finditer(r"\bfault\s+([\w-]+)", verdict):
+            if m.group(1) not in ids:
+                problems.append(f"a place says fault {m.group(1)}, no finding has that id")
+    if places_file:
+        if mine is None:
+            problems.append(f"the places file has no part {part}")
+        else:
+            if len(mine.get("places", [])) != given:
+                problems.append(f"the closing line says {given} places given, the places file has "
+                                f"{len(mine.get('places', []))}")
+            problems += compare_places(rows, mine.get("places", []), mine.get("id"), max(0, given - judged), notes)
+    return problems
+
+
 def check_account(text: str, findings: List[dict], make_context, places_file: Optional[str],
                   late_file: Optional[str], notes: Optional[List[str]] = None) -> List[str]:
     """The problems of a read account: its closing line, its counts, and against the map and the outline
     (`make_context()` gives the repository, commit and map; called only for a unit's account). `notes` gets what
-    could not be checked."""
+    could not be checked.
+
+    A unit reader's account (common.md, "The form, exactly"): per file a line `<file>: <read> of <all>` (text may
+    follow), `<all>` the count of review_common.counted_entries (every function, method, nested function and class
+    of the outline, a class one entry; for a half the entries whose first line lies in it), the number `packet`
+    prints in job.md and outline.md; one file line a file (a file given two counts twice: a problem); a line per
+    function over 40 lines; `not read: <names>` or `not read: none`, the names may go on in deeper indented lines
+    or, after a bare `not read:`, in bullets under it, as long as those lines are lists of names (`_listed_names`:
+    `Box.shrink,`, `` - `Box.grow`: no caller ``); from a line that is a sentence on (`long_one calls it ...`) they
+    are the list's prose and add no name; the `not read:` line's own text names only the names before its first
+    colon, up to a piece that is a sentence (`_not_read_names`: `not read: Box.grow; long_one is covered above`
+    names Box.grow); the closing line, whose `files=` counts the unit's files as job.md lists them (a data file too:
+    a file without outline entries needs no line of its own). What a line is:
+    - a line in a function's form, `<name>: <text>` with a bullet or a line range after the name
+      (`- add_item (40-95): ...`, `Cart (120-171, class): ...`), names a function wherever it stands; a name the
+      unit's outline lacks (functions and classes of its files, both halves) is a problem, unless it names a file
+      (`- store.py: ...`, a slash or a file suffix, or the base name of one of the unit's files: `- Dockerfile:`);
+    - a line `<Word>: <text>` without bullet and range names a function only when the outline has the name; else
+      it is prose (`Summary: ...`, `Scope: ...`), wherever it stands;
+    - a line indented deeper than the line in a function's form above it is that line's text: run on, or a detail
+      in a bullet of its own (`  - long_one: called after it`), whatever name it starts with; it is a function's
+      line only with a bullet and its line range after the name (`  - long_one (25-72): ...`), the one sign that
+      leaves no doubt; every other line (headings in prose, wrapped lines) is prose.
+    Which entry a function line is (`_tie`): one of the file block it stands under (the last file line above it),
+    where that file has an entry of the name, else of any of the unit's files; a qualified name (`alpha.long_one`)
+    only of the file it names, so a line about code outside the unit covers nothing of it; a line range picks the
+    entry whose range it is, else those it overlaps. A function over 40 lines has its line when a line is tied to
+    it alone, or when `not read:` names it under its own file's line (`_not_read_entries`: a bare name excuses only
+    entries of the block it stands in, a qualified one its module's); a line that could mean several entries covers
+    none, and where one of them is a function over 40 lines without a line, the problem names every entry it could
+    mean. The count of a file's names not read takes the names of every `not read:` list, wherever it stands. A file
+    line that says every entry read (`6 of 6`) and a `not read:` name that excuses one of that file's counted entries
+    (`_not_read_entries`, wherever the name stands: `alpha.long_one` under another file's line too) contradict each
+    other: a problem names the file and the entry (not in a read of late code, whose counts are of late code).
+    """
     notes = notes if notes is not None else []
     # a closing line may stand in backticks or as a bullet
     lines = [re.sub(r"^[-*\s]*`?(END .*?)`?\s*$", r"\1", ln.rstrip()) for ln in text.splitlines()]
@@ -575,36 +934,7 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         if m and m.group(1) != run_id:
             problems.append(f"the id {f['id']} is not of the run {run_id} the closing line names")
     if sweep_end:
-        sid, part, judged, given, k = sweep_end.groups()
-        judged, given, k = int(judged), int(given), int(k)
-        table = [ln for ln in lines if ln.lstrip().startswith("|") and not re.match(r"^\s*\|[\s|:-]+\|?\s*$", ln)]
-        source = table if table else [ln for ln in lines if re.match(r"^\s*[-*]\s", ln)]
-        rows = [ln for ln in source if PLACE_CELL.search(ln)]  # a row of the places' table with its verdict
-        if k != n_findings:
-            problems.append(f"the closing line says findings={k}, the findings file holds {n_findings}")
-        if judged > given:
-            problems.append(f"the closing line judges {judged} of {given} places")
-        if len(rows) != judged:
-            problems.append(f"the closing line says {judged} places judged, the table gives a verdict in {len(rows)} "
-                            "rows")
-        ids = {f.get("id") for f in findings if isinstance(f, dict)}
-        for ln in rows:
-            for m in re.finditer(r"\bfault\s+([\w-]+)", ln):
-                if m.group(1) not in ids:
-                    problems.append(f"a place says fault {m.group(1)}, no finding has that id")
-        if places_file:
-            with open(places_file, encoding="utf-8") as f:
-                listed = json.load(f)
-            names = {part, f"{sid}{part}", f"{sid}p{part}"}  # part=p1 or part=1 of SW2: SW2p1; late: its id
-            count = None
-            for p in listed.get("parts", []):
-                if p.get("id") in names:
-                    count = len(p.get("places", []))
-            if count is None:
-                problems.append(f"the places file has no part {part}")
-            elif count != given:
-                problems.append(f"the closing line says {given} places given, the places file has {count}")
-        return problems
+        return problems + check_sweep_account(lines, sweep_end, findings, n_findings, places_file, notes)
     uid, n_files, read, total, k, c = unit_end.groups()
     n_files, read, total, k, c = int(n_files), int(read), int(total), int(k), int(c)
     if k != n_findings:
@@ -613,81 +943,127 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         problems.append(f"the closing line says claims={c}, the findings file holds {n_claims}")
     file_rows = [ACCOUNT_FILE.match(ln) for ln in lines]
     file_rows = [(m.group(1), int(m.group(2)), int(m.group(3))) for m in file_rows if m]
-    if len(file_rows) != n_files:
-        problems.append(f"the closing line says files={n_files}, the account has {len(file_rows)} file lines")
     if sum(r for _, r, _ in file_rows) != read or sum(a for _, _, a in file_rows) != total:
         problems.append(f"the closing line says functions={read}/{total}, the file lines sum to "
                         f"{sum(r for _, r, _ in file_rows)}/{sum(a for _, _, a in file_rows)}")
     for path, r, a in file_rows:
         if r > a:
-            problems.append(f"{path}: {r} of {a} functions read")
+            problems.append(f"{path}: {r} of {a} entries read")
+    for path in sorted({p for p, _, _ in file_rows}):
+        times = sum(1 for p, _, _ in file_rows if p == path)
+        if times > 1:
+            problems.append(f"{path}: {times} file lines; a file has one (the closing line's totals count it once)")
+    late = uid.startswith("late-")
     try:
         ctx = make_context()
     except rc.Refused as e:
         return problems + [f"the account cannot be checked against the map: {e}"]
-    late = uid.startswith("late-")
     base = uid[len("late-"):] if late else uid
     try:
         unit, half, files = resolve_unit(ctx, base)
     except rc.Refused as e:
         return problems + [str(e)]
+    if late:  # a read of late code: its files are those with late code, each with its line
+        if len(file_rows) != n_files:
+            problems.append(f"the closing line says files={n_files}, the account has {len(file_rows)} file lines")
+    elif n_files != len(files):
+        problems.append(f"the closing line says files={n_files}, the {'half' if half else 'unit'} {base} has "
+                        f"{len(files)} files (job.md lists them; a data file counts too)")
     fns, outline_notes = rc.outlines(ctx.git, ctx.commit, files)
     # a file whose outline could not be made (no Node or compiler, a file that does not parse) is not checked
     # against it: the note says so, and the account is not blamed
-    unchecked = {p for p in files if (rc.is_viewer_code(p) and any("without functions" in n for n in outline_notes))
-                 or any(n.startswith(p + ":") for n in outline_notes)}
+    unchecked = {p for p in files if rc.outline_unmade(p, outline_notes)}
     for note in outline_notes:
         notes.append(f"the outline could not be made, so these files are not checked against it: {note}")
-    in_half = (lambda fn: half["start"] <= fn.start <= half["end"]) if half else (lambda fn: True)
-    outline = {p: [f for f in fns.get(p, []) if f.is_function and in_half(f)] for p in files}
+    outline = {p: rc.counted_entries(fns.get(p, []), half) for p in files}  # what <all> counts
     every = [f for p in files for f in outline[p]]
+    # the entries a line may name: the whole files, both halves (a half's reader may give the other half's a line)
+    known = [(p, f) for p in files for f in fns.get(p, [])]
     named = set(path for path, _, _ in file_rows)
     for path, r, a in file_rows:
         if path not in files:
             problems.append(f"{path}: not a file of the unit {base} at {ctx.short}")
         elif not late and path not in unchecked and a != len(outline[path]):
-            problems.append(f"{path}: the account counts {a} functions, the outline has {len(outline[path])}")
+            problems.append(f"{path}: the account counts {a} entries, the outline has {len(outline[path])} "
+                            "(functions and classes, a class one entry; job.md gives the number)")
     if not late:
         for path in files:
             if outline.get(path) and path not in named:
-                problems.append(f"{path}: a file of the unit with {len(outline[path])} functions is not in the account")
-    # common.md's form: per file its line `<file>: <read> of <all>`, then a line `<function>: <what could fail>` for
-    # each function over 40 lines. A line in that block names a function; elsewhere a `Word: ...` line names one only
-    # when the outline has it (else it is prose: `GitHub: ...`)
-    mentioned, not_read = set(), set()
-    in_block = False
+                problems.append(f"{path}: a file of the unit with {len(outline[path])} entries is not in the account")
+    bases = {p.rsplit("/", 1)[-1] for p in files}  # `- Dockerfile: read whole` names a file, not a function
+    covered, could_mean = set(), []
+    not_read: List[Tuple[Optional[str], str]] = []  # (the file block it stands in, a name of a `not read:` list)
+    block = None  # the file whose block a line stands in: the last file line above it
+    anchor = None  # the indentation of the function line whose text may run on in deeper lines
+    listing = None  # [indentation, bullets go on, names go on] of a `not read:` line whose list may go on below
     for ln in lines:
-        if ACCOUNT_FILE.match(ln):
-            in_block = True
+        indent = len(ln) - len(ln.lstrip())
+        bullet = re.match(r"\s*[-*+]\s", ln)
+        file_line = ACCOUNT_FILE.match(ln)
+        if not ln.strip() or ln.startswith("END ") or file_line:
+            anchor = listing = None
+            block = file_line.group(1) if file_line else block
             continue
-        if ln.startswith("END ") or not ln.strip():
-            in_block = False
-            continue
+        if listing is not None:
+            if indent > listing[0] or (listing[1] and bullet):
+                names = _listed_names(re.sub(r"^\s*[-*+]\s+", "", ln)) if listing[2] else None
+                if names is None:  # a sentence: the list of names has ended, the lines from here on are its prose
+                    listing[2] = False
+                not_read += [(block, n) for n in names or ()]
+                continue
+            listing = None
         nr = NOT_READ.match(ln)
         if nr:
-            names = {x.strip().strip("`").rstrip("()") for x in re.split(r"[,;]", nr.group(1)) if x.strip()}
-            mentioned |= names
-            not_read |= names
+            anchor = None
+            if not NONE_READ.match(nr.group(1)):
+                not_read += [(block, n) for n in _not_read_names(nr.group(1))]
+                # `not read:` alone: bullets under it give the names; its own text, where no list of names, ends it
+                listing = [indent, not nr.group(1).strip(), _listed_names(nr.group(1)) is not None]
             continue
         m = ACCOUNT_FUNCTION.match(ln)
+        if anchor is not None and indent > anchor and not (m and m.group("bullet") and m.group("range")):
+            continue  # the function line's text run on, or a detail of it in a bullet of its own
+        anchor = None
         if not m:
-            in_block = False
-            continue
-        name = m.group(1)
-        if _match_function(name, every):  # a function of the outline, whatever its spelling
-            mentioned.add(name)
-        elif in_block:
-            mentioned.add(name)
-            if not any(p in unchecked for p in files):
-                problems.append(f"the account names the function {name}, which the map's files of {base} lack")
-    for fn in every:
-        if fn.lines > 40 and not late and not any(_match_function(n, [fn]) for n in mentioned):
-            problems.append(f"{fn.name} ({fn.lines} lines): a function over 40 lines without its line")
+            continue  # prose: a heading, a wrapped line
+        name, in_form = m.group("name"), bool(m.group("bullet") or m.group("range"))
+        found = _tie(name, _range_of(m.group("range")), block, known)
+        if found is None:  # no entry of the outline has the name
+            if in_form:
+                anchor = indent
+                if not rc.is_file_name(name) and name not in bases and not any(p in unchecked for p in files):
+                    problems.append(f"the account names the function {name}, which the map's files of {base} lack")
+            continue  # else prose, `Summary: ...`
+        anchor = indent
+        if len(found) == 1:
+            covered.add(_entry_key(*found[0]))
+        elif found:
+            could_mean.append((ln.strip(), found))
+    long_ones = {_entry_key(p, fn): (p, fn) for p in files for fn in outline[p]
+                 if fn.is_function and fn.lines > 40 and not late}
+    for text, found in could_mean:  # a line that fits several entries covers none of them
+        if any(_entry_key(*x) in long_ones and _entry_key(*x) not in covered for x in found):
+            problems.append(f"the line {text[:80]!r} could mean " + ", ".join(
+                f"{p} {fn.name} ({fn.start}-{fn.end})" for p, fn in found) + ": a function over 40 lines needs a "
+                "line of its own, under its file's line or with its line range")
+    excused = {_entry_key(*x) for b, n in not_read for x in _not_read_entries(n, b, known)}
+    for entry, (path, fn) in long_ones.items():
+        if entry not in covered and entry not in excused:
+            problems.append(f"{fn.name} ({fn.lines} lines): a function over 40 lines without its line "
+                            f"({path} {fn.start}-{fn.end})")
+    if not late:  # a file line that says every entry read, against a `not read:` name of one of its entries
+        said_all = {path: (r, a) for path, r, a in file_rows if r == a and path in files and path not in unchecked}
+        counted = {_entry_key(p, fn): (p, fn) for p in said_all for fn in outline[p]}
+        for entry in sorted(excused & set(counted)):
+            path, fn = counted[entry]
+            problems.append(f"{path}: the file line says {said_all[path][0]} of {said_all[path][1]} entries read, "
+                            f"yet `not read:` names its {fn.name} ({fn.start}-{fn.end})")
+    not_read_names = {n for _, n in not_read}  # the count of names per file reads them wherever they stand
     for path, r, a in file_rows:  # common.md: the names of the functions not read
         if r < a and path in files and path not in unchecked:
-            listed = sum(1 for fn in outline[path] if any(_match_function(n, [fn]) for n in not_read))
+            listed = sum(1 for fn in outline[path] if any(_match_function(n, [fn]) for n in not_read_names))
             if listed < a - r:
-                problems.append(f"{path}: {a - r} functions not read, the account names {listed} of them "
+                problems.append(f"{path}: {a - r} entries not read, the account names {listed} of them "
                                 "(a line `not read: <names>`)")
     if late:
         if not late_file:
@@ -703,7 +1079,7 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
             else:
                 want = len(unit_late.get("late", []))
                 if unit_late.get("whole"):
-                    want = len(every)
+                    want = len(every)  # read whole: the count of a unit read
                 if total != want:
                     problems.append(f"the closing line counts {total} late functions and blocks, `changed --picked` "
                                     f"lists {want}")
@@ -741,7 +1117,22 @@ def cmd_validate(args) -> int:
             if len(commits) == 1:
                 args.commit = commits.pop()
         notes: List[str] = []
-        problems += check_account(account, findings, lambda: Context(args), args.places, args.late, notes)
+        made: Dict[str, object] = {}
+
+        def context() -> Context:  # made once: the account's check and the findings' files share it
+            if "ctx" not in made:
+                try:
+                    made["ctx"] = Context(args)
+                except rc.Refused as e:
+                    made["ctx"] = e
+            if isinstance(made["ctx"], rc.Refused):
+                raise made["ctx"]
+            return made["ctx"]
+        problems += check_account(account, findings, context, args.places, args.late, notes)
+        try:
+            problems += check_finding_files(findings, context())
+        except rc.Refused as e:
+            notes.append(f"the findings' files and lines are not checked against the commit: {e}")
         for note in notes:
             print("NOTE", note)
     for p in problems:

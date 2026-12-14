@@ -144,6 +144,46 @@ def test_the_catch_up_packet_and_account(tmp_path, capsys):
     assert code == 1 and "counts 3 late functions and blocks, `changed --picked` lists 2" in text
 
 
+def _account_from_job(job, uid):
+    """An account built from the numbers a packet's job.md gives, as a reader copies them."""
+    import re
+    rows = [(p, int(n)) for p, n in re.findall(r"^- (\S+): lines \d+-\d+; (?:late functions and blocks|entries to "
+                                               r"count): (\d+)$", job, re.M)]
+    n_files = int(re.search(r"\(your closing line's files=(\d+)\)", job).group(1))
+    total = int(re.search(r"functions=<read>/(\d+)", job).group(1))
+    return "".join(f"{p}: {n} of {n}\n" for p, n in rows if n) + \
+        f"END unit={uid} files={n_files} functions={total}/{total} findings=0 claims=0\n"
+
+
+def test_a_late_reads_packet_gives_the_numbers_validate_takes(tmp_path, capsys):
+    """job.md of a read of late code gives the files with late code and their late functions and blocks; read whole
+    (never read before), the files with entries and their entries, classes too: an account that copies them
+    passes `validate --late`."""
+    for read_before, want in ((True, "functions=2/2"), (False, "functions=10/10")):
+        (tmp_path / str(read_before)).mkdir()
+        repo, map_path, start, p1, p2, sweeps = _history(tmp_path / str(read_before))
+        private = tmp_path / str(read_before) / "private"
+        if read_before:
+            run(capsys, "ledger", "--private", private, "--id", "U1", "--kind", "unit read", "--stage", "2",
+                "--state", "read in full", "--commit", start)
+        code, text, _ = run(capsys, "changed", "--since", start, "--picked", p1, "--repo", repo, "--map", map_path,
+                            "--sweeps", sweeps, "--private", private, "--out", private / "late")
+        assert code == 0, text
+        code, text, _ = run(capsys, "packet", "late-U1", "--private", private, "--repo", repo, "--map", map_path)
+        assert code == 0, text
+        job = (private / "packets" / "late-U1" / "job.md").read_text(encoding="utf-8")
+        account = _account_from_job(job, "late-U1")
+        assert want in account, (job, account)
+        (tmp_path / "findings.json").write_text("[]", encoding="utf-8")
+        (tmp_path / "account.md").write_text(account, encoding="utf-8")
+        code, text, _ = run(capsys, "validate", tmp_path / "findings.json", "--account", tmp_path / "account.md",
+                            "--late", private / "late" / "changed.json", "--repo", repo, "--map", map_path,
+                            "--commit", p2)
+        assert code == 0, (job, account, text)
+        outline = (private / "packets" / "late-U1" / "outline.md").read_text(encoding="utf-8")
+        assert ("Entries to count" in outline) == (not read_before)  # only where the unit is read whole
+
+
 def test_a_copy_of_a_body_that_still_stands_is_new(tmp_path, capsys):
     repo, map_path, start = make_repo(tmp_path)
     beta = (repo / "core" / "beta.py").read_text(encoding="utf-8")
@@ -425,3 +465,30 @@ def test_blocks_and_moves():
     assert [(c.block.name, c.how, c.changed_lines) for c in changes] == [("b", "changed", [6])]
     lines = rch.line_blocks("a: 1\n\nb: 2\nc: 3\n\nd: 4\n", "a: 1\n\nb: 2\nc: 9\n\nd: 4\n")
     assert [(b.name, b.lines) for b in lines] == [("lines 3-4", [4])]
+
+
+def test_a_run_judges_150_late_places_and_a_sweep_keeps_its_own_from_half(tmp_path, capsys):
+    """Gate 1, item 39: the catch-up's late places a run default to 150, as the pilot measured, in `changed` and in
+    `packet late-<area>`; a sweep keeps a run of its own from half of `--per-run`, whatever it is."""
+    import review_units
+    assert review_units.parser().parse_args(["changed", "--since", "x"]).per_run == rch.LATE_PER_RUN == 150
+    row = {"file": "core/beta.py", "area": "core"}
+    for n, per_run, own in ((74, 150, False), (75, 150, True), (75, 300, False), (150, 300, True)):
+        cost = rch.cost([], {"SW6": [row] * n}, per_run, 0.33, lambda f: "core")
+        assert (cost["sweeps_with_their_own_run"] == ["SW6"]) == own, (n, per_run)
+        assert cost["runs_of_late_places"] == ({} if own else {"core": 1})
+    repo, map_path, start = make_repo(tmp_path)
+    private = tmp_path / "private"
+    (private / "late").mkdir(parents=True)
+    places = [{"file": "core/beta.py", "function": None, "line": i, "what": "made up"} for i in range(1, 161)]
+    (private / "late" / "changed.json").write_text(json.dumps({
+        "since": start, "picked": [start], "places": {"SW6": places},
+        "cost": {"sweeps_with_their_own_run": []}}), encoding="utf-8")
+    code, text, _ = run(capsys, "packet", "late-core-p2", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text  # 160 late places: two runs of at most 150
+    assert "(part 2 of 2)" in (private / "packets" / "late-core-p2" / "job.md").read_text(encoding="utf-8")
+    code, _, err = run(capsys, "packet", "late-core-p3", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 2 and "has 2 runs of late places" in err
+    code, text, _ = run(capsys, "packet", "late-core-p4", "--private", private, "--repo", repo, "--map", map_path,
+                        "--per-run", "40")
+    assert code == 0, text

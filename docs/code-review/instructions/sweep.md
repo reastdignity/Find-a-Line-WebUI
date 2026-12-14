@@ -8,8 +8,11 @@ yours.
 - The sweep's id and your part of it, and the entry of [../sweeps.md](../sweeps.md): the question, what a fault is
   and what is not.
 - Your places: a table of file, function and line at the snapshot's commit, made by the tool.
-- The digest lines and the tools' leads that concern your places, where there are any: not the whole digests
-  of the areas your places lie in.
+- For a sweep's part: the digest lines and the tools' leads that concern your places, where there are any,
+  not the whole digests of the areas your places lie in. Where your packet also holds a `digest-more.md`
+  (the areas' other items, carried only when the coordinator chose so), search it before you call something
+  a fault. For a run of late places (below): your areas' digests, each with its `digest-more.md` where the
+  area has one, and the leads for your files.
 - For a flow (FL): the chain of functions the flow passes through, and the rule files of its areas by name.
 
 ## What you do
@@ -20,7 +23,8 @@ yours.
 3. For a fault, state the concrete input or sequence that makes it go wrong, and what then happens. If you cannot
    name one, it is `unclear`, not a fault.
 4. Look once for the family beyond your list: a place the signature could not find (another way of writing the
-   same thing). Add such a place to your table, marked `added`.
+   same thing). Add such a place to your table as a row like the others, with `added; ` before its verdict;
+   your closing line's `places=` counts only the places you were given.
 5. For a flow, follow the chain from its entry to its end and ask the entry's questions at each step; a step that
    is right is a `fine` row.
 6. At the end, propose for the family: the guard that would keep it from coming back (a bullet for an area's rule

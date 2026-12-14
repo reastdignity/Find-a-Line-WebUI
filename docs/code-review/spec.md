@@ -130,7 +130,8 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   set on its own, 15 whether the pages' layout and accessibility get a sweep (the question of when the newer
   reports are tabulated stood here and is answered). Ten more (16 to 25) came with section 3.13 on 2026-12-14
   and were answered that day. The last three open ones (1, 2 and 11) were answered at the start, with three
-  more (26 to 28), and two in stage 0 itself (29 and 30). Gate 1 added ten (31 to 40).
+  more (26 to 28), and two in stage 0 itself (29 and 30). Gate 1 added ten (31 to 40); one came after it
+  (41).
 - Every unit of tier 2 is read twice, by readers of two kinds, and every unit read runs at high effort: the
   user's choices at gate 1 (section 12, items 31 to 33). The plan had one read a unit, a second reader for one
   unit in ten, and medium effort outside the search, stored data and the public surface.
@@ -602,7 +603,8 @@ line, the form of the final message.
   says that it holds (item 40; [instructions/templates.md](instructions/templates.md)).
 - **Gives:** its findings file, its read account, for a unit its card, and a final message of at most 20 lines.
 - **The packet** is a folder, `packets/<id>/` of the private folder, written by the tool's `packet`: `job.md`
-  (the unit's or the sweep part's id, the commit, the files with their line ranges, for a half its boundary);
+  (the unit's or the sweep part's id, the commit, the files with their line ranges, for a half its boundary,
+  and per file the number of entries the read account counts);
   `outline.md`; for a sweep `places.md` (file, function, line); `digest.md` (the area's capped items; what did
   not fit them, the digest's `<area>-more.md`, rides along as `digest-more.md`, to search: item 36);
   `leads.json` (the leads, for these files, of the tools that stay in packets: item 38); `verdicts.md` (the
@@ -633,11 +635,20 @@ the map. Its options beyond this table are in its `--help`.
 | `validate <findings file>` | the fields and grades; the read account against the map, for a read of late code against the list of `changed --picked`; the closing line |
 | `ledger` | adds or updates a row; prints the table |
 
-**To change after gate 1** (one build task, not made on 2026-12-14; until it is, the text above runs ahead of
-the tool): `validate` reads an account in the form of [instructions/common.md](instructions/common.md), which
-is the form the pilot's readers wrote and it refused (item 40); `packet` writes the digest's overflow as the
-second file (item 36), only the leads of the tools that stay (item 38) and, for a sweep part, only what
-concerns its places (item 40); the catch-up's places a run default to 150, where the tool has 40 (item 39).
+**Changed after gate 1** (a second build task on 2026-12-14, with a scope review and a code review):
+- `validate` reads an account in the form of [instructions/common.md](instructions/common.md), the form the
+  pilot's readers wrote (item 40). So that a reader copies the numbers instead of counting, `packet` prints in
+  `job.md` the files and, per file, the entries the account counts.
+- `packet` writes the digest's overflow as the second file (item 36) and only the leads of the tools that stay
+  (item 38; `--all-leads` gives all).
+- A sweep part's packet carries only what concerns its places (item 40): the leads that lie in a place's
+  function (for a place outside any function, within five lines of it; the whole file's leads where the
+  place is a whole file, as in FL7, or the file has no outline of functions), and the digest items that name
+  a place's file, its module in a dotted name, or its function. An item that names none of them is not
+  carried; `--digest-unmatched` writes those items as the second file instead. That rule and that option are
+  the tool's own, not the user's words. So is the reading that a run of late places in the catch-up is no sweep
+  part: the tool gives it its areas' digests whole (section 12, "Open").
+- The catch-up's places a run default to 150 (item 39), and the bound of section 3.13 follows that number.
 
 The one-off script that drew [units.json](units.json) (`local/code-review-2026-11-15/scripts/unit_map.py`) is the
 model of `check`: patterns with `**` (any path) and `*` (within one folder); an exact path beats a pattern, then
@@ -681,6 +692,8 @@ the close, once the instructions have proved themselves (section 12, choice 8): 
 ### 8.1 Of the tool
 Its own pytest on made-up trees: a file without an owner, with two; a pattern that owns nothing; a findings file
 with a missing field, a wrong grade, a read account that names a function the map lacks; a closing line missing.
+Since the second build (section 5.3): accounts in the shapes the pilot's readers wrote, as made-up copies, and
+the two examples of [instructions/common.md](instructions/common.md) as they stand.
 
 ### 8.2 Of the method: the pilot
 The method is tested before it is spread, against faults whose answers are known.
@@ -731,7 +744,8 @@ item 30).
   whatever a run of the programme says of the code as it stands is private (section 4.1) and goes to the user
   at a gate.
 - **Not measured as planned:** the known bugs held back from the digest (one was visible whole in its unit;
-  no reader found it); the user's verdict on ten findings was asked at gate 1 and is not given yet.
+  no reader found it); the user's verdict on ten findings was asked at gate 1, and the user left it to the
+  coordinating session (section 12, item 41).
 
 ### 8.3 Of a fix
 Each fix task follows [agent-workflow.md](../agent-workflow.md): the verifier's script as the failing test, the
@@ -831,7 +845,7 @@ large); the close. Each starts from the ledger and the last handoff.
 13. **Coverage data are partial.** Numba kernels are invisible to it; tests that need Node, Edge or the `tui`
     group must run for the data to count.
 14. **Grades drift from agent to agent.** The examples of [instructions/common.md](instructions/common.md); the
-    user's ten verdicts (asked at gate 1, not given yet); regrading only with the verifier's evidence.
+    ten verdicts of section 8.2 (item 41); regrading only with the verifier's evidence.
 15. **Yield falls from area to area.** Section 9's rule of thumb; the user can stop at any gate.
 16. **This specification ages while it waits.** It names files and functions rather than lines where it can; the
     map was a draft until the start; stage 0 began with the re-check. Measured once: in the four weeks to
@@ -859,14 +873,15 @@ of its own.
 
 ## 12. Needs the user's word
 
-**Open** after gate 1; every numbered item is answered (1, 2 and 11 at the start, 30 to 40 at gate 1: the last
-two lists of this section):
-- The user's verdict on ten findings' grades (section 8.2): asked at gate 1, not given yet.
+**Open** after gate 1; every numbered item is answered (1, 2 and 11 at the start, 30 to 40 at gate 1, 41 after
+it: the last two lists of this section):
 - The rules of the second reads of tier 2 (section 3.5): for a wide read how a unit's neighbours are chosen,
   what it hands back and what it is for a unit above 2,500 lines; the effort of a second read, of either kind
   (in the pilot the stock skill ran at high, the wide read at medium); and whether one unit in ten of tier 2
   still gets the independent second reader as well. Proposed by the session that prepares stage 2, shown to the
   user before stage 2.
+- Whether a run of late places in the catch-up also carries only what concerns its places. Item 40 names a
+  sweep part; the tool gives a run of late places its areas' digests whole (section 5.3).
 - What item 38 means for two tools after stage 0. It closed deptry after its one run, and it names ruff's
   unused names nowhere; item 22 said the unused-code tools run again at the catch-up, and
   [instructions/unused.md](instructions/unused.md) names deptry for stage 3's dependencies. Until the user
@@ -997,14 +1012,20 @@ three of the coordinating session; the user's choice is quoted by the option's n
     places, as the pilot measured. Not chosen: "Keep all four"; "I give my own values".
 40. **Four changes after the pilot** (several could be chosen; all four were): "The account's form and
     validate" (the tool's `validate` refused every account of the pilot's runs on today's code for its form:
-    [instructions/common.md](instructions/common.md) now gives the form, and `validate` is to read it);
+    [instructions/common.md](instructions/common.md) now gives the form, and `validate` reads it);
     "Reading through the shell" (reading the snapshot with the shell's text tools is reading; nothing else
     runs outside the test lock, a `python -c` on one's own file included: common.md, rule 3, where the two
     `git` commands are this specification's examples); "Smaller sweep packets" (section 5.2); "Rules from the
-    snapshot" (section 5.2). The changes of the tool are one build task, not made yet (section 5.3). The
-    form follows what the pilot's readers wrote, with one detail that is this specification's: a claim's
-    `grade` is left out or `null` (the readers wrote an empty text). The file names `<area>-more.md` and
-    `digest-more.md` of item 36's second file are this specification's too.
+    snapshot" (section 5.2). The changes of the tool were one build task, made the same day (section 5.3).
+    The form follows what the pilot's readers wrote; a claim's `grade` left out or `null` is theirs too (an
+    earlier text of this item said they wrote an empty text: they did not). This specification's own, not
+    the user's: the file names `<area>-more.md` and `digest-more.md` of item 36's second file; the rule for
+    which digest items concern a sweep part's places (section 5.3); and, where a file is read as two halves,
+    that a function crossing the boundary counts in the half where it begins (the pilot's two readers of one
+    half counted it differently).
+41. **The verdict on ten findings' grades** (section 8.2), asked at gate 1 and answered after it: the user
+    left it to the coordinating session ("lets go with your verdict"). The session's verdicts are private;
+    they changed no wording of the grades in [instructions/common.md](instructions/common.md).
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per
