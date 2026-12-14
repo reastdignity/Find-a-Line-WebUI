@@ -114,7 +114,8 @@ worker's report. A requirement "not met" or a finding "fix before merge" goes ba
 - **An independent reference** for the riskiest changes (a rule that drops results, a kernel): an agent writes its
   own reference from the brief's words before it reads the code, and compares results on a real search.
 - **Whole modules** are no reviewer's job here: each reads a task's output. The review of the code as it stands
-  is a programme of its own, specified in [code-review/spec.md](code-review/spec.md) and not started.
+  is a programme of its own, specified in [code-review/spec.md](code-review/spec.md); its stage 0 ran on
+  2026-12-14, to gate 1.
 - **The session's review:** read the core of the diff, re-derive two or three numbers from the raw outputs, run the
   full pytest on the final tree itself, look at the screenshots, and write `local/<task>-<date>/<agent>/report.md`:
   the agent's report condensed, the reviewers' verdicts, the planner's review (what was checked, what was not).

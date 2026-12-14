@@ -9,8 +9,9 @@ family (appendix A of the specification, as reported): first of the 67 findings 
 "since:", of the 1,033 findings of the 227 reports written in the four weeks after, with the count in product code.
 *Places*: where they come from, the signature the tool's `places` implements. The counts were made on 2026-12-13 at
 `main` 5f512b8d by a one-off script over the Python files outside `tests/` and `docs/` (38 root modules, 107 files
-of `sources/`, 76 tools), with the count of 2026-11-15 in brackets where it moved much; they size the sweep and are
-counted again at the start commit. *A fault* and *not a fault* draw the line for the agent. *Runs*: an estimate of
+of `sources/`, 76 tools), with the count of 2026-11-15 in brackets where it moved much; they size the sweep. Counted
+again on 2026-12-14 at the start commit a435535c by the same script: three counts had moved by one or two (SW5, SW6,
+SW10: corrected below). *A fault* and *not a fault* draw the line for the agent. *Runs*: an estimate of
 the agents needed, to be corrected by the pilot's sweep, which reports how many places one run judged. The lists of
 places themselves are made at the start and kept in the private folder. For SW3, FL1, FL5, FL6, FL9 and FL11 no
 search finds the places: their list is the chain of functions, written by the coordinator from the code map and
@@ -90,7 +91,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
   metric's label?
 - **Evidence:** 1 finding, "fix before merge". Since: 5, one "fix before merge"; 17 findings in all touch
   security.
-- **Places:** every text built from a URL, a request's error or a setting: of 768 `raise` with an f-string, the
+- **Places:** every text built from a URL, a request's error or a setting: of 770 `raise` with an f-string, the
   123 that name a URL or an inner error (68 in `sources/`; 75 before); the writers of events and logs; the 156
   uses of `cache.clean_error` and `cache.clean_url`, and what each masks, against every source's key and signing
   parameters; share links' tokens wherever a URL is logged or shown; the data server's request log, the one place
@@ -105,8 +106,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
   survived where the run can go on?
 - **Evidence:** the quota error is a `ValueError`; two reviews traced a silent fallback to a handler meant for bad
   input. Since: 90 wrong error paths, 52 in product code (27 in the sources): the largest family there.
-- **Places:** 160 `except Exception` or bare (root 55, sources 22, tools 83; 80 before) and 246 handlers that
-  catch `ValueError` alone or in a tuple (root 80, sources 60, tools 106; 144 before). Of the tools only those
+- **Places:** 160 `except Exception` or bare (root 55, sources 22, tools 83; 80 before) and 247 handlers that
+  catch `ValueError` alone or in a tuple (root 81, sources 60, tools 106; 144 before). Of the tools only those
   that write the cache, a mirror or stored data, or run in CI.
 - **A fault:** the handler swallows an error of another kind and the caller goes on with a wrong value; a server's
   or a provider's failure is reported as the user's bad parameter; an error leaves no trace anywhere; an error
@@ -154,7 +155,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Question:** is any state changed from two threads or processes without a lock, and can a result depend on the
   thread count?
 - **Evidence:** 3 races. Since: with SW2, 48.
-- **Places:** 21 module-level containers with lower-case names and 293 named as constants (are they ever
+- **Places:** 21 module-level containers with lower-case names and 294 named as constants (are they ever
   changed), 18 module-level locks and what each guards, 8 `global` statements, caches made by
   decorators, files shared by the worker's slots, the memory budget the slots share.
 - **A fault:** an unguarded change from two threads or processes; a result that depends on the order or number of

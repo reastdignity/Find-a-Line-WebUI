@@ -1,9 +1,9 @@
 {
- "about": "Draft unit map of the code review programme (docs/code-review/spec.md, section 3.5). Every tracked file of the commit is in exactly one unit or in one group of `outside`. A draft: the map is drawn again at the commit where the review starts. `read`: `tier 2` or `tier 3` (a unit read, in `order`), a sweep's id (read by that sweep), `stage 3` (judged only for 'still needed') or `by name` (data checked by name). `parts`: the two halves of a file read by two agents, with their ids and the name where the second begins. `tests`: the tests/test_<name>.py files that mainly run the unit. `patterns`: what the unit owns (`**` any path, `*` within one folder; an exact path beats a pattern, then the pattern with more fixed characters wins); `files`: the patterns over the commit's tracked files, as [path, lines], lines null for a data file.",
- "commit": "5f512b8d",
- "made": "2026-12-13",
+ "about": "Unit map of the code review programme (docs/code-review/spec.md, section 3.5). Every tracked file of the commit is in exactly one unit or in one group of `outside`. Drawn at the start commit of the review (2026-12-14). `read`: `tier 2` or `tier 3` (a unit read, in `order`), a sweep's id (read by that sweep), `stage 3` (judged only for 'still needed') or `by name` (data checked by name). `parts`: the two halves of a file read by two agents, with their ids and the name where the second begins. `tests`: the tests/test_<name>.py files that mainly run the unit. `patterns`: what the unit owns (`**` any path, `*` within one folder; an exact path beats a pattern, then the pattern with more fixed characters wins); `files`: the patterns over the commit's tracked files, as [path, lines], lines null for a data file.",
+ "commit": "a435535c",
+ "made": "2026-12-14",
  "units": [
-  {"id": "S1", "name": "Search library", "area": "search", "read": "tier 2", "order": 14, "effort": "high", "lines": 3900,
+  {"id": "S1", "name": "Search library", "area": "search", "read": "tier 2", "order": 14, "effort": "high", "lines": 3916,
    "binds": "One library for the plan, the estimate, steps 1-5, tiles, the count mode's steps 2-3 and the quick lane's single-line services.",
    "rules": ["search-pipeline", "source-notes"], "code_map": "search.md",
    "parts": [
@@ -13,18 +13,18 @@
    "tests": ["offline", "search_findings", "sample_estimate", "same_lines", "neighbours", "patch", "reach", "canopy", "hypsometry", "units", "memory_sectors", "pixel_slack", "regression_harness"],
    "patterns": ["search.py"],
    "files": [
-    ["search.py", 3900]
+    ["search.py", 3916]
    ]},
-  {"id": "S2", "name": "Command line and shared pieces", "area": "search", "read": "tier 2", "order": 15, "effort": "medium", "lines": 2263,
+  {"id": "S2", "name": "Command line and shared pieces", "area": "search", "read": "tier 2", "order": 15, "effort": "medium", "lines": 2292,
    "binds": "The command line and what every search shares: options, areas, grids, progress bars, numba warm-up, the square rule.",
    "rules": ["search-pipeline"], "code_map": "search.md",
    "tests": ["entry_points", "units", "osm", "osm_areas", "regions", "same_lines", "regression_needs", "public", "slope_default"],
    "patterns": ["findaline.py", "params.py", "area.py", "grid.py", "progress.py", "warmup.py", "samelines.py"],
    "files": [
-    ["area.py", 488],
+    ["area.py", 513],
     ["findaline.py", 519],
     ["grid.py", 76],
-    ["params.py", 510],
+    ["params.py", 514],
     ["progress.py", 213],
     ["samelines.py", 273],
     ["warmup.py", 184]
@@ -42,7 +42,7 @@
     ["sag.py", 267],
     ["terrain.py", 329]
    ]},
-  {"id": "S4", "name": "A run's files", "area": "search", "read": "tier 2", "order": 4, "effort": "high", "lines": 2243,
+  {"id": "S4", "name": "A run's files", "area": "search", "read": "tier 2", "order": 4, "effort": "high", "lines": 2244,
    "binds": "Step 5's writers with their byte-for-byte text rules, the grouping, the Arrow store and the terrain statistics.",
    "rules": ["run-files", "source-notes"], "code_map": "search.md",
    "tests": ["linestore", "hypsometry", "units", "offline", "viewer", "export", "store_only", "store_retry", "store_share", "run_rename", "run_size"],
@@ -52,7 +52,7 @@
     ["hypsometry.py", 116],
     ["linestore.py", 543],
     ["mapping.py", 525],
-    ["runs.py", 808]
+    ["runs.py", 809]
    ]},
   {"id": "S5", "name": "The access mark", "area": "search", "read": "tier 2", "order": 17, "effort": "high", "lines": 1357,
    "binds": "Whether a person can walk to an anchor: the access grid and the mark of each line's ends.",
@@ -271,7 +271,7 @@
     ["sources/catalogue/miyagi_sheets.npz", null],
     ["sources/catalogue/tokyo_sheets.npz", null]
    ]},
-  {"id": "D9", "name": "OSM, coast, orthophoto", "area": "sources", "read": "tier 2", "order": 12, "effort": "medium", "lines": 1689,
+  {"id": "D9", "name": "OSM, coast, orthophoto", "area": "sources", "read": "tier 2", "order": 12, "effort": "medium", "lines": 1823,
    "binds": "The auxiliary outside data: Overpass, Nominatim, Geofabrik extracts, world water, orthophoto WMS.",
    "rules": ["osm", "providers"], "code_map": "sources.md",
    "tests": ["osm", "osm_areas", "regions", "servicecounts", "no_real_nominatim", "view3d_tiles", "units"],
@@ -279,7 +279,7 @@
    "files": [
     ["coast.py", 321],
     ["orthophoto.py", 300],
-    ["osm.py", 675],
+    ["osm.py", 809],
     ["osmextract.py", 393]
    ]},
   {"id": "D15", "name": "Cache commands and the probe", "area": "sources", "read": "tier 2", "order": 13, "effort": "medium", "lines": 1876,
@@ -291,7 +291,7 @@
     ["sources/probe.py", 741],
     ["update.py", 1135]
    ]},
-  {"id": "W1", "name": "Web server", "area": "web", "read": "tier 2", "order": 1, "effort": "high", "lines": 3106,
+  {"id": "W1", "name": "Web server", "area": "web", "read": "tier 2", "order": 1, "effort": "high", "lines": 3109,
    "binds": "The FastAPI app, its access dependencies, run files, share links, the country layer's endpoints and the SSE hub.",
    "rules": ["web-app"], "code_map": "web.md",
    "parts": [
@@ -301,7 +301,7 @@
    "tests": ["web", "public", "shell_c", "shell_c_flows", "layout", "coverage_page", "country_web", "patch", "reach", "canopy", "device_page", "store_share", "view_actions_public", "lan_app"],
    "patterns": ["web.py"],
    "files": [
-    ["web.py", 3106]
+    ["web.py", 3109]
    ]},
   {"id": "W2", "name": "Job queue and worker", "area": "web", "read": "tier 2", "order": 2, "effort": "high", "lines": 2662,
    "binds": "The jobs.sqlite schema and every query on it, the Scheduler and the processes it spawns.",
@@ -315,7 +315,7 @@
    "files": [
     ["jobs.py", 2662]
    ]},
-  {"id": "W3", "name": "Accounts, settings, texts, audit", "area": "web", "read": "tier 2", "order": 3, "effort": "high", "lines": 3195,
+  {"id": "W3", "name": "Accounts, settings, texts, audit", "area": "web", "read": "tier 2", "order": 3, "effort": "high", "lines": 3199,
    "binds": "Who the user is, which limits and keys apply, how coded texts are rendered, what is audited.",
    "rules": ["web-app", "ui-design"], "code_map": "web.md",
    "tests": ["public", "keys", "units", "viewer", "texts_in_catalogue", "words", "form_warnings"],
@@ -323,9 +323,9 @@
    "files": [
     ["accounts.py", 372],
     ["audit.py", 98],
-    ["locales/en.json", 1808],
+    ["locales/en.json", 1809],
     ["messages.py", 260],
-    ["settings.py", 657]
+    ["settings.py", 660]
    ]},
   {"id": "W4", "name": "Metrics and monitoring", "area": "web", "read": "tier 3", "order": 18, "effort": "medium", "lines": 2615,
    "binds": "What the app counts and how the host collects it.",
@@ -609,14 +609,14 @@
     ["viewer/src/result/view/result.css", 345],
     ["viewer/src/result/view/useLayout.ts", 38]
    ]},
-  {"id": "V4", "name": "Search form", "area": "viewer", "read": "tier 3", "order": 29, "effort": "medium", "lines": 3143,
+  {"id": "V4", "name": "Search form", "area": "viewer", "read": "tier 3", "order": 29, "effort": "medium", "lines": 3258,
    "binds": "The search form (Basic and Advanced), its state and its request.",
    "rules": ["viewer", "web-app", "place-map"], "code_map": "viewer.md",
    "tests": ["shell_c_flows", "shell_c", "web", "form_warnings", "name_pickers", "shell_c_search_page", "access_search"],
    "patterns": ["viewer/src/search/**", "viewer/src/app/request.ts", "viewer/src/app/c/NewSearch.tsx"],
    "files": [
     ["viewer/src/app/c/NewSearch.tsx", 69],
-    ["viewer/src/app/request.ts", 133],
+    ["viewer/src/app/request.ts", 204],
     ["viewer/src/search/BasicPane.tsx", 349],
     ["viewer/src/search/KitSearch.tsx", 93],
     ["viewer/src/search/NameBox.tsx", 180],
@@ -627,7 +627,7 @@
     ["viewer/src/search/index.ts", 8],
     ["viewer/src/search/search.css", 309],
     ["viewer/src/search/useRigs.ts", 85],
-    ["viewer/src/search/useSearch.ts", 631]
+    ["viewer/src/search/useSearch.ts", 675]
    ]},
   {"id": "V5", "name": "App core and the place map", "area": "viewer", "read": "tier 3", "order": 27, "effort": "medium", "lines": 1684,
    "binds": "The app.js bundle's core (API, jobs, notices) and the map a place is picked on.",
@@ -1006,7 +1006,7 @@
    ]}
  ],
  "outside": {
-  "tests": {"files": 469, "patterns": ["tests/**", "viewer/test/**"]},
+  "tests": {"files": 471, "patterns": ["tests/**", "viewer/test/**"]},
   "docs-code": {"files": 37, "lines": 1992, "patterns": ["docs/**/*.py", "docs/**/*.js", "docs/**/*.mjs", "docs/**/*.sh"], "paths": [
    "docs/3d-view-research/scripts/r2/attrib.py",
    "docs/3d-view-research/scripts/r2/cors_urls.py",
@@ -1046,7 +1046,7 @@
    "docs/country-precompute/report/sanitize_samples.py",
    "docs/country-precompute/samples.sh"
   ]},
-  "docs": {"files": 144, "patterns": ["docs/**"]},
+  "docs": {"files": 155, "patterns": ["docs/**"]},
   "generated": {"files": 27, "patterns": ["viewer/dist/**", "viewer/home-screen/**"]},
   "instructions": {"files": 23, "patterns": ["CLAUDE.md", ".claude/**", "README.md", "getting-started.md"]},
   "config": {"files": 12, "patterns": ["uv.lock", ".python-version", ".gitattributes", ".gitignore", "viewer/package.json", "viewer/package-lock.json", "viewer/tsconfig.json", "viewer/licences/**", "LICENSE", "NOTICE"]}
