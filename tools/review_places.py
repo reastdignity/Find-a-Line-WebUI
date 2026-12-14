@@ -101,6 +101,8 @@ def python_hits(source: str, path: str) -> List[Tuple[str, int, str]]:
         return []
     out: List[Tuple[str, int, str]] = []
     add = lambda kind, node, text="": out.append((kind, node.lineno, text[:120]))  # noqa: E731
+    writers: set = set()  # the calls that open a file for writing (SW2)
+    pending: List[Tuple[str, ast.Call, str]] = []  # dumps and array writes: kept unless into a handle seen here
     for node in tree.body:  # module-level state
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
             value = node.value
@@ -158,11 +160,13 @@ def python_hits(source: str, path: str) -> List[Tuple[str, int, str]]:
             func = _name(node.func)
             last = func.rsplit(".", 1)[-1]
             keywords = {k.arg for k in node.keywords}
-            if last in ("open", "ZipFile", "open_memmap", "memmap", "NamedTemporaryFile", "TemporaryFile"):
+            if last in ("open", "ZipFile", "open_memmap", "memmap", "NamedTemporaryFile", "OSFile"):
                 # the mode: the second argument of a module's open (open, io/gzip/bz2/lzma/codecs/rasterio.open,
-                # ZipFile), the first of a path's method (Path.open("w")), or the keyword
+                # ZipFile, Arrow's OSFile), the first of a path's method (Path.open("w")), or the keyword.
+                # An anonymous tempfile.TemporaryFile is left out: no other process or run can meet it.
                 head = func.split(".", 1)[0]
-                by_module = func == "open" or head in MODULE_OPENS or last in ("ZipFile", "open_memmap", "memmap")
+                by_module = func == "open" or head in MODULE_OPENS or last in ("ZipFile", "open_memmap", "memmap",
+                                                                              "OSFile")
                 index = 1 if by_module else 0
                 mode, given, named = None, None, False
                 if len(node.args) > index:
@@ -172,20 +176,23 @@ def python_hits(source: str, path: str) -> List[Tuple[str, int, str]]:
                         given, named = k.value, True
                 if isinstance(given, ast.Constant):
                     mode = given.value
-                if last in ("NamedTemporaryFile", "TemporaryFile"):
+                if last == "NamedTemporaryFile":
                     if not (isinstance(mode, str) and "r" in mode and "+" not in mode):
                         add("temp_file", node, func)
+                        writers.add(id(node))
                 elif isinstance(mode, str) and mode in WRITE_MODES + ("w+b", "wb+", "a+b"):
                     add("write_open", node, f"{func}(..., {mode!r})")
+                    writers.add(id(node))
                 elif given is not None and not isinstance(given, ast.Constant) and last == "open" and \
                         (by_module or named):
                     add("write_open", node, f"{func}(..., mode={_name(given)[:30]}): a mode set at run time")
+                    writers.add(id(node))
             if func in ("tempfile.mkstemp", "mkstemp"):
                 add("temp_file", node, func)
             if last in ("tofile", "to_csv", "to_parquet", "to_feather", "savetxt", "write_table", "write_feather",
                         "new_file", "new_stream", "RecordBatchFileWriter", "RecordBatchStreamWriter") and \
                     isinstance(node.func, ast.Attribute):
-                add("array_write", node, func)
+                pending.append(("array_write", node, func))
             if func in ("shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree"):
                 add("copy", node, func)
             if func in ("gdal.Translate", "gdal.Warp", "gdal.BuildVRT") or last in ("Create", "CreateCopy") and \
@@ -200,7 +207,7 @@ def python_hits(source: str, path: str) -> List[Tuple[str, int, str]]:
             if func in ("os.remove", "os.unlink", "shutil.rmtree") or last == "unlink":
                 add("remove", node, func)
             if func in ("json.dump", "pickle.dump", "np.save", "np.savez", "np.savez_compressed", "numpy.save"):
-                add("dump", node, func)
+                pending.append(("dump", node, func))
             if func in ("pickle.load", "pickle.loads"):
                 add("pickle_load", node, func)
             if last in ROUND and (func == last or func.startswith(("math.", "np.", "numpy."))) or func == "int":
@@ -249,6 +256,35 @@ def python_hits(source: str, path: str) -> List[Tuple[str, int, str]]:
                 add("guard_call", node, func)
             if in_async.get(id(node)) and (func in ("time.sleep",) or func.startswith(("requests.", "subprocess."))):
                 add("blocking_in_async", node, func)
+    # SW2: one place per file written. A dump or an array write into a handle that a write-mode open of the same
+    # function made (`with open(p, "wb") as f: a.tofile(f)`) is that open's write, not a place of its own.
+    parent = {}
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parent[id(child)] = node
+
+    def scope(node):
+        while id(node) in parent:
+            node = parent[id(node)]
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+                return id(node)
+        return id(node)
+
+    handles = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                if id(item.context_expr) in writers and isinstance(item.optional_vars, ast.Name):
+                    handles.add((scope(node), item.optional_vars.id))
+        elif isinstance(node, ast.Assign) and id(node.value) in writers:
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    handles.add((scope(node), target.id))
+    for kind, node, text in pending:
+        args = list(node.args) + [k.value for k in node.keywords]
+        if any(isinstance(a, ast.Name) and (scope(node), a.id) in handles for a in args):
+            continue
+        add(kind, node, text)
     for node in ast.walk(tree):
         if isinstance(node, (ast.Assign, ast.keyword)):
             names = [node.arg] if isinstance(node, ast.keyword) else [_name(t) for t in node.targets]
@@ -292,7 +328,10 @@ SIGNATURES: Dict[str, dict] = {
                     "pickle.dump/np.save*, tempfile's NamedTemporaryFile/mkstemp, ndarray.tofile and the table "
                     "writers (to_csv, to_parquet, savetxt, Arrow's file and stream writers, write_table), shutil's "
                     "copies, GDAL's Translate/Warp/Create, os.replace/os.rename/shutil.move",
-            "closest": "not seen: a write through a helper that takes an open file or a path under another name, "
+            "closest": "one place per file written: a dump or an array write into a handle the same function opened "
+                       "for writing is that open's place; an anonymous tempfile.TemporaryFile is left out (no other "
+                       "process or run can read it); "
+                       "not seen: a write through a helper that takes an open file or a path under another name, "
                        "an image's or a library's own save method, a file written by a subprocess, SQLite's files "
                        "(FL4's); the readers of each file are the agent's to find; the tools are all listed, where "
                        "sweeps.md keeps only those that write the cache, a mirror or stored data"},

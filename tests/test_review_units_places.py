@@ -53,7 +53,7 @@ def test_a_signature_finds_its_places(tmp_path, capsys):
     assert code == 0, text
     data = json.loads((out / "SW2.json").read_text(encoding="utf-8"))
     rows = [(p["file"], p["function"], p["kind"]) for part in data["parts"] for p in part["places"]]
-    assert rows == [("core/beta.py", "save", "write_open"), ("core/beta.py", "save", "dump")]
+    assert rows == [("core/beta.py", "save", "write_open")]  # json.dump(data, f) is that open's write
     beta = (repo / "core" / "beta.py").read_text(encoding="utf-8").splitlines()
     assert data["parts"][0]["places"][0]["line"] == next(i for i, ln in enumerate(beta, 1) if 'open(path, "w")' in ln)
     assert data["commit"] == sha and "| core/beta.py | save |" in text
@@ -83,6 +83,15 @@ def writers(path, mode, data, image):
     with tempfile.NamedTemporaryFile("r") as reader:
         reader.read()
     return grid
+
+
+def one_file(path, data, table):
+    with open(path, "wb") as f:
+        data.tofile(f)
+        np.save(f, data)
+    scratch = tempfile.TemporaryFile()
+    table.tofile(path)
+    return scratch
 '''
 
 
@@ -93,8 +102,12 @@ def test_sw2_sees_every_kind_of_write(tmp_path, capsys):
     assert code == 0, text
     data = json.loads((out / "SW2.json").read_text(encoding="utf-8"))
     kinds = [p["kind"] for part in data["parts"] for p in part["places"] if p["file"] == "core/writers.py"]
-    assert kinds == ["write_open", "array_write", "temp_file", "temp_file", "write_open", "write_open", "copy"]
+    assert kinds == ["write_open", "array_write", "temp_file", "temp_file", "write_open", "write_open", "copy",
+                     "write_open", "array_write"]  # one_file: its open once, and the tofile of a path
     assert "a mode set at run time" in text and "not seen:" in data["search"] and "SQLite" in data["search"]
+    one = [p for part in data["parts"] for p in part["places"] if p.get("function") == "one_file"]
+    assert [p["kind"] for p in one] == ["write_open", "array_write"]  # no TemporaryFile, no write into f
+    assert "an anonymous tempfile.TemporaryFile is left out" in data["search"]
 
 
 def test_places_are_grouped_into_parts(tmp_path, capsys):
@@ -104,9 +117,9 @@ def test_places_are_grouped_into_parts(tmp_path, capsys):
                         "--parts", "3")
     assert code == 0, text
     data = json.loads((out / "SW2.json").read_text(encoding="utf-8"))
-    assert data["places"] == 14 and [p["id"] for p in data["parts"]] == ["SW2p1", "SW2p2", "SW2p3"]
+    assert data["places"] == 13 and [p["id"] for p in data["parts"]] == ["SW2p1", "SW2p2", "SW2p3"]
     sizes = [len(p["places"]) for p in data["parts"]]
-    assert sum(sizes) == 14 and max(sizes) - min(sizes) <= 6
+    assert sum(sizes) == 13 and max(sizes) - min(sizes) <= 6
     assert {p["file"] for p in data["parts"][0]["places"]} == {"core/beta.py", "core/delta.py"}  # cut at a file
     code, text, _ = run(capsys, "places", "SW2", "--repo", repo, "--map", map_path, "--sweeps", sweeps,
                         "--per-run", "5", "--out", out)
