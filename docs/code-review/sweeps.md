@@ -22,6 +22,9 @@ tabulations say of product code: SW6 (error paths, the largest), SW2 and SW10 (r
 family most often found in older code), SW9 (identity and keys: most of them last or change results), SW3 (few, but
 a third were "fix before merge"), SW12, SW13, SW1, SW4. Then the rest, and the second gate.
 
+**Code that merges after the start** is not swept again as a whole: the catch-up judges only the places that
+changed, small lists grouped by area, whatever their family ([spec.md](spec.md), section 3.13).
+
 **What every sweep hands over:** its findings; for each place a verdict (fault, fine with a word why, unclear), so
 that unit readers do not judge the place again; the guard it proposes against the family's return (a bullet in an
 area's rule, a test, or a lint rule) and, where one fits, the shared helper that would replace the scattered code.

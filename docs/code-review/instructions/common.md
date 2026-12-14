@@ -46,7 +46,7 @@ schema the tool checks: every field is present, `null` only where the table allo
 
 | Field | Holds |
 |---|---|
-| `id` | `<sweep part or unit id>-<n>`, as `SW2p1-3`, `W1a-7` (a sweep's parts are `<sweep>p<k>`; the halves of a file read by two agents are `<unit>a` and `<unit>b`) |
+| `id` | `<sweep part or unit id>-<n>`, as `SW2p1-3`, `W1a-7` (a sweep's parts are `<sweep>p<k>`; the halves of a file read by two agents are `<unit>a` and `<unit>b`; in the catch-up a read of a unit's late code is `late-<unit>`, a run of an area's late places `late-<area>` (`late-<area>-p<k>` where an area needs several) and a sweep's own run `late-<sweep>`, as `late-W2a-3`, `late-web-2`, `late-SW6-1`) |
 | `commit`, `file`, `symbol`, `lines` | the snapshot's commit; the file; the function or class by its name; the line range |
 | `lens` | `reliability`, `security`, `performance`, `development`, or `design` (only in sweep FL12) |
 | `family` | a sweep's id of [../sweeps.md](../sweeps.md) when the fault is of that family; else a few words |
@@ -89,6 +89,11 @@ symbol outside your unit) and `what` it must guarantee for your code to be right
   the closing line `END unit=<id> files=<n> functions=<read>/<all> findings=<k> claims=<c>`.
 - **A sweep agent** ends with the table of its places, each `fault <finding id>`, `fine: <a word why>` or
   `unclear: <what is missing>`, and `END sweep=<id> part=<p> places=<judged>/<given> findings=<k>`.
+- **In the catch-up** ([../spec.md](../spec.md), section 3.13) the same two forms. A read of late code counts the
+  late functions and blocks it was given: `END unit=late-<id> files=<n> functions=<read>/<late> findings=<k>
+  claims=<c>` (where it widened to the whole unit, all the unit's functions). A run of late places, an area's or a
+  sweep's own, gives a verdict per row and sweep and ends `END sweep=late part=<its id> places=<judged>/<given>
+  findings=<k>`.
 - A report without its closing line counts as cut. Say plainly what you did not read: the unit or part is then
   given to another agent. An honest "not read" costs nothing; a silent gap is the one failure that does.
 - **If you see you will not finish** (the unit is larger than your room), stop reading, write what you have and

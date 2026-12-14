@@ -16,6 +16,9 @@ the unit map, the sweeps' place counts, the flows and the cost were made again (
 was a new map and new counts only: still no stage has run. The same day the user answered twelve of the open
 choices (section 12) and the specification entered `main`.
 
+**Added on 2026-12-14**, on the user's question: one catch-up for code that merges after the start (section 3.13),
+with the ten choices it needed answered the same day (section 12, items 16 to 25). Still no stage has run.
+
 ## 1. How to read it
 
 | File | Covers |
@@ -46,7 +49,9 @@ fault family, or follows one flow, across the whole code. A *place* is one spot 
 from a tool, not a finding. A *packet* is what an agent is given. A *finder* is a sweep agent or a unit reader; a
 *verifier* confirms or refutes its findings. A *card* is a unit's page for the higher-level review. The *digest*
 is the short list, per area, of what is already known or decided. The *ledger* is the table of the programme's
-progress. A *gate* is where the user decides. A *wave* is a group of agents working at one commit.
+progress. A *gate* is where the user decides. A *wave* is a group of agents working at one commit. *Late code* is
+what a commit the user picks changed on `main` after the programme judged it; the *catch-up* is its one review
+(section 3.13).
 
 ## 2. Decision
 
@@ -69,6 +74,12 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   map and its numbers made again for today's code. It is not the word to start.
 - On 2026-12-13, asked whether the newer review reports should be tabulated now, as research only: "yes, tabulate
   them now"; and "list the traps". Both done (appendices A and C). Still not the word to start.
+- On 2026-12-14, of a task whose branch is not in `main` yet: "Spain session most likel will not merge into main
+  before code review of this session. Is it possible to do limmited review with a new parts only later on?" And,
+  to the offer of a subsection for it: "yes, add it on a branch". Read as: the scope stays the code at the start
+  commit, and code that merges later can get one catch-up, limited to what changed (section 3.13). The ten
+  choices it needed were answered the same day, in four dialogs (section 12, items 16 to 25). It is not the
+  word to start, and not a decision on which branches the start waits for (item 11).
 
 **Taken as proposed** (the plan's assumptions, shown to the user on 2026-11-15 and not corrected):
 - A review only reads. Every fix is a separate task through [agent-workflow.md](../agent-workflow.md).
@@ -90,7 +101,10 @@ and decisions of that work. Work with me to find solution, possible issues etc."
 - Section 12 had 15 items, twelve of them answered on 2026-12-13 (the plan: 10 choices). Added: 11 the start, 12
   how a refactor's steps enter `main` (a new choice), 13 two offers at the close, 14 the bounds this specification
   set on its own, 15 whether the pages' layout and accessibility get a sweep (the question of when the newer
-  reports are tabulated stood here and is answered).
+  reports are tabulated stood here and is answered). Ten more (16 to 25) came with section 3.13 on 2026-12-14
+  and were answered that day.
+- A catch-up for code that merges after the start (section 3.13): the plan had none. Added on 2026-12-14 on the
+  user's question. Its agent runs are not in the numbers above: they follow the user's pick (section 10).
 - Four files are read by two agents, not five: `tools/obstacle_study.py` is a study tool, judged in stage 3.
 - No fault that is not fixed is named by its place: this folder is public.
 
@@ -157,6 +171,7 @@ tool, a coverage tool, any review of whole modules.
 | 2 Unit reads | one unit per agent in the order of [units.json](units.json), waves of up to 5, then verification | one gate per area: each serious finding |
 | 3 Unused code | candidates checked against dynamic use, into a register | per group: remove, keep or freeze |
 | 4 Higher-level review | measures and cards give candidates; one proposal and one check of it per candidate | which proposals get a specification, and when |
+| The catch-up (once, after stage 2 and before stage 5; section 3.13) | the code that merged after the start: the units that waited, the late code and late places of the commits the user picks, its new unused-code candidates, then verification | before it: which commits; after it: each serious finding, and the new unused-code groups |
 | 5 Close | what flows back into the development process | what joins it |
 
 ### 3.3 Stage 0: prepare and measure
@@ -167,7 +182,7 @@ In this order; each step's output is in the private folder (section 4.1).
    by family, as appendix A was made (one reader takes about 23 reports in full; the 227 of the four weeks before
    took ten), and correct the order of the sweeps where the evidence moved. Name the start commit with the user.
    The start is best placed after the large feature branches have merged, so that findings do not move under their
-   fixes.
+   fixes. What merges after the start: section 3.13.
 2. **The tool** `tools/review_units.py` (section 5.3), built as an ordinary task: a worker, a scope reviewer, a
    code reviewer. Its brief is written from section 5.3.
 3. **The unit map** drawn again at the start commit: `check` names every tracked file without an owner; the
@@ -337,7 +352,8 @@ What flows back, each on the user's word:
   repeated at that day's versions, the user decides);
 - the agent types of section 5.4;
 - whether the digest stays as a maintained document;
-- a summary of the results without security details, the roadmap's entries, the known bugs;
+- a summary of the results without security details, the roadmap's entries, the known bugs; it names what the
+  catch-up left to the standing reviewers (the commits not picked, the branches not merged by then);
 - a `SECURITY.md` and GitHub's private vulnerability reporting (the user, 2026-12-13: "Both, at the close"), after
   the programme's own security findings are fixed.
 
@@ -368,7 +384,98 @@ The sweeps in the order of [sweeps.md](sweeps.md): security and deploy first, th
 evidence, then the rest. Then the units in the `order` of [units.json](units.json): the public surface (W1 to W3);
 stored data and the sources' shared layers (S4, D1 to D4, D9 to D12, D15); the search, its kernels and the access
 mark (S1 to S3, S5); then, in tier 3, the rest. A unit that a live branch is changing waits until that branch has
-merged; the ledger marks it.
+merged; the ledger marks it. It is read at the catch-up at the latest (section 3.13).
+
+### 3.13 Code that merges after the start
+The scope is the code at the start commit (section 2). The programme runs for weeks and `main` moves meanwhile: a
+branch that was not ready at the start merges later, and its code has then been seen by its own diff reviewers
+only, unless a later wave happened to read it. One catch-up asks the programme's questions of such code, limited
+to what changed.
+
+**What is the user's here and what is not.** The user chose ten options on 2026-12-14 (section 12, items 16 to
+25); below they are quoted by their names. Every other rule of this section is this specification's proposal,
+written to make those choices workable, and the user corrects it like the rest: what counts as changed and what it
+is compared with, how new and moved files are treated, what is left out, the ids, the tool's forms.
+
+- **When.** Once, at a commit of `main` the user names (the *catch-up commit*), after the unit reads and before
+  the close ("Once, before the close"). A branch that has not merged by then stays with the standing reviewers;
+  the close's summary names it.
+- **The list.** The tool's `changed` lists every commit of `main` after the start commit up to the catch-up
+  commit (a task is one commit there): its changed code in the units, as lines, functions and units; its places
+  per sweep; a rough cost by the rule of section 10. Files outside the units (tests, docs, generated files) do not
+  count. The programme's own fix tasks are not listed ("Leave them out": each had its reviewers and a second
+  round; section 11, risk 19); the ledger has a row for each with its commit on `main`. The programme's other own
+  commits (the helper tool, removals of unused code, a refactor's steps) are listed, marked as its own. The user
+  picks the commits to catch up ("You pick from a list"); `changed --picked` then prints the pick as a whole, and
+  that cost is the one that holds: runs are counted per unit and per area, not per commit. A commit not picked
+  stays with the diff review it had.
+- **Changed, and late.** Code is *changed* when its text at the catch-up commit differs from its text when the
+  programme judged it: for a unit's read, at the commit the unit was read at (a wave's commit can lie after the
+  start); for a sweep's place, at the commit the sweep ran at. The ledger holds both. Code that did not exist then
+  is changed too. It is *late* when a picked commit changed it. Both are counted by function, not by file or by
+  branch: a function, a method or a nested function, each by its own lines (a changed nested function does not make
+  the function around it late); the statements of a module or of a class outside any function are one block each.
+  Code that moved, or was renamed, with its body as it was is not changed; code that moved and also changed is
+  compared with what it was where it stood before. Where a file has no functions (a shell script, a workflow, a
+  stylesheet, a catalogue's data) the changed lines count, with the block around them. Late code is read as it
+  stands at the catch-up commit, never as a diff: what a diff shows, its reviewers saw.
+- **A unit that waited** (`in flux`, section 3.12) and was not read since is read in full at the catch-up commit,
+  as stage 2 reads it, if its tier is read: whether its branch has merged or not, and whether or not the user
+  picked that commit ("Read it whole anyway"). It is the unit's first read, owed by the scope. Its card is kept
+  with the others: stage 4 uses it if it has not run yet, and is not made again if it has. Its verdicts on the
+  unit's unused-code candidates go into the register; where one speaks against a group's decision already taken,
+  the catch-up's gate shows it.
+- **A unit already read** that holds late code: one agent reads the late functions and blocks, with the file's
+  outline, the unit's earlier card and findings, and the places that call the late code. This departs from
+  principle 4's unit read in full; the earlier full read is what it stands on. Where more than about a third of the
+  unit's lines are late, the whole unit is read again, as a unit read ("Whole unit above a share"). This
+  specification counts the lines a picked commit added or changed, not the whole length of a function it touched,
+  over the unit's lines at the catch-up commit. For a file read as two halves the share and the read are each
+  half's. Only units that were read.
+- **New, deleted and split files.** `check` at the catch-up commit names every file without an owner and every
+  pattern that owns nothing; the coordinator places each in a copy of the map made for that commit, in the private
+  folder. A file of a unit that the unit's read did not hold is changed code of that unit, except what moved into
+  it with its body as it was. A new unit made by a picked commit is read in full if its kind is read in the chosen
+  tier. Study tools and the other kinds that only stage 3 judges are not read for faults.
+- **Units read by a sweep or checked by name** (the deploy units, the dashboards' data) get the catch-up as that
+  sweep's late places, or as the same check by name over what a picked commit changed.
+- **The sweeps.** A place is late when what it names is late: the function; for places that are not functions the
+  catalogue's box or the script; for SW1 the rule's bullet, or any place the bullet names (the bullet goes to the
+  run of the area whose code it names first). `places <sweep> --since` lists them, from the sweep's signature and
+  from the places stage 1's agents added by hand. For the six sweeps whose places are a chain (SW3, FL1, FL5, FL6,
+  FL9, FL11) the coordinator checks the chain against the late functions: a late function on it, or a new one that
+  belongs on it, is a place. A sweep without a late place does not run. A sweep with many late places keeps a run
+  of its own. The smaller lists are grouped by code ("Group small lists", "By code"): the late places of one area
+  of [units.json](units.json) go to one agent, whatever their family, up to the places one run judges; the agent
+  reads each late function once and asks the question of every family that names it. This departs from principle
+  3's one family per agent, for lists too short to fill a run. No run of late places proposes a guard: the
+  families' guards were proposed in stage 1 ([instructions/sweep.md](instructions/sweep.md)). FL12 is not part of
+  the catch-up ("Leave FL12 out"): its places come from measuring the pages, and a screen changed after the start
+  had its design reviewer in its own task.
+- **Unused code** ("Faults and unused code"). Everything that gave stage 0's unused-code candidates runs again at
+  the catch-up commit ([instructions/prepare.md](instructions/prepare.md)): the tools, the traced full pytest among
+  them in the test lock's heavy lane ("Run it again"), and the helper tool's own scans of section 3.8. Of their
+  candidates the catch-up takes those that the start's list did not hold and that lie in late code, or that lost
+  their last use in a picked commit; a file of `tools/` that a picked commit added is asked "still needed" like the
+  others. A reader of late code gives its verdict on those in its code, as an input; one agent judges them all by
+  [instructions/unused.md](instructions/unused.md), and its verdict is the register's. The user decides per group
+  at the catch-up's gate.
+- **Not made again:** the measures of stage 4 and its proposals hold for the start commit; no refactor proposal
+  is drawn for late code. Nor are stage 0's other leads run again: those for likely bugs, for duplicates, for the
+  shell scripts and the workflow, and for secrets.
+- **Earlier verdicts.** A sweep's verdict on a place whose code changed since the sweep ran, through any commit,
+  no longer holds: the packets leave it out. An earlier finding on changed code is checked again as section 3.11
+  says.
+- **Then as always:** a verifier on the grade A and B findings (section 3.6: by area, or one batch with the digests
+  of its areas where the findings are few), one gate for the catch-up's findings, fix tasks by section 3.11. The
+  ledger holds a row per run, with the catch-up commit: `late-<unit>` for a read of a unit's late code (also where
+  it widens to the whole unit), `late-<area>` for a run of late places (`late-<area>-p<k>` where an area needs
+  several), `late-<sweep>` for a sweep's own run; a unit that waited keeps its id.
+- **One bound of its own.** "About a third" is the chosen option's. From how many late places a sweep keeps its own
+  run is this specification's guess: half of what one run judges. It is proposed as a starting value like those of
+  item 14, tuned at gate 1 from the pilot's numbers; the user has not said.
+- **The cut-off.** What merges after the catch-up commit is the standing reviewers' alone, with the checklist
+  lines the close gives them (section 3.10). There is one catch-up, so that the programme ends.
 
 ## 4. Data
 
@@ -398,7 +505,8 @@ line, the form of the final message.
   record, the proposal and its group ([instructions/unused.md](instructions/unused.md)).
 - **The ledger**: one row per sweep part and unit: id, commit, state (planned, in flux, running, returned, read in
   full or cut, verified, at the gate, decided), counts by grade, tokens, the agent's id, the files
-  ([instructions/templates.md](instructions/templates.md)).
+  ([instructions/templates.md](instructions/templates.md)); the catch-up's runs have rows of their own, and
+  each fix task has a row with its commit on `main` (section 3.13).
 - **The digest**: section 3.3, step 6.
 
 ## 5. Interfaces
@@ -430,7 +538,10 @@ line, the form of the final message.
   `outline.md`; for a sweep `places.md` (file, function, line); `digest.md`; `leads.json` (the tools' leads for
   these files); `verdicts.md` (the sweeps' verdicts for places in these files); `calls.md` (the signatures called
   outside the unit, and the places that call it); `tests.md`; `pairs.md`; `candidates.json` (the unused-code
-  candidates).
+  candidates). For a read of late code (section 3.13) also `late.md`: the late functions and blocks with their
+  line ranges, the unit's earlier card and findings, and the places that call the late code; `candidates.json`
+  then holds only the new candidates in that code. For a run of late places, `places.md` names for each row the
+  sweeps that ask of it.
 
 ### 5.3 The helper tool: `tools/review_units.py`
 Not built. No library does this: it is glue over `git`, Python's `ast` and the map. Built in stage 0 by a worker
@@ -441,9 +552,11 @@ Not built. No library does this: it is glue over `git`, Python's `ast` and the m
 | `check [--commit C]` | expands the map's patterns over the commit's tracked files; names every file with no owner or two, every pattern that owns nothing, every rule or code-map name that does not exist; exit status 1 on any |
 | `sizes` | per unit: files, lines, bytes, an estimate of tokens; per file the functions with their line ranges (Python by `ast`; the viewer by the compiler already in `viewer/node_modules`) |
 | `measures` | the table of section 3.9, per area, with the commit |
-| `places <sweep>` | the places of a sweep by its signature in [sweeps.md](sweeps.md), as file, function and line, grouped into parts one run can judge; for a sweep without a signature, the chain the coordinator wrote, in the same form |
-| `packet <unit or sweep part>` | writes the packet of section 3.5 |
-| `validate <findings file>` | the fields and grades; the read account against the map; the closing line |
+| `unused [--commit C]` | the tool's own scans of section 3.8 (fields read nowhere, locale keys, styles, metrics, modules nothing imports, what refers to each file of `tools/`), as candidates per unit; at the catch-up commit again (section 3.13) |
+| `places <sweep>` | the places of a sweep by its signature in [sweeps.md](sweeps.md), as file, function and line, grouped into parts one run can judge; for a sweep without a signature, the chain the coordinator wrote, in the same form. With `--since C --picked <commits>` (C: the commit the sweep ran at): only the late places of section 3.13, from the signature and from the places stage 1's agents added by hand |
+| `changed --since C [--commit D] [--without <commits>] [--picked <commits>]` | for the catch-up (section 3.13): every commit of `main` after C (the start commit) up to D, without those named, each with its changed code in the units (functions and blocks, their lines, by unit), its places per sweep and a rough cost. With `--picked`: the pick as a whole: per unit the late functions and blocks and the share of its lines that are late (the lines a picked commit added or changed), the late places per area and sweep, the cost by section 10's rule. Changed is judged against the commit the ledger holds for the unit's read or the sweep's run (text that differs or is new; a function by its own lines; a move or a rename with the body as it was is no change; Python by `ast`, the viewer by its compiler, other files by changed lines) |
+| `packet <unit or sweep part>` | writes the packet of section 3.5; for the catch-up's ids that of section 3.13 |
+| `validate <findings file>` | the fields and grades; the read account against the map, for a read of late code against the list of `changed --picked`; the closing line |
 | `ledger` | adds or updates a row; prints the table |
 
 The one-off script that drew [units.json](units.json) (`local/code-review-2026-11-15/scripts/unit_map.py`) is the
@@ -463,6 +576,8 @@ the close, once the instructions have proved themselves (section 12, choice 8): 
   - the finding's fields in [instructions/common.md](instructions/common.md) and the tool's `validate`;
   - the sweeps' ids and signatures in [sweeps.md](sweeps.md) and the tool's `places`;
   - the stages of section 3.2 and the ledger's states;
+  - the late code `changed --picked` lists and the account of a catch-up read (`validate`); the catch-up's ids in
+    section 3.13, [instructions/common.md](instructions/common.md) and the ledger;
   - the rules for agents in [instructions/common.md](instructions/common.md) and the contract's rules of
     [agent-workflow.md](../agent-workflow.md), section 2 (the same rules, less those of a build).
 - **No rule file is added.** `.claude/rules/` is for areas of the code; four rule files have under 20 bytes left
@@ -522,6 +637,9 @@ full pytest on the final tree, the regression set where results could move.
   any; every read account is complete; a run stays under 150,000 tokens.
 - **A unit counts as reviewed** only with a complete read account and its closing line.
 - **A finding reaches a gate** as grade A or B only with the verifier's verdict.
+- **The catch-up:** `check` passes at the catch-up commit; every unit that waited, of a tier that is read, has
+  its complete read account; all late code in a unit that was read is in a read account; every late place has a
+  verdict for each sweep that names it; every new unused-code candidate the catch-up takes has a verdict.
 - **Each gate** shows the confirmed findings per agent run of its stage, beside the earlier stages', so the user
   can stop where the yield no longer pays. Proposed rule of thumb, for the user to change: after two units in a
   row of one area without a confirmed grade A or B finding, the area's remaining units are offered for skipping.
@@ -552,14 +670,25 @@ counted; the numbers here follow the code of 2026-12-13, which is half as large 
 the later the start, the larger the programme. A research agent of the planning session
 took 66,000 to 414,000 tokens; a sweep or a unit read is expected at 100,000 to 200,000 (estimate). Verifiers use
 the test lock's shared lane, one at a time; measurements of speed hypotheses use the exclusive lane, for the few
-the user picks; no full pytest runs before the fix tasks, except the traced one of stage 0.
+the user picks; no full pytest runs before the fix tasks, except the traced ones of stage 0 and of the catch-up
+(item 24).
+
+**The catch-up** (section 3.13) is not in these tables: its size is the user's pick from the list, which shows the
+cost first. The rule (estimate): one read run per unit that was read and holds late code and per new unit, a unit
+read whole again counting as in stage 2; one run of late places per area that has them, more where they pass what
+one run judges (the pilot's number), and one per sweep that keeps a run of its own; two runs for the unused code
+(the tools, then the agent that judges the new candidates); one verifier per about ten grade A and B findings, at
+least one. A unit that waited is counted in its tier already. For scale: a pick that changes about 3,500 lines in
+two units of one area, both read before, comes to about 6 runs (2 reads, 1 of late places, 2 for unused code, 1
+verifier). The machine: light, and one more traced full pytest in the heavy lane.
 
 **Sessions.** One coordinating session per area: stage 0; the sweeps in two; then one per group of units of
-[units.json](units.json)'s order; stage 3; stage 4; the close. Each starts from the ledger and the last handoff.
+[units.json](units.json)'s order; stage 3; stage 4; the catch-up (more than one session where the pick is
+large); the close. Each starts from the ledger and the last handoff.
 
 ## 11. Risks and rollout
 1. **`main` moves.** A finding names file, function and commit and is checked again before its fix; units in flux
-   wait.
+   wait; what merges after the start gets one catch-up (section 3.13).
 2. **Too many true but small findings.** Grades, defaults, one page per gate, families instead of lists.
 3. **False findings.** A failing input is required; the verifier; the digest grows with each "not a fault".
 4. **The same model family wrote the code.** Tools' leads, fresh-context verifiers, known answers as the measure
@@ -594,6 +723,11 @@ the user picks; no full pytest runs before the fix tasks, except the traced one 
 20. **Reviewers break rules too.** The same reports record a scratch folder of another agent deleted (twice), runs
     outside the test lock, and a key printed into a log from the environment. The agents' rules name each
     ([instructions/common.md](instructions/common.md), rules 2 and 3).
+21. **Late code read in pieces.** A read of late code does not see what it breaks in code that did not change.
+    Its packet lists the places that call it; a unit that changed by more than about a third is read whole; the
+    diff's own reviewers saw the change in its context.
+22. **The catch-up grows without end.** One catch-up and one cut-off; the list shows the cost before the user
+    picks; commits not picked keep the diff review they had.
 
 **Rollout.** In `main` since 2026-12-13 as one squash commit (its commits under the tag `history/code-review`). The
 programme starts on a later word of the user, at a named commit.
@@ -604,7 +738,8 @@ programme starts on a later word of the user, at a named commit.
 
 1. **Depth.** a) the tier is picked at gate 1, from the pilot's numbers; b) tier 1; c) tier 2; d) tier 3.
 2. **The pilot.** a) run it as the first part of stage 0; b) no pilot, straight to the sweeps.
-11. **The start:** the commit, and which feature branches must have merged first.
+11. **The start:** the commit, and which feature branches must have merged first. A branch the start does not wait
+    for can be caught up later (section 3.13): this choice stays the user's.
 
 **Answered on 2026-12-13** (in four dialogs; the user's choice is quoted by the option's name):
 
@@ -633,6 +768,39 @@ programme starts on a later word of the user, at a named commit.
     ten tasks" for a refactor's gain.
 15. **Layout and accessibility of the pages:** "One more sweep". FL12 of [sweeps.md](sweeps.md), by measurement
     first.
+
+**Answered on 2026-12-14** (in four dialogs; section 3.13 holds the rules that follow from them, and says which
+of its rules are not the user's):
+
+16. **Which late code the catch-up covers:** "You pick from a list". The tool lists every commit since the start
+    with the size of its late code; the user picks. Not chosen: everything since the start; only branches named
+    at the start.
+17. **When the catch-up runs:** "Once, before the close", at a commit the user names. Not chosen: after each
+    awaited merge; at every gate.
+18. **A unit already read whose functions changed:** "Whole unit above a share". Its late functions only; the
+    whole unit again where more than about a third of its lines changed. Not chosen: late functions only at any
+    share; the sweeps only, without a second read.
+19. **The sweeps over late code:** "Group small lists". A sweep with many late places keeps its own run; small
+    lists are grouped, several to one agent (how: item 23). Not chosen: one family per run; decided at the
+    catch-up.
+20. **The programme's own fix commits:** "Leave them out" of the catch-up's list. Not chosen: offered in the
+    list like any other.
+21. **A unit that waited for a branch:** "Read it whole anyway" at the catch-up, whether or not its branch's
+    commit is picked. Not chosen: only if picked; no unit waits (each read at its turn, the branch's changes as
+    late code).
+22. **What the catch-up asks of late code:** "Faults and unused code". The sweeps' questions and the reads,
+    and the unused-code tools again with one agent for the new candidates. Not chosen: faults only;
+    everything again (the measures and the refactor candidates too).
+23. **How small lists of late places are grouped:** "By code". The late places of one area to one agent,
+    whatever their family. Not chosen: by kind of fault (fixed sets of related families); by the sweeps'
+    running order.
+24. **The traced full pytest at the catch-up** (one source of the unused-code candidates; about 45 minutes in
+    the heavy lane): "Run it again". Not chosen: skip it; decided at the catch-up.
+25. **FL12 (layout and accessibility) at the catch-up:** "Leave FL12 out". A page changed after the start keeps
+    the design review it had. Not chosen: the changed pages measured again; decided at the catch-up.
+
+Section 3.13's one bound of its own (from half of what one run judges, a sweep keeps its own run) is proposed to
+join the starting values of item 14, which the user tunes at gate 1; the user has not said.
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per

@@ -84,6 +84,11 @@ One row per item for the register: `id`, category, path and symbol, lines, verdi
 (a file in your scratch folder), your proposal (remove, keep, freeze, later) and a group (category and area), so
 that the user can decide group by group. Then the final message of [common.md](common.md).
 
+## In the catch-up
+Your brief says so ([../spec.md](../spec.md), section 3.13). Your candidates are then only those the catch-up
+takes: new against the start's list, and in late code or with their last use removed by a picked commit. Steps 1
+to 6 and the verdicts are the same, at the catch-up commit.
+
 ## Limits
 You remove nothing. An item that only old stored data needs is never proposed for removal without saying which
 data would become unreadable.

@@ -2,7 +2,8 @@
 
 You take the serious findings of one area as claims and settle each: confirmed by a run, refuted, already known,
 or not checkable. You are independent of the finder: you get its claims, not its reasoning. Read
-[common.md](common.md) first.
+[common.md](common.md) first. In the catch-up ([../spec.md](../spec.md), section 3.13) your batch can hold the
+findings of several areas; you then get the digest and the rule of each.
 
 ## What you get
 - About ten findings of grade A or B and the claims across units addressed to this area: for each its id, the

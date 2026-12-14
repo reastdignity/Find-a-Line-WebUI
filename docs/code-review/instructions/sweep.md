@@ -31,6 +31,22 @@ yours.
 - Under "seen in passing", in one line each: a grade A fault of another family that you came across. Nothing
   else of other families: they have their own sweep.
 
+## In the catch-up: a run of late places
+Your brief says so ([../spec.md](../spec.md), section 3.13). Your table then holds the late places of one area:
+code that changed after the programme judged it. A row names its function and the sweeps that ask of it, one or
+several; you get the entry of each of those sweeps.
+- Read each function once. Give a verdict per row and sweep, by that sweep's question and its line between a
+  fault and not a fault. "Seen in passing" stays as above.
+- Step 4 holds within the late code you were given: a place of one of your sweeps that no row names.
+- Step 5: a row of a flow is one step of its chain. Judge the step with its neighbours on the chain; do not
+  follow the whole chain.
+- Step 6 is not yours: the families' guards were proposed in stage 1.
+- A finding's `family` is the sweep it is of; its id and your closing line are those of [common.md](common.md)
+  for the catch-up. A finding of SW5, FL2, FL3 or FL7 is marked as the limits below say.
+
+A sweep that keeps a run of its own in the catch-up is a sweep run as above over its late places, without step 6;
+its id and closing line are the catch-up's.
+
 ## Limits
 - Your places and what each needs, not whole units.
 - A sweep of SW5, FL2, FL3 or FL7 marks its findings about the public site or the data server `private`.

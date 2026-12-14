@@ -59,6 +59,19 @@ and the final message are yours.
   12. your view: none, local tidy, split (with a sketch) or redesign, with your confidence and one line why.
 - The account of what you read, with its closing line.
 
+## In the catch-up: a read of late code
+Your brief says so ([../spec.md](../spec.md), section 3.13). The unit was read before; some of its functions, or
+statements outside its functions, changed since or are new. Your packet's `late.md` lists them, with the unit's
+earlier card and findings and the places that call them; the outline is of the whole file as it stands.
+- Read all the late code in full and ask of it what steps 2 to 6 ask. Of the code that did not change, open what
+  the late code calls and what calls it, as far as a finding depends on it, and count it in your account.
+- An earlier finding on code that is late: say whether it still holds as the code stands.
+- You give: `findings.json` with your claims; your verdicts on the new unused-code candidates in the late code
+  (the packet's `candidates.json`); the earlier card's fields that the change moved, as a short note; the
+  account, counted against the late functions and blocks. Not yours here: the ten riskiest functions, a new card.
+- If your brief gives you the whole unit (more than about a third of it changed), you are a unit reader as above:
+  the earlier card is one more input and your card takes its place; the candidates are still only the new ones.
+
 ## Limits
 - Your unit. Its tests only as far as the ten functions and your findings need them.
 - No confirmation by scripts of your own: the verifier does that. One existing test, if it settles a doubt.

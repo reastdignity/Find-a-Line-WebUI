@@ -14,12 +14,13 @@ The user's words that bind this wave (verbatim, with dates): <from user-inputs.m
 
 | Agent | Kind | Job | Scratch | Model, effort | Expected |
 |---|---|---|---|---|---|
-| <id> | sweep / unit read / verifier / unused / proposal | <SW2p1> / <W1a> / <the findings of area web> | C:\fal\cr-<id>\ | Opus 5.5, <medium or high> | <minutes>; milestones: <...> |
+| <id> | sweep / unit read / verifier / unused / proposal / late read / late places | <SW2p1> / <W1a> / <the findings of area web> / <late-W2a> / <late-web> | C:\fal\cr-<id>\ | Opus 5.5, <medium or high> | <minutes>; milestones: <...> |
 
 Rules for all: docs/code-review/instructions/common.md, in full. For this wave also:
 - The digest: <path>. The packets: <path>\<id>\. A local app, where a check needs one: port <p>, data folder
   <scratch>.
 - Units in flux (a live branch changes them; not reviewed in this wave): <ids and branches>.
+- In the catch-up (spec.md, section 3.13): the start commit and the commits the user picked.
 - Stuck (agent-workflow.md, section 3): you cannot meet a point of your brief; twice your expected time without
   a new milestone; a failing step repeated three times. Then stop and say so. Waiting in the test lock is not
   stuck.
@@ -35,7 +36,8 @@ the verifier of each area on their grade A and B findings. The gate: <which, and
 # <id>: <kind>, <the job in a line>
 
 You are one agent of a review of this project's code as it stands. You change nothing.
-Read first: docs/code-review/instructions/common.md and docs/code-review/instructions/<kind>.md (in the snapshot).
+Read first: docs/code-review/instructions/common.md and docs/code-review/instructions/<kind>.md (in the snapshot;
+for a late read unit-read.md, for late places sweep.md, each with its part on the catch-up).
 The contract of your wave: <path>.
 
 Your job: <the unit, with its files and line ranges> / <the sweep, its part, the entry of sweeps.md> / <the
@@ -85,8 +87,8 @@ One row per sweep part and per unit (or half of a file):
 
 | Field | Holds |
 |---|---|
-| `id` | `SW2p1` (part 1 of a sweep), `W1a` (a unit or a half), `V-web` (a verifier's batch) |
-| `kind`, `stage` | sweep, unit read, verifier, unused, proposal; 0 to 5 |
+| `id` | `SW2p1` (part 1 of a sweep), `W1a` (a unit or a half), `V-web` (a verifier's batch); in the catch-up `late-W2a` (a unit's late code), `late-web` (an area's late places), `late-SW6` (a sweep's own run), `V-late` (its verifier's batch) |
+| `kind`, `stage` | sweep, unit read, verifier, unused, proposal, late read, late places, fix task (only its commit on `main`, so that the catch-up's list can leave it out); 0 to 5, or `catch-up` |
 | `commit` | the snapshot's commit |
 | `state` | `planned`, `in flux` (a live branch changes it), `running`, `returned`, `read in full` or `cut` (from the account), `verified`, `at the gate`, `decided` |
 | `agent`, `model`, `effort`, `tokens`, `stops` | the agent's id; what it ran on; the tokens it used; stops by a usage limit |
