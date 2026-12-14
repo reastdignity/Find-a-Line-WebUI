@@ -1159,7 +1159,9 @@ def add_parsers(add) -> None:
     k.add_argument("--private", required=True, help="the private folder: packets/<id>/ is written there")
     k.add_argument("--sweeps", help="the catalogue (default: docs/code-review/sweeps.md of the working tree)")
     k.add_argument("--parts", type=int, help="for a sweep's part: the parts of the sweep (default: its Runs)")
-    k.add_argument("--per-run", type=int, help="for a sweep's part: places per part")
+    k.add_argument("--per-run", type=int, help="for a sweep's part: places per part; for a run of late places "
+                                               f"(late-<area>): late places per run (default {rc.LATE_PER_RUN}, as "
+                                               "`changed`)")
     k.add_argument("--chain", help="for a chain sweep's part: the coordinator's chain")
     k.add_argument("--all-leads", action="store_true", help="every lead of the files in leads.json, not only those of "
                                                             "the tools that stay in packets (for a check)")

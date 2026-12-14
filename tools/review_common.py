@@ -37,6 +37,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 BYTES_PER_TOKEN = 3.5
+LATE_PER_RUN = 150  # the catch-up's late places one run judges: a sweep's run judged about 150 in the pilot (item 39)
 DATA_SUFFIXES = (".npz", ".pem", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".woff", ".woff2", ".tif",
                  ".tiff", ".gz", ".zip", ".arrow", ".lerc", ".pdf", ".mp3", ".mp4", ".webm", ".sqlite")
 TS_SUFFIXES = (".ts", ".tsx", ".js", ".mjs")

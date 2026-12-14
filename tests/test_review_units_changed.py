@@ -425,3 +425,30 @@ def test_blocks_and_moves():
     assert [(c.block.name, c.how, c.changed_lines) for c in changes] == [("b", "changed", [6])]
     lines = rch.line_blocks("a: 1\n\nb: 2\nc: 3\n\nd: 4\n", "a: 1\n\nb: 2\nc: 9\n\nd: 4\n")
     assert [(b.name, b.lines) for b in lines] == [("lines 3-4", [4])]
+
+
+def test_a_run_judges_150_late_places_and_a_sweep_keeps_its_own_from_half(tmp_path, capsys):
+    """Gate 1, item 39: the catch-up's late places a run default to 150, as the pilot measured, in `changed` and in
+    `packet late-<area>`; a sweep keeps a run of its own from half of `--per-run`, whatever it is."""
+    import review_units
+    assert review_units.parser().parse_args(["changed", "--since", "x"]).per_run == rch.LATE_PER_RUN == 150
+    row = {"file": "core/beta.py", "area": "core"}
+    for n, per_run, own in ((74, 150, False), (75, 150, True), (75, 300, False), (150, 300, True)):
+        cost = rch.cost([], {"SW6": [row] * n}, per_run, 0.33, lambda f: "core")
+        assert (cost["sweeps_with_their_own_run"] == ["SW6"]) == own, (n, per_run)
+        assert cost["runs_of_late_places"] == ({} if own else {"core": 1})
+    repo, map_path, start = make_repo(tmp_path)
+    private = tmp_path / "private"
+    (private / "late").mkdir(parents=True)
+    places = [{"file": "core/beta.py", "function": None, "line": i, "what": "made up"} for i in range(1, 161)]
+    (private / "late" / "changed.json").write_text(json.dumps({
+        "since": start, "picked": [start], "places": {"SW6": places},
+        "cost": {"sweeps_with_their_own_run": []}}), encoding="utf-8")
+    code, text, _ = run(capsys, "packet", "late-core-p2", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text  # 160 late places: two runs of at most 150
+    assert "(part 2 of 2)" in (private / "packets" / "late-core-p2" / "job.md").read_text(encoding="utf-8")
+    code, _, err = run(capsys, "packet", "late-core-p3", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 2 and "has 2 runs of late places" in err
+    code, text, _ = run(capsys, "packet", "late-core-p4", "--private", private, "--repo", repo, "--map", map_path,
+                        "--per-run", "40")
+    assert code == 0, text
