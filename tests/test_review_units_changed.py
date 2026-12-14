@@ -336,7 +336,7 @@ def test_each_part_of_a_sweep_is_judged_against_its_own_run(tmp_path, capsys):
     repo, map_path, start, p1, p2, sweeps = _history(tmp_path)
     private = tmp_path / "private"
     (private / "places").mkdir(parents=True)
-    (private / "places" / "SW6.json").write_text(json.dumps({"sweep": "SW6", "parts": [
+    (private / "places" / "SW6.json").write_text(json.dumps({"sweep": "SW6", "commit": start, "parts": [
         {"id": "SW6p1", "places": [{"file": "core/beta.py", "function": "load", "line": 14}]},
         {"id": "SW6p2", "places": []}]}), encoding="utf-8")
     for pid, sha in (("SW6p1", start), ("SW6p2", p2)):  # part 2 ran later, after P2 changed load
@@ -356,6 +356,33 @@ def test_each_part_of_a_sweep_is_judged_against_its_own_run(tmp_path, capsys):
     code, text, _ = run(capsys, "packet", "late-U1", "--private", private, "--repo", repo, "--map", map_path)
     assert code == 0, text
     assert "load" not in (private / "packets" / "late-U1" / "verdicts.md").read_text(encoding="utf-8")
+
+
+def _sw6(private, commit, parts):
+    (private / "places").mkdir(parents=True, exist_ok=True)
+    (private / "places" / "SW6.json").write_text(json.dumps({"sweep": "SW6", "commit": commit, "parts": [
+        {"id": pid, "places": rows} for pid, rows in parts]}), encoding="utf-8")
+
+
+def test_a_stored_list_the_runs_did_not_use_is_not_trusted(tmp_path, capsys):
+    repo, map_path, start, p1, p2, sweeps = _history(tmp_path)
+    load = [{"file": "core/beta.py", "function": "load", "line": 14}]
+    private = tmp_path / "private"
+    for pid, sha in (("SW6p1", start), ("SW6p2", p2)):
+        run(capsys, "ledger", "--private", private, "--id", pid, "--kind", "sweep", "--stage", "1", "--state",
+            "returned", "--commit", sha)
+    _sw6(private, p1, [("SW6p1", []), ("SW6p2", load)])  # made at P1, which no run used
+    code, text, _ = run(capsys, "places", "SW6", "--since", start, "--picked", p2, "--private", private, "--repo",
+                        repo, "--map", map_path, "--sweeps", sweeps)
+    assert code == 0 and "| core/beta.py | load |" in text, text  # the oldest run, not part 2's
+    assert "is not the one the ledger's runs used" in text
+    run(capsys, "ledger", "--private", private, "--id", "SW6p1", "--commit", p2)
+    run(capsys, "ledger", "--private", private, "--id", "SW6p2", "--commit", start)
+    _sw6(private, start, [("SW6p1", load), ("SW6p2", load)])  # the right list; load in both parts
+    code, text, _ = run(capsys, "places", "SW6", "--since", start, "--picked", p2, "--private", private, "--repo",
+                        repo, "--map", map_path, "--sweeps", sweeps)
+    assert code == 0 and "| core/beta.py | load |" in text, text  # of two parts, the older run (part 2's)
+    assert "is not the one" not in text
 
 
 def test_a_half_never_read_is_read_whole(tmp_path, capsys):

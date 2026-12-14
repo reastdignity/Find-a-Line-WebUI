@@ -353,6 +353,7 @@ class CatchUp:
         self.private = private
         self.differ = Differ(git)
         self.marked = rc.data_paths(unit_map)
+        self.notes: List[str] = []
 
     def unit_files(self, uid: str) -> List[str]:
         return [p for p in self.files if self.of.get(p) == uid]
@@ -448,14 +449,32 @@ class CatchUp:
         bases = self.part_bases(sweep)
         return self.oldest(list(bases.values())) if bases else self.since
 
-    def part_of(self, sweep: str) -> Dict[Tuple[str, str], str]:
-        """{(file, function) and (file, line): the part} from the sweep's stored list, `<private>/places/<sweep>.json`."""
+    def part_of(self, sweep: str) -> Dict[Tuple[str, str], Set[str]]:
+        """{(file, function) and (file, line): the parts that hold it} from the sweep's stored list,
+        `<private>/places/<sweep>.json`, when that list is the one the ledger's runs used: its commit is one of the
+        sweep's run commits and it has every part the ledger names. Else none, and a note says so (every place is
+        then compared with the sweep's oldest run)."""
         stored = rp._read_json(os.path.join(self.private, "places", f"{sweep}.json")) if self.private else None
-        out: Dict[Tuple[str, str], str] = {}
-        for part in (stored or {}).get("parts", []):
+        bases = self.part_bases(sweep)
+        if not stored or not bases:
+            return {}
+        parts = {part.get("id") for part in stored.get("parts", [])}
+        try:
+            made_at = self.git.resolve(str(stored.get("commit", "")))
+        except rc.Refused:
+            made_at = None
+        if made_at not in set(bases.values()) or not set(bases) <= parts:
+            self.notes.append(f"{sweep}: the stored list of places (places/{sweep}.json, made at "
+                              f"{str(stored.get('commit', '?'))[:10]}, parts {', '.join(sorted(map(str, parts)))}) "
+                              f"is not the one the ledger's runs used (at {', '.join(sorted(b[:10] for b in set(bases.values())))}, "
+                              f"parts {', '.join(sorted(bases))}): every place is compared with the sweep's oldest "
+                              "run")
+            return {}
+        out: Dict[Tuple[str, str], Set[str]] = defaultdict(set)
+        for part in stored.get("parts", []):
             for p in part.get("places", []):
-                out.setdefault((p.get("file"), p.get("function") or f"line {p.get('line')}"), part.get("id"))
-                out.setdefault((p.get("file"), f"line {p.get('line')}"), part.get("id"))
+                out[(p.get("file"), p.get("function") or f"line {p.get('line')}")].add(part.get("id"))
+                out[(p.get("file"), f"line {p.get('line')}")].add(part.get("id"))
         return out
 
     def unit_changes(self, picked: Sequence[str]) -> List[dict]:
@@ -536,10 +555,12 @@ class CatchUp:
         out = []
         for p in places:
             area_file = p["file"]
-            # the commit of the part that holds the place, else the sweep's oldest run
-            part = tied.get((p["file"], p.get("function") or f"line {p.get('line')}")) or \
-                tied.get((p["file"], f"line {p.get('line')}"))
-            base = bases.get(part, oldest)
+            # the commit of the part that holds the place (of two parts, the older run), else the sweep's oldest run
+            held = tied.get((p["file"], p.get("function") or f"line {p.get('line')}")) or \
+                tied.get((p["file"], f"line {p.get('line')}")) or set()
+            runs = [bases[h] for h in held if h in bases]
+            base = self.oldest(runs) if runs else oldest
+            part = next((h for h in sorted(held) if bases.get(h) == base), None)
             late = late_since(base)
             late_files = {path for path, _ in late}
             if sweep == "SW1":
@@ -676,9 +697,10 @@ def changed_data(args) -> dict:
             # read whole again above the share
             u["first_read"] = not u["read_before"] and str(u.get("read", "")).startswith("tier")
             u["whole"] = u["first_read"] or u["share"] > args.whole_share
+        data["notes"] = list(up.notes)
         if not up.ledger:
-            data["notes"] = ["no ledger (--private): no unit or half counts as read, so the cost counts no read of "
-                             "late code, and every unit of a tier with late code is a first read, read whole"]
+            data["notes"].append("no ledger (--private): no unit or half counts as read, so the cost counts no read "
+                                 "of late code, and every unit of a tier with late code is a first read, read whole")
     else:
         # per commit: a rough cost, each commit alone
         for c in data["commits"]:
@@ -770,7 +792,8 @@ def late_places(git: rc.Git, commit: str, unit_map: dict, sweep: str, catalogue:
         p["sweeps"] = [sweep]
     parts = rp.group(places, args.parts) if getattr(args, "parts", None) else ([places] if places else [])
     return {"sweep": sweep, "title": catalogue[sweep]["title"], "commit": commit, "search": "late places",
-            "late": f"changed since {since[:10]} and changed by {', '.join(p[:10] for p in picked)}",
+            "late": f"changed since the run of the part that holds each place (else {since[:10]}) and changed by "
+                    f"{', '.join(p[:10] for p in picked)}" + "".join(f"; NOTE {n}" for n in up.notes),
             "runs_in_sweeps_md": catalogue[sweep]["runs"], "places": len(places),
             "parts": [{"id": f"late-{sweep}" + (f"-p{i}" if len(parts) > 1 else ""), "places": rows}
                       for i, rows in enumerate(parts, 1)]}

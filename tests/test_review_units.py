@@ -491,11 +491,14 @@ def test_validate_takes_a_camel_case_function_by_the_outline(tmp_path, capsys):
     code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account, "--repo", repo,
                              "--map", map_path)
     assert code == 0, out  # a function of the outline, though it reads like a word
-    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()],
-                             account + "NoSuchHelper: a function no file has\nSummary: all read.\n",
+    prose = "\nGitHub: the provider's page was not opened.\nSQLite: no database in this unit.\nSummary: all read.\n"
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], prose + account,
                              "--repo", repo, "--map", map_path)
+    assert code == 0, out  # prose lines outside a file's block of function lines
+    in_form = account.replace("ProfilePanel: the sum", "NoSuchHelper: a function no file has\nProfilePanel: the sum")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], in_form, "--repo", repo,
+                             "--map", map_path)
     assert code == 1 and "names the function NoSuchHelper, which the map's files of U1 lack" in out
-    assert "Summary" not in out
 
 
 def test_the_guard_refuses_an_ignored_folder_that_holds_tracked_files(tmp_path):

@@ -454,9 +454,6 @@ ACCOUNT_FILE = re.compile(r"^[-*\s]*`?([\w./-]+\.[A-Za-z0-9]+)`?\s*:\s*(\d+) of 
 ACCOUNT_FUNCTION = re.compile(r"^[-*\s]*`?([A-Za-z_$][\w$.<>]*)(?:\(\))?`?\s*:\s*(\S.*)$")
 NOT_READ = re.compile(r"^[-*\s]*(?:functions )?not read\s*:\s*(.*)$", re.IGNORECASE)
 PLACE_CELL = re.compile(r"(?:^|\||:)\s*(?:[-*]\s*)?`?(?:fault\s+[\w-]+|fine\b|unclear\b)", re.IGNORECASE)
-# prose lines that look like `Word: text` and are not a function's line
-PROSE = {"note", "notes", "summary", "total", "read", "see", "also", "files", "functions", "findings", "claims",
-         "account", "verdict", "unit", "commit", "seen in passing", "question", "questions"}
 
 
 def _lines_ok(value) -> bool:
@@ -654,9 +651,17 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         for path in files:
             if outline.get(path) and path not in named:
                 problems.append(f"{path}: a file of the unit with {len(outline[path])} functions is not in the account")
+    # common.md's form: per file its line `<file>: <read> of <all>`, then a line `<function>: <what could fail>` for
+    # each function over 40 lines. A line in that block names a function; elsewhere a `Word: ...` line names one only
+    # when the outline has it (else it is prose: `GitHub: ...`)
     mentioned, not_read = set(), set()
+    in_block = False
     for ln in lines:
-        if ln.startswith("END ") or ACCOUNT_FILE.match(ln):
+        if ACCOUNT_FILE.match(ln):
+            in_block = True
+            continue
+        if ln.startswith("END ") or not ln.strip():
+            in_block = False
             continue
         nr = NOT_READ.match(ln)
         if nr:
@@ -665,19 +670,13 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
             not_read |= names
             continue
         m = ACCOUNT_FUNCTION.match(ln)
-        if m:
-            name = m.group(1)
-            if _match_function(name, every):  # a function of the outline, whatever its spelling
-                mentioned.add(name)
-                continue
-            # not in the outline: a function line the map lacks if it is written as code (quoted, dotted, with an
-            # underscore or `()`, lower case first, or CamelCase like a component), else a line of prose
-            quoted = ln.lstrip("-* ").startswith("`")
-            camel = re.fullmatch(r"[A-Z][a-z0-9]*[A-Z][A-Za-z0-9]*", name) is not None
-            code_like = quoted or camel or "." in name or "_" in name or "()" in ln.split(":", 1)[0] or \
-                name[:1].islower()
-            if not code_like or (not quoted and name.lower() in PROSE):
-                continue
+        if not m:
+            in_block = False
+            continue
+        name = m.group(1)
+        if _match_function(name, every):  # a function of the outline, whatever its spelling
+            mentioned.add(name)
+        elif in_block:
             mentioned.add(name)
             if not any(p in unchecked for p in files):
                 problems.append(f"the account names the function {name}, which the map's files of {base} lack")

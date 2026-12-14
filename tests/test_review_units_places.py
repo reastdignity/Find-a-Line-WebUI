@@ -94,6 +94,13 @@ def one_file(path, data, table):
     scratch = tempfile.TemporaryFile()
     table.tofile(path)
     return scratch
+
+
+def rebound(path, data, store):
+    with open(path, "w") as f:
+        f.write("x")
+    with store.writer(path + ".json") as f:
+        np.save(f, data)
 '''
 
 
@@ -105,11 +112,15 @@ def test_sw2_sees_every_kind_of_write(tmp_path, capsys):
     data = json.loads((out / "SW2.json").read_text(encoding="utf-8"))
     kinds = [p["kind"] for part in data["parts"] for p in part["places"] if p["file"] == "core/writers.py"]
     assert kinds == ["write_open", "array_write", "temp_file", "temp_file", "write_open", "write_open", "copy",
-                     "write_open", "array_write"]  # one_file: its open once, and the tofile of a path
+                     "write_open", "array_write",  # one_file: its open once, and the tofile of a path
+                     "write_open", "dump"]  # rebound
     assert "a mode set at run time" in text and "not seen:" in data["search"] and "SQLite" in data["search"]
     one = [p for part in data["parts"] for p in part["places"] if p.get("function") == "one_file"]
     assert [p["kind"] for p in one] == ["write_open", "array_write"]  # no TemporaryFile, no write into f
     assert "an anonymous tempfile.TemporaryFile is left out" in data["search"]
+    # a name bound again to a writer the search does not know: the write through it is a place of its own
+    assert [p["kind"] for part in data["parts"] for p in part["places"] if p.get("function") == "rebound"] == \
+        ["write_open", "dump"]
 
 
 def test_places_are_grouped_into_parts(tmp_path, capsys):

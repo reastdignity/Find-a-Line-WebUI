@@ -270,19 +270,36 @@ def python_hits(source: str, path: str) -> List[Tuple[str, int, str]]:
                 return id(node)
         return id(node)
 
-    handles = set()
+    # every binding of a name in a function, by line: (line, whether a write-mode open the search lists bound it)
+    bindings: Dict[Tuple[int, str], List[Tuple[int, bool]]] = defaultdict(list)
     for node in ast.walk(tree):
         if isinstance(node, (ast.With, ast.AsyncWith)):
             for item in node.items:
-                if id(item.context_expr) in writers and isinstance(item.optional_vars, ast.Name):
-                    handles.add((scope(node), item.optional_vars.id))
-        elif isinstance(node, ast.Assign) and id(node.value) in writers:
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    handles.add((scope(node), target.id))
+                if isinstance(item.optional_vars, ast.Name):
+                    bindings[(scope(node), item.optional_vars.id)].append(
+                        (node.lineno, id(item.context_expr) in writers))
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                for name in ast.walk(target):
+                    if isinstance(name, ast.Name):
+                        bindings[(scope(node), name.id)].append(
+                            (node.lineno, getattr(node, "value", None) is not None and id(node.value) in writers))
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            for name in ast.walk(node.target):
+                if isinstance(name, ast.Name):
+                    bindings[(scope(node), name.id)].append((getattr(node, "lineno", 0), False))
+
+    def into_handle(call, arg) -> bool:
+        """The argument is a name whose last binding before the call is a write-mode open of the same function."""
+        if not isinstance(arg, ast.Name):
+            return False
+        before = [b for b in bindings.get((scope(call), arg.id), []) if b[0] <= call.lineno]
+        return bool(before) and max(before)[1]
+
     for kind, node, text in pending:
         args = list(node.args) + [k.value for k in node.keywords]
-        if any(isinstance(a, ast.Name) and (scope(node), a.id) in handles for a in args):
+        if any(into_handle(node, a) for a in args):
             continue
         add(kind, node, text)
     for node in ast.walk(tree):
