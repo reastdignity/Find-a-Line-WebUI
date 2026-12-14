@@ -814,20 +814,21 @@ def test_validate_takes_no_name_from_a_sentence_under_not_read(tmp_path, capsys)
 
 
 def test_validate_takes_only_names_from_the_not_read_lines_own_text(tmp_path, capsys):
-    """The `not read:` line's own text names as the lines under it do: a name alone, with a reason in parentheses or
-    after a colon; from a piece that is a sentence on, nothing. `none` and `nothing` stay as they are."""
+    """The `not read:` line's own text names as the lines under it do: names alone, a reason in parentheses or after
+    the first colon; from a piece that is a sentence on, nothing. `none` and `nothing` stay as they are."""
     repo, map_path, sha = make_repo(tmp_path)
     findings = [_finding(commit=sha[:8]), _claim()]
     head = "core/alpha.py: 5 of 6\n"
     end = "core/beta.py: 3 of 3\nEND unit=U1 files=2 functions=8/9 findings=1 claims=1\n"
     for text in ("Box.grow; long_one is covered above", "Box.grow, long_one calls it",
-                 "Box.grow (no caller), which long_one calls, long_one"):
+                 "Box.grow (no caller), which long_one calls, long_one", "Box.grow: called only from outer, long_one",
+                 "Box.grow: no caller; long_one: left for later"):
         code, out, _ = _validate(tmp_path, capsys, findings, head + "not read: " + text + "\n" + end, "--repo", repo,
                                  "--map", map_path)
         assert code == 1, (text, out)
         assert "long_one (48 lines): a function over 40 lines without its line (core/alpha.py 25-72)" in out
         assert "entries not read" not in out  # Box.grow is named
-    for text in ("Box.grow (no caller, no test), long_one", "Box.grow: no caller; long_one: left for later",
+    for text in ("Box.grow (no caller, no test), long_one", "Box.grow, long_one: both left for later, no caller",
                  "`Box.grow`, `long_one()`."):
         code, out, _ = _validate(tmp_path, capsys, findings, head.replace("5 of 6", "4 of 6") + "not read: " + text +
                                  "\n" + end.replace("8/9", "7/9"), "--repo", repo, "--map", map_path)

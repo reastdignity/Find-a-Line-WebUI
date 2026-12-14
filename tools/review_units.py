@@ -685,16 +685,16 @@ def _entry_key(path: str, fn: rc.Fn) -> Tuple[str, str, int]:
 
 
 def _not_read_names(text: str) -> set:
-    """The names of a `not read:` line's own text, names only as in the lines under it (`_listed_names`):
-    parenthesised text left out (a name's reason: `Box.grow (no caller)`), split at commas and semicolons, each
-    piece a name alone or a name with its reason after a colon (`Box.grow: no caller`). From the first piece that is
-    more, a sentence, the text is prose and names nothing: `Box.grow; long_one is covered above` names `Box.grow`
-    alone."""
+    """The names of a `not read:` line's own text, names only as in the lines under it (`_listed_names`): its text
+    before the first colon (what follows a colon is a reason, `Box.grow: called from outer, long_one` names
+    `Box.grow`), parenthesised text left out (`Box.grow (no caller)`), split at commas and semicolons, each piece a
+    name alone. From the first piece that is more, a sentence, the text is prose and names nothing:
+    `Box.grow; long_one is covered above` names `Box.grow` alone."""
     out = set()
-    for piece in re.split(r"[,;]", re.sub(r"\([^()]*\)", "", text)):
+    for piece in re.split(r"[,;]", re.sub(r"\([^()]*\)", "", text).split(":", 1)[0]):
         if not piece.strip():
             continue  # the comma at the end of a wrapped line
-        name = re.fullmatch(r"\s*`?([A-Za-z_$][\w$.<>]*)`?\.?\s*", piece.split(":", 1)[0])
+        name = re.fullmatch(r"\s*`?([A-Za-z_$][\w$.<>]*)`?\.?\s*", piece)
         if not name:
             break  # a sentence: the rest of the line is its prose
         out.add(name.group(1).rstrip("."))
@@ -883,10 +883,10 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
     function over 40 lines; `not read: <names>` or `not read: none`, the names may go on in deeper indented lines
     or, after a bare `not read:`, in bullets under it, as long as those lines are lists of names (`_listed_names`:
     `Box.shrink,`, `` - `Box.grow`: no caller ``); from a line that is a sentence on (`long_one calls it ...`) they
-    are the list's prose and add no name; the `not read:` line's own text names only its names, up to a piece that
-    is a sentence (`_not_read_names`: `not read: Box.grow; long_one is covered above` names Box.grow); the closing
-    line, whose `files=` counts the unit's files as job.md lists them (a data file too: a file without outline
-    entries needs no line of its own). What a line is:
+    are the list's prose and add no name; the `not read:` line's own text names only the names before its first
+    colon, up to a piece that is a sentence (`_not_read_names`: `not read: Box.grow; long_one is covered above`
+    names Box.grow); the closing line, whose `files=` counts the unit's files as job.md lists them (a data file too:
+    a file without outline entries needs no line of its own). What a line is:
     - a line in a function's form, `<name>: <text>` with a bullet or a line range after the name
       (`- add_item (40-95): ...`, `Cart (120-171, class): ...`), names a function wherever it stands; a name the
       unit's outline lacks (functions and classes of its files, both halves) is a problem, unless it names a file
