@@ -144,6 +144,46 @@ def test_the_catch_up_packet_and_account(tmp_path, capsys):
     assert code == 1 and "counts 3 late functions and blocks, `changed --picked` lists 2" in text
 
 
+def _account_from_job(job, uid):
+    """An account built from the numbers a packet's job.md gives, as a reader copies them."""
+    import re
+    rows = [(p, int(n)) for p, n in re.findall(r"^- (\S+): lines \d+-\d+; (?:late functions and blocks|entries to "
+                                               r"count): (\d+)$", job, re.M)]
+    n_files = int(re.search(r"\(your closing line's files=(\d+)\)", job).group(1))
+    total = int(re.search(r"functions=<read>/(\d+)", job).group(1))
+    return "".join(f"{p}: {n} of {n}\n" for p, n in rows if n) + \
+        f"END unit={uid} files={n_files} functions={total}/{total} findings=0 claims=0\n"
+
+
+def test_a_late_reads_packet_gives_the_numbers_validate_takes(tmp_path, capsys):
+    """job.md of a read of late code gives the files with late code and their late functions and blocks; read whole
+    (never read before), the files with entries and their entries, classes too: an account that copies them
+    passes `validate --late`."""
+    for read_before, want in ((True, "functions=2/2"), (False, "functions=10/10")):
+        (tmp_path / str(read_before)).mkdir()
+        repo, map_path, start, p1, p2, sweeps = _history(tmp_path / str(read_before))
+        private = tmp_path / str(read_before) / "private"
+        if read_before:
+            run(capsys, "ledger", "--private", private, "--id", "U1", "--kind", "unit read", "--stage", "2",
+                "--state", "read in full", "--commit", start)
+        code, text, _ = run(capsys, "changed", "--since", start, "--picked", p1, "--repo", repo, "--map", map_path,
+                            "--sweeps", sweeps, "--private", private, "--out", private / "late")
+        assert code == 0, text
+        code, text, _ = run(capsys, "packet", "late-U1", "--private", private, "--repo", repo, "--map", map_path)
+        assert code == 0, text
+        job = (private / "packets" / "late-U1" / "job.md").read_text(encoding="utf-8")
+        account = _account_from_job(job, "late-U1")
+        assert want in account, (job, account)
+        (tmp_path / "findings.json").write_text("[]", encoding="utf-8")
+        (tmp_path / "account.md").write_text(account, encoding="utf-8")
+        code, text, _ = run(capsys, "validate", tmp_path / "findings.json", "--account", tmp_path / "account.md",
+                            "--late", private / "late" / "changed.json", "--repo", repo, "--map", map_path,
+                            "--commit", p2)
+        assert code == 0, (job, account, text)
+        outline = (private / "packets" / "late-U1" / "outline.md").read_text(encoding="utf-8")
+        assert ("Entries to count" in outline) == (not read_before)  # only where the unit is read whole
+
+
 def test_a_copy_of_a_body_that_still_stands_is_new(tmp_path, capsys):
     repo, map_path, start = make_repo(tmp_path)
     beta = (repo / "core" / "beta.py").read_text(encoding="utf-8")

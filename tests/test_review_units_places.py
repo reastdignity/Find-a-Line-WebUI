@@ -362,6 +362,9 @@ def test_the_lines_a_places_leads_come_from():
     assert rp.in_spans(spans, "deploy/x.conf", 900) and not rp.in_spans(spans, "a.py", 13)
     whole = rp.place_spans([{"file": "a.py", "function": None, "line": 1}], {"a.py": fns}, "FL7")
     assert rp.in_spans(whole, "a.py", 25)  # FL7's place is the whole file
+    viewer = rp.place_spans([{"file": "viewer/src/v.ts", "function": "draw", "line": 3}], {"viewer/src/v.ts": []},
+                            "FL8", unmade={"viewer/src/v.ts"})
+    assert rp.in_spans(viewer, "viewer/src/v.ts", 400)  # no outline without Node: the whole file, not 5 lines
     assert rp.on_short_list({"tool": "tsc", "rule": "6133"}) and not rp.on_short_list({"tool": "knip", "rule": ""})
 
 

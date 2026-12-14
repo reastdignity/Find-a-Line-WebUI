@@ -17,19 +17,20 @@ section 3.13 (tools/review_changed.py).
 `late-SW6`) also `late.md`: `job.md`, `outline.md`, for a sweep `places.md`, `digest.md` (and `digest-more.md`),
 `leads.json`, `verdicts.md`, `calls.md`, `tests.md`, `pairs.md`, `candidates.json`. For a unit or a half, job.md and
 outline.md give per file the entries the reader counts as `<all>` (review_common.counted_entries, what `validate`
-checks against) and job.md the number of files (the closing line's `files=`).
-- **The digest** (spec.md, items 36 and 40): a unit or a half gets its area's `digest/<area>.md` as digest.md and,
-  where it exists, `digest/<area>-more.md` (what the cap left out) as digest-more.md. A sweep's part and a run of
-  late places (`late-<area>`, `late-<sweep>`: the same agent, sweep.md) get in digest.md only the items of their
-  areas' two files that concern their places (`digest_matcher`: an item names a place's file by path, glob, folder
-  or a base name one tracked file has, its module in a dotted name, or a place's function by its qualified name or
-  by its own name where that holds an underscore or a capital); the others are left out, or written as
-  digest-more.md with `--digest-unmatched`.
+checks against) and job.md the number of files (the closing line's `files=`); for a read of late code job.md gives
+the numbers `validate --late` counts (`job_files`: the files with late code and their late functions and blocks,
+or, where it reads the unit whole, the files with entries and their entries).
+- **The digest** (spec.md, items 36 and 40): a unit, a half and the catch-up's packets get their area's
+  `digest/<area>.md` as digest.md and, where it exists, `digest/<area>-more.md` (what the cap left out) as
+  digest-more.md. A sweep's part (`SW2p1`) gets in digest.md only the items of its areas' two files that concern
+  its places (`digest_matcher`: an item names a place's file by path, glob, folder or a base name one tracked file
+  has, its module in a dotted name, or a place's function by its qualified name or by its own name where that holds
+  an underscore or a capital); the others are left out, or written as digest-more.md with `--digest-unmatched`.
 - **The leads** (item 38): only those of the tools that stay in packets (`PACKET_LEADS`: tsc and jscpd whole, ruff's
   C901, PLR0911, PLR0912, PLR0913, PLR0915, F402, B020, B018, F811); `--all-leads` gives every lead, for a check.
-  For a sweep's part or a run of late places only the leads in the function that holds a place, within
-  MODULE_LEAD_LINES (5) lines of a place outside any function, anywhere in a file that is a place as a whole (FL7's,
-  a tool server's, a file the outline does not read: `place_spans`). candidates.json is not filtered.
+  For a sweep's part only the leads in the function that holds a place, within MODULE_LEAD_LINES (5) lines of a
+  place outside any function, anywhere in a file that is a place as a whole (FL7's, a tool server's, a file whose
+  outline is not read or could not be made: `place_spans`). candidates.json is not filtered.
 It reads, where they exist, the private
 folder's `digest/<area>.md`, `leads/<unit>.json` (lists of {file, line, tool, rule, text}), `verdicts/*.json`
 (lists of {file, function, line, sweep, verdict, why}), `places/<sweep>.json` (the output of `places --out`),
@@ -670,19 +671,20 @@ def on_short_list(lead: dict) -> bool:
     return rules is None or lead.get("rule") in rules
 
 
-def place_spans(places: Sequence[dict], outlines: Dict[str, List[rc.Fn]], sweep: Optional[str]
-                ) -> Dict[str, List[Tuple[int, int]]]:
+def place_spans(places: Sequence[dict], outlines: Dict[str, List[rc.Fn]], sweep: Optional[str],
+                unmade: Sequence[str] = ()) -> Dict[str, List[Tuple[int, int]]]:
     """{file: [(first, last)]}: the lines whose leads concern a sweep part's places. A place in a function: that
     function's whole range (the function the place names that holds its line, else the innermost function at its
     line); a place outside any function: its line and MODULE_LEAD_LINES lines on each side; a whole file (a place of
-    FL7, a tool server's place, a file the outline does not read): every line."""
+    FL7, a tool server's place, a file the outline does not read, or one whose outline could not be made:
+    `unmade`): every line."""
     spans: Dict[str, List[Tuple[int, int]]] = defaultdict(list)
     whole = (1, 10 ** 9)
     for p in places:
         path, line, name = p.get("file"), p.get("line"), p.get("function")
         fns = outlines.get(path)
-        if fns is None or sweep in WHOLE_FILE_SWEEPS or set(p.get("sweeps") or ()) & set(WHOLE_FILE_SWEEPS) or \
-                p.get("kind") == "tool_server":
+        if fns is None or path in unmade or sweep in WHOLE_FILE_SWEEPS or \
+                set(p.get("sweeps") or ()) & set(WHOLE_FILE_SWEEPS) or p.get("kind") == "tool_server":
             spans[path].append(whole)
             continue
         fn = None
@@ -760,6 +762,47 @@ def digest_matcher(places: Sequence[dict], tracked: Sequence[str]):
             return True
         return bool(files & set(rc.named_files(item, tracked, by_base)))
     return concerns
+
+
+def job_files(git: rc.Git, commit: str, files: Sequence[str], outlines: Dict[str, List[rc.Fn]], notes: Sequence[str],
+              half: Optional[dict], late: bool, late_row: Optional[dict]) -> List[str]:
+    """job.md's files with the numbers the account's closing line takes, as `validate` counts them: for a unit or a
+    half the files (`files=`, a data file too) and per file the entries to count (`<all>`); for a read of late code
+    the files it gives a line (`files=`) and the late functions and blocks per file (`<late>`), or, read whole,
+    the entries of the files that have entries."""
+    whole = bool(late_row and late_row.get("whole"))
+    late_by: Dict[str, int] = defaultdict(int)
+    for x in (late_row or {}).get("late", []):
+        late_by[x["file"]] += 1
+    rows, entries = [], {}
+    for path in files:
+        n = rc.line_count(git.blob(commit, path))
+        fns = outlines.get(path)
+        if fns is None:
+            count = "not code the outline reads, no entries"
+        elif rc.outline_unmade(path, notes):
+            count = "the outline could not be made: count its functions yourself"
+        else:
+            entries[path] = len(rc.counted_entries(fns, half))
+            count = f"entries to count: {entries[path]}"
+        if late and not whole:
+            count = f"late functions and blocks: {late_by.get(path, 0)}"
+        rows.append((f"- {path}: lines {half['start']}-{half['end']}" if half else f"- {path}: lines 1-{n}")
+                    + f"; {count}")
+    kind = "every function, method, nested function and class of the outline, a class one entry" + \
+        (", those not marked (other half)" if half else "")
+    if not late:
+        return [f"Files: {len(files)} (your closing line's files={len(files)}). Per file, the entries to count are "
+                f"your account's `<all>` ({kind}):"] + rows
+    if whole:
+        given = [p for p in files if entries.get(p)]
+        return [f"Files: {len(files)}. Read whole: a line for each file with entries, {len(given)} (your closing "
+                f"line's files={len(given)}); functions=<read>/{sum(entries.values())}, per file the entries to "
+                f"count ({kind}):"] + rows
+    given = [p for p in files if late_by.get(p)]
+    return [f"Files: {len(files)}. A line for each file with late code, {len(given)} (your closing line's "
+            f"files={len(given)}); functions=<read>/{sum(late_by.values())}, the late functions and blocks of "
+            "late.md, per file:"] + rows
 
 
 def count_line(fns: Sequence[rc.Fn], half: Optional[dict] = None) -> str:
@@ -951,7 +994,7 @@ def packet(args) -> int:
     sweep_match = re.fullmatch(r"((?:SW|FL)\d+)p(\d+)", pid)
     late = pid.startswith("late-")
     unit, half, files, places, sweep, area = None, None, [], [], None, None
-    outlines, notes = None, []
+    outlines, notes, late_row = None, [], None
     if sweep_match:
         sweep = sweep_match.group(1)
         stored = _read_json(os.path.join(private, "places", f"{sweep}.json"))
@@ -985,23 +1028,16 @@ def packet(args) -> int:
         unit, half, files = review_units.resolve_unit(ctx, base)
         area = unit.get("area")
         outlines, notes = rc.outlines(git, commit, files)
-        ranges = []
-        for path in files:
-            n = rc.line_count(git.blob(commit, path))
-            fns = outlines.get(path)
-            count = ("not code the outline reads, no entries" if fns is None else
-                     "the outline could not be made: count its functions yourself" if rc.outline_unmade(path, notes)
-                     else
-                     f"entries to count: {len(rc.counted_entries(fns, half))}")
-            ranges.append((f"- {path}: lines {half['start']}-{half['end']}" if half else f"- {path}: lines 1-{n}")
-                          + f"; {count}")
+        if late:  # the row of `changed --picked` that validate --late counts against: the half's, else the unit's
+            import review_changed
+            rows = review_changed._late_json(private).get("units", [])
+            late_row = next((u for u in rows if u.get("id") == base), None) or \
+                next((u for u in rows if u.get("id") == unit["id"]), None)
         job = [f"# {pid}: {'a read of late code of' if late else 'the read of'} {unit['id']}, {unit.get('name', '')}",
                "", f"Commit: {commit}.", f"Area: {area}; effort: {unit.get('effort')}; read: {unit.get('read')}.",
                f"Binds: {unit.get('binds', '')}", f"Rules: {', '.join(unit.get('rules', [])) or 'none'}; code map: "
-               f"docs/code-map/{unit.get('code_map')}.", "",
-               f"Files: {len(files)} (your closing line's files={len(files)}). Per file, the entries to count are "
-               "your account's `<all>` (every function, method, nested function and class of the outline, a class "
-               "one entry" + (", those not marked (other half)" if half else "") + "):"] + ranges
+               f"docs/code-map/{unit.get('code_map')}.", ""] + \
+            job_files(git, commit, files, outlines, notes, half, late, late_row)
         if half:
             job += ["", f"Your half: {half['text']}", "The whole file's outline is in outline.md; the other half is "
                     "another agent's."]
@@ -1019,13 +1055,15 @@ def packet(args) -> int:
             wanted = {p.get("function") for p in places if p["file"] == path}
             text += outline_lines(path, [f for f in fns if f.name in wanted or any(
                 w and w.startswith(f.name + ".") for w in wanted)])
-        else:
-            text += outline_lines(path, fns, half, count=not rc.outline_unmade(path, notes))
+        else:  # the entries to count; for a read of late code only where it reads the unit whole
+            text += outline_lines(path, fns, half, count=not rc.outline_unmade(path, notes) and (
+                not late or bool(late_row and late_row.get("whole"))))
     write("job.md", "\n".join(job))
     write("outline.md", "\n".join(text))
-    # a sweep's part and a run of late places (`sweep` set) carry only the digest items and the leads that concern
-    # their places (spec.md, section 5.2; sweep.md, "What you get"); a unit or a half its area's whole digest
-    by_places = sweep is not None
+    # a sweep's part carries only the digest items and the leads that concern its places (spec.md, section 5.2, item
+    # 40); a unit, a half and the catch-up's runs their areas' whole digests
+    by_places = sweep_match is not None
+    unmade = {p for p in files if rc.outline_unmade(p, notes)}
     areas = sorted({area} if area else {rc.area_of(unit_map, of.get(p)) for p in files})
     digest: List[str] = []
     more: List[str] = []
@@ -1063,7 +1101,7 @@ def packet(args) -> int:
         os.remove(os.path.join(folder, "digest-more.md"))
     owners_of = sorted({of.get(p) for p in files if of.get(p) and not of[p].startswith("outside:")})
     all_leads = bool(getattr(args, "all_leads", False))
-    spans = place_spans(places, outlines, sweep) if by_places else {}
+    spans = place_spans(places, outlines, sweep, unmade) if by_places else {}
     leads, lead_notes, seen = [], [], 0
     for uid in owners_of:
         rows = _read_json(os.path.join(private, "leads", f"{uid}.json"))
@@ -1165,7 +1203,7 @@ def add_parsers(add) -> None:
     k.add_argument("--chain", help="for a chain sweep's part: the coordinator's chain")
     k.add_argument("--all-leads", action="store_true", help="every lead of the files in leads.json, not only those of "
                                                             "the tools that stay in packets (for a check)")
-    k.add_argument("--digest-unmatched", action="store_true", help="for a sweep's part or a run of late places: write "
-                                                                   "the digest's items that name none of its places "
-                                                                   "as digest-more.md (default: left out)")
+    k.add_argument("--digest-unmatched", action="store_true", help="for a sweep's part: write the digest's items that "
+                                                                   "name none of its places as digest-more.md "
+                                                                   "(default: left out)")
     k.set_defaults(run=packet)
