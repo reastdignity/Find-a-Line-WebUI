@@ -11,7 +11,8 @@ yours.
 - For a sweep's part: the digest lines and the tools' leads that concern your places, where there are any,
   not the whole digests of the areas your places lie in. Where your packet also holds a `digest-more.md`
   (the areas' other items, carried only when the coordinator chose so), search it before you call something
-  a fault. For a run of late places (below): your areas' digests and the leads for your files.
+  a fault. For a run of late places (below): your areas' digests, each with its `digest-more.md` where the
+  area has one, and the leads for your files.
 - For a flow (FL): the chain of functions the flow passes through, and the rule files of its areas by name.
 
 ## What you do

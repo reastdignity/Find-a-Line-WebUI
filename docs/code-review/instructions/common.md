@@ -121,8 +121,10 @@ with your account, `validate` checks each file a finding names, and its last lin
   yours. In a read of late code `job.md` gives the files with late code and their late functions and blocks
   instead. A function's line stands under its file's line, and a file has one file line. The line may give
   its line range after the name, which a name that two entries share needs, and it runs on in lines indented
-  deeper than it. The names of `not read:` may run on in indented lines, or stand as bullets under a bare
-  `not read:`. A sweep agent's table, one row a place, the bars at a row's ends optional:
+  deeper than it. A bullet deeper than a function's line is a detail of it, unless it gives a line range of
+  its own: a nested function's line. `not read:` stands under its file's line too; its names may run on in
+  indented lines, or stand as bullets under a bare `not read:`, names only: a sentence there names nothing.
+  A sweep agent's table, one row a place, the bars at a row's ends optional:
   ```
   shop/cart.py | add_item | 52 | fine: one writer
   shop/cart.py | Cart.save | 180 | fault SW99p1-1
@@ -131,8 +133,9 @@ with your account, `validate` checks each file a finding names, and its last lin
   ```
   A place you add ([sweep.md](sweep.md), step 4) is a row like the others with `added; ` before its verdict
   (`shop/tax.py | save_rates | 40 | added; fine: one writer`); `places=<judged>/<given>` counts only the rows
-  of the places you were given. `validate` compares your rows with the places by file and line: copy both
-  from your packet's `places.md`.
+  of the places you were given. For a sweep's part `validate` compares your rows with the places by file and
+  line: copy both from your packet's `places.md`. A second table of places counts like the first; a summary
+  table counts nothing.
 - A report without its closing line counts as cut. Say plainly what you did not read: the unit or part is then
   given to another agent. An honest "not read" costs nothing; a silent gap is the one failure that does.
 - **If you see you will not finish** (the unit is larger than your room), stop reading, write what you have and
