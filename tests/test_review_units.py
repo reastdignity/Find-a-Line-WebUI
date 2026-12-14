@@ -624,6 +624,124 @@ def test_validate_still_refuses(tmp_path, capsys):
         assert code == 1 and problem in out, (problem, out)
 
 
+LONG = "def long_one(n):\n    total = 0\n" + "".join(f"    total += {i}\n" for i in range(45)) + "    return total\n"
+GAMMA = '"""Made up: a second long_one."""\n\n\n' + LONG  # long_one at 4-51
+TOOL = '"""Made up: a method of the name."""\n\n\nclass Tool:\n' + "".join(
+    "    " + ln + "\n" for ln in LONG.replace("long_one(n)", "long_one(self, n)").splitlines())  # Tool.long_one 5-52
+
+
+def _three_files(**lines):
+    """An account of U1 with core/gamma.py: per file its line and the lines given under it."""
+    gamma_all = lines.get("gamma_all", 1)
+    return (f"core/alpha.py: 6 of 6\n{lines.get('alpha', '')}core/beta.py: 3 of 3\n{lines.get('beta', '')}"
+            f"core/gamma.py: {gamma_all} of {gamma_all}\n{lines.get('gamma', '')}{lines.get('end', '')}"
+            f"END unit=U1 files=3 functions={9 + gamma_all}/{9 + gamma_all} findings=1 claims=1\n")
+
+
+def test_validate_ties_a_function_line_to_its_files_entry(tmp_path, capsys):
+    """A function over 40 lines has its line only when a line is that entry's: by the file block it stands under,
+    by the module a qualified name gives, by its line range; a name that fits several entries covers none."""
+    repo, map_path, sha = make_repo(tmp_path, {"core/gamma.py": GAMMA})
+    findings = [_finding(commit=sha[:8]), _claim()]
+
+    def check(account):
+        return _validate(tmp_path, capsys, findings, account, "--repo", repo, "--map", map_path)
+    # one line under alpha's file line covers alpha's long_one, not gamma's of the same name
+    code, out, _ = check(_three_files(alpha="- long_one (25-72): the sum, in alpha\n"))
+    assert code == 1 and "long_one (48 lines): a function over 40 lines without its line (core/gamma.py 4-51)" in out
+    assert "core/alpha.py 25-72" not in out
+    code, out, _ = check(_three_files(alpha="- long_one (25-72): in alpha\n", gamma="long_one: in gamma\n"))
+    assert code == 0, out
+    # after the last file line, a line range ties each line to its entry; a bare name could mean either
+    code, out, _ = check(_three_files(end="Long ones:\n- long_one (25-72): in alpha\n- long_one (4-51): in gamma\n"))
+    assert code == 0, out
+    code, out, _ = check(_three_files(beta="- long_one: the sum, in both\n"))
+    assert code == 1
+    assert "could mean core/alpha.py long_one (25-72), core/gamma.py long_one (4-51)" in out
+    assert out.count("a function over 40 lines without its line") == 2
+    # a qualified name gives the file: the module's entry, or code outside the unit that covers nothing of it
+    code, out, _ = check(_three_files(end="- alpha.long_one (25-72): x\n- core.gamma.long_one: y\n"))
+    assert code == 0, out
+    code, out, _ = check(_three_files(gamma="long_one: in gamma\n",
+                                      end="Opened for a claim:\n- gadget.long_one (5-9): read for the claim\n"))
+    assert code == 1 and "names the function gadget.long_one, which the map's files of U1 lack" in out
+    assert "without its line (core/alpha.py 25-72)" in out
+    # a method of the same short name in another file
+    (tmp_path / "tool").mkdir()
+    repo, map_path, sha = make_repo(tmp_path / "tool", {"core/gamma.py": TOOL})
+    findings = [_finding(commit=sha[:8]), _claim()]
+    code, out, _ = check(_three_files(gamma_all=2, alpha="- long_one (25-72): in alpha\n"))
+    assert code == 1 and "Tool.long_one (48 lines): a function over 40 lines without its line" in out
+    code, out, _ = check(_three_files(gamma_all=2, alpha="- long_one (25-72): x\n", gamma="- long_one (5-52): y\n"))
+    assert code == 0, out
+
+
+def test_validate_takes_deeper_lines_as_the_text_of_the_line_above(tmp_path, capsys):
+    """A line indented deeper than the function line above it runs on, even in a function's form; a bullet of its
+    own is a line."""
+    repo, map_path, sha = make_repo(tmp_path)
+    findings = [_finding(commit=sha[:8]), _claim()]
+    run_on = ("core/alpha.py: 6 of 6\n- outer (7-11): calls inner once; what could fail is the\n"
+              "    long_one: call below it, which is not reached from here\ncore/beta.py: 3 of 3\n"
+              "END unit=U1 files=2 functions=9/9 findings=1 claims=1\n")
+    code, out, _ = _validate(tmp_path, capsys, findings, run_on, "--repo", repo, "--map", map_path)
+    assert code == 1 and "long_one (48 lines): a function over 40 lines without its line" in out
+    nested = run_on.replace("    long_one: call below it", "  - long_one (25-72): a line of its own, nested")
+    code, out, _ = _validate(tmp_path, capsys, findings, nested, "--repo", repo, "--map", map_path)
+    assert code == 0, out
+
+
+def test_validate_reads_a_wrapped_or_bulleted_not_read_list(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    findings = [_finding(commit=sha[:8]), _claim()]
+    head = "core/alpha.py: 4 of 6\nlong_one: fine\ncore/beta.py: 3 of 3\n"
+    end = "END unit=U1 files=2 functions=7/9 findings=1 claims=1\n"
+    for listing in ("not read: Box.grow,\n  Box.shrink\n", "not read:\n- Box.grow\n- Box.shrink\n",
+                    "Not read:\n  - `Box.grow`: no caller\n  - Box.shrink\n"):
+        code, out, _ = _validate(tmp_path, capsys, findings, head + listing + end, "--repo", repo, "--map", map_path)
+        assert code == 0, (listing, out)
+    # a list that ends: an unindented line after it is no name of it
+    code, out, _ = _validate(tmp_path, capsys, findings, head + "not read: Box.grow\nBox.shrink was read\n" + end,
+                             "--repo", repo, "--map", map_path)
+    assert code == 1 and "core/alpha.py: 2 entries not read, the account names 1 of them" in out
+
+
+def test_validate_names_a_file_given_two_file_lines(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    twice = ACCOUNT.replace("core/beta.py: 3 of 3", "core/beta.py: 3 of 3\ncore/alpha.py: 6 of 6").replace(
+        "functions=9/9", "functions=15/15")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], twice, "--repo", repo, "--map",
+                             map_path)
+    assert code == 1 and "core/alpha.py: 2 file lines; a file has one" in out
+
+
+def test_validate_takes_a_unit_files_base_name_for_a_file(tmp_path, capsys):
+    m = unit_map()
+    m["units"][0]["patterns"].append("core/Dockerfile")
+    repo, map_path, sha = make_repo(tmp_path, {"core/Dockerfile": "FROM scratch\n"}, the_map=m)
+    account = ACCOUNT.replace("core/beta.py: 3 of 3", "core/beta.py: 3 of 3\n- Dockerfile: read whole (data)").replace(
+        "files=2", "files=3")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account, "--repo", repo, "--map",
+                             map_path)
+    assert code == 0, out
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()],
+                             account.replace("- Dockerfile:", "- Makefile:"), "--repo", repo, "--map", map_path)
+    assert code == 1 and "names the function Makefile" in out  # no file of the unit has that name
+
+
+def test_validate_lets_a_half_name_the_other_halfs_functions(tmp_path, capsys):
+    """A half's reader gives a line to a function of the other half (one whose opening part travels with its own):
+    a name of the file, not one the unit lacks."""
+    repo, map_path, sha = make_repo(tmp_path)
+    account = ("web/app.py: 3 of 3\n- create_app (8-22): its set-up travels with this half\n- helper: not opened\n"
+               "END unit=U2b files=1 functions=3/3 findings=0 claims=0\n")
+    code, out, _ = _validate(tmp_path, capsys, [], account, "--repo", repo, "--map", map_path, "--commit", sha)
+    assert code == 0, out
+    code, out, _ = _validate(tmp_path, capsys, [], account.replace("- helper:", "- not_in_the_file:"), "--repo", repo,
+                             "--map", map_path, "--commit", sha)
+    assert code == 1 and "names the function not_in_the_file, which the map's files of U2b lack" in out
+
+
 def test_validate_counts_a_data_file_among_the_files(tmp_path, capsys):
     m = unit_map()
     m["units"][0]["patterns"].append("core/*.pem")

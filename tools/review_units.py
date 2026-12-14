@@ -563,12 +563,67 @@ def check_finding(f: dict, n: int) -> List[str]:
 
 
 def _match_function(name: str, fns: Sequence[rc.Fn]) -> bool:
+    """Whether a name of a `not read:` list names one of these entries, by any spelling of it."""
     name = name.strip("`").rstrip("()")
     for fn in fns:
         if fn.name == name or fn.name.endswith("." + name) or name.endswith("." + fn.name) or \
                 fn.name.rsplit(".", 1)[-1] == name:
             return True
     return False
+
+
+def _module_names(path: str) -> set:
+    """The names a qualified name may give a file by, in front of an entry's name: its module and every tail of it
+    (`shop.cart`, `cart`), and its stem (`widget` of `viewer/src/widget.ts`)."""
+    stem = path.rsplit("/", 1)[-1].split(".", 1)[0]
+    parts = (rc.module_name(path) or path.rsplit(".", 1)[0].replace("/", ".")).split(".")
+    return {".".join(parts[i:]) for i in range(len(parts))} | {stem}
+
+
+def _name_fits(name: str, path: str, fn: rc.Fn) -> bool:
+    """Whether a function line's name names an entry of a file: its qualified name (`Box.grow`), a tail of it (`grow`,
+    `nested.step`), or the qualified name after the file's module (`alpha.long_one`). A name whose part in front
+    is no module of the entry's file (`gadget.long_one` for core/alpha.py) names code outside it."""
+    if fn.name == name or fn.name.endswith("." + name):
+        return True
+    return name.endswith("." + fn.name) and name[:-len(fn.name) - 1] in _module_names(path)
+
+
+def _range_of(text: Optional[str]) -> Optional[Tuple[int, int]]:
+    """The line range a function's line gives after its name (`(40-95)`, `(lines 40-95)`, `(30-80, class)`)."""
+    numbers = [int(x) for x in re.findall(r"\d+", text or "")]
+    return (numbers[0], numbers[-1]) if numbers else None
+
+
+def _tie(name: str, given: Optional[Tuple[int, int]], block: Optional[str],
+         entries: Sequence[Tuple[str, rc.Fn]]) -> Optional[List[Tuple[str, rc.Fn]]]:
+    """The entries of the unit's files (path, entry) a function's line can be tied to; None where no entry has the
+    name. The file block the line stands under (the last file line above it) picks among entries of the name where
+    its file has one, else all the unit's files are looked at; a line range picks the entries whose range it is,
+    else those it overlaps (the block's first). One entry: the line is that entry's; several: it could mean any of
+    them; none: its range lies in no entry of the name."""
+    found = [(p, fn) for p, fn in entries if _name_fits(name, p, fn)]
+    if not found:
+        return None
+    if given:
+        exact = [x for x in found if (x[1].start, x[1].end) == given]
+        near = exact or [x for x in found if x[1].start <= given[1] and given[0] <= x[1].end]
+        return [x for x in near if x[0] == block] or near
+    return [x for x in found if x[0] == block] or found
+
+
+def _entry_key(path: str, fn: rc.Fn) -> Tuple[str, str, int]:
+    return path, fn.name, fn.start
+
+
+def _not_read_names(text: str) -> set:
+    """The names of a `not read:` list's text: the first word of each piece between commas and semicolons."""
+    out = set()
+    for piece in re.split(r"[,;]", text):
+        word = re.match(r"\s*`?([A-Za-z_$][\w$.<>]*)", piece)
+        if word:
+            out.add(word.group(1))
+    return out
 
 
 def place_rows(lines: Sequence[str]) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
@@ -647,16 +702,24 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
     A unit reader's account (common.md, "The form, exactly"): per file a line `<file>: <read> of <all>` (text may
     follow), `<all>` the count of review_common.counted_entries (every function, method, nested function and class
     of the outline, a class one entry; for a half the entries whose first line lies in it), the number `packet`
-    prints in job.md and outline.md; a line per function over 40 lines; `not read: <names>` or `not read: none`;
-    the closing line, whose `files=` counts the unit's files as job.md lists them (a data file too: a file without
-    outline entries needs no line of its own). What a line is:
+    prints in job.md and outline.md; one file line a file (a file given two counts twice: a problem); a line per
+    function over 40 lines; `not read: <names>` or `not read: none`, the names may go on in deeper indented lines
+    or, after a bare `not read:`, in bullets under it; the closing line, whose `files=` counts the unit's files as
+    job.md lists them (a data file too: a file without outline entries needs no line of its own). What a line is:
     - a line in a function's form, `<name>: <text>` with a bullet or a line range after the name
       (`- add_item (40-95): ...`, `Cart (120-171, class): ...`), names a function wherever it stands; a name the
       unit's outline lacks (functions and classes of its files, both halves) is a problem, unless it names a file
-      (`- store.py: ...`, a slash or a file suffix);
+      (`- store.py: ...`, a slash or a file suffix, or the base name of one of the unit's files: `- Dockerfile:`);
     - a line `<Word>: <text>` without bullet and range names a function only when the outline has the name; else
       it is prose (`Summary: ...`, `Scope: ...`), wherever it stands;
-    - every other line (headings in prose, wrapped lines, indented lines that run on) is prose.
+    - a line indented deeper than the function line above it, without a bullet of its own, is that line's text run
+      on, never a function's line; every other line (headings in prose, wrapped lines) is prose.
+    Which entry a function line is (`_tie`): one of the file block it stands under (the last file line above it),
+    where that file has an entry of the name, else of any of the unit's files; a qualified name (`alpha.long_one`)
+    only of the file it names, so a line about code outside the unit covers nothing of it; a line range picks the
+    entry whose range it is, else those it overlaps. A function over 40 lines has its line when a line is tied to
+    it alone (or `not read:` names it); a line that could mean several entries covers none, and where one of them is
+    a function over 40 lines without a line, the problem names every entry it could mean.
     """
     notes = notes if notes is not None else []
     # a closing line may stand in backticks or as a bullet
@@ -698,6 +761,10 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
     for path, r, a in file_rows:
         if r > a:
             problems.append(f"{path}: {r} of {a} entries read")
+    for path in sorted({p for p, _, _ in file_rows}):
+        times = sum(1 for p, _, _ in file_rows if p == path)
+        if times > 1:
+            problems.append(f"{path}: {times} file lines; a file has one (the closing line's totals count it once)")
     late = uid.startswith("late-")
     try:
         ctx = make_context()
@@ -722,7 +789,8 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         notes.append(f"the outline could not be made, so these files are not checked against it: {note}")
     outline = {p: rc.counted_entries(fns.get(p, []), half) for p in files}  # what <all> counts
     every = [f for p in files for f in outline[p]]
-    known = [f for p in files for f in fns.get(p, [])]  # the names a line may give: the whole files, both halves
+    # the entries a line may name: the whole files, both halves (a half's reader may give the other half's a line)
+    known = [(p, f) for p in files for f in fns.get(p, [])]
     named = set(path for path, _, _ in file_rows)
     for path, r, a in file_rows:
         if path not in files:
@@ -734,32 +802,61 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         for path in files:
             if outline.get(path) and path not in named:
                 problems.append(f"{path}: a file of the unit with {len(outline[path])} entries is not in the account")
-    mentioned, not_read = set(), set()
+    bases = {p.rsplit("/", 1)[-1] for p in files}  # `- Dockerfile: read whole` names a file, not a function
+    covered, could_mean, not_read = set(), [], set()
+    block = None  # the file whose block a line stands in: the last file line above it
+    anchor = None  # the indentation of the function line whose text may run on in deeper lines
+    listing = None  # (indentation, bullets go on) of a `not read:` line whose names may go on in the lines below
     for ln in lines:
-        if ln.startswith("END ") or ACCOUNT_FILE.match(ln):
+        indent = len(ln) - len(ln.lstrip())
+        bullet = re.match(r"\s*[-*+]\s", ln)
+        file_line = ACCOUNT_FILE.match(ln)
+        if not ln.strip() or ln.startswith("END ") or file_line:
+            anchor = listing = None
+            block = file_line.group(1) if file_line else block
             continue
+        if listing is not None:
+            if indent > listing[0] or (listing[1] and bullet):
+                not_read |= _not_read_names(re.sub(r"^\s*[-*+]\s+", "", ln))
+                continue
+            listing = None
         nr = NOT_READ.match(ln)
         if nr:
+            anchor = None
             if not NONE_READ.match(nr.group(1)):
-                for piece in re.split(r"[,;]", nr.group(1)):
-                    word = re.match(r"\s*`?([A-Za-z_$][\w$.<>]*)", piece)
-                    if word:
-                        mentioned.add(word.group(1))
-                        not_read.add(word.group(1))
+                not_read |= _not_read_names(nr.group(1))
+                listing = (indent, not nr.group(1).strip())  # `not read:` alone: bullets under it give the names
             continue
+        if anchor is not None and indent > anchor and not bullet:
+            continue  # the text of the function line above, run on
+        anchor = None
         m = ACCOUNT_FUNCTION.match(ln)
         if not m:
-            continue  # prose: a heading, a wrapped line, a line that runs on
-        name = m.group("name")
-        if _match_function(name, known):  # a function or class of the outline, whatever its spelling
-            mentioned.add(name)
-        elif (m.group("bullet") or m.group("range")) and not rc.is_file_name(name):
-            mentioned.add(name)
-            if not any(p in unchecked for p in files):
-                problems.append(f"the account names the function {name}, which the map's files of {base} lack")
-    for fn in every:
-        if fn.is_function and fn.lines > 40 and not late and not any(_match_function(n, [fn]) for n in mentioned):
-            problems.append(f"{fn.name} ({fn.lines} lines): a function over 40 lines without its line")
+            continue  # prose: a heading, a wrapped line
+        name, in_form = m.group("name"), bool(m.group("bullet") or m.group("range"))
+        found = _tie(name, _range_of(m.group("range")), block, known)
+        if found is None:  # no entry of the outline has the name
+            if in_form:
+                anchor = indent
+                if not rc.is_file_name(name) and name not in bases and not any(p in unchecked for p in files):
+                    problems.append(f"the account names the function {name}, which the map's files of {base} lack")
+            continue  # else prose, `Summary: ...`
+        anchor = indent
+        if len(found) == 1:
+            covered.add(_entry_key(*found[0]))
+        elif found:
+            could_mean.append((ln.strip(), found))
+    long_ones = {_entry_key(p, fn): (p, fn) for p in files for fn in outline[p]
+                 if fn.is_function and fn.lines > 40 and not late}
+    for text, found in could_mean:  # a line that fits several entries covers none of them
+        if any(_entry_key(*x) in long_ones and _entry_key(*x) not in covered for x in found):
+            problems.append(f"the line {text[:80]!r} could mean " + ", ".join(
+                f"{p} {fn.name} ({fn.start}-{fn.end})" for p, fn in found) + ": a function over 40 lines needs a "
+                "line of its own, under its file's line or with its line range")
+    for entry, (path, fn) in long_ones.items():
+        if entry not in covered and not any(_match_function(n, [fn]) for n in not_read):
+            problems.append(f"{fn.name} ({fn.lines} lines): a function over 40 lines without its line "
+                            f"({path} {fn.start}-{fn.end})")
     for path, r, a in file_rows:  # common.md: the names of the functions not read
         if r < a and path in files and path not in unchecked:
             listed = sum(1 for fn in outline[path] if any(_match_function(n, [fn]) for n in not_read))
