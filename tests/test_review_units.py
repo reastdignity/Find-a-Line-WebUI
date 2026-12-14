@@ -479,6 +479,37 @@ def test_the_guard_follows_a_junction_and_refuses_ids_that_are_paths(tmp_path, c
     assert not (repo / "docs" / "evil").exists() and not (private / "packets").exists()
 
 
+PANEL = "def ProfilePanel(rows):\n    total = 0\n" + "".join(f"    total += rows[{i}]\n" for i in range(42)) + \
+    "    return total\n"
+
+
+def test_validate_takes_a_camel_case_function_by_the_outline(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path, {"core/panel.py": PANEL})
+    account = ACCOUNT.replace("core/beta.py: 3 of 3", "core/beta.py: 3 of 3\ncore/panel.py: 1 of 1\n"
+                              "ProfilePanel: the sum of rows it is not given").replace(
+        "files=2 functions=8/8", "files=3 functions=9/9")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account, "--repo", repo,
+                             "--map", map_path)
+    assert code == 0, out  # a function of the outline, though it reads like a word
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()],
+                             account + "NoSuchHelper: a function no file has\nSummary: all read.\n",
+                             "--repo", repo, "--map", map_path)
+    assert code == 1 and "names the function NoSuchHelper, which the map's files of U1 lack" in out
+    assert "Summary" not in out
+
+
+def test_the_guard_refuses_an_ignored_folder_that_holds_tracked_files(tmp_path):
+    from test_review_units_tree import git
+    repo, map_path, _ = make_repo(tmp_path)
+    (repo / "local").mkdir()
+    (repo / "local" / "kept.txt").write_text("forced into the index\n", encoding="utf-8")
+    git(repo, "add", "-f", "local/kept.txt")
+    git(repo, "commit", "-q", "-m", "a tracked file in an ignored folder")
+    with pytest.raises(rc.Refused, match="tracked tree"):
+        rc.private_dir(str(repo / "local"))
+    assert rc.private_dir(str(repo / "local" / "other")) == str(repo / "local" / "other")
+
+
 def test_validate_reads_a_half(tmp_path, capsys):
     repo, map_path, sha = make_repo(tmp_path)
     account = "web/app.py: 2 of 2\nEND unit=U2b files=1 functions=2/2 findings=0 claims=0\n"

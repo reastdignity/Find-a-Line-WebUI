@@ -791,7 +791,10 @@ def private_dir(path: str, create: bool = True) -> str:
         rel = os.path.relpath(target, top).replace(os.sep, "/")
         if rel == "." or rel.startswith(".."):
             raise Refused(f"refused: {target} is a repository's top folder; write outside it or under its local/")
-        ignored = subprocess.run(["git", "-C", top, "check-ignore", "-q", rel + "/"], capture_output=True)
+        # ignored by the patterns alone (--no-index), and holding no tracked file (a file added with -f under an
+        # ignored folder is tracked all the same): two checks, each with its own refusal
+        ignored = subprocess.run(["git", "-C", top, "check-ignore", "-q", "--no-index", rel + "/"],
+                                 capture_output=True)
         tracked = subprocess.run(["git", "-C", top, "ls-files", "--", rel], capture_output=True,
                                  encoding="utf-8", errors="replace").stdout.strip()
         if ignored.returncode != 0 or tracked:

@@ -667,12 +667,19 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         m = ACCOUNT_FUNCTION.match(ln)
         if m:
             name = m.group(1)
+            if _match_function(name, every):  # a function of the outline, whatever its spelling
+                mentioned.add(name)
+                continue
+            # not in the outline: a function line the map lacks if it is written as code (quoted, dotted, with an
+            # underscore or `()`, lower case first, or CamelCase like a component), else a line of prose
             quoted = ln.lstrip("-* ").startswith("`")
-            code_like = quoted or "." in name or "_" in name or "()" in ln.split(":", 1)[0] or name[:1].islower()
+            camel = re.fullmatch(r"[A-Z][a-z0-9]*[A-Z][A-Za-z0-9]*", name) is not None
+            code_like = quoted or camel or "." in name or "_" in name or "()" in ln.split(":", 1)[0] or \
+                name[:1].islower()
             if not code_like or (not quoted and name.lower() in PROSE):
-                continue  # a line of prose
+                continue
             mentioned.add(name)
-            if not _match_function(name, every) and not any(p in unchecked for p in files):
+            if not any(p in unchecked for p in files):
                 problems.append(f"the account names the function {name}, which the map's files of {base} lack")
     for fn in every:
         if fn.lines > 40 and not late and not any(_match_function(n, [fn]) for n in mentioned):
