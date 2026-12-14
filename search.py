@@ -686,7 +686,8 @@ def _check_tiles(grid: gd.Grid, params: SearchParams, res: float, core: float, l
                           mpx=mpx, max=limits.grid_mpx_max)
     if limits.tiles_max and count > limits.tiles_max:
         raise SearchError(f"The area spans {count} tiles of {core:g} m, at most {limits.tiles_max} on this site: "
-                          f"a smaller area or a coarser --resolution", "too_many_tiles", n=count, max=limits.tiles_max)
+                          f"a smaller area, a shorter --max-length, a smaller --prominence-span or a coarser "
+                          f"--resolution", "too_many_tiles", n=count, max=limits.tiles_max)
 
 
 def check_estimate(plan: Plan, estimate: Estimate):

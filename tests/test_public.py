@@ -3966,6 +3966,34 @@ def test_box_grid_limit(tmp_path, monkeypatch):
     assert jb.quick_estimate(str(tmp_path), request, None)["tiles"] == 1
 
 
+def _too_many_tiles(tmp_path):
+    """The refusal of SQUARE in tiles of 150 m (Longest line 150 m) over a limit of 2 tiles: its code and values."""
+    import search
+    from settings import Limits
+    with pytest.raises(search.SearchError) as error:
+        _plan(tmp_path, Limits(tiles_max=2), geometry=SQUARE, max_length=150, tile_size=150)
+    assert error.value.code == "too_many_tiles" and error.value.params == {"n": 12, "max": 2}, error.value
+    return error.value
+
+
+def test_too_many_tiles_advice_on_the_page(tmp_path):
+    """The page's refusal of too many tiles names a shorter Longest line beside a smaller area and a larger Grid size
+    (the user's text of 2026-12-14): a tile's overlap (the longest line and the terrain around its anchors) takes its
+    share of the tile's pixels, so a shorter line leaves a larger core and fewer tiles."""
+    import messages
+    detail = messages.user_error(_too_many_tiles(tmp_path)).detail(public=True)
+    assert detail == {"message": "The area needs 12 tiles, limit 2. Use a smaller area, a larger Grid size, or a "
+                                 "shorter Longest line.", "code": "too_many_tiles", "params": {"n": 12, "max": 2}}, detail
+
+
+def test_too_many_tiles_advice_on_the_command_line(tmp_path):
+    """The command line's refusal of too many tiles names the overlap's two parts, --max-length and --prominence-span,
+    beside a smaller area and a coarser --resolution (the user's text of 2026-12-14)."""
+    assert str(_too_many_tiles(tmp_path)) == ("The area spans 12 tiles of 150 m, at most 2 on this site: a smaller "
+                                              "area, a shorter --max-length, a smaller --prominence-span or a coarser "
+                                              "--resolution")
+
+
 def test_public_area_limit_at_its_edge(tmp_path):
     """The public area limit (200 km² since the user's choice of 2026-12-14; 100 before): a drawn square of 199.99 km²
     passes the area's check and one of 200.5 km² is refused by it with its code and both values, measured as the check
