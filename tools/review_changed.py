@@ -169,8 +169,9 @@ def compare(path: str, old: Optional[str], new: Optional[str], old_blocks: Optio
         return [Change(path, b, "changed" if old is not None else "new", list(b.lines))
                 for b in line_blocks(old, new)]
     out = []
+    partner = pair_blocks(old_blocks or {}, new_blocks)
     for name, block in new_blocks.items():
-        before = (old_blocks or {}).get(name)
+        before = partner.get(name)
         if before is not None:
             if before.norm == block.norm:
                 continue
@@ -186,6 +187,33 @@ def compare(path: str, old: Optional[str], new: Optional[str], old_blocks: Optio
             out.append(Change(path, block, "changed", _diff_lines(earlier, block)))
         else:
             out.append(Change(path, block, "new", list(block.lines)))
+    return out
+
+
+def pair_blocks(old_blocks: Dict[str, Block], new_blocks: Dict[str, Block]) -> Dict[str, Optional[Block]]:
+    """{new block's name: the old block it is compared with}. A name that repeats in a file (`x`, `x#2`) is paired
+    by the blocks' text first, so an unchanged one keeps its partner when another of its name is inserted before
+    it, then by order."""
+    old_groups: Dict[str, List[str]] = defaultdict(list)
+    new_groups: Dict[str, List[str]] = defaultdict(list)
+    for name in old_blocks:
+        old_groups[base_name(name)].append(name)
+    for name in new_blocks:
+        new_groups[base_name(name)].append(name)
+    out: Dict[str, Optional[Block]] = {}
+    for base, names in new_groups.items():
+        free = list(old_groups.get(base, []))
+        if len(names) == 1 and len(free) <= 1:
+            out[names[0]] = old_blocks[free[0]] if free else None
+            continue
+        for name in names:
+            same = next((o for o in free if old_blocks[o].norm == new_blocks[name].norm), None)
+            if same is not None:
+                out[name] = old_blocks[same]
+                free.remove(same)
+        for name in names:
+            if name not in out:
+                out[name] = old_blocks[free.pop(0)] if free else None
     return out
 
 
@@ -339,11 +367,26 @@ class CatchUp:
                                                                                                 files[0])))
         return found
 
-    def base_of(self, unit: dict) -> Tuple[str, bool]:
-        """The commit a unit's code is compared with, and whether the ledger holds a read of it."""
-        ids = [unit["id"]] + [t.split(",", 1)[0].strip() for t in unit.get("parts") or []]
-        found = read_commit(self.ledger, ids, ("unit read", "late read"))
-        return (self.git.resolve(found), True) if found else (self.since, False)
+    def base_of(self, unit: dict, half: Optional[str] = None) -> Tuple[str, bool]:
+        """The commit a unit's (or one half's) code is compared with, and whether the ledger holds a read of it.
+        A half goes by its own row (or a read of the whole unit); the whole unit, read as two halves, counts as
+        read only when both halves were, and is then compared with the older of their commits."""
+        kinds = ("unit read", "late read")
+        if half:
+            found = read_commit(self.ledger, [half, unit["id"]], kinds)
+            return (self.git.resolve(found), True) if found else (self.since, False)
+        found = read_commit(self.ledger, [unit["id"]], kinds)
+        if found:
+            return self.git.resolve(found), True
+        halves = [t.split(",", 1)[0].strip() for t in unit.get("parts") or []]
+        commits = [read_commit(self.ledger, [h], kinds) for h in halves]
+        if halves and all(commits):
+            return self.oldest([self.git.resolve(c) for c in commits]), True
+        return self.since, False
+
+    def oldest(self, commits: Sequence[str]) -> str:
+        """The commit of the earliest time among these (the one with the most code changed since)."""
+        return min(commits, key=lambda c: int(self.git.run("log", "-1", "--format=%ct", c).strip() or 0))
 
     def own_diff(self, picked: Sequence[str]) -> Dict[str, Set[Tuple[str, str]]]:
         """What each picked commit's own diff changed, (file, block) by commit."""
@@ -388,12 +431,32 @@ class CatchUp:
                                             {(x["file"], x["name"]): x for x in late})
         return cache[(base, tuple(picked))]
 
+    def part_bases(self, sweep: str) -> Dict[str, str]:
+        """{part id: the commit that part ran at} of the ledger's rows of a sweep."""
+        ids = {r.get("id") for r in self.ledger if r.get("id") == sweep or re.fullmatch(
+            rf"{re.escape(sweep)}p\d+", str(r.get("id", "")))}
+        out = {}
+        for pid in sorted(ids):
+            found = read_commit(self.ledger, [pid], ("sweep",))
+            if found:
+                out[pid] = self.git.resolve(found)
+        return out
+
     def sweep_base(self, sweep: str) -> str:
-        """The commit a sweep's places are compared with: its run in the ledger, else the start."""
-        ids = [r.get("id") for r in self.ledger if r.get("id") == sweep or re.fullmatch(
-            rf"{re.escape(sweep)}p\d+", str(r.get("id", "")))]
-        found = read_commit(self.ledger, ids, ("sweep",))
-        return self.git.resolve(found) if found else self.since
+        """The commit a place that cannot be tied to a part is compared with: the oldest run of the sweep (more
+        late places, never fewer), else the start."""
+        bases = self.part_bases(sweep)
+        return self.oldest(list(bases.values())) if bases else self.since
+
+    def part_of(self, sweep: str) -> Dict[Tuple[str, str], str]:
+        """{(file, function) and (file, line): the part} from the sweep's stored list, `<private>/places/<sweep>.json`."""
+        stored = rp._read_json(os.path.join(self.private, "places", f"{sweep}.json")) if self.private else None
+        out: Dict[Tuple[str, str], str] = {}
+        for part in (stored or {}).get("parts", []):
+            for p in part.get("places", []):
+                out.setdefault((p.get("file"), p.get("function") or f"line {p.get('line')}"), part.get("id"))
+                out.setdefault((p.get("file"), f"line {p.get('line')}"), part.get("id"))
+        return out
 
     def unit_changes(self, picked: Sequence[str]) -> List[dict]:
         """Per unit (and half): its changed and late blocks at the commit, with the share of late lines."""
@@ -418,17 +481,28 @@ class CatchUp:
             row["share"] = round(len(late_lines) / total, 3) if total else 0.0
             rows.append(row)
             for half in self.halves(unit):
+                # each half by its own read (section 3.13: "the share and the read are each half's")
+                h_base, h_read = self.base_of(unit, half["id"])
+                if h_base == base:
+                    h_changes, h_late_all, h_late_lines = row["changed"], late, late_lines
+                else:
+                    cs, _ = self.differ.changes(h_base, self.commit, [p for p in changed_files(
+                        self.git, h_base, self.commit) if p in files], [p for p in changed_files(
+                        self.git, h_base, self.commit) if p.endswith(rc.TS_SUFFIXES + (".py",))])
+                    h_late_all, h_late_lines = self.late_of(cs, picked)
+                    h_changes = [{"file": c.path, **c.block.to_json(), "how": c.how,
+                                  "changed_lines": len(c.changed_lines), "at": c.changed_lines} for c in cs]
                 # a block goes to the half that holds its changed lines (a module's block can span both)
                 inside = lambda item: any(half["start"] <= n <= half["end"]  # noqa: E731
                                           for n in (item.get("at") or [item["start"]]))
-                h_late = [x for x in late if inside(x)]
-                h_lines = sum(1 for path, n in late_lines if half["start"] <= n <= half["end"])
+                h_late = [x for x in h_late_all if inside(x)]
+                h_lines = sum(1 for path, n in h_late_lines if half["start"] <= n <= half["end"])
                 n = half["end"] - half["start"] + 1
                 rows.append({"id": half["id"], "half_of": unit["id"], "area": unit.get("area"),
-                             "read": unit.get("read"), "base": base, "read_before": was_read,
+                             "read": unit.get("read"), "base": h_base, "read_before": h_read,
                              "new_unit": new_unit, "lines": n,
                              "range": [half["start"], half["end"]],
-                             "changed": [x for x in row["changed"] if inside(x)], "late": h_late,
+                             "changed": [x for x in h_changes if inside(x)], "late": h_late,
                              "late_lines": h_lines, "share": round(h_lines / n, 3) if n else 0.0, "notes": []})
         return rows
 
@@ -439,9 +513,18 @@ class CatchUp:
             return []
         if sweep in rp.CHAIN_SWEEPS and not chain:
             return []
-        base = self.sweep_base(sweep)
-        _, late_index = self.since_base(base, picked)
-        late = set(late_index) | {(f, base_name(n)) for f, n in late_index}
+        bases, oldest = self.part_bases(sweep), self.sweep_base(sweep)
+        tied = self.part_of(sweep)
+        late_by: Dict[str, Set[Tuple[str, str]]] = {}
+
+        def late_since(b: str) -> Set[Tuple[str, str]]:
+            if b not in late_by:
+                _, index = self.since_base(b, picked)
+                late_by[b] = set(index) | {(f, base_name(n)) for f, n in index}
+            return late_by[b]
+
+        base = oldest
+        late = late_since(oldest)
         rules_changed = rule_texts_changed(self.git, base, self.commit) if sweep == "SW1" else set()
         places, _ = rp.find_places(self.git, self.commit, self.map, sweep, self.files, chain=chain)
         added = rp._read_json(os.path.join(self.private, "places", f"{sweep}-added.json")) if self.private else None
@@ -453,6 +536,12 @@ class CatchUp:
         out = []
         for p in places:
             area_file = p["file"]
+            # the commit of the part that holds the place, else the sweep's oldest run
+            part = tied.get((p["file"], p.get("function") or f"line {p.get('line')}")) or \
+                tied.get((p["file"], f"line {p.get('line')}"))
+            base = bases.get(part, oldest)
+            late = late_since(base)
+            late_files = {path for path, _ in late}
             if sweep == "SW1":
                 named = rc.named_files(p.get("what", ""), self.files)
                 # the area whose code the bullet names first; else the first code its rule's paths: match
@@ -467,7 +556,7 @@ class CatchUp:
                 hit = (p["file"], p.get("function") or "<module>") in late
             if hit:  # an area of the map; a file outside the units goes by its group's name (no colon: an id)
                 out.append({**p, "area": rc.area_of(self.map, self.of.get(area_file)).split(":")[-1],
-                            "compared_with": base})
+                            "compared_with": base, "part": part})
         return out
 
 
@@ -563,23 +652,33 @@ def changed_data(args) -> dict:
     catalogue = rp.sweeps_catalogue(args.sweeps or rp.default_sweeps(git))
     if picked:
         units = up.unit_changes(picked)
-        places, bases = {}, {}
+        places, bases, part_bases = {}, {}, {}
         for sweep in catalogue:
             if sweep in rp.MEASURED_SWEEPS:
                 continue
             bases[sweep] = up.sweep_base(sweep)
+            part_bases.update(up.part_bases(sweep))
             rows = up.late_places(sweep, picked, _chain_file(args, sweep))
             if rows:
                 places[sweep] = rows
-        # what changed since each sweep ran: a verdict on such code no longer holds (the packets leave it out)
+        # what changed since each sweep's part ran: a verdict on such code no longer holds (the packets leave it
+        # out); a verdict not tied to a part goes by the sweep's oldest run
         data["sweep_base"] = bases
-        data["changed_since"] = {b: sorted(map(list, up.since_base(b, picked)[0])) for b in set(bases.values())}
+        data["part_base"] = part_bases
+        data["changed_since"] = {b: sorted(map(list, up.since_base(b, picked)[0]))
+                                 for b in set(bases.values()) | set(part_bases.values())}
         data["picked"] = picked
         data["units"] = [u for u in units if u["late"] or u["changed"]]
         data["places"] = places
         data["cost"] = cost(data["units"], places, args.per_run, args.whole_share, area)
         for u in data["units"]:
-            u["whole"] = u["share"] > args.whole_share
+            # a unit (or half) never read is read whole (section 3.13, "A unit that waited"); one read before is
+            # read whole again above the share
+            u["first_read"] = not u["read_before"] and str(u.get("read", "")).startswith("tier")
+            u["whole"] = u["first_read"] or u["share"] > args.whole_share
+        if not up.ledger:
+            data["notes"] = ["no ledger (--private): no unit or half counts as read, so the cost counts no read of "
+                             "late code, and every unit of a tier with late code is a first read, read whole"]
     else:
         # per commit: a rough cost, each commit alone
         for c in data["commits"]:
@@ -615,6 +714,7 @@ def changed_markdown(data: dict) -> List[str]:
     if "picked" not in data:
         return out
     out += ["", f"## The pick as a whole: {', '.join(p[:10] for p in data['picked'])}", ""]
+    out += [f"NOTE {n}" for n in data.get("notes", [])] + ([""] if data.get("notes") else [])
     out += rc.table(["unit", "area", "compared with", "read before", "late blocks", "late lines", "lines", "share",
                      "read whole"],
                     [[u["id"], u["area"], u["base"][:10], "yes" if u["read_before"] else "no", len(u["late"]),
@@ -691,7 +791,10 @@ def late_unit_packet(git, commit, unit_map, unit, half, files, private, write, a
     late = row["late"] if row else []
     lines = ["# The late code", "", f"Picked: {', '.join(p[:10] for p in data['picked'])}; compared with "
              f"{(row or {}).get('base', data['since'])[:10]}.", ""]
-    if row and row.get("whole"):
+    if row and row.get("first_read"):
+        lines += ["Not read before (the ledger holds no read of it): read the whole of it, as a unit read "
+                  "(section 3.13, \"A unit that waited\").", ""]
+    elif row and row.get("whole"):
         lines += [f"More than about a third of the unit's lines are late ({100 * row['share']:.1f} %): read the "
                   "whole unit, as a unit read.", ""]
     lines += rc.table(["file", "name", "kind", "lines", "how", "late lines"],

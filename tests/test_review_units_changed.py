@@ -70,7 +70,9 @@ def test_the_pick_gives_late_functions_by_their_own_lines(tmp_path, capsys):
     lines = sum(len((repo / "core" / n).read_text(encoding="utf-8").splitlines())
                 for n in ("alpha.py", "beta.py", "gamma.py", "delta.py"))
     assert u1["lines"] == lines and u1["late_lines"] == 1 + 2
-    assert u1["share"] == round(3 / lines, 3) and not u1["whole"]
+    assert u1["share"] == round(3 / lines, 3)
+    assert u1["first_read"] and u1["whole"]  # no ledger: never read, so read whole
+    assert "NOTE no ledger (--private): no unit or half counts as read" in text
     assert data["cost"]["reads"] == [] and data["cost"]["runs"] >= 3  # U1 was never read: it waits in its tier
 
 
@@ -112,8 +114,10 @@ def test_late_places_of_a_sweep(tmp_path, capsys):
 def test_the_catch_up_packet_and_account(tmp_path, capsys):
     repo, map_path, start, p1, p2, sweeps = _history(tmp_path)
     private = tmp_path / "private"
+    run(capsys, "ledger", "--private", private, "--id", "U1", "--kind", "unit read", "--stage", "2", "--state",
+        "read in full", "--commit", start)  # read before: its late code only
     code, text, _ = run(capsys, "changed", "--since", start, "--picked", p1, "--repo", repo, "--map", map_path,
-                        "--sweeps", sweeps, "--out", private / "late")
+                        "--sweeps", sweeps, "--private", private, "--out", private / "late")
     assert code == 0, text
     code, text, _ = run(capsys, "packet", "late-U1", "--private", private, "--repo", repo, "--map", map_path)
     assert code == 0, text
@@ -156,13 +160,16 @@ def test_a_half_counts_its_own_late_code(tmp_path, capsys):
     app = (repo / "web" / "app.py").read_text(encoding="utf-8")
     p1 = commit(repo, {"web/app.py": app.replace("return 2", "return 3")}, "P1", date="2026-01-02T12:00:00")
     private = tmp_path / "private"
+    for half in ("U2a", "U2b"):
+        run(capsys, "ledger", "--private", private, "--id", half, "--kind", "unit read", "--stage", "2", "--state",
+            "read in full", "--commit", start)
     code, text, _ = run(capsys, "changed", "--since", start, "--picked", p1, "--repo", repo, "--map", map_path,
-                        "--out", private / "late", "--sweeps", _sweeps(tmp_path))
+                        "--private", private, "--out", private / "late", "--sweeps", _sweeps(tmp_path))
     assert code == 0, text
     units = {u["id"]: u for u in json.loads((private / "late" / "changed.json").read_text())["units"]}
     assert [x["name"] for x in units["U2b"]["late"]] == ["create_app.second"]
     assert "U2a" not in units  # no late or changed code in the first half
-    assert units["U2b"]["late_lines"] == 1 and units["U2"]["late_lines"] == 1
+    assert units["U2b"]["late_lines"] == 1 and units["U2"]["late_lines"] == 1 and not units["U2b"]["whole"]
     findings = tmp_path / "findings.json"
     findings.write_text("[]", encoding="utf-8")
     account = tmp_path / "account.md"
@@ -316,6 +323,60 @@ def test_own_commits_by_the_ledger_and_the_cost_of_read_and_new_units(tmp_path, 
     data = json.loads((tmp_path / "late" / "changed.json").read_text(encoding="utf-8"))
     assert data["cost"]["reads"] == ["U1", "U5"]  # U1 was read and holds late code; U5 is a new unit
     assert next(u for u in data["units"] if u["id"] == "U5")["new_unit"]
+
+
+def test_each_part_of_a_sweep_is_judged_against_its_own_run(tmp_path, capsys):
+    repo, map_path, start, p1, p2, sweeps = _history(tmp_path)
+    private = tmp_path / "private"
+    (private / "places").mkdir(parents=True)
+    (private / "places" / "SW6.json").write_text(json.dumps({"sweep": "SW6", "parts": [
+        {"id": "SW6p1", "places": [{"file": "core/beta.py", "function": "load", "line": 14}]},
+        {"id": "SW6p2", "places": []}]}), encoding="utf-8")
+    for pid, sha in (("SW6p1", start), ("SW6p2", p2)):  # part 2 ran later, after P2 changed load
+        run(capsys, "ledger", "--private", private, "--id", pid, "--kind", "sweep", "--stage", "1", "--state",
+            "returned", "--commit", sha)
+    code, text, _ = run(capsys, "places", "SW6", "--since", start, "--picked", p2, "--private", private, "--repo",
+                        repo, "--map", map_path, "--sweeps", sweeps)
+    assert code == 0 and "| core/beta.py | load |" in text, text  # judged against part 1's run, the start
+    (private / "verdicts").mkdir()
+    (private / "verdicts" / "SW6p1.json").write_text(json.dumps([
+        {"file": "core/beta.py", "function": "load", "line": 14, "sweep": "SW6p1", "verdict": "fine"}]))
+    code, text, _ = run(capsys, "changed", "--since", start, "--picked", p2, "--private", private, "--repo", repo,
+                        "--map", map_path, "--sweeps", sweeps, "--out", private / "late")
+    assert code == 0, text
+    data = json.loads((private / "late" / "changed.json").read_text(encoding="utf-8"))
+    assert [p["part"] for p in data["places"]["SW6"]] == ["SW6p1"] and data["sweep_base"]["SW6"] == start
+    code, text, _ = run(capsys, "packet", "late-U1", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text
+    assert "load" not in (private / "packets" / "late-U1" / "verdicts.md").read_text(encoding="utf-8")
+
+
+def test_a_half_never_read_is_read_whole(tmp_path, capsys):
+    repo, map_path, start = make_repo(tmp_path)
+    app = (repo / "web" / "app.py").read_text(encoding="utf-8")
+    p1 = commit(repo, {"web/app.py": app.replace("return 2", "return 3")}, "P1", date="2026-01-02T12:00:00")
+    private = tmp_path / "private"
+    run(capsys, "ledger", "--private", private, "--id", "U2a", "--kind", "unit read", "--stage", "2", "--state",
+        "read in full", "--commit", start)
+    run(capsys, "ledger", "--private", private, "--id", "U2b", "--kind", "unit read", "--stage", "2", "--state",
+        "cut", "--commit", start)  # cut is no read
+    code, text, _ = run(capsys, "changed", "--since", start, "--picked", p1, "--repo", repo, "--map", map_path,
+                        "--private", private, "--out", private / "late", "--sweeps", _sweeps(tmp_path))
+    assert code == 0, text
+    data = json.loads((private / "late" / "changed.json").read_text(encoding="utf-8"))
+    u2b = next(u for u in data["units"] if u["id"] == "U2b")
+    assert not u2b["read_before"] and u2b["first_read"] and u2b["whole"]
+    assert "U2b" not in data["cost"]["reads"]  # a half that waited is counted in its tier already
+    code, text, _ = run(capsys, "packet", "late-U2b", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text
+    assert "Not read before" in (private / "packets" / "late-U2b" / "late.md").read_text(encoding="utf-8")
+
+
+def test_a_same_named_block_inserted_before_keeps_the_old_ones_partner(tmp_path):
+    old = ("class Box:\n    @property\n    def size(self):\n        return self._s\n\n"
+           "    @size.setter\n    def size(self, v):\n        self._s = v\n")
+    new = old.replace("class Box:\n", "class Box:\n    def size(self):\n        return 0\n\n")
+    assert _diff(tmp_path, {"core/m.py": old}, {"core/m.py": new}) == {("core/m.py", "Box.size"): ("new", 2)}
 
 
 def test_blocks_and_moves():

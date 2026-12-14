@@ -886,8 +886,9 @@ def packet(args) -> int:
         for name in sorted(os.listdir(vfolder)):
             rows = _read_json(os.path.join(vfolder, name)) if name.endswith(".json") else None
             for r in rows if isinstance(rows, list) else []:
-                ran = caught.get("sweep_base", {}).get(re.sub(r"p\d+$", "", str(r.get("sweep", ""))),
-                                                       caught.get("since"))
+                # the commit the verdict's part ran at, else its sweep's oldest run, else the start
+                ran = caught.get("part_base", {}).get(str(r.get("sweep", ""))) or caught.get("sweep_base", {}).get(
+                    re.sub(r"p\d+$", "", str(r.get("sweep", ""))), caught.get("since"))
                 if (r.get("file"), r.get("function") or "<module>") in since_of.get(ran, set()):
                     continue
                 if r.get("file") in files and r.get("sweep") != sweep:
