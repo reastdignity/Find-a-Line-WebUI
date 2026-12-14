@@ -1,0 +1,336 @@
+"""tools/review_units.py on made-up git repositories (tests/test_review_units_tree.py): `check`, `sizes`, `ledger`,
+`validate` and the guard on where the tool writes. The other commands: tests/test_review_units_measures.py and
+tests/test_review_units_places.py."""
+
+import json
+import os
+import shutil
+
+import pytest
+
+from test_review_units_tree import REPO, make_repo, run, unit_map, commit
+
+import review_common as rc
+import review_units
+
+
+# ---------------------------------------------------------------- check
+
+def test_check_passes_on_the_made_up_tree(tmp_path, capsys):
+    repo, map_path, _ = make_repo(tmp_path)
+    code, out, _ = run(capsys, "check", "--repo", repo, "--map", map_path)
+    assert code == 0, out
+    assert "no problem" in out
+    assert "in units 5 in 4 units; outside 4 (tests 1, docs 1, instructions 2)" in out
+
+
+def test_check_names_a_file_without_an_owner(tmp_path, capsys):
+    repo, map_path, _ = make_repo(tmp_path, {"misc/stray.txt": "x\n"})
+    code, out, _ = run(capsys, "check", "--repo", repo, "--map", map_path)
+    assert code == 1
+    assert "PROBLEM no owner: misc/stray.txt" in out
+
+
+def test_check_names_a_file_with_two_owners(tmp_path, capsys):
+    m = unit_map()
+    m["units"][2]["patterns"].append("*/beta.py")  # as many fixed characters as core/*.py: a tie
+    repo, map_path, _ = make_repo(tmp_path, the_map=m)
+    code, out, _ = run(capsys, "check", "--repo", repo, "--map", map_path)
+    assert code == 1
+    assert "PROBLEM two owners ['U1', 'U3']: core/beta.py" in out
+
+
+def test_check_names_a_pattern_that_owns_nothing(tmp_path, capsys):
+    m = unit_map()
+    m["units"][0]["patterns"].append("core/missing_*.py")
+    repo, map_path, _ = make_repo(tmp_path, the_map=m)
+    code, out, _ = run(capsys, "check", "--repo", repo, "--map", map_path)
+    assert code == 1
+    assert "PROBLEM pattern owns no file: U1 core/missing_*.py" in out
+
+
+def test_check_names_a_missing_rule_code_map_and_test(tmp_path, capsys):
+    m = unit_map()
+    m["units"][0].update(rules=["core-rule", "no-such-rule"], code_map="nowhere.md", tests=["alpha", "absent"])
+    repo, map_path, _ = make_repo(tmp_path, the_map=m)
+    code, out, _ = run(capsys, "check", "--repo", repo, "--map", map_path)
+    assert code == 1
+    assert "PROBLEM no such rule: U1 no-such-rule" in out
+    assert "PROBLEM no such code map: U1 nowhere.md" in out
+    assert "PROBLEM no such test file: U1 absent" in out
+    assert "no such test file: U1 alpha" not in out
+
+
+def test_an_exact_path_beats_a_pattern_and_the_longer_pattern_wins():
+    m = unit_map()
+    m["units"][2]["patterns"] = ["core/beta.py", "core/al*.py"]  # exact, and longer than core/*.py
+    of, problems = rc.owners(m, ["core/alpha.py", "core/beta.py", "core/gamma.py"])
+    assert of == {"core/alpha.py": "U3", "core/beta.py": "U3", "core/gamma.py": "U1"}
+    assert not [p for p in problems if "core/" in p]  # the other units' patterns own nothing in this list
+    assert rc.weight("core/beta.py") > rc.weight("core/al*.py") > rc.weight("core/*.py")
+    assert rc.map_regex("core/**").match("core/a/b/c.py") and not rc.map_regex("core/*").match("core/a/b.py")
+
+
+def test_check_compares_the_maps_files_at_its_own_commit(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    m = unit_map(commit=sha[:8])
+    m["units"][0].update(files=[["core/alpha.py", 1], ["core/beta.py", 19]], lines=20)
+    with open(map_path, "w", encoding="utf-8") as f:
+        json.dump(m, f)
+    code, out, _ = run(capsys, "check", "--repo", repo, "--map", map_path)
+    assert code == 1
+    alpha_lines = len(open(os.path.join(repo, "core", "alpha.py"), encoding="utf-8").read().splitlines())
+    assert f"PROBLEM the map's lines differ: U1 core/alpha.py 1 against {alpha_lines}" in out
+
+
+def test_check_reads_the_commit_not_the_folder(tmp_path, capsys):
+    repo, map_path, first = make_repo(tmp_path)
+    commit(repo, {"misc/later.txt": "x\n"}, "A later file")
+    (repo / "misc" / "untracked.txt").write_text("y\n")
+    code, out, _ = run(capsys, "check", "--repo", repo, "--map", map_path, "--commit", first)
+    assert code == 0, out
+    code, out, _ = run(capsys, "check", "--repo", repo, "--map", map_path)
+    assert code == 1 and "no owner: misc/later.txt" in out and "untracked" not in out
+
+
+def test_check_names_a_half_whose_name_is_not_in_its_file(tmp_path, capsys):
+    m = unit_map()
+    m["units"][1]["parts"][1] = "U2b, from the route /api/nowhere to the end"
+    repo, map_path, _ = make_repo(tmp_path, the_map=m)
+    code, out, _ = run(capsys, "check", "--repo", repo, "--map", map_path)
+    assert code == 1
+    assert "PROBLEM U2: the route /api/nowhere where U2b begins is not in the file" in out
+
+
+# ---------------------------------------------------------------- sizes
+
+def test_outline_gives_nested_functions_their_own_range():
+    from test_review_units_tree import ALPHA
+    fns, note = rc.python_outline(ALPHA)
+    assert note is None
+    by = {f.name: f for f in fns}
+    assert set(by) == {"outer", "outer.inner", "Box", "Box.grow", "Box.shrink", "long_one"}
+    assert (by["outer"].start, by["outer"].end) == (7, 11)
+    assert (by["outer.inner"].start, by["outer.inner"].end, by["outer.inner"].parent) == (9, 10, "outer")
+    assert by["outer"].own == 5 - 2  # without the inner function's two lines
+    assert by["Box"].kind == "class" and by["Box.grow"].kind == "method"
+    assert by["outer"].doc == "Adds one, by an inner helper."
+
+
+def test_sizes_cuts_a_file_in_two_at_the_maps_name(tmp_path, capsys):
+    repo, map_path, _ = make_repo(tmp_path)
+    out_dir = tmp_path / "out"
+    code, out, _ = run(capsys, "sizes", "--repo", repo, "--map", map_path, "--out", out_dir, "--unit", "U2")
+    assert code == 0, out
+    data = json.loads((out_dir / "sizes.json").read_text(encoding="utf-8"))
+    u2 = next(u for u in data["units"] if u["id"] == "U2")
+    app = open(os.path.join(repo, "web", "app.py"), encoding="utf-8").read().splitlines()
+    second = next(i for i, line in enumerate(app, 1) if '"/api/second"' in line)
+    assert [(h["id"], h["start"], h["end"]) for h in u2["parts"]] == [("U2a", 1, second - 1),
+                                                                         ("U2b", second, len(app))]
+    assert u2["lines"] == len(app)
+    names = [f["name"] for f in u2["file_list"][0]["functions"]]
+    assert "create_app.second" in names and "create_app.guard" in names
+    assert "create_app.second" in out  # --unit prints the functions
+
+
+def test_sizes_counts_lines_and_tokens_per_unit(tmp_path, capsys):
+    repo, map_path, _ = make_repo(tmp_path, {"viewer/src/table.npz": "\0binary\n\n\n"})
+    out_dir = tmp_path / "out"
+    code, out, _ = run(capsys, "sizes", "--repo", repo, "--map", map_path, "--out", out_dir)
+    assert code == 0, out
+    data = json.loads((out_dir / "sizes.json").read_text(encoding="utf-8"))
+    u1 = next(u for u in data["units"] if u["id"] == "U1")
+    texts = [open(os.path.join(repo, "core", n), "rb").read() for n in ("alpha.py", "beta.py")]
+    assert u1["lines"] == sum(t.count(b"\n") for t in texts)
+    assert u1["files"] == 2
+    assert u1["tokens"] == round(sum(len(t) for t in texts) / rc.BYTES_PER_TOKEN)
+    u4 = next(u for u in data["units"] if u["id"] == "U4")
+    widget = open(os.path.join(repo, "viewer", "src", "widget.ts"), "rb").read()
+    assert (u4["files"], u4["lines"]) == (2, widget.count(b"\n"))  # the data file's lines are not counted
+    npz = next(f for f in u4["file_list"] if f["path"] == "viewer/src/table.npz")
+    assert npz["data"] and npz["lines"] is None
+
+
+def test_sizes_without_the_compiler_says_so_and_goes_on(tmp_path, capsys):
+    repo, map_path, _ = make_repo(tmp_path)  # the made-up repository has no viewer/node_modules
+    code, out, _ = run(capsys, "sizes", "--repo", repo, "--map", map_path)
+    assert code == 0
+    notes = [line for line in out.splitlines() if line.startswith("NOTE")]
+    assert len(notes) == 1 and "without functions" in notes[0]
+
+
+def test_the_viewers_functions_by_the_compiler():
+    if shutil.which("node") is None or not os.path.isfile(
+            os.path.join(REPO, "viewer", "node_modules", "typescript", "dist", "api", "sync", "api.js")):
+        pytest.skip("Node or the TypeScript compiler in viewer/node_modules is missing")
+    from test_review_units_tree import WIDGET
+    found, note = rc.ts_outlines(REPO, {"viewer/src/widget.ts": WIDGET})
+    assert note is None, note
+    by = {f.name: f for f in found["viewer/src/widget.ts"]}
+    assert set(by) == {"draw", "draw.twice", "Panel", "Panel.open"}  # the anonymous listener belongs to open
+    assert (by["draw"].start, by["draw"].end) == (1, 4)
+    assert (by["draw.twice"].start, by["draw.twice"].end) == (2, 2)
+    assert by["Panel"].kind == "class" and by["Panel.open"].kind == "method"
+
+
+# ---------------------------------------------------------------- the guard on where the tool writes
+
+def test_the_tool_refuses_to_write_into_a_tracked_tree(tmp_path, capsys):
+    repo, map_path, _ = make_repo(tmp_path)
+    with pytest.raises(rc.Refused, match="tracked tree"):
+        rc.private_dir(str(repo / "docs" / "out"))
+    with pytest.raises(rc.Refused):
+        rc.private_dir(str(repo))
+    code, _, err = run(capsys, "sizes", "--repo", repo, "--map", map_path, "--out", repo / "core")
+    assert code == 2 and "refused" in err
+    assert not os.path.exists(repo / "core" / "sizes.json")
+    assert rc.private_dir(str(repo / "local" / "review")) == str(repo / "local" / "review")  # ignored: fine
+    assert rc.private_dir(str(tmp_path / "elsewhere")) == str(tmp_path / "elsewhere")
+    code, _, err = run(capsys, "ledger", "--private", repo / "docs", "--id", "U1", "--kind", "unit read",
+                       "--stage", "2", "--state", "planned")
+    assert code == 2 and "refused" in err and not os.path.exists(repo / "docs" / "ledger.json")
+
+
+# ---------------------------------------------------------------- ledger
+
+def test_ledger_adds_updates_and_prints(tmp_path, capsys):
+    private = tmp_path / "private"
+    code, out, _ = run(capsys, "ledger", "--private", private, "--id", "SW2p1", "--kind", "sweep", "--stage", "1",
+                       "--state", "planned", "--commit", "abcdef1234")
+    assert code == 0, out
+    code, out, _ = run(capsys, "ledger", "--private", private, "--id", "SW2p1", "--state", "returned",
+                       "--tokens", "120000", "--findings", "A=0,B=2,C=5", "--file", "findings/SW2p1.json")
+    assert code == 0
+    rows = json.loads((private / "ledger.json").read_text(encoding="utf-8"))
+    assert len(rows) == 1
+    row = rows[0]
+    assert (row["id"], row["kind"], row["stage"], row["state"], row["tokens"], row["commit"]) == \
+        ("SW2p1", "sweep", "1", "returned", 120000, "abcdef1234")
+    assert row["findings"] == {"A": 0, "B": 2, "C": 5} and row["files"] == ["findings/SW2p1.json"]
+    assert set(row) == set(review_units.LEDGER_FIELDS)
+    code, out, _ = run(capsys, "ledger", "--private", private)
+    assert code == 0
+    assert "1 rows: returned 1" in out
+    assert "| SW2p1 | sweep | 1 | abcdef1234 | returned |" in out
+
+
+def test_ledger_refuses_an_unknown_state_kind_or_stage(tmp_path, capsys):
+    private = tmp_path / "private"
+    for option, value in (("--state", "half done"), ("--kind", "review"), ("--stage", "7")):
+        args = {"--kind": "sweep", "--stage": "1", "--state": "planned"}
+        args[option] = value
+        code, _, err = run(capsys, "ledger", "--private", private, "--id", "SW1p1",
+                           *[x for kv in args.items() for x in kv])
+        assert code == 2 and "unknown" in err and value in err
+    assert not (private / "ledger.json").exists()
+
+
+# ---------------------------------------------------------------- validate
+
+def _finding(**changes):
+    f = {"id": "U1-1", "commit": "abcdef1", "file": "core/beta.py", "symbol": "load", "lines": "10-15",
+         "lens": "reliability", "family": "SW6", "what": "A broken file reads as no data.",
+         "input": "a file cut after its first byte", "consequence": "the saved state is lost without a word",
+         "grade": "B", "bites": "local", "evidence": "read-only", "known": None,
+         "changes": {"results": "no", "stored_data": "no", "pair": None}, "private": False,
+         "test": "a cut file makes load raise", "fix": None}
+    f.update(changes)
+    return f
+
+
+def _validate(tmp_path, capsys, findings, account=None, *extra):
+    path = tmp_path / "findings.json"
+    path.write_text(json.dumps(findings), encoding="utf-8")
+    argv = ["validate", path, *extra]
+    if account is not None:
+        (tmp_path / "account.md").write_text(account, encoding="utf-8")
+        argv += ["--account", tmp_path / "account.md"]
+    return run(capsys, *argv)
+
+
+ACCOUNT = """core/alpha.py: 5 of 5
+long_one: the sum could overflow nothing; fine
+core/beta.py: 3 of 3
+END unit=U1 files=2 functions=8/8 findings=1 claims=1
+"""
+
+
+def test_validate_passes_a_good_findings_file_and_account(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    claim = {"id": "U1-C1", "addressed_to": "web/app.py create_app", "what": "the caller checks the path"}
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), claim], ACCOUNT,
+                             "--repo", repo, "--map", map_path)
+    assert code == 0, out
+    assert "no problem" in out
+
+
+def test_validate_names_a_missing_field_and_a_wrong_grade(tmp_path, capsys):
+    f = _finding(grade="D")
+    del f["consequence"]
+    code, out, _ = _validate(tmp_path, capsys, [f, _finding(id="U1-2", lens="taste", known="not an id")])
+    assert code == 1
+    assert "PROBLEM finding 1 (U1-1): missing field `consequence`" in out
+    assert "PROBLEM finding 1 (U1-1): wrong grade 'D' (A, B or C)" in out
+    assert "unknown lens 'taste'" in out and "`known` is null or a digest id" in out
+
+
+def test_validate_checks_nulls_ids_and_claims(tmp_path, capsys):
+    findings = [_finding(id="U1-x", symbol=None), {"id": "U1-C1", "what": "x", "grade": "B"}, _finding(id="U1-2"),
+                _finding(id="U1-2")]
+    code, out, _ = _validate(tmp_path, capsys, findings)
+    assert code == 1
+    assert "the id 'U1-x' is not <sweep part or unit id>-<n>" in out
+    assert "`symbol` is null" in out
+    assert "a claim needs `addressed_to`" in out and "a claim carries no grade" in out
+    assert "the id U1-2 is given twice" in out
+
+
+def test_validate_names_a_function_the_maps_files_lack(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    account = ACCOUNT.replace("long_one: the sum", "no_such_function: the sum")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), {"id": "U1-C1", "addressed_to": "x",
+                                                                           "what": "y"}],
+                             account, "--repo", repo, "--map", map_path)
+    assert code == 1
+    assert "PROBLEM the account names the function no_such_function, which the map's files of U1 lack" in out
+    assert "PROBLEM long_one (48 lines): a function over 40 lines without its line" in out
+
+
+def test_validate_checks_the_counts_against_the_outline(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    account = ACCOUNT.replace("core/alpha.py: 5 of 5", "core/alpha.py: 4 of 6").replace("8/8", "7/9")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), {"id": "U1-C1", "addressed_to": "x",
+                                                                           "what": "y"}],
+                             account, "--repo", repo, "--map", map_path)
+    assert code == 1
+    assert "PROBLEM core/alpha.py: the account counts 6 functions, the outline has 5" in out
+
+
+def test_validate_names_a_missing_closing_line(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    account = "\n".join(ACCOUNT.splitlines()[:-1])
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8])], account, "--repo", repo, "--map",
+                             map_path)
+    assert code == 1
+    assert "PROBLEM the closing line (END unit=... or END sweep=...) is missing: the report counts as cut" in out
+
+
+def test_validate_checks_a_sweeps_closing_line(tmp_path, capsys):
+    account = ("| core/beta.py | save | 5 | fine: written once |\n| core/beta.py | load | 10 | fault SW2p1-1 |\n"
+               "| core/alpha.py | outer | 7 | unclear: the caller |\n"
+               "END sweep=SW2 part=p1 places=3/4 findings=1\n")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2")], account)
+    assert code == 0, out
+    code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2")],
+                             account.replace("places=3/4 findings=1", "places=2/4 findings=2"))
+    assert code == 1
+    assert "the closing line says findings=2, the findings file holds 1" in out
+    assert "the closing line says 2 places judged, the table gives a verdict in 3 rows" in out
+
+
+def test_validate_reads_a_half(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    account = "web/app.py: 2 of 2\nEND unit=U2b files=1 functions=2/2 findings=0 claims=0\n"
+    code, out, _ = _validate(tmp_path, capsys, [], account, "--repo", repo, "--map", map_path, "--commit", sha)
+    assert code == 0, out  # create_app.second and Hub.send lie in the second half

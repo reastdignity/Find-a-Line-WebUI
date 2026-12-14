@@ -1,0 +1,769 @@
+"""Run by hand: the helper tool of the code review programme (docs/code-review/spec.md, section 5.3). Glue over git,
+Python's `ast` and the unit map (docs/code-review/units.json); standard library only (the viewer's outlines use the
+TypeScript compiler already in viewer/node_modules, when Node is there).
+
+    python tools/review_units.py check    [--commit C]               # every tracked file in one unit or group
+    python tools/review_units.py sizes    [--commit C] [--unit U] [--out DIR]
+    python tools/review_units.py measures [--commit C] [--out DIR] [--ruff F] [--jscpd F] [--junit F...]
+                                          [--findings DIR] [--function-churn ...]
+    python tools/review_units.py unused   [--commit C] [--out DIR]
+    python tools/review_units.py places   SWEEP [--commit C] [--parts K | --per-run N] [--chain FILE]
+                                          [--since C --picked A,B] [--out DIR]
+    python tools/review_units.py packet   ID --private DIR [--commit C]
+    python tools/review_units.py changed  --since C [--commit D] [--without A,B] [--picked A,B] [--private DIR]
+    python tools/review_units.py validate FINDINGS.json [--account FILE] [--commit C] [--places F] [--late F]
+    python tools/review_units.py ledger   --private DIR [--id ID --kind K --stage S --state S ...]
+
+Every command takes `--repo PATH` (default: the repository of the current folder) and `--map PATH` (default:
+docs/code-review/units.json of the repository's working tree). Files are read from the commit (`--commit`, default
+HEAD) through git, never from the folder tree. Output files go only outside a repository or into a folder its
+repository ignores (`local/`): the tool refuses the tracked tree, since the repository is public.
+
+- `check`: expands the map's patterns over the commit's tracked files; names every file with no owner or two,
+  every pattern that owns nothing, every test, rule or code-map file a unit names that does not exist, a unit
+  without its reading, a half (`parts`) whose names are not in its file, and, at the map's own commit, every file
+  or line count of the map that differs. Exit 1 on any.
+- `sizes`: per unit its files, lines (newlines of the blob; the map's data files not counted), bytes and tokens
+  (estimated as bytes / 3.5, review_common.BYTES_PER_TOKEN); per file its functions with their line ranges; a half
+  of a file with its range, cut at the name the map gives.
+- `validate`: a findings file against instructions/common.md (every field, `null` only for `known` and `fix`, the
+  id's form, `lens`, `grade`, `bites`, `evidence`, `known`, `changes`, `private`; claims; a verifier's fields),
+  and with `--account` the read account: per file the functions read against the outline, a function the map's
+  files lack, a function over 40 lines without its line, the closing line and its counts (a unit read, a sweep's
+  part, the catch-up's two forms). Exit 1 on any problem, each named.
+- `ledger`: adds or updates a row of `ledger.json` in `--private DIR` (instructions/templates.md) and prints the
+  table; an unknown kind, stage or state is refused.
+- The others: tools/review_measures.py (`measures`, `unused`) and tools/review_places.py (`places`, `packet`,
+  `changed`), each with its docstring.
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+from typing import Dict, List, Optional, Sequence, Tuple
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import review_common as rc  # noqa: E402
+
+# ---------------------------------------------------------------- the halves of a file
+
+PART_FROM = re.compile(r"\bfrom the (top|function|class|method|route)\b ?([^\s,:]*)")
+PART_TO = re.compile(r"\bto (?:the end of )?(?:the |[\w.]+'s nested )(function|class|method|route) ([^\s,:]+)")
+
+
+def _find(fns: Sequence[rc.Fn], kind: str, name: str) -> Optional[rc.Fn]:
+    if kind == "route":
+        hits = [f for f in fns if f.route == name]
+    else:
+        want = "class" if kind == "class" else None
+        hits = [f for f in fns if f.name.rsplit(".", 1)[-1] == name and
+                ((f.kind == "class") if want else f.is_function)]
+    hits.sort(key=lambda f: (f.name.count("."), f.start))
+    return hits[0] if hits else None
+
+
+def halves(unit: dict, fns: Sequence[rc.Fn], n_lines: int) -> Tuple[List[dict], List[str]]:
+    """The halves of a unit read by two agents (the map's `parts`): [{id, start, end, text}] and the problems. The
+    second half begins at the name the map gives (`from the class X`, `from the route /x`); the first ends the
+    line before; the name the first half ends with (`to the function y`) must lie before the cut."""
+    parts = unit.get("parts") or []
+    if not parts:
+        return [], []
+    problems: List[str] = []
+    rows = []
+    for text in parts:
+        pid = text.split(",", 1)[0].strip()
+        start, to = PART_FROM.search(text), PART_TO.search(text)
+        rows.append({"id": pid, "text": text, "from": start.groups() if start else None,
+                     "to": to.groups() if to else None})
+    if len(rows) != 2:
+        return [], [f"{unit['id']}: parts are two halves, the map gives {len(rows)}"]
+    first, second = rows
+    if not first["from"] or first["from"][0] != "top":
+        problems.append(f"{unit['id']}: the first half does not start 'from the top'")
+    if not second["from"] or second["from"][0] == "top":
+        problems.append(f"{unit['id']}: the second half names no place where it begins")
+        return [], problems
+    kind, name = second["from"]
+    found = _find(fns, kind, name)
+    if found is None:
+        problems.append(f"{unit['id']}: the {kind} {name} where {second['id']} begins is not in the file")
+        return [], problems
+    cut = found.start
+    if first["to"]:
+        tkind, tname = first["to"]
+        end = _find(fns, tkind, tname)
+        if end is None:
+            problems.append(f"{unit['id']}: the {tkind} {tname} where {first['id']} ends is not in the file")
+        elif end.start >= cut:
+            problems.append(f"{unit['id']}: the {tkind} {tname} where {first['id']} ends lies after the cut "
+                            f"at line {cut}")
+    return ([{"id": first["id"], "start": 1, "end": cut - 1, "text": first["text"]},
+             {"id": second["id"], "start": cut, "end": n_lines, "text": second["text"]}], problems)
+
+
+# ---------------------------------------------------------------- shared set-up
+
+class Context:
+    """The repository, the commit and the map of one command."""
+
+    def __init__(self, args):
+        self.git = rc.Git(args.repo)
+        self.commit = self.git.resolve(getattr(args, "commit", None) or "HEAD")
+        self.short = self.git.short(self.commit)
+        self.map_path = args.map or rc.default_map(self.git)
+        self.map = rc.load_map(self.map_path)
+        self._files = None
+        self._of = None
+
+    @property
+    def files(self) -> List[str]:
+        if self._files is None:
+            self._files = self.git.files(self.commit)
+        return self._files
+
+    @property
+    def of(self) -> Dict[str, str]:
+        if self._of is None:
+            self._of, self.owner_problems = rc.owners(self.map, self.files)
+        return self._of
+
+    def unit_files(self, uid: str) -> List[str]:
+        return [p for p in self.files if self.of.get(p) == uid]
+
+
+def resolve_unit(ctx: Context, uid: str) -> Tuple[dict, Optional[dict], List[str]]:
+    """A unit or a half (`W1a`): (unit, the half or None, its files)."""
+    unit = rc.unit_by_id(ctx.map, uid)
+    if unit is not None:
+        return unit, None, ctx.unit_files(uid)
+    for unit in ctx.map["units"]:
+        for text in unit.get("parts") or []:
+            if text.split(",", 1)[0].strip() == uid:
+                files = ctx.unit_files(unit["id"])
+                path = files[0] if files else None
+                if path is None:
+                    raise rc.Refused(f"the unit {unit['id']} owns no file at {ctx.short}")
+                fns, _ = rc.outlines(ctx.git, ctx.commit, [path])
+                data = ctx.git.blob(ctx.commit, path)
+                found, problems = halves(unit, fns.get(path, []), rc.line_count(data))
+                for half in found:
+                    if half["id"] == uid:
+                        half["path"] = path
+                        return unit, half, files
+                raise rc.Refused(f"the half {uid} cannot be cut: {'; '.join(problems)}")
+    raise rc.Refused(f"no such unit or half in the map: {uid}")
+
+
+# ---------------------------------------------------------------- check
+
+def cmd_check(args) -> int:
+    ctx = Context(args)
+    m, paths = ctx.map, ctx.files
+    of = ctx.of
+    problems = list(ctx.owner_problems)
+    names = set(paths)
+    ids = [u.get("id") for u in m["units"]]
+    for uid in sorted({i for i in ids if ids.count(i) > 1}):
+        problems.append(f"unit id given twice: {uid}")
+    orders = {}
+    for unit in m["units"]:
+        uid = unit.get("id")
+        for test in unit.get("tests", []):
+            if f"tests/test_{test}.py" not in names:
+                problems.append(f"no such test file: {uid} {test}")
+        for rule in unit.get("rules", []):
+            if f".claude/rules/{rule}.md" not in names:
+                problems.append(f"no such rule: {uid} {rule}")
+        if unit.get("code_map") and f"docs/code-map/{unit['code_map']}" not in names:
+            problems.append(f"no such code map: {uid} {unit['code_map']}")
+        if not unit.get("read"):
+            problems.append(f"unit without a reading: {uid}")
+        elif str(unit["read"]).startswith("tier"):
+            if not unit.get("order"):
+                problems.append(f"unit read in {unit['read']} without an order: {uid}")
+            else:
+                orders.setdefault(unit["order"], []).append(uid)
+    for order, uids in sorted(orders.items()):
+        if len(uids) > 1:
+            problems.append(f"two units with the order {order}: {uids}")
+
+    marked = rc.data_paths(m)
+    lines = {}
+    for path in paths:
+        if of.get(path, "").startswith("outside:") or path not in of:
+            continue
+        data = ctx.git.blob(ctx.commit, path)
+        lines[path] = None if rc.is_data(path, data, marked) else rc.line_count(data)
+    for unit in m["units"]:
+        if unit.get("parts"):
+            files = ctx.unit_files(unit["id"])
+            if len(files) != 1:
+                problems.append(f"{unit['id']}: a unit read as two halves owns one file, it owns {len(files)}")
+                continue
+            fns, _ = rc.outlines(ctx.git, ctx.commit, files)
+            _, found = halves(unit, fns.get(files[0], []), lines.get(files[0]) or 0)
+            problems += found
+
+    at_map_commit = False
+    if m.get("commit"):
+        try:
+            at_map_commit = ctx.git.resolve(str(m["commit"])) == ctx.commit
+        except rc.Refused:
+            problems.append(f"the map's commit {m['commit']} is not in the repository")
+    if at_map_commit:
+        for unit in m["units"]:
+            listed = {e[0]: e[1] for e in unit.get("files", []) if isinstance(e, list) and len(e) == 2}
+            got = {p: lines.get(p) for p in ctx.unit_files(unit["id"])}
+            for p in sorted(set(listed) | set(got)):
+                if p not in got:
+                    problems.append(f"the map lists a file its patterns do not give: {unit['id']} {p}")
+                elif p not in listed:
+                    problems.append(f"the map does not list a file of its patterns: {unit['id']} {p}")
+                elif listed[p] != got[p]:
+                    problems.append(f"the map's lines differ: {unit['id']} {p} {listed[p]} against {got[p]}")
+            total = sum(v or 0 for v in got.values())
+            if unit.get("lines") is not None and unit["lines"] != total:
+                problems.append(f"the map's lines of {unit['id']} differ: {unit['lines']} against {total}")
+        for group, value in (m.get("outside") or {}).items():
+            got = sum(1 for p in paths if of.get(p) == "outside:" + group)
+            if value.get("files") is not None and value["files"] != got:
+                problems.append(f"the map's count of outside:{group} differs: {value['files']} against {got}")
+
+    in_units = sum(1 for p in paths if p in of and not of[p].startswith("outside:"))
+    outside = {g: sum(1 for p in paths if of.get(p) == "outside:" + g) for g in (m.get("outside") or {})}
+    print(f"commit {ctx.short}: {len(paths)} tracked files, {len(m['units'])} units (map {ctx.map_path}, of "
+          f"{m.get('commit', '?')})")
+    rows = []
+    for unit in m["units"]:
+        files = ctx.unit_files(unit["id"])
+        rows.append([unit["id"], unit.get("area", ""), unit.get("read", ""), len(files),
+                     sum(lines.get(p) or 0 for p in files), unit.get("name", "")])
+    print("\n".join(rc.table(["unit", "area", "read", "files", "lines", "name"], rows, "lllrrl")))
+    print(f"in units {in_units} in {len(m['units'])} units; outside {sum(outside.values())} ("
+          + ", ".join(f"{g} {n}" for g, n in outside.items()) + f"); without an owner "
+          f"{sum(1 for p in paths if p not in of)}; {len(paths)} in all")
+    for p in problems:
+        print("PROBLEM", p)
+    print(f"{len(problems)} problems" if problems else "no problem")
+    return 1 if problems else 0
+
+
+# ---------------------------------------------------------------- sizes
+
+def sizes_data(ctx: Context) -> dict:
+    """Per unit its files, lines, bytes, tokens and functions; per file its functions; the halves."""
+    marked = rc.data_paths(ctx.map)
+    blob_sizes = ctx.git.sizes(ctx.commit)
+    unit_paths = [p for p in ctx.files if ctx.of.get(p) and not ctx.of[p].startswith("outside:")]
+    fns, notes = rc.outlines(ctx.git, ctx.commit, unit_paths)
+    units = []
+    for unit in ctx.map["units"]:
+        files = []
+        for path in ctx.unit_files(unit["id"]):
+            data = ctx.git.blob(ctx.commit, path)
+            is_data = rc.is_data(path, data, marked)
+            entry = {"path": path, "lines": None if is_data else rc.line_count(data), "bytes": blob_sizes.get(path, 0),
+                     "data": is_data}
+            if path in fns:
+                entry["functions"] = [f.to_json() for f in fns[path]]
+            files.append(entry)
+        text_bytes = sum(f["bytes"] for f in files if not f["data"])
+        row = {"id": unit["id"], "area": unit.get("area"), "read": unit.get("read"), "files": len(files),
+               "lines": sum(f["lines"] or 0 for f in files), "map_lines": unit.get("lines"),
+               "bytes": sum(f["bytes"] for f in files), "tokens": rc.tokens(text_bytes),
+               "functions": sum(1 for f in files for fn in f.get("functions", []) if fn["kind"] != "class"),
+               "file_list": files}
+        if unit.get("parts") and len(files) == 1:
+            found, problems = halves(unit, fns.get(files[0]["path"], []), files[0]["lines"] or 0)
+            row["parts"] = [{"id": h["id"], "path": files[0]["path"], "start": h["start"], "end": h["end"],
+                             "lines": h["end"] - h["start"] + 1,
+                             "functions": sum(1 for fn in fns.get(files[0]["path"], [])
+                                              if fn.is_function and h["start"] <= fn.start <= h["end"])}
+                            for h in found]
+            notes += problems
+        units.append(row)
+    return {"commit": ctx.commit, "map": ctx.map_path, "bytes_per_token": rc.BYTES_PER_TOKEN, "notes": notes,
+            "units": units}
+
+
+def cmd_sizes(args) -> int:
+    ctx = Context(args)
+    out_dir = rc.private_dir(args.out) if args.out else None
+    data = sizes_data(ctx)
+    print(f"commit {ctx.short}: sizes of {len(data['units'])} units (tokens estimated as bytes / "
+          f"{rc.BYTES_PER_TOKEN})")
+    for note in data["notes"]:
+        print("NOTE", note)
+    rows = []
+    for u in data["units"]:
+        biggest = max((fn for f in u["file_list"] for fn in f.get("functions", []) if fn["kind"] != "class"),
+                      key=lambda fn: fn["end"] - fn["start"], default=None)
+        mark = "" if u["map_lines"] in (None, u["lines"]) else f" (map {u['map_lines']})"
+        rows.append([u["id"], u["area"], u["read"], u["files"], f"{u['lines']}{mark}", u["bytes"], u["tokens"],
+                     u["functions"],
+                     f"{biggest['name']} {biggest['end'] - biggest['start'] + 1}" if biggest else ""])
+        for h in u.get("parts", []):
+            rows.append([f"  {h['id']}", "", "", 1, h["lines"], "", "", h["functions"],
+                         f"{h['path']} lines {h['start']}-{h['end']}"])
+    print("\n".join(rc.table(["unit", "area", "read", "files", "lines", "bytes", "tokens", "functions",
+                              "largest function, lines"], rows, "lllrrrrrl")))
+    differ = [u["id"] for u in data["units"] if u["map_lines"] is not None and u["map_lines"] != u["lines"]]
+    print(f"lines as the map's: {len(data['units']) - len(differ)} of {len(data['units'])} units"
+          + (f"; differ: {', '.join(differ)}" if differ else ""))
+    if args.unit:
+        for u in data["units"]:
+            if u["id"] != args.unit and not any(h["id"] == args.unit for h in u.get("parts", [])):
+                continue
+            for f in u["file_list"]:
+                print(f"\n{f['path']}: {f['lines'] if f['lines'] is not None else 'data'} lines, {f['bytes']} bytes")
+                for fn in f.get("functions", []):
+                    print(f"  {fn['start']:>5}-{fn['end']:<5} {fn['kind']:<8} {fn['name']}  (own {fn['own']})")
+    if out_dir:
+        print("written", rc.write_json(out_dir, "sizes.json", data))
+    return 0
+
+
+# ---------------------------------------------------------------- the ledger
+
+KINDS = ("sweep", "unit read", "verifier", "unused", "proposal", "late read", "late places", "fix task")
+STAGES = ("0", "1", "2", "3", "4", "5", "catch-up")
+STATES = ("planned", "in flux", "running", "returned", "read in full", "cut", "verified", "at the gate", "decided")
+LEDGER_FIELDS = ("id", "kind", "stage", "commit", "state", "agent", "model", "effort", "tokens", "stops",
+                 "findings", "files")
+
+
+def read_ledger(folder: str) -> List[dict]:
+    path = os.path.join(folder, "ledger.json")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        rows = json.load(f)
+    if not isinstance(rows, list):
+        raise rc.Refused(f"{path} is not a list of rows")
+    return rows
+
+
+def write_ledger(folder: str, rows: List[dict]) -> str:
+    path = os.path.join(folder, "ledger.json")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(rows, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    os.replace(tmp, path)
+    return path
+
+
+def parse_counts(text: str) -> Dict[str, int]:
+    """`A=1,B=0,confirmed=1` as a dict; refused when a part is not name=whole number."""
+    out = {}
+    for part in [p.strip() for p in text.split(",") if p.strip()]:
+        name, sep, value = part.partition("=")
+        if not sep or not value.strip().isdigit():
+            raise rc.Refused(f"refused: findings are counts as A=1,B=0,confirmed=1, not {part!r}")
+        out[name.strip()] = int(value)
+    return out
+
+
+def ledger_update(rows: List[dict], args) -> dict:
+    """Adds or updates the row of `args.id` with the fields given; refuses unknown kinds, stages and states."""
+    given = {}
+    for name in ("kind", "stage", "commit", "state", "agent", "model", "effort"):
+        value = getattr(args, name, None)
+        if value is not None:
+            given[name] = value
+    if "kind" in given and given["kind"] not in KINDS:
+        raise rc.Refused(f"refused: unknown kind {given['kind']!r} (one of: {', '.join(KINDS)})")
+    if "stage" in given and str(given["stage"]) not in STAGES:
+        raise rc.Refused(f"refused: unknown stage {given['stage']!r} (one of: {', '.join(STAGES)})")
+    if "state" in given and given["state"] not in STATES:
+        raise rc.Refused(f"refused: unknown state {given['state']!r} (one of: {', '.join(STATES)})")
+    for name in ("tokens", "stops"):
+        value = getattr(args, name, None)
+        if value is not None:
+            given[name] = value
+    if getattr(args, "findings", None):
+        given["findings"] = parse_counts(args.findings)
+    if getattr(args, "file", None):
+        given["files"] = list(args.file)
+    row = next((r for r in rows if r.get("id") == args.id), None)
+    if row is None:
+        missing = [n for n in ("kind", "stage", "state") if n not in given]
+        if missing:
+            raise rc.Refused(f"refused: a new row needs {', '.join('--' + n for n in missing)}")
+        row = {name: None for name in LEDGER_FIELDS}
+        row.update(id=args.id, tokens=0, stops=0, findings={}, files=[])
+        rows.append(row)
+    if "files" in given:
+        given["files"] = sorted(set(row.get("files") or []) | set(given["files"]))
+    row.update(given)
+    return row
+
+
+def ledger_table(rows: List[dict]) -> List[str]:
+    def counts(c):
+        return ", ".join(f"{k} {v}" for k, v in (c or {}).items())
+    return rc.table(["id", "kind", "stage", "commit", "state", "agent", "model", "effort", "tokens", "stops",
+                     "findings", "files"],
+                    [[r.get("id"), r.get("kind"), r.get("stage"), (r.get("commit") or "")[:10], r.get("state"),
+                      r.get("agent"), r.get("model"), r.get("effort"), r.get("tokens"), r.get("stops"),
+                      counts(r.get("findings")), len(r.get("files") or [])] for r in rows], "lllllllllrrl")
+
+
+def cmd_ledger(args) -> int:
+    folder = rc.private_dir(args.private)
+    rows = read_ledger(folder)
+    if args.id:
+        ledger_update(rows, args)
+        print("written", write_ledger(folder, rows))
+    elif any(getattr(args, n, None) is not None for n in ("kind", "stage", "state", "commit", "agent", "tokens")):
+        raise rc.Refused("refused: a change of the ledger names its row with --id")
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=1))
+    else:
+        by_state: Dict[str, int] = {}
+        for r in rows:
+            by_state[r.get("state")] = by_state.get(r.get("state"), 0) + 1
+        print(f"{len(rows)} rows: " + ", ".join(f"{s} {n}" for s, n in by_state.items()))
+        print("\n".join(ledger_table(rows)))
+    return 0
+
+
+# ---------------------------------------------------------------- validate
+
+FIELDS = ("id", "commit", "file", "symbol", "lines", "lens", "family", "what", "input", "consequence", "grade",
+          "bites", "evidence", "known", "changes", "private", "test", "fix")
+NULLABLE = ("known", "fix")
+LENSES = ("reliability", "security", "performance", "development", "design")
+GRADES = ("A", "B", "C")
+BITES = ("public", "local", "cli", "tools")
+VERDICTS = ("confirmed", "refuted", "not-checkable", "known")
+RUN_ID = r"(?:late-[A-Za-z0-9]+(?:-p\d+)?|(?:SW|FL)\d+(?:p\d+)?|[A-Z]\d+[ab]?)"
+FINDING_ID = re.compile(rf"^({RUN_ID})-(\d+)$")
+CLAIM_ID = re.compile(rf"^({RUN_ID})-C(\d+)$")
+KNOWN_ID = re.compile(r"^[KDPX]-[A-Za-z0-9][\w-]*")
+COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+END_UNIT = re.compile(r"^END unit=(\S+) files=(\d+) functions=(\d+)/(\d+) findings=(\d+) claims=(\d+)\s*$")
+END_SWEEP = re.compile(r"^END sweep=(\S+) part=(\S+) places=(\d+)/(\d+) findings=(\d+)\s*$")
+ACCOUNT_FILE = re.compile(r"^[-*\s]*`?([\w./-]+\.[A-Za-z0-9]+)`?\s*:\s*(\d+) of (\d+)\b")
+ACCOUNT_FUNCTION = re.compile(r"^[-*\s]*`?([A-Za-z_$][\w$.<>]*)(?:\(\))?`?\s*:\s*(\S.*)$")
+NOT_READ = re.compile(r"^[-*\s]*(?:functions )?not read\s*:\s*(.*)$", re.IGNORECASE)
+PLACE_VERDICT = re.compile(r"\b(?:fault\s+(\S+?)[\s|,;)]|fault\s+(\S+)$|fine\b|unclear\b)")
+
+
+def _lines_ok(value) -> bool:
+    if isinstance(value, int) and value > 0:
+        return True
+    if isinstance(value, list) and len(value) == 2 and all(isinstance(v, int) and v > 0 for v in value):
+        return value[0] <= value[1]
+    if isinstance(value, str):
+        match = re.fullmatch(r"\s*(\d+)\s*(?:[-–]\s*(\d+)\s*)?", value)
+        return bool(match) and (match.group(2) is None or int(match.group(1)) <= int(match.group(2)))
+    return False
+
+
+def check_finding(f: dict, n: int) -> List[str]:
+    """The problems of one finding (or claim) of a findings file."""
+    where = f"finding {n} ({f.get('id', 'no id')})" if isinstance(f, dict) else f"finding {n}"
+    if not isinstance(f, dict):
+        return [f"{where}: not an object"]
+    fid = f.get("id")
+    if isinstance(fid, str) and CLAIM_ID.match(fid):
+        out = []
+        for name in ("addressed_to", "what"):
+            if not isinstance(f.get(name), str) or not f[name].strip():
+                out.append(f"{where}: a claim needs `{name}`")
+        if "grade" in f:
+            out.append(f"{where}: a claim carries no grade")
+        return out
+    out = []
+    for name in FIELDS:
+        if name not in f:
+            out.append(f"{where}: missing field `{name}`")
+        elif f[name] is None and name not in NULLABLE:
+            out.append(f"{where}: `{name}` is null, the table allows null only for known and fix")
+    if not isinstance(fid, str) or not FINDING_ID.match(fid):
+        out.append(f"{where}: the id {fid!r} is not <sweep part or unit id>-<n> (as SW2p1-3, W1a-7, late-web-2)")
+    for name in ("file", "symbol", "family", "what", "input", "consequence", "test"):
+        if name in f and f[name] is not None and (not isinstance(f[name], str) or not f[name].strip()):
+            out.append(f"{where}: `{name}` is not a text")
+    if f.get("commit") is not None and not (isinstance(f["commit"], str) and COMMIT.match(f["commit"])):
+        out.append(f"{where}: `commit` is not a commit's hash")
+    if f.get("lines") is not None and not _lines_ok(f["lines"]):
+        out.append(f"{where}: `lines` is not a line or a range (12, \"12-40\", [12, 40])")
+    if f.get("lens") is not None:
+        if f["lens"] not in LENSES:
+            out.append(f"{where}: unknown lens {f['lens']!r} (one of: {', '.join(LENSES)})")
+        elif f["lens"] == "design" and f.get("family") != "FL12" and not str(fid).startswith("FL12"):
+            out.append(f"{where}: the lens design is only sweep FL12's")
+    if f.get("grade") is not None and f["grade"] not in GRADES:
+        out.append(f"{where}: wrong grade {f['grade']!r} (A, B or C)")
+    if f.get("bites") is not None:
+        bites = f["bites"] if isinstance(f["bites"], list) else [f["bites"]]
+        if not bites or any(b not in BITES for b in bites):
+            out.append(f"{where}: `bites` is not one of {', '.join(BITES)}")
+    ev = f.get("evidence")
+    if ev is not None and not (ev == "read-only" or (isinstance(ev, str) and re.match(r"^existing-test: \S", ev))):
+        out.append(f"{where}: `evidence` is read-only or existing-test: <its id>")
+    if f.get("known") is not None and not (isinstance(f["known"], str) and KNOWN_ID.match(f["known"])):
+        out.append(f"{where}: `known` is null or a digest id (K-, D-, P-, X-) with what it adds")
+    ch = f.get("changes")
+    if ch is not None:
+        if not isinstance(ch, dict):
+            out.append(f"{where}: `changes` is an object of results, stored_data and pair")
+        else:
+            if ch.get("results") not in ("yes", "no", "unknown"):
+                out.append(f"{where}: `changes.results` is yes, no or unknown")
+            if ch.get("stored_data") not in ("yes", "no"):
+                out.append(f"{where}: `changes.stored_data` is yes or no")
+            if "pair" not in ch or not (ch["pair"] is None or (isinstance(ch["pair"], str) and ch["pair"].strip())):
+                out.append(f"{where}: `changes.pair` is a pair's name or null")
+    if "private" in f and not isinstance(f["private"], bool):
+        out.append(f"{where}: `private` is true or false")
+    if f.get("fix") is not None and (not isinstance(f["fix"], str) or not f["fix"].strip()):
+        out.append(f"{where}: `fix` is a one-line sketch or null")
+    if "verdict" in f and f["verdict"] not in VERDICTS:
+        out.append(f"{where}: unknown verdict {f['verdict']!r} (one of: {', '.join(VERDICTS)})")
+    if "verdict" in f and not (isinstance(f.get("proof"), str) and f["proof"].strip()):
+        out.append(f"{where}: a verdict needs its `proof`")
+    if "grade_proposed" in f and f["grade_proposed"] not in GRADES:
+        out.append(f"{where}: wrong grade_proposed {f['grade_proposed']!r}")
+    return out
+
+
+def _match_function(name: str, fns: Sequence[rc.Fn]) -> bool:
+    name = name.strip("`").rstrip("()")
+    for fn in fns:
+        if fn.name == name or fn.name.endswith("." + name) or name.endswith("." + fn.name) or \
+                fn.name.rsplit(".", 1)[-1] == name:
+            return True
+    return False
+
+
+def check_account(text: str, findings: List[dict], make_context, places_file: Optional[str],
+                  late_file: Optional[str]) -> List[str]:
+    """The problems of a read account: its closing line, its counts, and against the map and the outline
+    (`make_context()` gives the repository, commit and map; called only for a unit's account)."""
+    lines = [ln.rstrip() for ln in text.splitlines()]
+    ends = [ln for ln in lines if ln.startswith("END ")]
+    n_findings = sum(1 for f in findings if isinstance(f, dict) and not CLAIM_ID.match(str(f.get("id", ""))))
+    n_claims = len(findings) - n_findings
+    if not ends:
+        return ["the closing line (END unit=... or END sweep=...) is missing: the report counts as cut"]
+    end = ends[-1]
+    problems: List[str] = []
+    unit_end, sweep_end = END_UNIT.match(end), END_SWEEP.match(end)
+    if not unit_end and not sweep_end:
+        return [f"the closing line does not have the form of common.md: {end!r}"]
+    if sweep_end:
+        sid, part, judged, given, k = sweep_end.groups()
+        judged, given, k = int(judged), int(given), int(k)
+        rows = [ln for ln in lines if ln.strip() and not ln.startswith("END ") and PLACE_VERDICT.search(ln + " ")]
+        if k != n_findings:
+            problems.append(f"the closing line says findings={k}, the findings file holds {n_findings}")
+        if judged > given:
+            problems.append(f"the closing line judges {judged} of {given} places")
+        if len(rows) != judged:
+            problems.append(f"the closing line says {judged} places judged, the table gives a verdict in {len(rows)} "
+                            "rows")
+        ids = {f.get("id") for f in findings if isinstance(f, dict)}
+        for ln in rows:
+            for m in re.finditer(r"\bfault\s+([\w-]+)", ln):
+                if m.group(1) not in ids:
+                    problems.append(f"a place says fault {m.group(1)}, no finding has that id")
+        if places_file:
+            with open(places_file, encoding="utf-8") as f:
+                listed = json.load(f)
+            want_part = part if sid != "late" else part
+            count = None
+            for p in listed.get("parts", []):
+                if p.get("id") in (want_part, f"{sid}{part}" if part.isdigit() else part):
+                    count = len(p.get("places", []))
+            if count is None:
+                problems.append(f"the places file has no part {part}")
+            elif count != given:
+                problems.append(f"the closing line says {given} places given, the places file has {count}")
+        return problems
+    uid, n_files, read, total, k, c = unit_end.groups()
+    n_files, read, total, k, c = int(n_files), int(read), int(total), int(k), int(c)
+    if k != n_findings:
+        problems.append(f"the closing line says findings={k}, the findings file holds {n_findings}")
+    if c != n_claims:
+        problems.append(f"the closing line says claims={c}, the findings file holds {n_claims}")
+    file_rows = [ACCOUNT_FILE.match(ln) for ln in lines]
+    file_rows = [(m.group(1), int(m.group(2)), int(m.group(3))) for m in file_rows if m]
+    if len(file_rows) != n_files:
+        problems.append(f"the closing line says files={n_files}, the account has {len(file_rows)} file lines")
+    if sum(r for _, r, _ in file_rows) != read or sum(a for _, _, a in file_rows) != total:
+        problems.append(f"the closing line says functions={read}/{total}, the file lines sum to "
+                        f"{sum(r for _, r, _ in file_rows)}/{sum(a for _, _, a in file_rows)}")
+    for path, r, a in file_rows:
+        if r > a:
+            problems.append(f"{path}: {r} of {a} functions read")
+    try:
+        ctx = make_context()
+    except rc.Refused as e:
+        return problems + [f"the account cannot be checked against the map: {e}"]
+    late = uid.startswith("late-")
+    base = uid[len("late-"):] if late else uid
+    try:
+        unit, half, files = resolve_unit(ctx, base)
+    except rc.Refused as e:
+        return problems + [str(e)]
+    fns, notes = rc.outlines(ctx.git, ctx.commit, files)
+    in_half = (lambda fn: half["start"] <= fn.start <= half["end"]) if half else (lambda fn: True)
+    outline = {p: [f for f in fns.get(p, []) if f.is_function and in_half(f)] for p in files}
+    every = [f for p in files for f in outline[p]]
+    named = set(path for path, _, _ in file_rows)
+    for path, r, a in file_rows:
+        if path not in files:
+            problems.append(f"{path}: not a file of the unit {base} at {ctx.short}")
+        elif not late and a != len(outline[path]):
+            problems.append(f"{path}: the account counts {a} functions, the outline has {len(outline[path])}")
+    if not late:
+        for path in files:
+            if outline.get(path) and path not in named:
+                problems.append(f"{path}: a file of the unit with {len(outline[path])} functions is not in the account")
+    mentioned = set()
+    for ln in lines:
+        if ln.startswith("END ") or ACCOUNT_FILE.match(ln):
+            continue
+        nr = NOT_READ.match(ln)
+        if nr:
+            mentioned.update(x.strip().strip("`").rstrip("()") for x in re.split(r"[,;]", nr.group(1)) if x.strip())
+            continue
+        m = ACCOUNT_FUNCTION.match(ln)
+        if m:
+            name = m.group(1)
+            mentioned.add(name)
+            if not _match_function(name, every):
+                problems.append(f"the account names the function {name}, which the map's files of {base} lack")
+    for fn in every:
+        if fn.lines > 40 and not late and not any(_match_function(n, [fn]) for n in mentioned):
+            problems.append(f"{fn.name} ({fn.lines} lines): a function over 40 lines without its line")
+    if late:
+        if not late_file:
+            problems.append("a read of late code: give --late (the JSON of `changed --picked`) to check its counts")
+        else:
+            with open(late_file, encoding="utf-8") as f:
+                picked = json.load(f)
+            unit_late = next((u for u in picked.get("units", []) if u.get("id") in (base, unit["id"])), None)
+            if unit_late is None:
+                problems.append(f"the late code of `changed --picked` has no unit {base}")
+            else:
+                want = len(unit_late.get("late", []))
+                if unit_late.get("whole"):
+                    want = len(every)
+                if total != want:
+                    problems.append(f"the closing line counts {total} late functions and blocks, `changed --picked` "
+                                    f"lists {want}")
+    return problems
+
+
+def cmd_validate(args) -> int:
+    try:
+        with open(args.findings, encoding="utf-8") as f:
+            findings = json.load(f)
+    except (OSError, ValueError) as e:
+        print(f"PROBLEM the findings file cannot be read: {e}")
+        return 1
+    problems: List[str] = []
+    if not isinstance(findings, list):
+        print("PROBLEM the findings file is not a list of findings")
+        return 1
+    for n, f in enumerate(findings, 1):
+        problems += check_finding(f, n)
+    ids = [f.get("id") for f in findings if isinstance(f, dict)]
+    for fid in sorted({i for i in ids if ids.count(i) > 1 and i is not None}):
+        problems.append(f"the id {fid} is given twice")
+    prefixes = set()
+    for fid in ids:
+        m = FINDING_ID.match(str(fid)) or CLAIM_ID.match(str(fid))
+        if m:
+            prefixes.add(m.group(1))
+    if len(prefixes) > 1:
+        problems.append(f"the ids name several runs: {sorted(prefixes)}")
+    if args.account:
+        with open(args.account, encoding="utf-8") as f:
+            account = f.read()
+        if not args.commit:
+            commits = {f.get("commit") for f in findings if isinstance(f, dict) and f.get("commit")}
+            if len(commits) == 1:
+                args.commit = commits.pop()
+        problems += check_account(account, findings, lambda: Context(args), args.places, args.late)
+    for p in problems:
+        print("PROBLEM", p)
+    print(f"{len(findings)} findings and claims; " + (f"{len(problems)} problems" if problems else "no problem"))
+    return 1 if problems else 0
+
+
+# ---------------------------------------------------------------- the command line
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = p.add_subparsers(dest="command", required=True)
+
+    def add(name, help_text, commit=True):
+        sub = commands.add_parser(name, help=help_text, description=help_text)
+        sub.add_argument("--repo", default=None, help="the repository (default: that of the current folder)")
+        sub.add_argument("--map", default=None, help="the unit map (default: docs/code-review/units.json of the "
+                                                     "repository's working tree)")
+        if commit:
+            sub.add_argument("--commit", default=None, help="the commit whose files are read (default HEAD)")
+        return sub
+
+    add("check", "every tracked file of the commit in exactly one unit or group of the map")
+    s = add("sizes", "per unit files, lines, bytes, tokens; per file functions")
+    s.add_argument("--unit", help="print the functions of this unit's (or half's) files")
+    s.add_argument("--out", help="write sizes.json into this folder (outside the tracked tree)")
+    v = add("validate", "a findings file and its read account")
+    v.add_argument("findings", help="the findings file (a JSON list)")
+    v.add_argument("--account", help="the read account's text file")
+    v.add_argument("--places", help="for a sweep's account: the JSON of `places` (its parts' places)")
+    v.add_argument("--late", help="for a read of late code: the JSON of `changed --picked`")
+    led = add("ledger", "adds or updates a row of ledger.json; prints the table", commit=False)
+    led.add_argument("--private", required=True, help="the private folder that holds ledger.json")
+    led.add_argument("--id", help="the row to add or update (SW2p1, W1a, V-web, late-W2a, ...)")
+    led.add_argument("--kind", help=", ".join(KINDS))
+    led.add_argument("--stage", help=", ".join(STAGES))
+    led.add_argument("--state", help=", ".join(STATES))
+    led.add_argument("--commit", help="the snapshot's commit")
+    for name in ("agent", "model", "effort"):
+        led.add_argument("--" + name)
+    led.add_argument("--tokens", type=int)
+    led.add_argument("--stops", type=int)
+    led.add_argument("--findings", help="counts by grade and verdict: A=1,B=2,C=5,confirmed=1")
+    led.add_argument("--file", action="append", help="a path of its findings, account, card or verdicts (repeat)")
+    led.add_argument("--json", action="store_true", help="print the rows as JSON")
+    try:
+        import review_measures
+        review_measures.add_parsers(add)
+    except ImportError:
+        pass
+    try:
+        import review_places
+        review_places.add_parsers(add)
+    except ImportError:
+        pass
+    return p
+
+
+COMMANDS = {"check": cmd_check, "sizes": cmd_sizes, "validate": cmd_validate, "ledger": cmd_ledger}
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = parser().parse_args(argv)
+    run = COMMANDS.get(args.command) or args.run
+    try:
+        return run(args)
+    except rc.Refused as e:
+        print(str(e), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):  # UTF-8 when redirected
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main())
