@@ -130,6 +130,22 @@ explain the part's rise, though the small tiled test searches themselves are slo
 durations' rise (1 629 s) the new tests are 490 s; the rest is not established further. Closed at the 75-minute
 limit (the user, 2026-12-09); nothing else changes.
 
+## The ring test saw no imagery once on CI (2026-12-13)
+
+`tests/test_view3d_ring.py::test_ring_drawn_within_its_budget[full-None]` failed once on CI's windows-latest runner
+(CI 49174830254, `main` fc198927, a commit of docs only): `assert imagery, "the ring's overlay"` on an empty list.
+It is Windows' "no buffer space" (the WSAENOBUFS entry under "Line volume, round 6", below), not the stall the
+dump-dom harness had: the failed test's report carries a socket snapshot, "Edge's ERR_NO_BUFFER_SPACE on a request
+of a page, a script". The snapshot does not name the script. What the page showed fits `ortho.js`, which holds the
+test's two stubs: the launch took 18 s, the ring was "loaded" with its 8 elevation tiles and 0 errors, no imagery
+entry was written (the patch's own tiles neither), and the credits lacked the stub's "Test imagery". So the page
+drew the patch without the orthophoto `ORTHO_STUB` gives it, and the test, which does not check that its stubs ran,
+read that as a missing overlay. The snapshot's counts on the runner: 117 TCP sockets, 35 of them in TIME_WAIT, 76
+dynamic ports in use on IPv4 and 8 on IPv6, a non-paged pool of 220 MB, no System log event: far fewer sockets than
+at the failures on the dev PC. `[phone-None]` and `[full-edges]` passed in the same job, and a rerun of the job
+passed all seven tests (`[full-None]` with the credit and 34 imagery entries). Rerun the job before calling such a
+failure a regression, and read the report's "socket snapshot" section first.
+
 ## The socket snapshot's hang test lost its quick command on CI (mended 2026-12-09)
 
 `tests/test_socket_snapshot.py::test_a_command_that_hangs_is_cut_at_the_deadline` failed once on CI's windows-latest
