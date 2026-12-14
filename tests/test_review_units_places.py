@@ -4,6 +4,8 @@ of docs/code-review/spec.md, section 6: the sweeps' ids in sweeps.md and the too
 import json
 import os
 
+import pytest
+
 from test_review_units_tree import REPO, make_repo, run, unit_map
 
 import review_places as rp
@@ -191,6 +193,9 @@ def test_the_closest_notes_of_sw10_and_fl8():
 
 
 def test_calls_tables_say_when_they_are_cut(tmp_path):
+    import shutil
+    if shutil.which("node") is None:  # rc.outlines can start Node for viewer files (tests/test_node_gate.py)
+        pytest.skip("needs Node: the outline can start it for the viewer's files")
     import review_common as rc
     repo, _, _, sha = _repo(tmp_path)
     git = rc.Git(str(repo))

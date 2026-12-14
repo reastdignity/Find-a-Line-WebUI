@@ -4,6 +4,8 @@ file, a commit not picked, and the share of a unit's lines that are late."""
 
 import json
 
+import pytest
+
 from test_review_units_tree import BETA, commit, make_repo, run
 
 import review_changed as rch
@@ -211,7 +213,12 @@ def _sweeps(tmp_path):
 
 
 def _diff(tmp_path, before, after):
-    """The changes between two commits of a made-up repository, by Differ, as {(file, block): how}."""
+    """The changes between two commits of a made-up repository, by Differ, as {(file, block): how}. Differ can start
+    Node for viewer files (TypeScript's outline): skipped without Node, as the suite's Node tests are
+    (tests/test_node_gate.py), though these trees hold Python files only."""
+    import shutil
+    if shutil.which("node") is None:
+        pytest.skip("needs Node: Differ can start it for the viewer's files")
     import review_common as rc
     tmp_path.mkdir(parents=True, exist_ok=True)
     repo, _, _ = make_repo(tmp_path)
