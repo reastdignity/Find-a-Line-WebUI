@@ -6,8 +6,10 @@ code. Since 2026-11-14 every build is reviewed as a diff ([agent-workflow.md](..
 no module was ever reviewed as a whole. The bar is that of a specification: complete enough that a later session
 runs it without new decisions; where a decision is still missing, it is listed in section 12, never hidden.
 
-**Status: stage 0 is running** (since 2026-12-14, at `main` a435535c, on the user's word for stage 0 only; it ends
-at gate 1). No later stage has started: each starts on a word of its own. Until then the programme waited (the
+**Status: stage 0 has run to gate 1** (2026-12-14, at `main` a435535c, on the user's word for stage 0 only): the
+tool is built, the map drawn, the leads, the measures and the digest made, the pilot run (section 8.2). Gate 1's
+decisions are the user's and are open. No later stage has started: each starts on a word of its own. Until then
+the programme waited (the
 user, 2026-11-15: "There is a lot of new features developed right now. For now. lets wait in its branch. Do not
 start even stage 0").
 
@@ -92,10 +94,12 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   same day with the prompt of the coordinating session.
 - On 2026-12-14, in the coordinating session: shown the list of what the pilot was to measure and what real runs
   could give instead, the user asked "if pilot is useful, maybe run it?" and then chose "Full pilot": the pilot of
-  section 8.2 runs as specified, as stage 0's last step. One row of that list was answered before and is kept:
-  "Ask again after 5 reads" (the unit's bound is put to the user again after the first five unit reads; section
-  3.5). On the agents at once, said for that session: "Run up to 10 agents at once", then "you can run up to 20
-  agents at once".
+  section 8.2 runs as stage 0's last step. One row of that list was answered before and is kept: "Ask again after
+  5 reads" (the unit's bound is put to the user again after the first five unit reads; section 3.5). Shown the
+  pilot's plan with its size and three departures from section 8.2, the user chose "As planned, 22 runs", and of
+  whether the pilot's reads of today's code and its sweep count as the programme's own: "Decide at gate 1". On the
+  agents at once, said for that session: "Run up to 10 agents at once", then "you can run up to 20 agents at
+  once".
 
 **Taken as proposed** (the plan's assumptions, shown to the user on 2026-11-15 and not corrected):
 - A review only reads. Every fix is a separate task through [agent-workflow.md](../agent-workflow.md).
@@ -119,7 +123,7 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   set on its own, 15 whether the pages' layout and accessibility get a sweep (the question of when the newer
   reports are tabulated stood here and is answered). Ten more (16 to 25) came with section 3.13 on 2026-12-14
   and were answered that day. The last three open ones (1, 2 and 11) were answered at the start, with three
-  more (26 to 28).
+  more (26 to 28), and two in stage 0 itself (29 and 30).
 - A catch-up for code that merges after the start (section 3.13): the plan had none. Added on 2026-12-14 on the
   user's question. Its agent runs are not in the numbers above: they follow the user's pick (section 10).
 - Four files are read by two agents, not five: `tools/obstacle_study.py` is a study tool, judged in stage 3.
@@ -576,8 +580,11 @@ line, the form of the final message.
   sweeps that ask of it.
 
 ### 5.3 The helper tool: `tools/review_units.py`
-Not built. No library does this: it is glue over `git`, Python's `ast` and the map. Built in stage 0 by a worker
-(section 12, choice 3), with tests on small made-up trees; standard library only, so it adds no dependency.
+Built in stage 0 (2026-12-14) by a worker (section 12, choice 3), with a scope review and four rounds of code
+review: the command line and four modules beside it (`tools/review_*.py`, which enter `main` as a commit of
+their own, on the user's word, beside this text), with tests on small made-up trees;
+standard library only, so it adds no dependency. No library does this: it is glue over `git`, Python's `ast` and
+the map. Its options beyond this table are in its `--help`.
 
 | Command | Does |
 |---|---|
@@ -654,6 +661,36 @@ The method is tested before it is spread, against faults whose answers are known
   can differ by chance: the numbers are indicative, and the user picks the arm and the unit size from them.
 - About 16 agent runs (estimate).
 
+**As it ran (2026-12-14).** The user first chose no pilot, then the full pilot (section 12, item 2). Before it
+started the user chose its size ("As planned, 22 runs": 23 ran, and two more looked for the known answers; the
+estimate was 16) from a plan that named three departures from the text above: the stock skill on two of the
+old trees, not on all; the unit sizes compared at about 1,250 to 1,450 lines against 2,500, because the units
+in which faults were known came out at 1,076 to 1,630 lines; and the two units of today's code holding one
+known bug between them that a reader can see whole. Whether the pilot's reads of today's code and its sweep
+count as the programme's own, the user decides at gate 1 ("Decide at gate 1").
+- **The known answers:** four old trees (two parents of fix commits that came with tests, two commits that a
+  code review had read before their fixes), exported without history; 20 known faults, of which their key
+  calls 17 visible from the unit alone. The readers got an outline and no commit, repository path, digest or
+  lead; each transcript was checked afterwards for paths outside its tree. One agent matched the findings to
+  the key under shuffled names.
+- **Known faults found:** this specification's instructions at medium effort 7 of 20, at high 9 of 20 (7 and 9
+  of the 17); every hit of medium was a hit of high. A wide unit of about 2,500 lines at medium: 4 of 15, where
+  the narrow units found 5. The stock skill at high: 5 of 13, where high found 5 and medium 3; it found two
+  that no other arm found, and it runs code of its own accord, outside the test lock. All arms together: 13 of
+  20. Section 9's bar (half of the known faults) was not met over the 20; over the 17 high alone met it.
+- **Reads:** every one of 14 read accounts was complete, at 1,076 to 2,521 lines. A read's largest context
+  (what the harness reports as its tokens) was 123,000 to 218,000 on the old trees and 214,000 to 291,000 on
+  two units of today's code with their full packets; high cost about a fifth more than medium and took about
+  twice as long.
+- **The sweep SW2:** three runs judged every row of their parts (about 150 rows each; the tool's list, later
+  made one place per file written, has about 350 places against the 449 rows judged). The session read 9 of
+  the "fine" verdicts of one part in the code: 8 right, 1 arguable.
+- **Today's code:** of the pilot's part on today's code this file holds the sizes above and nothing else:
+  whatever a run of the programme says of the code as it stands is private (section 4.1) and goes to the user
+  at a gate.
+- **Not measured as planned:** the known bugs held back from the digest (one was visible whole in its unit;
+  no reader found it); the user's verdict on ten findings is asked at gate 1.
+
 ### 8.3 Of a fix
 Each fix task follows [agent-workflow.md](../agent-workflow.md): the verifier's script as the failing test, the
 full pytest on the final tree, the regression set where results could move.
@@ -684,7 +721,7 @@ full pytest on the final tree, the regression set where results could move.
 
 | Stage | Agent runs (estimate) | Notes |
 |---|---|---|
-| 0 | 25 (9 without the pilot) | the newest reviews tabulated 1; the tool's worker and two reviewers 3; the leads 1; the digest 4; the pilot 16 |
+| 0 | 25 (9 without the pilot); 37 as it ran | the newest reviews tabulated 1; the tool's worker and two reviewers 3; the leads 1; the digest 4 (6 ran); the pilot 16 (23 ran, and two agents that looked for its known answers); one scope reviewer of the specification's update |
 | 1 | 68 | 60 finder runs by the place counts of [sweeps.md](sweeps.md) and 8 verifier runs; the least certain number: the pilot's sweep measures the places one run judges |
 | 2 | 27 in tier 2, 70 in tier 3 | tier 2: 17 units in 20 runs, 5 verifiers, 2 second readers; tier 3 adds 32 units in 33 runs, 7 verifiers, 3 second readers |
 | 3 | 7 | by category |
@@ -769,7 +806,7 @@ of its own.
 
 ## 12. Needs the user's word
 
-**Open:** none of the numbered items: 1, 2 and 11 were answered at the start (the last list of this section).
+**Open:** item 30, until gate 1. Items 1, 2 and 11 were answered at the start (the last list of this section).
 Two things the user has still to say stand where they belong: the engine of the unit reads (item 7: decided
 after the pilot) and whether section 3.13's bound joins those of item 14 (the last paragraph before that list).
 
@@ -834,13 +871,13 @@ of its rules are not the user's):
 Section 3.13's one bound of its own (from half of what one run judges, a sweep keeps its own run) is proposed to
 join the starting values of item 14, which the user tunes at gate 1; the user has not said.
 
-**Answered on 2026-12-14, at the start** (one dialog of the planning session before the start, two of the
-coordinating session; the user's choice is quoted by the option's name):
+**Answered on 2026-12-14, at the start and in stage 0** (one dialog of the planning session before the start,
+three of the coordinating session; the user's choice is quoted by the option's name):
 
 1. **Depth:** "Tier 3". Every unit is read once. Not chosen: the tier picked at gate 1 from the pilot's numbers;
    tier 1; tier 2.
 2. **The pilot:** first "No pilot". The same day, shown what the pilot was to measure, the user asked "if pilot is
-   useful, maybe run it?" and chose "Full pilot": section 8.2 as specified, as stage 0's last step. Not chosen
+   useful, maybe run it?" and chose "Full pilot": section 8.2, with what it records under "As it ran". Not chosen
    then: "Live part only", "No pilot, as answered".
 11. **The start:** "Main at the session's start": `main` a435535c. No branch is waited for; what merges later is
     the catch-up's (section 3.13). Not chosen: "Today's main, a435535c", "Wait for a branch first".
@@ -853,6 +890,10 @@ coordinating session; the user's choice is quoted by the option's name):
     chosen, and kept.
 28. **Three code-review reports that the tabulation of 2026-12-13 had missed:** "One line in appendix A". Not
     chosen: the tables made again with them; the private folder only.
+29. **The pilot's size:** "As planned, 22 runs" (section 8.2, "As it ran"). Not chosen: "Trimmed, about 17 runs";
+    "Old trees only, about 12".
+30. **Whether the pilot's reads of today's code and its sweep count as the programme's own:** "Decide at gate 1".
+    Not chosen: "They count"; "Measurements only". Open until gate 1.
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per
@@ -944,7 +985,11 @@ product code; 13 are texts and 10 concern a measurement's write-up. The tables a
 
 ## Appendix B: tools compared
 Versions as found on 2026-11-15; each is confirmed against its docs when run. "Runner-up" is why the second choice
-was not taken.
+was not taken. The ten chosen (section 12, item 4) ran on 2026-12-14 at: ruff 0.16.10, vulture 2.16, coverage.py
+7.17.5 with pytest-cov 7.1.0, deptry 0.25.1, the viewer's own compiler 7.0.2, knip 6.56.0, jscpd 5.4.3,
+shellcheck 0.11.0, zizmor 1.33.1, gitleaks 8.30.1. The traced suite needs coverage's C tracer on Python 3.15
+(the newer one drops the context of each test), and one test that replaces `sqlite3.connect` for the whole
+process has to be left out of a traced run.
 
 | Need | Proposed | Runner-up | Noise |
 |---|---|---|---|
