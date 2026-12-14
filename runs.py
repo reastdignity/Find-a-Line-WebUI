@@ -625,9 +625,10 @@ def params_summary(meta: Dict) -> str:
     nmpt = f"NMPT {p['nmpt']}" if p["nmpt"] else "no NMPT"
     if p.get("area"):
         a = p["area"]
+        names = a.get("names") or {}  # an OSM object's name by its field (search._run_params): shown for its id
         where = (a["area"] if a["area"] == "drawn area" else
-                 f"area {os.path.basename(a['area']) if _is_file(a['area']) else a['area']}") + (f" ±{a['buffer']:g} m" if a["area"] in ("coast", "cliffs") else "") \
-            + (f" within {a['within']}" if a.get("within") else "")
+                 f"area {os.path.basename(a['area']) if _is_file(a['area']) else osm.area_text(a['area'], names.get('area'))}") + (f" ±{a['buffer']:g} m" if a["area"] in ("coast", "cliffs") else "") \
+            + (f" within {osm.area_text(a['within'], names.get('within'))}" if a.get("within") else "")
     else:
         where = f"radius {p['radius']:g} m"
     text = (f"{where}, {p['resolution']:g} m grid, slope ≥{p['slope_threshold']:g}°, "

@@ -106,6 +106,69 @@ console.log(JSON.stringify(m.groupLines(lines, {distance}, {json.dumps(by)})
         assert ts == python
 
 
+AREA_SPECS = os.path.join(REPO, "tests", "osm_area_specs.json")
+READ_SPEC = """const read = (s) => s === null ? null : "name" in s ? {name: s.name}
+  : {osm_type: s.ref.osmType, osm_id: s.ref.osmId, label: s.label};
+const relation = (osmId) => ({osmType: "relation", osmId});"""
+
+
+def test_area_specs_match_python(tmp_path):
+    """The page's reader of an area spec (app/request.ts areaSpec) and osm.area_spec read every case of
+    tests/osm_area_specs.json alike (a name or one object by its type and id: the user's choice of 2026-12-13, "The
+    object's OSM id"). A pick's request (objectSpec) keeps its type and id whole and shortens a long label to
+    params.MAX_AREA_TEXT code points (AREA_TEXT_MAX), so the server takes it and reads the same object back; a
+    request of before (a name, a box) is built and read back byte for byte as before; "Search again" (fromRequest)
+    puts a pick's label into the field and keeps its id, so the request comes back the same."""
+    import osm
+    import params as pm
+    from settings import Limits
+    cases = json.load(open(AREA_SPECS, encoding="utf-8"))["cases"]
+    long = "Ħal Far 𝔸, " * 30
+    found = run_ts(tmp_path, "app/request", READ_SPEC + f"""
+const cases = {json.dumps(cases)};
+const again = (params) => m.buildRequest(m.fromRequest({{params, geometry: null}}, {{}}), {{}}, null, null).params;
+const shown = (params) => {{ const p = m.fromRequest({{params, geometry: null}}, {{}});
+  return [p.osmName, p.osmRef ?? null, p.within, p.withinRef ?? null]; }};
+console.log(JSON.stringify({{
+  specs: cases.map(([text]) => read(m.areaSpec(text))), max: m.AREA_TEXT_MAX,
+  built: [m.objectSpec(relation(7118334), " Malta "), m.objectSpec(relation(7118334), {json.dumps(long)}),
+          m.objectSpec({{osmType: "way", osmId: 5}}, "  ")],
+  values: [m.areaValue(" Gozo "), m.areaValue("Malta", relation(7118334)), m.withinValue("Gozo"),
+           m.withinValue("36,14,37,15"), m.withinValue("osm: Gozo"), m.withinValue("Malta", relation(365307))],
+  refs: [m.refOf({{osm_type: "relation", osm_id: 7118334}}), m.refOf({{osm_type: "relation"}}),
+         m.refOf({{osm_type: "area", osm_id: 5}}), m.refOf({{osm_type: "node", osm_id: 1e16}}),
+         m.refOf({{osm_type: "way", osm_id: 2.5}})],
+  same: [m.sameRef(relation(1), relation(1)), m.sameRef(relation(1), relation(2)), m.sameRef(null, undefined),
+         m.sameRef(relation(1), null)],
+  again: [again({{area: "osm:relation/7118334:Malta"}}), again({{area: "osm:relation/7118334"}}),
+          again({{area: "cliffs", within: "osm:relation/9353903:Għawdex, Malta"}}), again({{area: "osm:Gozo"}}),
+          again({{area: "cliffs", within: "osm:Gozo"}}), again({{area: "cliffs", within: "osm: Gozo"}}),
+          again({{area: "cliffs", within: "36.0,14.15,36.1,14.35"}})],
+  shown: [shown({{area: "osm:relation/7118334:Malta"}}), shown({{area: "cliffs", within: "osm:relation/7118334:Malta"}}),
+          shown({{area: "osm:Gozo"}}), shown({{area: "cliffs", within: "osm:relation/7118334"}})],
+}}));""")
+    assert found["specs"] == [expected for _, expected in cases]
+    assert found["max"] == pm.MAX_AREA_TEXT
+    short, cut, bare = found["built"]
+    assert short == "osm:relation/7118334:Malta" and bare == "osm:way/5"
+    spec = osm.area_spec(cut)
+    assert len(cut) == pm.MAX_AREA_TEXT and (spec.osm_type, spec.osm_id) == ("relation", 7118334), cut
+    assert spec.label.endswith("…") and long.startswith(spec.label[:-1]), spec.label
+    assert web.check_request({"params": {"area": cut}}, Limits.load(public=True))["params"]["area"] == cut
+    assert found["values"] == ["osm:Gozo", "osm:relation/7118334:Malta", "osm:Gozo", "36,14,37,15", "osm: Gozo",
+                               "osm:relation/365307:Malta"]
+    assert found["refs"] == [{"osmType": "relation", "osmId": 7118334}, None, None, None, None]
+    assert found["same"] == [True, False, True, False]
+    assert [{k: p[k] for k in ("area", "within") if k in p} for p in found["again"]] == [
+        {"area": "osm:relation/7118334:Malta"}, {"area": "osm:relation/7118334"},
+        {"area": "cliffs", "within": "osm:relation/9353903:Għawdex, Malta"}, {"area": "osm:Gozo"},
+        {"area": "cliffs", "within": "osm:Gozo"}, {"area": "cliffs", "within": "osm: Gozo"},
+        {"area": "cliffs", "within": "36.0,14.15,36.1,14.35"}]
+    island = {"osmType": "relation", "osmId": 7118334}
+    assert found["shown"] == [["Malta", island, "", None], ["", None, "Malta", island], ["Gozo", None, "", None],
+                              ["", None, "relation/7118334", None]]
+
+
 def test_list_sorting(tmp_path):
     """The list of lines: both directions, unknown values (null, NaN) last in both, ties in their order."""
     found = run_ts(tmp_path, "list", """

@@ -8,7 +8,9 @@ and its shape for the maps and the orthophoto cache.
 - Polygon: any shape in WGS84 (search areas from files, OSM or drawn in the web app).
 An area built from OpenStreetMap (coast, cliffs, osm:<name>, --within osm:<name>) carries the record of what it was
 built from (`identity`: the theme tiles with their checksums, the Nominatim answers), gathered where they are read
-(Inputs) and written into run.json's `area` block by describe().
+(Inputs) and written into run.json's `area` block by describe(). An OSM area is a name searched as typed or one
+object picked by its type and id (osm:<type>/<id>:<label>, osm.area_spec): such an object's name comes from its
+lookup (Polygon.names), never from the label the request carried.
 """
 
 import math
@@ -106,6 +108,9 @@ class Polygon(Area):
         self.geometry = geometry
         centroid = geometry.centroid
         self.center = (centroid.y, centroid.x)
+        # The names of the OSM objects it was built from by their type and id (an "osm:<type>/<id>:<label>" --area or
+        # --within -> the lookup's display_name: Inputs.names); {} for everything else
+        self.names: Dict[str, str] = {}
 
     def bounds(self, crs: str) -> Bounds:
         return project(self.geometry, "EPSG:4326", crs).bounds
@@ -132,14 +137,16 @@ class Inputs:
 
     def __init__(self):
         self.tiles, self.answers = set(), {}
+        self.names: Dict[str, str] = {}  # an object's spec -> its lookup's display_name (Polygon.names)
 
     def theme(self, cache_dir: str, theme: str, west: float, south: float, east: float, north: float):
         import osm
         self.tiles.update(osm.theme_files(cache_dir, theme, west, south, east, north))
 
-    def nominatim(self, cache_dir: str, name: str, whole: bool):
+    def nominatim(self, cache_dir: str, key: str):
+        """The stored answer of the table "search" under `key`: a name's (osm.search_key) or an object's
+        (osm.lookup_key)."""
         import osm
-        key = osm.search_key(name, whole)
         self.answers[("search", key)] = osm.stored_answer(cache_dir, "search", key)
 
     def identity(self, cache_dir: str) -> Optional[Dict]:
@@ -173,18 +180,33 @@ def box_bounds(text: str) -> Bounds:
 
 def region(text: str, cache_dir: str, max_km2: Optional[float] = None, whole: bool = False,
            inputs: Optional[Inputs] = None):
-    """A WGS84 polygon from "osm:<name>" (Nominatim) or "S,W,N,E" (a box in degrees); with
-    max_km2, refused when its bounding box is larger (a box before any request); whole: a
-    large outline as it is (osm.search); inputs: notes the stored answer used."""
+    """A WGS84 polygon from "osm:<name>" (Nominatim's search of the name), "osm:<type>/<id>[:<label>]" (that object,
+    Nominatim's lookup: osm.area_spec) or "S,W,N,E" (a box in degrees); with max_km2, refused when its bounding box is
+    larger (a box before any request); whole: a large outline as it is (osm.search, osm.lookup); inputs: notes the
+    stored answer used, and an object's name (its display_name)."""
     from shapely.geometry import box, shape
     import osm
-    if text.startswith("osm:"):
-        found = osm.search(text[4:].strip(), cache_dir, whole)
+    spec = osm.area_spec(text)
+    name = text  # what the refusals name: an OSM area by its name (an object by its lookup's), a box as given
+    if spec is not None:
+        if spec.osm_id is None:
+            found = osm.search(spec.name, cache_dir, whole)
+            key, name = osm.search_key(spec.name, whole), spec.name
+        else:
+            found = osm.lookup(spec.osm_type, spec.osm_id, cache_dir, whole)
+            key = osm.lookup_key(spec.osm_type, spec.osm_id, whole)
+            name = osm.area_name(text, found.get("display_name"))  # the lookup's name, else the label
+            if inputs is not None and found.get("display_name"):
+                inputs.names[text] = found["display_name"]
         if inputs is not None:
-            inputs.nominatim(cache_dir, text[4:].strip(), whole)
+            inputs.nominatim(cache_dir, key)
         geometry = found and shape(found["geojson"])
         if not geometry or geometry.geom_type not in ("Polygon", "MultiPolygon"):
-            name = text[4:].strip()  # the words of error.osm_not_found (the user's T16 of map-start)
+            if spec.osm_id is not None:  # error.osm_object_not_found: an id not there, or no outline
+                given = f"{spec.osm_type}/{spec.osm_id}" + (f" ({name})" if spec.label else "")
+                raise UserError(f"OpenStreetMap has no area for {given}. Check the type and the id, or name the area "
+                                f"instead: osm:<name>.", "osm_object_not_found", name=name)
+            # the words of error.osm_not_found (the user's T16 of map-start)
             raise UserError(f"OpenStreetMap has no area by the name {name}. Check the name or use another one.",
                             "osm_not_found", name=name)
     else:
@@ -193,9 +215,9 @@ def region(text: str, cache_dir: str, max_km2: Optional[float] = None, whole: bo
     if max_km2 is not None:
         km2 = size_km2(box(*geometry.bounds))
         if km2 > max_km2:
-            raise UserError(f"{text}: its bounding box covers {km2:.0f} km², at most {max_km2:g} km² on this site",
-                            "region_too_large", name=text[4:].strip() if text.startswith("osm:") else text,
-                            km2=round(km2), max=max_km2)
+            shown = osm.area_text(text, name if spec is not None and spec.osm_id is not None else None)
+            raise UserError(f"{shown}: its bounding box covers {km2:.0f} km², at most {max_km2:g} km² on this site",
+                            "region_too_large", name=name, km2=round(km2), max=max_km2)
     return geometry
 
 
@@ -367,6 +389,7 @@ def from_geometry(value, buffer: float, within: str, cache_dir: str,
     area.spec = {"area": DRAWN, "buffer": buffer, "within": within}
     area.notes = []
     area.identity = inputs.identity(cache_dir)  # within osm:<name>: its answer; else none
+    area.names = inputs.names
     return area
 
 
@@ -377,7 +400,8 @@ def from_spec(spec: str, buffer: float, within: str, cache_dir: str, reach: floa
     cliffs   within `buffer` of OSM cliffs (natural=cliff) and crags (climbing=crag)
     <file>   polygons of a GeoJSON/KML/GPX file as they are, points and lines grown by `buffer`
     osm:<name>  the area of a named OpenStreetMap object (Nominatim)
-    For coast and cliffs, `within osm:<name>` takes the coastline or cliffs within `reach`
+    osm:<type>/<id>[:<label>]  the area of that OpenStreetMap object (a pick of the web app's pickers; region)
+    For coast and cliffs, `within osm:<name>` (or an object) takes the coastline or cliffs within `reach`
     metres of that area (the longest line: islets off its coast, its sea side and cliff
     edges stay in); a box S,W,N,E clips the band. Notes for the user are in area.notes.
     With max_region_km2, a `within` or osm:<name> larger than that (its bounding box) is
@@ -413,6 +437,7 @@ def from_spec(spec: str, buffer: float, within: str, cache_dir: str, reach: floa
     area.spec = {"area": spec, "buffer": buffer, "within": within}
     area.notes = notes
     area.identity = inputs.identity(cache_dir)  # what of OSM it was built from; None for a file without osm:
+    area.names = inputs.names
     return area
 
 

@@ -11,10 +11,19 @@ What each module holds: docs/code-map/sources.md (`osm.py`, `coast.py`, `osmextr
 
 ## Must stay in sync
 
-- `osm.has_area` is the one test of an area: `search`'s first match and `areas`' list (the pickers list only what the
-  worker's search takes). `areas`' rows are in `places` under `AREAS_KEY` (`"\tareas:"`, a prefix no folded name can
-  spell; `WHOLE_KEY` in `search` has no such guard). `/api/place`'s `areas` (a bool) and `jobs.quick_place`'s dispatch
-  go together; both answer `{"places": [...]}`.
+- `osm.has_area` is the one test of an area: `search`'s first match, `lookup`'s object and `areas`' list (the pickers
+  list only what the worker takes). `areas`' rows are in `places` under `AREAS_KEY` (`"\tareas:"`), `lookup`'s in
+  `search` under `LOOKUP_KEY` (`"\tlookup:"`): prefixes no stripped name can spell (`WHOLE_KEY` in `search` has no such
+  guard). `/api/place`'s `areas` (a bool) and `jobs.quick_place`'s dispatch go together; both answer
+  `{"places": [...]}`.
+- An area spec is `osm:<name>` (searched as typed) or `osm:<type>/<id>[:<label>]` (a pick: `lookup` by the id alone, the
+  label never resolved). One reader a side, `osm.area_spec` and `request.ts` `areaSpec`, on `tests/osm_area_specs.json`;
+  nothing else splits the text. People read it through `osm.area_text`/`area_name` (an object by its lookup's name); a
+  search's key takes it through `osm.area_key`. `params.MAX_AREA_TEXT` equals the page's `AREA_TEXT_MAX`, to which
+  `objectSpec` cuts the label, never the id (`test_viewer.py::test_area_specs_match_python`).
+- A pick sends an object's id from `areas`' list, so a list is asked again after `AREAS_DAYS` (30): kept for ever, it
+  could go on offering an object OpenStreetMap no longer has. `places()`' own rows (the place box's) never expire: they
+  only move a map.
 
 - OSM themes and their two readers: `osm.fetch_tile` (Overpass's "out geom", `osm.THEME_TAGS`) and
   `osmextract._take_features` (the extracts, the themes of `EXTRACT_THEMES` only) write the same GeoJSON features
@@ -40,9 +49,10 @@ What each module holds: docs/code-map/sources.md (`osm.py`, `coast.py`, `osmextr
 - `osm update` of an extract rebuilds the theme tiles built from it: the regression entries that take an area from
   them (`--area coast`: R16, R18, R83, Malta) run on the real cache afterwards, and are re-baselined if OSM changed.
 - A run records its OSM inputs (`identity`, run-files.md): the coastline's entry the world file's edition or the
-  coastline tiles of the grid's box with `MARGIN_DEG` (`coast.identity`: derived from the box and the index, never on
-  a read), an area by coast, cliffs or name the tiles and Nominatim answers it read (`area.Inputs`: `osm.theme_files`,
-  `osm.stored_answer`); a new read of a theme or of Nominatim for the sea or an area notes it there too.
+  coastline tiles of the grid's box with `MARGIN_DEG` (`coast.identity`: derived from the box and the index, never on a
+  read), an area by coast, cliffs, name or object the tiles and Nominatim answers it read (`area.Inputs`:
+  `osm.theme_files`, `osm.stored_answer`); a new read of a theme or of Nominatim for the sea or an area notes it there
+  too.
 
 ## Pitfalls
 
@@ -84,8 +94,8 @@ What each module holds: docs/code-map/sources.md (`osm.py`, `coast.py`, `osmextr
   of many places fills its tiles over a day or two (kept a year, `cache.TTL_DAYS["osm-theme"]`). OSM maps land cover
   unevenly: a wood without a polygon is `NONE`, not rock, so only `FOREST` and `ROCK` of `tools/study_landcover.py`
   say something.
-- **In the tests Nominatim is off for the whole session** (`tests/conftest.py` `no_real_nominatim`: `osm.NOMINATIM_URL`
-  and `osm.SEARCH_URL` are an address requests refuses at once): a name lookup that a failed download left in a
-  thread asks after its test has ended. A test that serves Nominatim patches above the request (`osm._ask`,
-  `osm.reverse`, `osm.search`, `runs.place_name`) or sets the address to its own server; a new Nominatim address
-  in `osm.py` joins the fixture.
+- **In the tests Nominatim is off for the whole session** (`tests/conftest.py` `no_real_nominatim`: `osm.NOMINATIM_URL`,
+  `osm.SEARCH_URL` and `osm.LOOKUP_URL` are an address requests refuses at once): a name lookup that a failed download
+  left in a thread asks after its test has ended. A test that serves Nominatim patches above the request (`osm._ask`,
+  `osm.reverse`, `osm.search`, `osm.lookup`, `runs.place_name`) or sets the address to its own server; a new Nominatim
+  address in `osm.py` joins the fixture.

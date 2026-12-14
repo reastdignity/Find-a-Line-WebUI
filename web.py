@@ -61,6 +61,7 @@ import cache
 import messages
 from audit import KEEP_DAYS as AUDIT_DAYS, Audit
 import jobs as jb
+import osm
 import params as pm
 from jobs import EVENTS_LIMIT, TICK, Jobs, QuotaExceeded, Scheduler, search_params, warm_up_wanted
 from runs import HOME_SCREEN_HEAD
@@ -472,12 +473,14 @@ MAX_TITLE = 120  # characters of a job's title (the queue lists them, each event
 
 
 def title(p: pm.SearchParams) -> str:
-    """The title of a job in the queue, from its validated parameters (at most MAX_TITLE characters)."""
+    """The title of a job in the queue, from its validated parameters (at most MAX_TITLE characters). An OSM object
+    picked by its type and id shows as "osm:<label>", the name its pick showed (osm.area_text: the worker has not
+    looked it up yet), never as its id; one without a label (a request made by hand) as "osm:<type>/<id>"."""
     circle = p.geometry is None and p.area is None
     if p.geometry is not None:
         where = "drawn area"
     elif p.area:
-        where = p.area
+        where = osm.area_text(p.area)
     elif p.lat is not None:
         where = f"{p.lat:.5f}, {p.lon:.5f}"
     else:

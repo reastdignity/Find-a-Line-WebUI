@@ -59,10 +59,10 @@ NOMINATIM_OFF = "off://nominatim.test/"  # no adapter of requests takes it: an I
 @pytest.fixture(scope="session", autouse=True)
 def no_real_nominatim():
     """No test asks the real Nominatim from pytest's own process (a web app or a worker that a test starts as a
-    process of its own reads osm.py's addresses): osm's two addresses are NOMINATIM_OFF for the whole session, so a
-    lookup that reaches the request fails at once as a requests error (a run's name is then its coordinates). A test
-    that serves Nominatim patches above the request (osm._ask, osm.reverse, osm.search, runs.place_name) or sets an
-    address to its own server.
+    process of its own reads osm.py's addresses): osm's three addresses (reverse, search, lookup) are NOMINATIM_OFF
+    for the whole session, so a lookup that reaches the request fails at once as a requests error (a run's name is
+    then its coordinates). A test that serves Nominatim patches above the request (osm._ask, osm.reverse, osm.search,
+    osm.lookup, runs.place_name) or sets an address to its own server.
 
     For the session, not per test: a search whose download fails leaves its name lookup running in a daemon thread
     (docs/known-bugs.md, "A search whose download fails leaves its name lookup running"), and the lookup's second
@@ -71,10 +71,11 @@ def no_real_nominatim():
     guard of outside hosts that was an error of test_counts_at_both_record_paths_never_stale (CI's Ubuntu jobs of
     47285385377 and 47322488667; the guard printed the thread, search._Background's)."""
     import osm
-    real = osm.NOMINATIM_URL, osm.SEARCH_URL
-    osm.NOMINATIM_URL, osm.SEARCH_URL = NOMINATIM_OFF + "reverse", NOMINATIM_OFF + "search"
+    real = osm.NOMINATIM_URL, osm.SEARCH_URL, osm.LOOKUP_URL
+    osm.NOMINATIM_URL, osm.SEARCH_URL, osm.LOOKUP_URL = (NOMINATIM_OFF + "reverse", NOMINATIM_OFF + "search",
+                                                         NOMINATIM_OFF + "lookup")
     yield
-    osm.NOMINATIM_URL, osm.SEARCH_URL = real
+    osm.NOMINATIM_URL, osm.SEARCH_URL, osm.LOOKUP_URL = real
 
 
 @pytest.fixture

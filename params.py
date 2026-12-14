@@ -45,7 +45,9 @@ def field(default, help: str, group: str, *, default_text: Optional[str] = None,
 
 
 MAX_NAME = 100  # characters of a run name
-MAX_AREA_TEXT = 200  # characters of --within, and of an --area that is no file (osm:<name>)
+# characters of --within, and of an --area that is no file (osm:<name>, osm:<type>/<id>:<label>: the page shortens the
+# label of a pick to fit, viewer/src/app/request.ts AREA_TEXT_MAX)
+MAX_AREA_TEXT = 200
 END_ZONE_MAX = 20  # metres of --end-zone
 ANCHOR_LIFT_MAX = 3  # metres of --anchor-lift
 # --same-line-square (samelines.py), when not 0: a square of one pixel joins nothing, and squares of 10 m
@@ -76,12 +78,14 @@ class SearchParams(BaseModel):
     area: Optional[str] = field(None, "search an area instead of a circle: 'coast' (within --buffer of the OSM "
                                       "coastline), 'cliffs' (within --buffer of OSM cliffs and crags), a GeoJSON/"
                                       "KML/GPX file (polygons as they are, points and lines grown by --buffer) or "
-                                      "osm:<name> (a named OpenStreetMap area); both anchors of a line lie inside, "
+                                      "osm:<name> (a named OpenStreetMap area; osm:<type>/<id>, e.g. "
+                                      "osm:relation/7118334, that one object); both anchors of a line lie inside, "
                                       "the webbing may leave it", "centre")
     geometry: Optional[dict] = field(None, "a drawn or uploaded area (GeoJSON, WGS84) instead of --area; set by "
                                            "the web app", "centre", web_only=True)
     buffer: float = field(100, "metres around the coastline, cliffs, points or lines of --area", "centre")
-    within: Optional[str] = field(None, "where --area coast or cliffs applies: osm:<name> takes the coastline or "
+    within: Optional[str] = field(None, "where --area coast or cliffs applies: osm:<name> (or osm:<type>/<id>) "
+                                        "takes the coastline or "
                                         "cliffs within --max-length of that area (islets off its coast, its sea "
                                         "side and cliff edges included); a box S,W,N,E in degrees clips the band",
                                   "centre")

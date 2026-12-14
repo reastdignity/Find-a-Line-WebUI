@@ -280,7 +280,7 @@ An extract is the whole OpenStreetMap data of a country or region from [Geofabri
 
 In the app the same is *OpenStreetMap extracts* in the account menu of the local app, and on the public site the administrators' *Admin* page.
 
-A named area (`--area osm:"<name>"`) is looked up with Nominatim. Its answers are cached in `cache/osm/nominatim.sqlite` (a name that found nothing is asked again after 30 days). All searches on the same data folder share the limits of the public servers. These are at most one Nominatim request per second and one Overpass query at a time, so a search may wait for another one's requests.
+A named area (`--area osm:"<name>"`) is looked up with Nominatim, and so is an area picked in the app, by its OpenStreetMap id (`osm:way/<id>` or `osm:relation/<id>`, Nominatim's lookup). Its answers are cached in `cache/osm/nominatim.sqlite` (a name or an id that found nothing is asked again after 30 days, and the app's lists of the areas of a name after 30 days too). All searches on the same data folder share the limits of the public servers. These are at most one Nominatim request per second and one Overpass query at a time, so a search may wait for another one's requests.
 
 ## Sea, lakes and gaps in the data
 

@@ -389,6 +389,7 @@
   "error.box_text": "Limit to: give an OpenStreetMap name or use the map view.",
   "error.box_range": "Limit to: the map view is not a valid box. Move the map and try again.",
   "error.osm_not_found": "OpenStreetMap has no area by the name {{name}}. Check the name or use another one.",
+  "error.osm_object_not_found": "OpenStreetMap has no area for {{name}}. Pick another area from the list, or type another name.",
   "error.region_too_large": "{{name}} is too large: its box is {{km2}} km², the limit on this site is {{max}} km². Use a smaller area.",
   "error.area_nothing": "The area is empty: nothing was found to make it from.",
   "error.area_empty": "The area is empty. Check Limit to and Band width, or draw the area again.",

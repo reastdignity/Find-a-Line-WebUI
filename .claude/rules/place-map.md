@@ -67,9 +67,14 @@ decisions: docs/roadmap.md ("The place map's start and the area pickers") and do
 ### The commit rule and the fits
 
 - Only a picker's committed text reaches the request (no estimate while typing: D12).
-- Code that sets that text goes through `setCommitted`, which counts a commit; a commit asks the estimate at once.
+- Code that sets that text goes through `setCommitted`, which counts a commit; a commit asks the estimate at once. A
+  pick passes its match's object (`refOf`): the request names it (`objectSpec`) while the committed text is the picked
+  name; every other commit drops it, and a pick of another object under the same text is a commit too. "Sea cliffs"
+  keeps Limit to's pick beside the text it remembers (`pickBefore` beside `where.before`), and another goal gives both
+  back (`tests/test_name_pickers.py`).
 - It also goes through the fit-once refs `pending` and `fitted` (`takeMapView`, `whereFor`, `clear`).
-- `placeKey` and `placeKeyOf` change together.
+- `placeKey` and `placeKeyOf` change together: `placeKey` builds its key with `areaValue`/`withinValue`, the functions
+  `buildRequest` uses.
 - The user's own move drops a waiting fit (`placeMoves.watchUserMoves`). The signals: a drag, the wheel, keys, the
   zoom buttons, a double click, a pinch, a box zoom, and a "Go to a place" pick.
 - Every fit goes through `placeMoves`, which waits for a running zoom animation to end.

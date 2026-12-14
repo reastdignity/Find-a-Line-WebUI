@@ -205,7 +205,11 @@ map-start's P9 c; leaving the field or typing drops a lookup on its way) of `Pla
 Where's two area pickers, "Named OSM area" and "Limit to" (`/api/place` with `"areas": true`, `osm.areas`; a row's
 second line the kind first, `areaDetail`; Enter in Limit to commits a valid box at once, looks up any other text;
 an edited named limit shows its name without "osm:", `request.ts` `withinText`); the commit rule in `useSearch`: each picker holds a typed and a committed
-text and only the committed one reaches the request (no estimate while typing; a pick, leaving the field, Enter on a
+text and only the committed one reaches the request, with a pick's object (`picks`: while the committed text is the
+picked name the request names the object, `osm:<type>/<id>:<label>`, `request.ts` `objectSpec`; every other commit
+drops it; a pick of another object under the same name is a commit too; an edit's from its request, `fromRequest`;
+"Sea cliffs" keeps Limit to's pick beside the text it remembers, `pickBefore`, and another goal gives both back)
+(no estimate while typing; a pick, leaving the field, Enter on a
 box, "Use the map view", the "Sea cliffs" goal's limit and Start commit; a commit asks the estimate at once through
 `useEstimate`'s `immediate`, the other changes after `DEBOUNCE_MS`; a state of the request before reads as waiting, so
 an old name's refusal never turns Start off for the new one), while a text is not yet left `held` (the bar's
@@ -218,7 +222,9 @@ place map's Leaflet map: `fitBox`, `fitArea`, Leaflet's fit up to zoom 15 with 2
 a phone, deferred to the end of a zoom animation that runs, which would drop it, and dropped by the user's own move
 meanwhile, `dropWaitingFit`; `watchUserMoves`, the user's own moves:
 a drag, the wheel, the arrow, + and - keys, a zoom button, a double click, a box zoom, a pinch), `app/useJobs.ts`, `app/request.ts`
-(the search's request; `readsAsBox`/`boxOf` Limit to's box), `app/areas.ts` and `app/files.ts` (areas
+(the search's request; `readsAsBox`/`boxOf` Limit to's box; `areaSpec`, the page's one reader of an area spec, as
+`osm.area_spec` on tests/osm_area_specs.json; `objectSpec`, `areaValue`, `withinValue` the request's texts, which
+`placeKey` takes too; a pick's label cut to `AREA_TEXT_MAX`, params.MAX_AREA_TEXT), `app/areas.ts` and `app/files.ts` (areas
 of drawn shapes, area files) shared by the shells, `app/BetaNotice.tsx` (the notice after a sign-in: the cookie
 `web.WELCOME_COOKIE`) and `app/ReportDialog.tsx` with `report.ts` (Report a problem, opened by a window event from
 anywhere; both mounted by `app.tsx`), `app/c/` the app's shell (`AppC.tsx`: the header, the pages and the phones'

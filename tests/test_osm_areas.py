@@ -272,8 +272,10 @@ def test_place_endpoint_areas(tmp_path, settings, account_settings, providers, m
 
 
 def test_picked_full_names_make_valid_requests():
-    """A pick sends Nominatim's full name: osm:<display_name> with its commas, as Gate 0's longest (Park Jordana's 119
-    characters), is a valid request on the public site as the named area and as Limit to's name; a box stays a box."""
+    """A full name as a pick shows it (Nominatim's display_name with its commas, as Gate 0's longest, Park Jordana's
+    119 characters; a pick sends it as the label of its object, tests/test_pick_osm_id.py, and a name typed again is
+    sent as typed): osm:<display_name> is a valid request on the public site as the named area and as Limit to's name;
+    a box stays a box."""
     from settings import Limits
     full = ("Park im. dr. Henryka Jordana, Półwsie Zwierzynieckie, Zwierzyniec, Kraków, województwo małopolskie, "
             "31-118, Polska")

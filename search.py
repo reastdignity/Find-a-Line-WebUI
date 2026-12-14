@@ -575,8 +575,8 @@ def plan_search(params: SearchParams, paths: Paths, on_event: Optional[OnEvent] 
     if isinstance(area, ar.Circle):
         lines.append(f"Radius: {params.radius:.0f}m, resolution: {resolution:g}m ({grid.width} x {grid.height} px)")
     else:
-        lines.append(f"Area: {_area_text(params)}, {ar.size_km2(area.geometry):.2f} km², resolution: "
-                     f"{resolution:g}m ({grid.width} x {grid.height} px, "
+        lines.append(f"Area: {_area_text(params, getattr(area, 'names', None))}, {ar.size_km2(area.geometry):.2f} km², "
+                     f"resolution: {resolution:g}m ({grid.width} x {grid.height} px, "
                      + (f"{len(tiles)} tiles)" if tiles else "one grid)"))
     if resolution < native * 0.99:
         lines.append(f"Note: the resolution is finer than the data ({native:g} m), which is interpolated")
@@ -700,16 +700,17 @@ def check_estimate(plan: Plan, estimate: Estimate):
                           mb=round(estimate.download_mb), max=limits.download_mb_max)
 
 
-def _area_text(params: SearchParams) -> str:
-    """E.g. "coast ±100 m within osm:Gozo", "osm:Gozo", "area.geojson", "drawn area"."""
-    a = params.area
+def _area_text(params: SearchParams, names: Optional[Dict[str, str]] = None) -> str:
+    """E.g. "coast ±100 m within osm:Gozo", "osm:Gozo", "area.geojson", "drawn area". An OSM object picked by its type
+    and id shows as "osm:<its name>" (osm.area_text; names: the area's Polygon.names, its lookups' names)."""
+    a, names = params.area, names or {}
     if params.geometry is not None:
         text = ar.DRAWN
     elif a in ("coast", "cliffs"):
         text = f"{a} ±{params.buffer:g} m"
     else:
-        text = a if a.startswith("osm:") else os.path.basename(a)
-    return text + (f" within {params.within}" if params.within else "")
+        text = osm.area_text(a, names.get(a)) if a.startswith("osm:") else os.path.basename(a)
+    return text + (f" within {osm.area_text(params.within, names.get(params.within))}" if params.within else "")
 
 
 def _margin(params: SearchParams, res: float) -> float:
@@ -2456,13 +2457,16 @@ def _estimate_tiles(plan: Plan, area: Data):
 
 
 def _run_name(plan: Plan) -> str:
+    """The run's name: --name, an OSM area's name (an object picked by its type and id: its lookup's name, never the
+    request's label), the area's text, or the place's name of the centre."""
     p = plan.params
+    names = getattr(getattr(plan, "area", None), "names", None) or {}  # Polygon.names (a plan's stand-in may lack it)
     if p.name:
         return p.name
     if p.area and p.area.startswith("osm:"):
-        return p.area[4:]
+        return osm.area_name(p.area, names.get(p.area))
     if p.area:
-        return _area_text(p)
+        return _area_text(p, names)
     lat, lon = plan.area.center
     return rn.place_name(lat, lon, plan.paths.cache) or (ar.DRAWN if p.geometry is not None else f"{lat:.5f}, {lon:.5f}")
 
@@ -2502,6 +2506,10 @@ def _search_key(plan: Plan) -> Dict:
             del p[name]
     if not p["access"]:  # the access mark off: the hash of before
         del p["access"]
+    # A picked OSM object by its type and id alone (osm.area_key): one key whatever its label; a name, a box, coast or a
+    # file as it is (the hash of before: no request of before held an object)
+    for name in ("area", "within"):
+        p[name] = osm.area_key(p[name])
     # The formula never reads fall_zone (its lines, profiles and limits take the leash fall; only the rigging
     # saved for the map's estimator holds it): at the default, 6 m since 2026-11-14, its search keeps the hash of
     # before, made with 3 (an int when a web request left it out, a float from the command line), so it resumes
@@ -3246,6 +3254,13 @@ def _run_params(plan: Plan) -> Dict:
     # (Plan.access_skipped) is run.json's "access_skipped" instead (save_run), the params as without the option
     if plan.access_on:
         params["access"] = True
+    # An OSM object picked by its type and id (osm:<type>/<id>:<label>): its name from its lookup, by the field that
+    # named it ({"area": "Malta"}), which the run's description shows (runs.params_summary); none without such an
+    # object (run.json of before)
+    looked_up = getattr(plan.area, "names", None) or {}
+    names = {field: looked_up[spec] for field, spec in (("area", p.area), ("within", p.within)) if spec in looked_up}
+    if params["area"] is not None and names:
+        params["area"]["names"] = names
     return params
 
 

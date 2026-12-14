@@ -19,7 +19,63 @@ export interface Place {
   osmName: string;
   within: string;
   name: string;
+  osmRef?: OsmRef | null;     // the object a pick put into osmName (its text is the label), else a name
+  withinRef?: OsmRef | null;  // the same for within
 }
+
+/** An OpenStreetMap object of a picker's list (osm.areas' osm_type and osm_id). A request names a picked object by its
+ *  type and id beside its name, "osm:relation/7118334:Malta": the worker looks that object up and never searches the
+ *  name again (the country of Malta and its island share the full name "Malta"); the name is a label for people. */
+export interface OsmRef { osmType: "node" | "way" | "relation"; osmId: number }
+
+/** params.MAX_AREA_TEXT: characters (code points) of an OSM area's text in a request; a pick's label is shortened to
+ *  fit, its id never. */
+export const AREA_TEXT_MAX = 200;
+// osm.py's _OBJECT: the whole text after "osm:" (stripped) is "<type>/<id>" or "<type>/<id>:<label>", the id without a
+// leading zero and of at most 15 digits (exact in a number)
+const OBJECT = /^(node|way|relation)\/([1-9][0-9]{0,14})(?::([\s\S]*))?$/;
+// Python's str.strip(): its whitespace (str.isspace), not trim()'s (which takes U+FEFF and leaves U+001C-U+001F, U+0085)
+const SPACE = "[\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
+const STRIP = new RegExp(`^${SPACE}+|${SPACE}+$`, "g");
+const strip = (text: string) => text.replace(STRIP, "");
+
+/** An area spec of a request as osm.area_spec reads it (both read tests/osm_area_specs.json): null without "osm:",
+ *  {name} for a name searched as typed, {ref, label} for an object (label null without one). The page's one reader of
+ *  the spec. */
+export function areaSpec(text: string): {name: string} | {ref: OsmRef; label: string | null} | null {
+  if (!text.startsWith("osm:")) return null;
+  const rest = strip(text.slice(4));
+  const found = OBJECT.exec(rest);
+  if (!found) return {name: rest};
+  return {ref: {osmType: found[1] as OsmRef["osmType"], osmId: Number(found[2])}, label: strip(found[3] ?? "") || null};
+}
+
+/** The object of a picker's match, or null when the match has no OSM type and id the request can carry. */
+export function refOf(match: {osm_type?: string; osm_id?: number}): OsmRef | null {
+  const id = match.osm_id;
+  return (match.osm_type === "node" || match.osm_type === "way" || match.osm_type === "relation")
+    && typeof id === "number" && Number.isInteger(id) && OBJECT.test(`${match.osm_type}/${id}`)
+    ? {osmType: match.osm_type, osmId: id} : null;
+}
+
+/** Whether two picks name the same object. */
+export const sameRef = (a: OsmRef | null | undefined, b: OsmRef | null | undefined) =>
+  (a ?? null) === (b ?? null) || (!!a && !!b && a.osmType === b.osmType && a.osmId === b.osmId);
+
+/** The request's text of a picked object with its name as the label, "osm:<type>/<id>:<label>": the label (stripped
+ *  as Python strips) shortened to fit AREA_TEXT_MAX code points (Python's len) with "…" at its end; the type and id
+ *  never cut. */
+export function objectSpec(ref: OsmRef, name: string): string {
+  const head = `osm:${ref.osmType}/${ref.osmId}`;
+  const label = strip(name);
+  if (!label) return head;
+  const room = AREA_TEXT_MAX - Array.from(head).length - 1;
+  const points = Array.from(label);
+  return `${head}:${points.length <= room ? label : strip(points.slice(0, room - 1).join("")) + "…"}`;
+}
+
+/** The request's area of "Named OSM area": a picked object by its id (objectSpec), else the name as typed. */
+export const areaValue = (text: string, ref?: OsmRef | null) => ref ? objectSpec(ref, text) : "osm:" + text.trim();
 
 /** An area file read in the browser (files.ts). */
 export interface AreaFile { name: string; areas: FeatureCollection }
@@ -32,28 +88,43 @@ export function fromRequest(request: SearchRequest | null | undefined, byName: R
   for (const [key, value] of Object.entries(p)) {
     if (!PLACE_FIELDS.has(key) && byName[key] && value !== byName[key].default) values[key] = value;
   }
-  const area = p.area as string | undefined;
+  const area = (p.area as string | undefined) || "";
+  const osm = areaSpec(area), within = withinPick((p.within as string) || "");
   return {
     mode: (request?.geometry ? "draw" : area ? "preset" : "point") as Mode,
     point: p.lat !== undefined && p.lat !== null ? [p.lat, p.lon] as [number, number] : null,
     radius: Number(p.radius ?? byName.radius?.default ?? 1000),
     buffer: Number(p.buffer ?? byName.buffer?.default ?? 100),
-    preset: area?.startsWith("osm:") ? "osm" : area || "cliffs",
-    osmName: area?.startsWith("osm:") ? area.slice(4) : "",
-    within: withinText((p.within as string) || ""),
+    preset: osm ? "osm" : area || "cliffs",
+    // a picked object: its label in the field and its id kept (the request again byte for byte); a name as it was
+    osmName: !osm ? "" : "ref" in osm && osm.label ? osm.label : area.slice(4),
+    osmRef: osm && "ref" in osm && osm.label ? osm.ref : null,
+    within: within.text,
+    withinRef: within.ref,
     name: (p.name as string) || "",
     values,
   };
 }
 
+/** Limit to's text and pick of a request's --within: a picked object's label and its id (an object without a label: the
+ *  text after "osm:", which reads as that object again), else withinText's. */
+function withinPick(within: string): {text: string; ref: OsmRef | null} {
+  const spec = areaSpec(within);
+  return spec && "ref" in spec && spec.label ? {text: spec.label, ref: spec.ref} : {text: withinText(within), ref: null};
+}
+
 /** Limit to's text of a request's --within: a name without its "osm:" (Enter looks the name up), where withinValue
  *  gives the same value back (the request stays byte for byte as it was); else as it is. */
 export function withinText(within: string): string {
-  return within.startsWith("osm:") && withinValue(within.slice(4)) === within ? within.slice(4) : within;
+  const spec = areaSpec(within);
+  const text = spec ? within.slice(4) : "";
+  return spec && withinValue(text) === within ? text : within;
 }
 
-/** --within as the server takes it: an OSM name gets "osm:", a box S,W,N,E stays. */
-export function withinValue(text: string): string {
+/** --within as the server takes it: a picked object by its id (objectSpec), an OSM name gets "osm:", a box S,W,N,E
+ *  stays. */
+export function withinValue(text: string, ref?: OsmRef | null): string {
+  if (ref) return objectSpec(ref, text);
   const trimmed = text.trim();
   return trimmed.startsWith("osm:") || /^[-\d.,\s]+$/.test(text) ? trimmed : "osm:" + trimmed;
 }
@@ -95,13 +166,13 @@ export function buildRequest(place: Place, values: Record<string, unknown>, draw
   } else {
     if (place.preset === "osm") {
       if (!place.osmName.trim()) return t("error.need_osm_name");
-      params.area = "osm:" + place.osmName.trim();
+      params.area = areaValue(place.osmName, place.osmRef);
     } else {
       if (!place.within.trim()) return t("error.within_missing");
       params.area = place.preset;
     }
     params.buffer = place.buffer;
-    if (place.within.trim()) params.within = withinValue(place.within);
+    if (place.within.trim()) params.within = withinValue(place.within, place.withinRef);
   }
   return {params, geometry};
 }

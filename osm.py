@@ -15,7 +15,11 @@ OpenStreetMap data kept in the cache (cache/osm, see cache.py).
 - Nominatim answers (cache/osm/nominatim.sqlite): place names and countries, so the
   same point is not asked twice; the areas of a name (search), the matches of the web app's
   place box (places) and of its two area pickers (areas: only areas, under a key prefix of
-  places' table).
+  places' table, asked again after AREAS_DAYS), and an object picked from them by its type and id (lookup,
+  under a key prefix of search's table).
+- Area specs (area_spec): "osm:<name>" is a name searched as typed; "osm:<type>/<id>" and
+  "osm:<type>/<id>:<label>" name one object (a pick of the web app's pickers), its label only for people:
+  area_text and area_name what people read of a spec, area_key what a search's key takes (the type and id alone).
 A run records the tiles and answers its coastline and its area were built from (theme_files, stored_answer: their
 checksums, in run.json's `identity`).
 
@@ -33,11 +37,12 @@ import json
 import math
 import os
 import random
+import re
 import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Tuple
 
 import requests
 import shapely
@@ -445,6 +450,7 @@ def theme(name: str, west: float, south: float, east: float, north: float, cache
 
 
 SEARCH_URL = "https://nominatim.openstreetmap.org/search"
+LOOKUP_URL = "https://nominatim.openstreetmap.org/lookup"  # objects by their type and id (lookup)
 FAILED_DAYS = 30  # a search without a match (or a reverse lookup without an answer) is asked again after it
 # Answers larger than this (an outline of a country) are stored with their outline simplified
 MAX_ANSWER_BYTES = 5_000_000
@@ -483,10 +489,13 @@ def _failed(answer: Dict) -> bool:
     return not answer or "error" in answer
 
 
-def _cached(cache_dir: str, table: str, key: str) -> Optional[Dict]:
-    """The stored answer to a query; None if there is none or it is a failure older than FAILED_DAYS.
+def _cached(cache_dir: str, table: str, key: str, max_days: Optional[int] = None) -> Optional[Dict]:
+    """The stored answer to a query; None if there is none, it is a failure older than FAILED_DAYS, or (max_days) any
+    answer older than that.
 
-    A row without a time (none is known, but the column allows it) counts as a lasting answer.
+    A row without a time (none is known, but the column allows it) counts as a lasting answer. The time is read only
+    for a failure (as before max_days) and with max_days, so a lasting answer is served whatever its time says; with
+    max_days a time without an offset counts as UTC and one that is no time as too old (asked again).
     """
     db = _nominatim_db(cache_dir)
     try:
@@ -499,7 +508,21 @@ def _cached(cache_dir: str, table: str, key: str) -> Optional[Dict]:
     if _failed(answer) and row[1]:
         if datetime.now(timezone.utc) - datetime.fromisoformat(row[1]) > timedelta(days=FAILED_DAYS):
             return None
+    elif max_days is not None and row[1] and _older(row[1], max_days):
+        return None
     return answer
+
+
+def _older(fetched_at: str, days: int) -> bool:
+    """Whether a row's fetched_at lies more than `days` ago: a time without an offset as UTC, a text that is no time
+    as older (its age is not known)."""
+    try:
+        when = datetime.fromisoformat(fetched_at)
+    except ValueError:
+        return True
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - when > timedelta(days=days)
 
 
 def _fit(answer: Dict) -> Optional[str]:
@@ -574,6 +597,68 @@ def search_key(name: str, whole: bool = False) -> str:
     return f"{WHOLE_KEY}{name}" if whole else name
 
 
+# An area spec of OpenStreetMap: "osm:<name>", a name searched as typed (search: its first match with an area), or one
+# object by its type and id, "osm:<type>/<id>" or "osm:<type>/<id>:<label>" (a pick of the web app's two pickers: the
+# list's osm_type and osm_id), resolved by the id alone (lookup); the label is the name the pick showed, for people
+# (the form's field, a job's title before the lookup), never resolved. The page's twin: viewer/src/app/request.ts
+# areaSpec, both read tests/osm_area_specs.json. The id has no leading zero and at most 15 digits, so one object has one
+# spelling and the page's number holds it exactly (a longer one is a name).
+OSM_TYPES = {"node": "N", "way": "W", "relation": "R"}  # an object's type and its letter in Nominatim's osm_ids
+_OBJECT = re.compile(r"(node|way|relation)/([1-9][0-9]{0,14})(?::(.*))?", re.DOTALL)
+
+
+class AreaSpec(NamedTuple):
+    """An "osm:" area spec read (area_spec): a name, or an object's type, id and label."""
+    name: Optional[str]      # osm:<name>: the name, stripped; None for an object
+    osm_type: Optional[str]  # an object's "node", "way" or "relation"
+    osm_id: Optional[int]
+    label: Optional[str]     # an object's label, stripped; None without one
+
+
+def area_spec(text) -> Optional[AreaSpec]:
+    """The "osm:" area spec of a text (an --area, a --within, a request's area or within), None for another text: the
+    part after "osm:" stripped, an object when it is a whole "<type>/<id>" or "<type>/<id>:<label>", else a name. The
+    one reader of the spec on the server (the page's: request.ts areaSpec)."""
+    if not isinstance(text, str) or not text.startswith("osm:"):
+        return None
+    rest = text[4:].strip()
+    found = _OBJECT.fullmatch(rest)
+    if found is None:
+        return AreaSpec(rest, None, None, None)
+    return AreaSpec(None, found[1], int(found[2]), (found[3] or "").strip() or None)
+
+
+def area_name(text: str, name: Optional[str] = None) -> str:
+    """The name people read of an "osm:" spec: an object's `name` (its lookup's), else its label, else "<type>/<id>";
+    a name's text after "osm:" as given (a run's name of before); any other text as it is."""
+    spec = area_spec(text)
+    if spec is None:
+        return text
+    if spec.osm_id is None:
+        return text[4:]
+    return name or spec.label or f"{spec.osm_type}/{spec.osm_id}"
+
+
+def area_key(text):
+    """An area spec as a search's key takes it (search._search_key): an object by its type and id alone,
+    "osm:relation/7118334" whatever its label (the page's cut, a language, a renamed object), so one object has one
+    key; any other text (a name, coast, a box, a file, None) as it is, so no key of a request without a pick changes."""
+    spec = area_spec(text)
+    if spec is None or spec.osm_id is None:
+        return text
+    return f"osm:{spec.osm_type}/{spec.osm_id}"
+
+
+def area_text(text, name: Optional[str] = None):
+    """An area spec as people read it: an object's "osm:<type>/<id>[:<label>]" as "osm:<name>" (area_name: `name`, the
+    object's name from its lookup, else its label, else "<type>/<id>"); any other text (osm:<name>, coast, a box, a
+    file) as it is."""
+    spec = area_spec(text)
+    if spec is None or spec.osm_id is None:
+        return text
+    return "osm:" + area_name(text, name)
+
+
 def stored_answer(cache_dir: str, table: str, key: str) -> Dict:
     """A run's record of a stored Nominatim answer it used: {"table", "query", "sha256"}, the checksum of the stored
     answer's text as the row holds it (UTF-8), None when the row is gone (an answer too large to store) or there is
@@ -595,13 +680,17 @@ AREA_TYPES = ("Polygon", "MultiPolygon")  # an outline that makes a search area 
 # place box ("areas:gozo") reads or writes an areas row. (WHOLE_KEY, "whole:" in the table "search", has no such guard.)
 AREAS_KEY = "\tareas:"
 AREAS_LIMIT = 10       # matches areas() asks for: most of a name's matches are points, which it leaves out
+# Days a name's list of areas is used before it is asked again: a pick sends the object's id, which OpenStreetMap can
+# delete or replace, and a list kept for ever would offer it for ever (FAILED_DAYS' 30, a name of its own)
+AREAS_DAYS = 30
 # The outline's tolerance (degrees) of areas()' request: only its type is read, so a coarse one keeps the answer
 # small (Gate 0 of map-start, 2026-11-26: a country 3-7 KB, Jura's 7 matches 20.6 KB; a small park stays a Polygon)
 AREAS_TOLERANCE = 0.05
 
 
 def has_area(match: Dict) -> bool:
-    """Whether a Nominatim match has an outline that makes a search area: the test of search() and areas()."""
+    """Whether a Nominatim match has an outline that makes a search area: the test of search(), lookup() and
+    areas()."""
     return (match.get("geojson") or {}).get("type") in AREA_TYPES
 
 
@@ -616,6 +705,47 @@ def search(name: str, cache_dir: str, whole: bool = False) -> Dict:
     found = _ask(SEARCH_URL, {"q": name, "format": "jsonv2", "polygon_geojson": 1, "limit": 5},
                  WHOLE_TIMEOUT if whole else 30, cache_dir)
     answer = next((r for r in found if has_area(r)), {})  # the first match with an area
+    return _store(cache_dir, "search", key, answer, whole)
+
+
+# The rows of lookup() in the table "search": a prefix that starts with a tab, which no key of search() starts with (its
+# names come stripped from area_spec, and control characters are refused in an --area and a --within; a whole
+# search's key starts with WHOLE_KEY), so no name reads or writes a lookup's row
+LOOKUP_KEY = "\tlookup:"
+
+
+def lookup_key(osm_type: str, osm_id: int, whole: bool = False) -> str:
+    """The stored key of lookup(osm_type, osm_id, whole): LOOKUP_KEY, WHOLE_KEY for a whole outline, and the object as
+    Nominatim's osm_ids takes it ("\\tlookup:R7118334")."""
+    return f"{LOOKUP_KEY}{WHOLE_KEY if whole else ''}{OSM_TYPES[osm_type]}{int(osm_id)}"
+
+
+def lookup(osm_type: str, osm_id: int, cache_dir: str, whole: bool = False) -> Dict:
+    """One OpenStreetMap object by its type ("node", "way", "relation") and id, with its outline ("geojson"), as
+    search() answers a name: Nominatim's /lookup (osm_ids=R7118334, one request through _ask; its answer of
+    2026-12-14 for the island of Malta: a list of one object, osm_type "relation", osm_id 7118334 a number). {} when
+    the list holds no such object (Nominatim's docs do not state what an id that is not there answers, read
+    2026-12-13) or no area for it (has_area: a node, a line): stored as a failure and asked again after FAILED_DAYS.
+    The object is the one whose osm_type is the type asked and whose osm_id is the id asked, as a number or as the
+    text of that number; never another one: no guess from a name. An answer that is no list raises
+    (requests.RequestException) and stores nothing, as search() stores nothing when its answer cannot be read. Cached
+    in the table "search" under lookup_key; an outline above MAX_ANSWER_BYTES stored simplified unless whole, as
+    search()'s."""
+    key = lookup_key(osm_type, osm_id, whole)
+    answer = _cached(cache_dir, "search", key)
+    if answer is not None:
+        return answer
+    found = _ask(LOOKUP_URL, {"osm_ids": f"{OSM_TYPES[osm_type]}{int(osm_id)}", "format": "jsonv2",
+                              "polygon_geojson": 1}, WHOLE_TIMEOUT if whole else 30, cache_dir)
+    if not isinstance(found, list):
+        raise requests.RequestException(f"Nominatim's lookup of {osm_type} {int(osm_id)} answered no list of objects")
+    asked = int(osm_id)
+
+    def the_object(r) -> bool:
+        given = r.get("osm_id")
+        same_id = (given == asked and not isinstance(given, bool)) or given == str(asked)
+        return r.get("osm_type") == osm_type and same_id and has_area(r)
+    answer = next((r for r in found if isinstance(r, dict) and the_object(r)), {})
     return _store(cache_dir, "search", key, answer, whole)
 
 
@@ -649,10 +779,14 @@ def areas(name: str, cache_dir: str) -> List[Dict]:
     pickers ("Named OSM area", "Limit to"): at most PLACES_MAX of {"name": display_name, "lat", "lon", "bbox":
     [S, W, N, E], "type", "addresstype", "osm_type", "osm_id"}; [] if none. The outline is asked (coarse,
     AREAS_TOLERANCE) only for its type, never kept or sent. Cached in the table "places" under AREAS_KEY and the
-    folded name (as places()); nothing found is stored and asked again after FAILED_DAYS. No language is sent: the
-    names are the local ones, as search() finds them (the pick's full name is searched by the worker)."""
+    folded name (as places()); nothing found is stored and asked again after FAILED_DAYS, a list asked again after
+    AREAS_DAYS (an object OpenStreetMap no longer has leaves the list; places()' own rows never expire: they only
+    move a map). No language is sent: the
+    names are the local ones, as search() and lookup() give them. A pick sends its match's type and id beside its name
+    ("osm:relation/7118334:Malta", area_spec): the worker looks up that object (lookup), never the name again (two
+    areas can share a full name: the country of Malta and its island)."""
     key = AREAS_KEY + _folded(name)
-    answer = _cached(cache_dir, "places", key)
+    answer = _cached(cache_dir, "places", key, AREAS_DAYS)
     if answer is None:
         found = _ask(SEARCH_URL, {"q": _folded(name), "format": "jsonv2", "polygon_geojson": 1,
                                   "polygon_threshold": AREAS_TOLERANCE, "limit": AREAS_LIMIT}, 30, cache_dir)

@@ -262,7 +262,11 @@ keeps the key, nothing built from the tiles does. Read by `tests/regression.py` 
 ## `area.py`
 
 Search areas (`Circle`, `Polygon`): grid bounds, mask, shapes for maps and orthophoto; `from_spec` builds `--area`
-(coast, cliffs, file, osm:name)
+(coast, cliffs, file, osm:name, osm:<type>/<id>[:<label>]); `region` resolves an OSM spec: a name by `osm.search`,
+a picked object by `osm.lookup` (its id alone; its name, the lookup's `display_name`, in `Polygon.names` for the
+run's name, area text and description: `search._run_name`, `_area_text`, run.json's `params.area.names`); the
+search's key (`search._search_key`, so `_search_hash`, a tiled area's resume and the 2 % sample's seed) takes an
+object by its type and id alone (`osm.area_key`: one key whatever its label), a name, a box or a file as it is
 
 - **Named areas are land**: Nominatim's `osm:Gozo` is the island only (no islets, no sea). `--within osm:<name>`
   therefore selects the coastline/cliffs within `--max-length` of it (`area._near`) instead of clipping to it.

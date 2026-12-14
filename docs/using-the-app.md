@@ -57,6 +57,7 @@ A new search opens on *Basic*: a goal, a place and a rig. *Advanced* has every o
 | --- | --- |
 | The goal *Sea cliffs* | Switches *Where* to the coast, with a band of 100 m, until another goal brings your place back |
 | *Where* | A point (the centre of a circle whose radius starts at 500 m), a drawn or named area, the cliffs or coast of an area, or a GeoJSON, KML or GPX file |
+| *Named OSM area* and *Limit to* | Enter, or the keyboard's search key on a phone, lists the areas of a name. An area you pick from the list is searched as that very area, even when another one has the same name (the country of Malta and the island of Malta). A name you type and leave without a pick is searched as typed: the first area OpenStreetMap finds by it. |
 | Rigs | You can keep up to 10 and choose the one in use, which the browser remembers. On the public site a rig's no-fall zone and A-frames stay within the site's limits. |
 | The size word in the bar | Apart from the rigging, it goes up for lines that span 900 m or more, or else for an area above 3.2 km² |
 | Warnings in the bar | Notes on this search before it starts, such as data that could not be read today or parts left outside the area. On a desktop the first two are written out; beyond them, *Show 2 more warnings* opens the rest. A phone shows their count: tap it to read the first one, and *Show 1 more warning* or *Show 3 more warnings* opens the rest. Where more lies below the bottom edge of the opened bar, that edge fades: scroll it to read on. |

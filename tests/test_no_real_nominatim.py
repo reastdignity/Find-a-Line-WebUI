@@ -13,6 +13,10 @@ def test_the_addresses_are_off_for_the_session():
     import osm
     from conftest import NOMINATIM_OFF
     assert osm.NOMINATIM_URL == NOMINATIM_OFF + "reverse" and osm.SEARCH_URL == NOMINATIM_OFF + "search"
+    assert osm.LOOKUP_URL == NOMINATIM_OFF + "lookup"
+    # every Nominatim address of osm.py is one of the three (a new one joins the fixture)
+    addresses = {v for k, v in vars(osm).items() if k.endswith("_URL") and isinstance(v, str) and "nominatim" in v}
+    assert addresses == {NOMINATIM_OFF + "reverse", NOMINATIM_OFF + "search", NOMINATIM_OFF + "lookup"}
 
 
 def test_a_lookup_fails_at_once_and_asks_no_host(tmp_path):
@@ -24,6 +28,8 @@ def test_a_lookup_fails_at_once_and_asks_no_host(tmp_path):
         assert runs.place_name(50.0, 19.0, str(tmp_path)) is None
         with pytest.raises(requests.RequestException):
             osm.search("Somewhere", str(tmp_path))
+        with pytest.raises(requests.RequestException):
+            osm.lookup("relation", 7118334, str(tmp_path))
     assert asked == []
 
 

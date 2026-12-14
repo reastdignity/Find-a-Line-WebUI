@@ -902,7 +902,11 @@ OSM themes in 0.25° tiles (`coastline`, `cliff`) from Overpass or the extracts,
 folded name holds), of the web app's
 two area pickers (`areas`: only the matches with an outline, `has_area`, the test `search` keeps; at most
 `PLACES_MAX` with the full name, box, type, addresstype, OSM type and id, never an outline; asked with the coarse
-`AREAS_TOLERANCE`), `reverse`; schema steps in `MIGRATIONS`); the shared
+`AREAS_TOLERANCE`), `reverse`; schema steps in `MIGRATIONS`); one object by its type and id (`lookup`: Nominatim's
+/lookup, a picked area's, in `search` under `LOOKUP_KEY`, a tab and "lookup:", a prefix no name holds; only the
+object asked, with an outline, else a failure); the area specs (`area_spec`: `osm:<name>` a name searched as typed,
+`osm:<type>/<id>[:<label>]` an object, the label for people; `area_text` and `area_name` the text and the name people read of either; `area_key` what a search's key takes, an
+object by its type and id alone; the lists of `areas` asked again after `AREAS_DAYS`); the shared
 limits of both services; the theme `landcover` (woods, forests, bare rock and scree as ways and relations: the
 obstacle study's judge, `tools/study_landcover.py`) from Overpass only (`osmextract.EXTRACT_THEMES`); a relation's
 member roles in `properties["roles"]` (`feature`, written by `fetch_tile` and `osmextract._take_features`; tiles of

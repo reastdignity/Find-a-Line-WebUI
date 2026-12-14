@@ -1,7 +1,11 @@
 """The two area pickers of the new search's Where ("Named OSM area", "Limit to"; map-start's Part B) in Playwright, on
 the real local server with /api/place, /api/estimate and /api/jobs stubbed in the page (the pattern of test_shell_c's
 place box): Enter lists the areas (/api/place with "areas": true), a pick fits the map to its box and puts the full
-name in the field and the request; no estimate is asked while typing or while the list is open, leaving the field asks
+name in the field and the object's type and id with that name into the request ("osm:relation/7118334:Malta": the
+user's choice of 2026-12-13, "The object's OSM id"), in both pickers; an edit of the text drops the pick (a name is
+sent as typed), "Edit & run again" keeps it, and the user's own Malta case works (the country picked and refused,
+then the island of the same name "Malta": a new request, its estimate at once, the refusal gone); no estimate is
+asked while typing or while the list is open, leaving the field asks
 one at once (the 0.8 s pause stays for the other changes), Start right after typing sends the typed name; a typed name
 moves the map once, when its estimate answers, and never on a later estimate, after a pan, after "Go to a place" or
 after a refusal; a box in "Limit to" fits at once by Enter and by Tab, "Use the map view" moves nothing; Edit & run
@@ -57,7 +61,14 @@ AREAS = {
          "addresstype": "", "osm_type": "relation", "osm_id": 2156}],
     "gozo": [{"name": "Għawdex, Malta", "lat": 36.04, "lon": 14.24, "bbox": GOZO_BOX, "type": "island",
               "addresstype": "island", "osm_type": "relation", "osm_id": 9353903}],
+    # The user's case (the public site, 2026-12-13): the country and the island share the full name "Malta"
+    "malta": [{"name": "Malta", "lat": 35.9, "lon": 14.4, "bbox": [35.6, 13.9, 36.2, 14.75], "type": "administrative",
+               "addresstype": "country", "osm_type": "relation", "osm_id": 365307},
+              {"name": "Malta", "lat": 35.89, "lon": 14.44, "bbox": [35.79, 14.18, 35.99, 14.58], "type": "island",
+               "addresstype": "island", "osm_type": "relation", "osm_id": 7118334}],
 }
+COUNTRY, ISLAND = "osm:relation/365307:Malta", "osm:relation/7118334:Malta"  # the two picks' requests
+GOZO_PICK = "osm:relation/9353903:Għawdex, Malta"
 
 
 def _square(s, w, n, e):
@@ -67,7 +78,8 @@ def _square(s, w, n, e):
 # The estimate's outline of a name (far from the start, so a fit is a move); a box's is the box itself
 OUTLINES = {"Gozo": _square(*GOZO_BOX), "Comino": _square(36.0, 14.31, 36.02, 14.35),
             "Flaky": _square(36.4, 14.0, 36.5, 14.2), "Għawdex, Malta": _square(35.5, 13.5, 36.6, 15.0),
-            "Jura, Schweiz/Suisse/Svizzera/Svizra": _square(46.5, 6.0, 48.5, 8.5)}  # beyond the pick's box
+            "Jura, Schweiz/Suisse/Svizzera/Svizra": _square(46.5, 6.0, 48.5, 8.5),  # beyond the pick's box
+            "Malta": _square(35.79, 14.18, 35.99, 14.58)}
 
 STUBS = CSP_STUB + """
 window.EventSource = class { constructor(url) { this.url = url; } close() {} };
@@ -79,6 +91,7 @@ window.PLACE_MS = 50;           // the lookup's answer time
 window.ESTIMATE_MS = 80;        // the estimate's answer time
 window.ANSWERED_ANIMATING = []; // at each estimate's answer: whether Leaflet was animating a zoom
 window.REFUSE_ONCE = new Set(); // names whose first estimate is refused (400)
+window.TOO_LARGE = new Set();   // areas (the request's text) refused as too large every time (the site's region limit)
 const held = [];
 window.release = () => { window.HOLD = false; held.splice(0).forEach((go) => go()); };
 const answer = (body, status = 200) => new Response(JSON.stringify(body), {status, headers: {"content-type": "application/json"}});
@@ -99,8 +112,14 @@ window.fetch = (url, init) => {
   if (u.startsWith("/api/estimate")) {
     const body = JSON.parse(init.body), p = body.params;
     ESTIMATES.push({at: performance.now(), params: p});
-    const named = (v) => typeof v === "string" && v.startsWith("osm:") ? v.slice(4) : null;
+    // a name, or a picked object's label (its outline by that name here; the server looks the object up)
+    const named = (v) => typeof v === "string" && v.startsWith("osm:")
+      ? v.slice(4).replace(/^(node|way|relation)\\/[0-9]+(:|$)/, "") : null;
     const name = named(p.area) || named(p.within);
+    if ([p.area, p.within].some((v) => TOO_LARGE.has(v))) {
+      return later(() => answer({detail: {message: name + " is too large: its box is 6185 km², the limit on this site is 2500 km². Use a smaller area.",
+                                          code: "region_too_large", params: {name, km2: 6185, max: 2500}}}, 400), window.ESTIMATE_MS);
+    }
     if (name && REFUSE_ONCE.has(name)) {
       REFUSE_ONCE.delete(name);
       return later(() => answer({detail: {message: "OpenStreetMap has no area by the name " + name + ". Check the name or use another one.",
@@ -123,12 +142,14 @@ window.fetch = (url, init) => {
     const request = edit[1] === "edit-osm" ? {params: {area: "osm:Gozo"}, geometry: null}
       : edit[1] === "edit-limit" ? {params: {area: "cliffs", within: "osm:Gozo"}, geometry: null}
       : edit[1] === "edit-spaced" ? {params: {area: "cliffs", within: "osm: Gozo"}, geometry: null}
+      : edit[1] === "edit-pick" ? {params: {area: "%(island)s"}, geometry: null}
+      : edit[1] === "edit-limitpick" ? {params: {area: "cliffs", within: "%(island)s"}, geometry: null}
       : {params: {area: "cliffs", within: "36.0,14.15,36.1,14.35"}, geometry: null};
     return Promise.resolve(answer({id: edit[1], title: "Edited", status: "done", request}));
   }
   return realFetch(url, init);
 };
-""" % {"areas": json.dumps(AREAS), "outlines": json.dumps(OUTLINES)}
+""" % {"areas": json.dumps(AREAS), "outlines": json.dumps(OUTLINES), "island": ISLAND}
 
 # The map's moves (Leaflet's movestart: a fit fires it at once) and the map's view
 MOVES = ("() => { window.MOVES = 0; window.ENDS = 0; const m = window.FINDALINE_PLACE.map;"
@@ -226,8 +247,8 @@ def test_enter_lists_areas_and_a_pick_fits(site, edge):
     first part and its kind first (underscores as spaces, none when not given), with the place box's ARIA (combobox,
     listbox named "Areas by that name", options, aria-activedescendant moved by the arrows); the open list asks no
     estimate and the bar says T12; ↓ and Enter pick the second area: the field takes its full name, the map fits its
-    box at once, the estimate is asked at once with that name, and its outline (beyond the view) moves nothing (P10 a);
-    Esc closes a list."""
+    box at once, the estimate is asked at once with that object (its type and id beside the name), and its outline
+    (beyond the view) moves nothing (P10 a); Esc closes a list."""
     page = _open(site, edge, mode="osm")
     before = len(_estimates(page))
     page.click(OSM)
@@ -285,7 +306,7 @@ def test_enter_lists_areas_and_a_pick_fits(site, edge):
     assert wrapped.endswith("-4"), wrapped
     assert bar_open == {"estimate": "incomplete", "problem": T["ui.search.name_listed"], "start": True}, bar_open
     assert field == "Jura, Schweiz/Suisse/Svizzera/Svizra"
-    assert first["params"]["area"] == "osm:Jura, Schweiz/Suisse/Svizzera/Svizra", first
+    assert first["params"]["area"] == "osm:relation/1697:Jura, Schweiz/Suisse/Svizzera/Svizra", first  # its id
     assert first["at"] - picked_at < AT_ONCE, (first["at"], picked_at)  # at once, not after the 0.8 s pause
     assert view1["moves"] == view0["moves"] + 1 and _inside(view1["box"], [47.15, 6.84, 47.5, 7.56]), (view0, view1)
     assert view2["moves"] == view1["moves"], (view1, view2)  # the outline beyond the view: no second move
@@ -700,6 +721,183 @@ def test_edit_keeps_an_odd_limit_as_it_was(site, edge):
                           WITHIN)
     page.context.close()
     assert found == ["osm: Gozo", "osm: Gozo"], found
+
+
+def _pick(page, field: str, name: str, row: int):
+    """Enter on the field's text `name` (typed only when the field does not show it) and a pick of the list's row."""
+    if page.input_value(field) != name:
+        page.fill(field, name)
+    page.focus(field)
+    asked = page.evaluate("() => PLACE_ASKS.length")
+    page.keyboard.press("Enter")
+    page.wait_for_function("(n) => PLACE_ASKS.length > n", arg=asked, timeout=WAIT)
+    page.wait_for_selector(LIST, timeout=WAIT)
+    for _ in range(row):
+        page.keyboard.press("ArrowDown")
+    picked_at = page.evaluate("() => performance.now()")
+    page.keyboard.press("Enter")
+    page.wait_for_function("(sel) => document.querySelector(sel).getAttribute('aria-expanded') === 'false'", arg=field,
+                           timeout=WAIT)
+    return picked_at
+
+
+@pytest.mark.parametrize("order", ["one list", "two lookups"])
+def test_malta_the_country_then_the_island(site, edge, order):
+    """The user's case (the public site, 2026-12-13): the country of Malta and its island are both named "Malta". The
+    country picked: its request names relation 365307 and is refused (too large), Start off. Then the island picked,
+    the field "Malta" both times: a new request (relation 7118334), its estimate asked at once, the refusal gone, Start
+    on, and Start sends the island. "one list": "Malta" lists both; "two lookups": as Nominatim answered on 2026-12-14
+    (the walk), "Malta" lists the country alone and the island comes from another text, "Malta island"."""
+    page = _open(site, edge, mode="osm")
+    page.evaluate("(a) => TOO_LARGE.add(a)", COUNTRY)
+    if order == "two lookups":
+        page.evaluate("() => { AREAS['malta island'] = AREAS.malta.slice(1); AREAS.malta = AREAS.malta.slice(0, 1); }")
+    before = len(_estimates(page))
+    _pick(page, OSM, "Malta", 0)
+    _wait_estimates(page, before + 1)
+    page.wait_for_function("() => document.querySelector('.s-bar')?.dataset.estimate === 'refused'", timeout=WAIT)
+    refused, field1 = page.evaluate(BAR), page.input_value(OSM)
+    refused["problem"] = page.evaluate("() => document.querySelector('.s-bar').textContent")
+    text, row = ("Malta", 1) if order == "one list" else ("Malta island", 0)
+    if order == "one list":
+        page.focus(OSM)
+        page.keyboard.press("Enter")
+    else:
+        page.fill(OSM, text)
+        page.keyboard.press("Enter")
+    page.wait_for_selector(LIST, timeout=WAIT)
+    rows = page.evaluate("() => [...document.querySelectorAll('.s-placebox-list [role=option]')].map((li) => "
+                         "[li.querySelector('b').textContent, li.querySelector('.u-small').textContent])")
+    page.keyboard.press("Escape")
+    picked_at = _pick(page, OSM, text, row)
+    _wait_estimates(page, before + 2)
+    _ready(page)
+    second, field2, ready = _estimates(page)[before + 1], page.input_value(OSM), page.evaluate(BAR)
+    ready["problem"] = page.evaluate("() => document.querySelector('.s-bar').textContent")
+    page.evaluate("() => document.querySelector('.s-bar .s-start').click()")
+    page.wait_for_function("() => JOBS.length === 1", timeout=WAIT)
+    job, sent, errors = page.evaluate("() => JOBS[0]"), _estimates(page)[before:], page.errors
+    page.context.close()
+    assert rows == ([["Malta", "country"], ["Malta", "island"]] if order == "one list" else [["Malta", "island"]]), rows
+    assert (field1, field2) == ("Malta", "Malta")
+    assert sent[0]["params"]["area"] == COUNTRY and refused["start"] is False and "too large" in refused["problem"], \
+        (sent, refused)
+    assert second["params"]["area"] == ISLAND and second["at"] - picked_at < AT_ONCE, (second, picked_at)
+    assert ready["start"] is True and "too large" not in ready["problem"], ready
+    assert [e["params"]["area"] for e in sent] == [COUNTRY, ISLAND], sent  # one estimate each
+    assert job["params"]["area"] == ISLAND and errors == [], (job, errors)
+
+
+@pytest.mark.parametrize("field", ["osm", "within"])
+def test_a_pick_sends_its_id_and_an_edit_the_name(site, edge, field):
+    """Both pickers: a pick's request names its object ("osm:relation/9353903:Għawdex, Malta"); picking it again
+    changes nothing; the text edited and left sends the text as typed, also when it is typed back to the picked name
+    (the pick is gone); a pick again names the object again."""
+    page = _open(site, edge, mode="osm" if field == "osm" else "cliffs")
+    sel, key = (OSM, "area") if field == "osm" else (WITHIN, "within")
+    before = len(_estimates(page))
+    _pick(page, sel, "Gozo", 0)
+    _wait_estimates(page, before + 1)
+    _ready(page)
+    _pick(page, sel, "Gozo", 0)  # the same object again: no new request
+    _quiet(page)
+    same = len(_estimates(page)) - before
+    sent = []
+    for text in ("Għawdex", "Għawdex, Malta"):
+        page.fill(sel, text)
+        page.keyboard.press("Tab")
+        _wait_estimates(page, before + 1 + len(sent) + 1)
+        _ready(page)
+        sent.append(_estimates(page)[-1]["params"][key])
+    _pick(page, sel, "Gozo", 0)
+    _wait_estimates(page, before + 4)
+    again = _estimates(page)[-1]["params"][key]
+    first = _estimates(page)[before]["params"][key]
+    page.context.close()
+    assert first == GOZO_PICK and same == 1, (first, same)
+    assert sent == ["osm:Għawdex", "osm:Għawdex, Malta"], sent
+    assert again == GOZO_PICK
+
+
+def _sent(page, n: int) -> dict:
+    """The params of the n-th estimate asked (0 = the first), waited for."""
+    _wait_estimates(page, n + 1)
+    return _estimates(page)[n]["params"]
+
+
+def test_sea_cliffs_gives_limit_to_back_with_its_pick(site, edge):
+    """"Sea cliffs" remembers Limit to with its pick, and another goal gives both back: Along cliffs, the island picked
+    (relation 7118334); "Sea cliffs" (the same limit, on the coast); Gozo picked in Limit to; the goal "Long and
+    exposed": the field shows "Malta" again and the request names the island again, never the name "Malta" (the
+    country). The request after each step."""
+    page = _open(site, edge, mode="cliffs")
+    before = len(_estimates(page))
+    _pick(page, WITHIN, "Malta", 1)
+    picked = _sent(page, before)
+    _ready(page)
+    page.click(".s-card[data-goal=sea]")
+    sea = _sent(page, before + 1)
+    _ready(page)
+    _pick(page, WITHIN, "Gozo", 0)
+    gozo = _sent(page, before + 2)
+    _ready(page)
+    page.click(".s-card[data-goal=long]")
+    back = _sent(page, before + 3)
+    _ready(page)
+    field, errors = page.input_value(WITHIN), page.errors
+    page.context.close()
+    assert (picked["area"], picked["within"]) == ("cliffs", ISLAND), picked
+    assert (sea["area"], sea["within"]) == ("coast", ISLAND), sea
+    assert (gozo["area"], gozo["within"]) == ("coast", GOZO_PICK), gozo
+    assert (back["area"], back["within"], field) == ("cliffs", ISLAND, "Malta"), (back, field)
+    assert errors == []
+
+
+def test_clear_and_the_map_view_drop_the_pick(site, edge):
+    """"Clear the place" drops a pick: the picked name typed again and left is sent as typed; "Use the map view" puts
+    the view's box in place of a pick in Limit to. The request after each step."""
+    page = _open(site, edge, mode="cliffs")
+    before = len(_estimates(page))
+    _pick(page, WITHIN, "Malta", 1)
+    picked = _sent(page, before)
+    _ready(page)
+    page.click("button:text-is('Clear the place')")
+    cleared = page.evaluate("() => [window.FINDALINE_SEARCH.within, typeof window.FINDALINE_SEARCH.request]")
+    page.fill(WITHIN, "Malta")
+    page.keyboard.press("Tab")
+    typed = _sent(page, before + 1)
+    _ready(page)
+    _pick(page, WITHIN, "Malta", 1)
+    again = _sent(page, before + 2)
+    _ready(page)
+    page.click(".s-within button:text-is('Use the map view')")
+    view = _sent(page, before + 3)
+    _ready(page)
+    field = page.input_value(WITHIN)
+    page.context.close()
+    assert picked["within"] == ISLAND and cleared == ["", "string"], (picked, cleared)
+    assert typed["within"] == "osm:Malta", typed
+    assert again["within"] == ISLAND, again
+    assert view["within"] == field and len(field.split(",")) == 4, (view, field)
+
+
+@pytest.mark.parametrize("edit", ["edit-pick", "edit-limitpick"])
+def test_edit_and_run_again_keeps_the_pick(site, edge, edit):
+    """Edit & run again of a search of a picked object ("Search again"): its label in the field, its id kept, so the
+    request comes back byte for byte; its first estimate's outline fits the map (the fit-once rule's key is the id
+    form's: placeKey and placeKeyOf in step)."""
+    page = _open(site, edge, hash_=f"#new&edit={edit}")
+    page.wait_for_function("() => window.FINDALINE_SEARCH && window.FINDALINE_SEARCH.request.params", timeout=WAIT)
+    target = [35.79, 14.18, 35.99, 14.58]
+    page.wait_for_function("(t) => { const b = window.FINDALINE_PLACE.map.getBounds();"
+                           " return b.contains([t[0], t[1]]) && b.contains([t[2], t[3]]); }", arg=target, timeout=WAIT)
+    _ready(page)
+    shown = page.input_value(OSM if edit == "edit-pick" else WITHIN)
+    sent = page.evaluate("() => ESTIMATES[ESTIMATES.length - 1].params")
+    page.context.close()
+    assert shown == "Malta"
+    assert {k: sent[k] for k in ("area", "within") if k in sent} == (
+        {"area": ISLAND} if edit == "edit-pick" else {"area": "cliffs", "within": ISLAND}), sent
 
 
 def _bar_lines(page) -> dict:
