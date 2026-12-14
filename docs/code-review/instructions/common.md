@@ -74,7 +74,8 @@ last lines, or the reason) and, where it disagrees, `grade_proposed`.
 symbol outside your unit) and `what` it must guarantee for your code to be right. It carries no grade: leave
 the field out, or give `null`.
 
-`lines` is a line, a range (`"12-40"`) or several ranges (`"12-40, 88-91"`).
+`lines` is a line, a range (`"12-40"`) or several ranges (`"12-40, 88-91"`); where a fault spans files,
+another file's lines follow a semicolon, the file first (`"12-40; shop/tax.py 88-91"`).
 
 ## Grades
 - **A.** Results wrong without a sign (a kernel passes too little, a result depends on the thread count or on
@@ -102,7 +103,7 @@ the field out, or give `null`.
   claims=<c>` (where it widened to the whole unit, all the unit's functions). A run of late places, an area's or a
   sweep's own, gives a verdict per row and sweep and ends `END sweep=late part=<its id> places=<judged>/<given>
   findings=<k>`.
-- **The form, exactly** (the form the pilot's readers wrote; the tool's `validate` is to read it). A unit
+- **The form, exactly** (the form the pilot's readers wrote; the tool's `validate` reads it). A unit
   reader's account, here with made-up names:
   ```
   shop/cart.py: 12 of 12
@@ -112,15 +113,22 @@ the field out, or give `null`.
   not read: _old_rates
   END unit=U9 files=2 functions=18/19 findings=3 claims=1
   ```
-  `<functions in the outline>` counts the entries of your packet's outline in your files or your half, a class
-  too. A function's line may give its line range after the name, and may run on in indented lines. A sweep
+  Copy the numbers from your packet's `job.md`: `files=<n>` (a data file too; a file without entries needs no
+  line) and per file the entries to count, which is `<functions in the outline>`: every function, method,
+  nested function and class of the outline, a class one entry. In a half, the entries not marked as the other
+  half's: a function that begins in the other half is that half's, even where its opening part travels with
+  yours. In a read of late code `job.md` gives the files with late code and their late functions and blocks
+  instead. A function's line may give its line range after the name, and may run on in indented lines. A sweep
   agent's table, one row a place, the bars at a row's ends optional:
   ```
   shop/cart.py | add_item | 52 | fine: one writer
-  shop/cart.py | Cart.save | 140 | fault SW99p1-1
+  shop/cart.py | Cart.save | 180 | fault SW99p1-1
   shop/tax.py | load_rates | 18 | unclear: who else reads the file
   END sweep=SW99 part=p1 places=3/3 findings=1
   ```
+  A place you add ([sweep.md](sweep.md), step 4) is a row like the others with `added; ` before its verdict
+  (`shop/tax.py | save_rates | 40 | added; fine: one writer`); `places=<judged>/<given>` counts only the rows
+  of the places you were given.
 - A report without its closing line counts as cut. Say plainly what you did not read: the unit or part is then
   given to another agent. An honest "not read" costs nothing; a silent gap is the one failure that does.
 - **If you see you will not finish** (the unit is larger than your room), stop reading, write what you have and
