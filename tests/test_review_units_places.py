@@ -266,6 +266,31 @@ def test_packet_of_a_half_and_of_a_sweeps_part(tmp_path, capsys):
     assert code == 2 and "has no part SW2p9" in err
 
 
+def test_the_packets_count_is_the_one_validate_takes(tmp_path, capsys):
+    """job.md and outline.md give per file the `<all>` of the account (one definition, review_common's
+    counted_entries), and an account that copies them passes validate: a whole unit and a half."""
+    import re
+    repo, map_path, sweeps, sha = _repo(tmp_path)
+    private = tmp_path / "private"
+    for uid, lines in (("U1", "long_one: the sum of a fixed range\n"), ("U2b", ""), ("U2a", "")):
+        code, text, _ = run(capsys, "packet", uid, "--private", private, "--repo", repo, "--map", map_path)
+        assert code == 0, text
+        job = (private / "packets" / uid / "job.md").read_text(encoding="utf-8")
+        counts = re.findall(r"^- (\S+): lines \d+-\d+; entries to count: (\d+)$", job, re.M)
+        n_files = int(re.search(r"^Files: (\d+) \(your closing line's files=\1\)", job, re.M).group(1))
+        outline = (private / "packets" / uid / "outline.md").read_text(encoding="utf-8")
+        assert counts and all(f"Entries to count: {n} " in outline for _, n in counts), outline
+        total = sum(int(n) for _, n in counts)
+        account = "".join(f"{p}: {n} of {n}\n" for p, n in counts) + lines + \
+            f"END unit={uid} files={n_files} functions={total}/{total} findings=0 claims=0\n"
+        (tmp_path / "findings.json").write_text("[]", encoding="utf-8")
+        (tmp_path / "account.md").write_text(account, encoding="utf-8")
+        code, out, _ = run(capsys, "validate", tmp_path / "findings.json", "--account", tmp_path / "account.md",
+                           "--repo", repo, "--map", map_path, "--commit", sha)
+        assert code == 0, (uid, account, out)
+    assert counts == [("web/app.py", "4")]  # U2a: helper, create_app and its nested guard and first; U2b has 3
+
+
 def test_packet_refuses_a_tracked_tree(tmp_path, capsys):
     repo, map_path, sweeps, _ = _repo(tmp_path)
     code, _, err = run(capsys, "packet", "U1", "--private", repo / "docs", "--repo", repo, "--map", map_path)

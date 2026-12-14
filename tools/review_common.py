@@ -15,6 +15,8 @@ writes, and small output helpers. Not run by itself.
   accessors, constructors, and arrow functions or function expressions bound to a variable or a property; an
   anonymous callback belongs to the function around it). Without Node or the compiler the files come without
   functions and one line says so.
+- **The count** a unit reader gives per file (`counted_entries`): the outline's entries, a class one entry; for a
+  half those whose first line lies in it. `packet` prints it and `validate` checks against it.
 - **The write guard** (`private_dir`): the tool writes a packet, a ledger or any output file only outside a
   repository or into a folder its repository ignores (`local/`): the repository is public.
 - **Tokens** are estimated as bytes / 3.5 (code and English prose in Claude's tokenizer run at about 3 to 4
@@ -41,6 +43,13 @@ TS_SUFFIXES = (".ts", ".tsx", ".js", ".mjs")
 KERNEL_DECORATORS = ("njit", "jit", "vectorize", "guvectorize", "cfunc", "stencil", "generated_jit")
 CODE_SUFFIXES = (".py", ".ts", ".tsx", ".js", ".mjs", ".sh", ".css", ".html", ".yaml", ".yml", ".toml", ".json",
                  ".conf", ".bat", ".command", ".ps1", ".sql", ".cfg", ".ini")
+# what a name ending in one of these is: a file, not a function (`store.py: ...` in an account, `notes.md` in a digest)
+FILE_SUFFIXES = CODE_SUFFIXES + DATA_SUFFIXES + (".md", ".txt", ".csv", ".log", ".env", ".xml", ".lock", ".cff")
+
+
+def is_file_name(name: str) -> bool:
+    """A word that names a file or a folder (a slash, or a file suffix), not a function."""
+    return "/" in name or "\\" in name or name.lower().endswith(FILE_SUFFIXES)
 
 
 class Refused(Exception):
@@ -526,6 +535,28 @@ def outlines(git: Git, commit: str, paths: Iterable[str], node_repo: Optional[st
         if note:
             notes.append(note)
     return out, notes
+
+
+def in_half(fn: Fn, half: Optional[dict]) -> bool:
+    """Whether an entry of the outline is a half's (`{start, end}`; None: the whole file): its first line lies in the
+    half. A function that begins in the other half is that half's entry, though its opening part may travel with
+    this one (a file cut between two groups of one function's nested functions)."""
+    return not half or half["start"] <= fn.start <= half["end"]
+
+
+def counted_entries(fns: Sequence[Fn], half: Optional[dict] = None) -> List[Fn]:
+    """The entries a reader counts as `<all>` in its account's `<file>: <read> of <all>`
+    (docs/code-review/instructions/common.md): every function, method, nested function and class of the file's
+    outline, a class one entry; for a half those `in_half`, the entries outline.md shows without "(other half)".
+    `packet` prints this number and `validate` checks the account against it, so the two cannot drift."""
+    return [fn for fn in fns if in_half(fn, half)]
+
+
+def outline_unmade(path: str, notes: Sequence[str]) -> bool:
+    """Whether the notes of `outlines` say a file's outline could not be made (no Node or compiler for the viewer's
+    code, a file that does not parse): its entries are then unknown, not none."""
+    return (is_viewer_code(path) and any("without functions" in n for n in notes)) or \
+        any(n.startswith(path + ":") for n in notes)
 
 
 def innermost(fns: Sequence[Fn], line: int, functions_only: bool = True) -> Optional[Fn]:

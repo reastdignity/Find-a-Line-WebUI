@@ -15,7 +15,9 @@ section 3.13 (tools/review_changed.py).
 **packet ID --private DIR** writes `packets/<ID>/` under the private folder with the files of section 5.2, for a unit
 (`S2`), a half (`W1a`) or a sweep's part (`SW2p1`), and for the catch-up's ids (`late-W2a`, `late-web`,
 `late-SW6`) also `late.md`: `job.md`, `outline.md`, for a sweep `places.md`, `digest.md`, `leads.json`,
-`verdicts.md`, `calls.md`, `tests.md`, `pairs.md`, `candidates.json`. It reads, where they exist, the private
+`verdicts.md`, `calls.md`, `tests.md`, `pairs.md`, `candidates.json`. For a unit or a half, job.md and outline.md
+give per file the entries the reader counts as `<all>` (review_common.counted_entries, what `validate` checks
+against) and job.md the number of files (the closing line's `files=`). It reads, where they exist, the private
 folder's `digest/<area>.md`, `leads/<unit>.json` (lists of {file, line, tool, rule, text}), `verdicts/*.json`
 (lists of {file, function, line, sweep, verdict, why}), `places/<sweep>.json` (the output of `places --out`),
 `unused/unused.json` (the output of `unused --out`) and, for the catch-up, `late/changed.json` (the output of
@@ -633,14 +635,23 @@ def _read_json(path: str):
         return None
 
 
-def outline_lines(path: str, fns: Sequence[rc.Fn], half: Optional[dict] = None) -> List[str]:
+def count_line(fns: Sequence[rc.Fn], half: Optional[dict] = None) -> str:
+    """The `<all>` of a file's line in a unit reader's account, as review_common.counted_entries counts it."""
+    n = len(rc.counted_entries(fns, half))
+    return (f"Entries to count: {n} (your account's `<file>: <read> of {n}`: every function, method, nested "
+            "function and class below, a class one entry" + ("; not those marked (other half)" if half else "") + ")")
+
+
+def outline_lines(path: str, fns: Sequence[rc.Fn], half: Optional[dict] = None, count: bool = False) -> List[str]:
     out = [f"## {path}" + (f" (your half: lines {half['start']}-{half['end']}; the whole file's outline)"
                            if half else ""), ""]
+    if count:
+        out += [count_line(fns, half), ""]
     if not fns:
         out.append("(no functions)")
     for fn in fns:
         indent = "  " * fn.name.count(".")
-        mark = "" if not half or half["start"] <= fn.start <= half["end"] else " (other half)"
+        mark = "" if rc.in_half(fn, half) else " (other half)"
         out.append(f"- {indent}{fn.start}-{fn.end} {fn.kind} `{fn.name}`{mark}: `{fn.signature}`"
                    + (f" ({fn.doc})" if fn.doc else ""))
     return out + [""]
@@ -813,6 +824,7 @@ def packet(args) -> int:
     sweep_match = re.fullmatch(r"((?:SW|FL)\d+)p(\d+)", pid)
     late = pid.startswith("late-")
     unit, half, files, places, sweep, area = None, None, [], [], None, None
+    outlines, notes = None, []
     if sweep_match:
         sweep = sweep_match.group(1)
         stored = _read_json(os.path.join(private, "places", f"{sweep}.json"))
@@ -845,21 +857,32 @@ def packet(args) -> int:
         ctx = review_units.Context(args)
         unit, half, files = review_units.resolve_unit(ctx, base)
         area = unit.get("area")
+        outlines, notes = rc.outlines(git, commit, files)
         ranges = []
         for path in files:
             n = rc.line_count(git.blob(commit, path))
-            ranges.append(f"- {path}: lines {half['start']}-{half['end']}" if half else f"- {path}: lines 1-{n}")
+            fns = outlines.get(path)
+            count = ("not code the outline reads, no entries" if fns is None else
+                     "the outline could not be made: count its functions yourself" if rc.outline_unmade(path, notes)
+                     else
+                     f"entries to count: {len(rc.counted_entries(fns, half))}")
+            ranges.append((f"- {path}: lines {half['start']}-{half['end']}" if half else f"- {path}: lines 1-{n}")
+                          + f"; {count}")
         job = [f"# {pid}: {'a read of late code of' if late else 'the read of'} {unit['id']}, {unit.get('name', '')}",
                "", f"Commit: {commit}.", f"Area: {area}; effort: {unit.get('effort')}; read: {unit.get('read')}.",
                f"Binds: {unit.get('binds', '')}", f"Rules: {', '.join(unit.get('rules', [])) or 'none'}; code map: "
-               f"docs/code-map/{unit.get('code_map')}.", "", "Files:"] + ranges
+               f"docs/code-map/{unit.get('code_map')}.", "",
+               f"Files: {len(files)} (your closing line's files={len(files)}). Per file, the entries to count are "
+               "your account's `<all>` (every function, method, nested function and class of the outline, a class "
+               "one entry" + (", those not marked (other half)" if half else "") + "):"] + ranges
         if half:
             job += ["", f"Your half: {half['text']}", "The whole file's outline is in outline.md; the other half is "
                     "another agent's."]
         if late:
             import review_changed
             job += review_changed.late_unit_packet(git, commit, unit_map, unit, half, files, private, write, args)
-    outlines, notes = rc.outlines(git, commit, files)
+    if outlines is None:
+        outlines, notes = rc.outlines(git, commit, files)
     text = ["# Outline", ""] + [f"- note: {n}" for n in notes]
     for path in files:
         fns = outlines.get(path)
@@ -870,7 +893,7 @@ def packet(args) -> int:
             text += outline_lines(path, [f for f in fns if f.name in wanted or any(
                 w and w.startswith(f.name + ".") for w in wanted)])
         else:
-            text += outline_lines(path, fns, half)
+            text += outline_lines(path, fns, half, count=not rc.outline_unmade(path, notes))
     write("job.md", "\n".join(job))
     write("outline.md", "\n".join(text))
     areas = sorted({area} if area else {rc.area_of(unit_map, of.get(p)) for p in files})

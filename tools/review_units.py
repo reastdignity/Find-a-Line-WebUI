@@ -28,10 +28,14 @@ repository ignores (`local/`): the tool refuses the tracked tree, since the repo
   (estimated as bytes / 3.5, review_common.BYTES_PER_TOKEN); per file its functions with their line ranges; a half
   of a file with its range, cut at the name the map gives.
 - `validate`: a findings file against instructions/common.md (every field, `null` only for `known` and `fix`, the
-  id's form, `lens`, `grade`, `bites`, `evidence`, `known`, `changes`, `private`; claims; a verifier's fields),
-  and with `--account` the read account: per file the functions read against the outline, a function the map's
-  files lack, a function over 40 lines without its line, the closing line and its counts (a unit read, a sweep's
-  part, the catch-up's two forms). Exit 1 on any problem, each named.
+  id's form, `lens`, `grade`, `bites`, `evidence`, `known`, `changes`, `private`; `lines` a line, a range or
+  several, other files' lines after a semicolon; claims, whose `grade` is left out, null or empty; a verifier's
+  fields), and with `--account` the read account in the form of common.md's "The form, exactly"
+  (`check_account`): per file `<file>: <read> of <all>` against the outline's entries (review_common's
+  `counted_entries`, the number `packet` prints), a function the unit's outline lacks named in a function's form, a
+  function over 40 lines without its line, `not read:` names, the closing line and its counts (`files=` the unit's
+  files); a sweep agent's table (`place_rows`: rows with or without bars, the rows marked `added` not counted in
+  `places=`); the catch-up's two forms. Exit 1 on any problem, each named.
 - `ledger`: adds or updates a row of `ledger.json` in `--private DIR` (instructions/templates.md) and prints the
   table; an unknown kind, stage or state is refused.
 - The others: tools/review_measures.py (`measures`, `unused`), tools/review_places.py (`places`, `packet`) and
@@ -451,19 +455,38 @@ COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
 END_UNIT = re.compile(r"^END unit=(\S+) files=(\d+) functions=(\d+)/(\d+) findings=(\d+) claims=(\d+)\s*$")
 END_SWEEP = re.compile(r"^END sweep=(\S+) part=(\S+) places=(\d+)/(\d+) findings=(\d+)\s*$")
 ACCOUNT_FILE = re.compile(r"^[-*\s]*`?([\w./-]+\.[A-Za-z0-9]+)`?\s*:\s*(\d+) of (\d+)\b")
-ACCOUNT_FUNCTION = re.compile(r"^[-*\s]*`?([A-Za-z_$][\w$.<>]*)(?:\(\))?`?\s*:\s*(\S.*)$")
+# a function's line of an account: `- add_item (40-95): what could fail`, the bullet, the backticks and the range
+# optional; the range may carry a word (`(30-80, class)`, `(class, 30-80)`, `(lines 40-95)`)
+LINE_RANGE = r"\(\s*(?:[A-Za-z]+\s*,\s*)?(?:lines?\s+)?\d+(?:\s*[-–]\s*\d+)?(?:\s*,\s*[A-Za-z][A-Za-z ]*)?\s*\)"
+ACCOUNT_FUNCTION = re.compile(r"^\s*(?P<bullet>[-*+]\s+)?`?(?P<name>[A-Za-z_$][\w$.<>]*)(?:\(\))?`?\s*"
+                              rf"(?P<range>{LINE_RANGE})?\s*:\s*(?P<text>\S.*)$")
 NOT_READ = re.compile(r"^[-*\s]*(?:functions )?not read\s*:\s*(.*)$", re.IGNORECASE)
+NONE_READ = re.compile(r"^\W*(?:none|nothing)\b", re.IGNORECASE)  # `not read: none`, `not read: nothing; ...`
 PLACE_CELL = re.compile(r"(?:^|\||:)\s*(?:[-*]\s*)?`?(?:fault\s+[\w-]+|fine\b|unclear\b)", re.IGNORECASE)
+VERDICT = re.compile(r"^`?(?:fault\s+([\w-]+)|fine\b|unclear\b)", re.IGNORECASE)
+ADDED = re.compile(r"^added\s*[;:,]\s*", re.IGNORECASE)  # a row the agent added: `added; fine: ...`, `added: <file> |`
+LINE_ITEM = r"\d+(?:\s*[-–]\s*\d+)?"
+LINES_SEGMENT = re.compile(rf"(?:(?P<file>[\w./-]*[A-Za-z_][\w./-]*(?:\.[A-Za-z0-9]+|/[\w.-]+))\s+)?"
+                           rf"(?P<items>{LINE_ITEM}(?:\s*,\s*{LINE_ITEM})*)")
 
 
 def _lines_ok(value) -> bool:
+    """`lines`: a line (12), a range ("12-40", [12, 40]) or several ("12-40, 88-91", "12-40; 88"), and where a
+    fault spans files, the other files' lines after a semicolon with the file first ("12-40; store.py 88-91")."""
     if isinstance(value, int) and value > 0:
         return True
     if isinstance(value, list) and len(value) == 2 and all(isinstance(v, int) and v > 0 for v in value):
         return value[0] <= value[1]
     if isinstance(value, str):
-        match = re.fullmatch(r"\s*(\d+)\s*(?:[-–]\s*(\d+)\s*)?", value)
-        return bool(match) and (match.group(2) is None or int(match.group(1)) <= int(match.group(2)))
+        for segment in value.split(";"):
+            match = LINES_SEGMENT.fullmatch(segment.strip())
+            if not match:
+                return False
+            for item in match.group("items").split(","):
+                ends = [int(x) for x in re.split(r"[-–]", item)]
+                if ends[0] > ends[-1]:
+                    return False
+        return True
     return False
 
 
@@ -478,8 +501,9 @@ def check_finding(f: dict, n: int) -> List[str]:
         for name in ("addressed_to", "what"):
             if not isinstance(f.get(name), str) or not f[name].strip():
                 out.append(f"{where}: a claim needs `{name}`")
-        if "grade" in f:
-            out.append(f"{where}: a claim carries no grade")
+        grade = f.get("grade")  # left out, null or an empty text: no grade
+        if grade is not None and not (isinstance(grade, str) and not grade.strip()):
+            out.append(f"{where}: a claim carries no grade (leave the field out, or null)")
         return out
     out = []
     for name in FIELDS:
@@ -495,7 +519,8 @@ def check_finding(f: dict, n: int) -> List[str]:
     if f.get("commit") is not None and not (isinstance(f["commit"], str) and COMMIT.match(f["commit"])):
         out.append(f"{where}: `commit` is not a commit's hash")
     if f.get("lines") is not None and not _lines_ok(f["lines"]):
-        out.append(f"{where}: `lines` is not a line or a range (12, \"12-40\", [12, 40])")
+        out.append(f"{where}: `lines` is not a line, a range or several (12, \"12-40\", \"12-40, 88-91\", "
+                   "\"12-40; store.py 88\", [12, 40])")
     if f.get("lens") is not None:
         if f["lens"] not in LENSES:
             out.append(f"{where}: unknown lens {f['lens']!r} (one of: {', '.join(LENSES)})")
@@ -545,11 +570,93 @@ def _match_function(name: str, fns: Sequence[rc.Fn]) -> bool:
     return False
 
 
+def place_rows(lines: Sequence[str]) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
+    """The rows of a sweep agent's table that carry a verdict, as (line, verdict), split into the rows of the places
+    given and the rows the agent added (sweep.md, step 4). A row: `file | function | line | verdict`, in a run of
+    late places `file | function | line | sweep | verdict`, the bars at its ends optional; the verdict is the first
+    cell from the fourth on that begins `fault <id>`, `fine` or `unclear` (a bar inside its text is kept). An added
+    row is marked `added` in front of its first cell (`added: file | ...`) or of its verdict (`added; fine: ...`).
+    Without any such row, bulleted lines that carry a verdict after a colon are the rows, as before."""
+    given: List[Tuple[str, str]] = []
+    added: List[Tuple[str, str]] = []
+    for ln in lines:
+        s = re.sub(r"^[-*+]\s+", "", ln.strip())
+        mark = ADDED.match(s)
+        if mark:
+            s = s[mark.end():]
+        cells = [c.strip() for c in s.strip().strip("|").split("|")]
+        if len(cells) < 4:
+            continue
+        for i in range(3, len(cells)):
+            verdict = "|".join(cells[i:]).strip()
+            late_mark = ADDED.match(verdict)
+            if late_mark:
+                verdict = verdict[late_mark.end():]
+            if VERDICT.match(verdict):
+                (added if mark or late_mark else given).append((ln, verdict))
+                break
+    if not given and not added:  # a list of bullets instead of a table
+        bullets = [ln for ln in lines if re.match(r"^\s*[-*]\s", ln)]
+        given = [(ln, ln) for ln in bullets if PLACE_CELL.search(ln)]
+    return given, added
+
+
+def check_sweep_account(lines: Sequence[str], end: "re.Match", findings: List[dict], n_findings: int,
+                        places_file: Optional[str], notes: List[str]) -> List[str]:
+    """The problems of a sweep agent's table and closing line (common.md, "The form, exactly")."""
+    problems: List[str] = []
+    sid, part, judged, given, k = end.groups()
+    judged, given, k = int(judged), int(given), int(k)
+    rows, added = place_rows(lines)
+    if k != n_findings:
+        problems.append(f"the closing line says findings={k}, the findings file holds {n_findings}")
+    if judged > given:
+        problems.append(f"the closing line judges {judged} of {given} places")
+    if len(rows) != judged:
+        problems.append(f"the closing line says {judged} places judged, the table gives a verdict in {len(rows)} "
+                        "rows" + (f" (and {len(added)} rows marked added)" if added else ""))
+    if added:
+        notes.append(f"{len(added)} rows marked added (sweep.md, step 4): not counted in places={judged}/{given}")
+    ids = {f.get("id") for f in findings if isinstance(f, dict)}
+    for _, verdict in rows + added:
+        for m in re.finditer(r"\bfault\s+([\w-]+)", verdict):
+            if m.group(1) not in ids:
+                problems.append(f"a place says fault {m.group(1)}, no finding has that id")
+    if places_file:
+        with open(places_file, encoding="utf-8") as f:
+            listed = json.load(f)
+        names = {part, f"{sid}{part}", f"{sid}p{part}"}  # part=p1 or part=1 of SW2: SW2p1; late: its id
+        count = None
+        for p in listed.get("parts", []):
+            if p.get("id") in names:
+                count = len(p.get("places", []))
+        if count is None:
+            problems.append(f"the places file has no part {part}")
+        elif count != given:
+            problems.append(f"the closing line says {given} places given, the places file has {count}")
+    return problems
+
+
 def check_account(text: str, findings: List[dict], make_context, places_file: Optional[str],
                   late_file: Optional[str], notes: Optional[List[str]] = None) -> List[str]:
     """The problems of a read account: its closing line, its counts, and against the map and the outline
     (`make_context()` gives the repository, commit and map; called only for a unit's account). `notes` gets what
-    could not be checked."""
+    could not be checked.
+
+    A unit reader's account (common.md, "The form, exactly"): per file a line `<file>: <read> of <all>` (text may
+    follow), `<all>` the count of review_common.counted_entries (every function, method, nested function and class
+    of the outline, a class one entry; for a half the entries whose first line lies in it), the number `packet`
+    prints in job.md and outline.md; a line per function over 40 lines; `not read: <names>` or `not read: none`;
+    the closing line, whose `files=` counts the unit's files as job.md lists them (a data file too: a file without
+    outline entries needs no line of its own). What a line is:
+    - a line in a function's form, `<name>: <text>` with a bullet or a line range after the name
+      (`- add_item (40-95): ...`, `Cart (120-171, class): ...`), names a function wherever it stands; a name the
+      unit's outline lacks (functions and classes of its files, both halves) is a problem, unless it names a file
+      (`- store.py: ...`, a slash or a file suffix);
+    - a line `<Word>: <text>` without bullet and range names a function only when the outline has the name; else
+      it is prose (`Summary: ...`, `Scope: ...`), wherever it stands;
+    - every other line (headings in prose, wrapped lines, indented lines that run on) is prose.
+    """
     notes = notes if notes is not None else []
     # a closing line may stand in backticks or as a bullet
     lines = [re.sub(r"^[-*\s]*`?(END .*?)`?\s*$", r"\1", ln.rstrip()) for ln in text.splitlines()]
@@ -575,36 +682,7 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         if m and m.group(1) != run_id:
             problems.append(f"the id {f['id']} is not of the run {run_id} the closing line names")
     if sweep_end:
-        sid, part, judged, given, k = sweep_end.groups()
-        judged, given, k = int(judged), int(given), int(k)
-        table = [ln for ln in lines if ln.lstrip().startswith("|") and not re.match(r"^\s*\|[\s|:-]+\|?\s*$", ln)]
-        source = table if table else [ln for ln in lines if re.match(r"^\s*[-*]\s", ln)]
-        rows = [ln for ln in source if PLACE_CELL.search(ln)]  # a row of the places' table with its verdict
-        if k != n_findings:
-            problems.append(f"the closing line says findings={k}, the findings file holds {n_findings}")
-        if judged > given:
-            problems.append(f"the closing line judges {judged} of {given} places")
-        if len(rows) != judged:
-            problems.append(f"the closing line says {judged} places judged, the table gives a verdict in {len(rows)} "
-                            "rows")
-        ids = {f.get("id") for f in findings if isinstance(f, dict)}
-        for ln in rows:
-            for m in re.finditer(r"\bfault\s+([\w-]+)", ln):
-                if m.group(1) not in ids:
-                    problems.append(f"a place says fault {m.group(1)}, no finding has that id")
-        if places_file:
-            with open(places_file, encoding="utf-8") as f:
-                listed = json.load(f)
-            names = {part, f"{sid}{part}", f"{sid}p{part}"}  # part=p1 or part=1 of SW2: SW2p1; late: its id
-            count = None
-            for p in listed.get("parts", []):
-                if p.get("id") in names:
-                    count = len(p.get("places", []))
-            if count is None:
-                problems.append(f"the places file has no part {part}")
-            elif count != given:
-                problems.append(f"the closing line says {given} places given, the places file has {count}")
-        return problems
+        return problems + check_sweep_account(lines, sweep_end, findings, n_findings, places_file, notes)
     uid, n_files, read, total, k, c = unit_end.groups()
     n_files, read, total, k, c = int(n_files), int(read), int(total), int(k), int(c)
     if k != n_findings:
@@ -613,81 +691,79 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         problems.append(f"the closing line says claims={c}, the findings file holds {n_claims}")
     file_rows = [ACCOUNT_FILE.match(ln) for ln in lines]
     file_rows = [(m.group(1), int(m.group(2)), int(m.group(3))) for m in file_rows if m]
-    if len(file_rows) != n_files:
-        problems.append(f"the closing line says files={n_files}, the account has {len(file_rows)} file lines")
     if sum(r for _, r, _ in file_rows) != read or sum(a for _, _, a in file_rows) != total:
         problems.append(f"the closing line says functions={read}/{total}, the file lines sum to "
                         f"{sum(r for _, r, _ in file_rows)}/{sum(a for _, _, a in file_rows)}")
     for path, r, a in file_rows:
         if r > a:
-            problems.append(f"{path}: {r} of {a} functions read")
+            problems.append(f"{path}: {r} of {a} entries read")
+    late = uid.startswith("late-")
     try:
         ctx = make_context()
     except rc.Refused as e:
         return problems + [f"the account cannot be checked against the map: {e}"]
-    late = uid.startswith("late-")
     base = uid[len("late-"):] if late else uid
     try:
         unit, half, files = resolve_unit(ctx, base)
     except rc.Refused as e:
         return problems + [str(e)]
+    if late:  # a read of late code: its files are those with late code, each with its line
+        if len(file_rows) != n_files:
+            problems.append(f"the closing line says files={n_files}, the account has {len(file_rows)} file lines")
+    elif n_files != len(files):
+        problems.append(f"the closing line says files={n_files}, the {'half' if half else 'unit'} {base} has "
+                        f"{len(files)} files (job.md lists them; a data file counts too)")
     fns, outline_notes = rc.outlines(ctx.git, ctx.commit, files)
     # a file whose outline could not be made (no Node or compiler, a file that does not parse) is not checked
     # against it: the note says so, and the account is not blamed
-    unchecked = {p for p in files if (rc.is_viewer_code(p) and any("without functions" in n for n in outline_notes))
-                 or any(n.startswith(p + ":") for n in outline_notes)}
+    unchecked = {p for p in files if rc.outline_unmade(p, outline_notes)}
     for note in outline_notes:
         notes.append(f"the outline could not be made, so these files are not checked against it: {note}")
-    in_half = (lambda fn: half["start"] <= fn.start <= half["end"]) if half else (lambda fn: True)
-    outline = {p: [f for f in fns.get(p, []) if f.is_function and in_half(f)] for p in files}
+    outline = {p: rc.counted_entries(fns.get(p, []), half) for p in files}  # what <all> counts
     every = [f for p in files for f in outline[p]]
+    known = [f for p in files for f in fns.get(p, [])]  # the names a line may give: the whole files, both halves
     named = set(path for path, _, _ in file_rows)
     for path, r, a in file_rows:
         if path not in files:
             problems.append(f"{path}: not a file of the unit {base} at {ctx.short}")
         elif not late and path not in unchecked and a != len(outline[path]):
-            problems.append(f"{path}: the account counts {a} functions, the outline has {len(outline[path])}")
+            problems.append(f"{path}: the account counts {a} entries, the outline has {len(outline[path])} "
+                            "(functions and classes, a class one entry; job.md gives the number)")
     if not late:
         for path in files:
             if outline.get(path) and path not in named:
-                problems.append(f"{path}: a file of the unit with {len(outline[path])} functions is not in the account")
-    # common.md's form: per file its line `<file>: <read> of <all>`, then a line `<function>: <what could fail>` for
-    # each function over 40 lines. A line in that block names a function; elsewhere a `Word: ...` line names one only
-    # when the outline has it (else it is prose: `GitHub: ...`)
+                problems.append(f"{path}: a file of the unit with {len(outline[path])} entries is not in the account")
     mentioned, not_read = set(), set()
-    in_block = False
     for ln in lines:
-        if ACCOUNT_FILE.match(ln):
-            in_block = True
-            continue
-        if ln.startswith("END ") or not ln.strip():
-            in_block = False
+        if ln.startswith("END ") or ACCOUNT_FILE.match(ln):
             continue
         nr = NOT_READ.match(ln)
         if nr:
-            names = {x.strip().strip("`").rstrip("()") for x in re.split(r"[,;]", nr.group(1)) if x.strip()}
-            mentioned |= names
-            not_read |= names
+            if not NONE_READ.match(nr.group(1)):
+                for piece in re.split(r"[,;]", nr.group(1)):
+                    word = re.match(r"\s*`?([A-Za-z_$][\w$.<>]*)", piece)
+                    if word:
+                        mentioned.add(word.group(1))
+                        not_read.add(word.group(1))
             continue
         m = ACCOUNT_FUNCTION.match(ln)
         if not m:
-            in_block = False
-            continue
-        name = m.group(1)
-        if _match_function(name, every):  # a function of the outline, whatever its spelling
+            continue  # prose: a heading, a wrapped line, a line that runs on
+        name = m.group("name")
+        if _match_function(name, known):  # a function or class of the outline, whatever its spelling
             mentioned.add(name)
-        elif in_block:
+        elif (m.group("bullet") or m.group("range")) and not rc.is_file_name(name):
             mentioned.add(name)
             if not any(p in unchecked for p in files):
                 problems.append(f"the account names the function {name}, which the map's files of {base} lack")
     for fn in every:
-        if fn.lines > 40 and not late and not any(_match_function(n, [fn]) for n in mentioned):
+        if fn.is_function and fn.lines > 40 and not late and not any(_match_function(n, [fn]) for n in mentioned):
             problems.append(f"{fn.name} ({fn.lines} lines): a function over 40 lines without its line")
     for path, r, a in file_rows:  # common.md: the names of the functions not read
         if r < a and path in files and path not in unchecked:
             listed = sum(1 for fn in outline[path] if any(_match_function(n, [fn]) for n in not_read))
             if listed < a - r:
-                problems.append(f"{path}: {a - r} functions not read, the account names {listed} of them "
+                problems.append(f"{path}: {a - r} entries not read, the account names {listed} of them "
                                 "(a line `not read: <names>`)")
     if late:
         if not late_file:
@@ -703,7 +779,7 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
             else:
                 want = len(unit_late.get("late", []))
                 if unit_late.get("whole"):
-                    want = len(every)
+                    want = len(every)  # read whole: the count of a unit read
                 if total != want:
                     problems.append(f"the closing line counts {total} late functions and blocks, `changed --picked` "
                                     f"lists {want}")

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import textwrap
 
 import pytest
 
@@ -278,10 +279,11 @@ def _validate(tmp_path, capsys, findings, account=None, *extra):
     return run(capsys, *argv)
 
 
-ACCOUNT = """core/alpha.py: 5 of 5
+# core/alpha.py's six entries: outer, outer.inner, the class Box (one entry), Box.grow, Box.shrink, long_one
+ACCOUNT = """core/alpha.py: 6 of 6
 long_one: the sum could overflow nothing; fine
 core/beta.py: 3 of 3
-END unit=U1 files=2 functions=8/8 findings=1 claims=1
+END unit=U1 files=2 functions=9/9 findings=1 claims=1
 """
 
 
@@ -316,24 +318,27 @@ def test_validate_checks_nulls_ids_and_claims(tmp_path, capsys):
 
 
 def test_validate_names_a_function_the_maps_files_lack(tmp_path, capsys):
+    """A line in a function's form (a bullet or a line range after the name) names a function; one the outline
+    lacks is a problem. A bare `name: text` the outline lacks is prose (below)."""
     repo, map_path, sha = make_repo(tmp_path)
-    account = ACCOUNT.replace("long_one: the sum", "no_such_function: the sum")
-    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), {"id": "U1-C1", "addressed_to": "x",
-                                                                           "what": "y"}],
-                             account, "--repo", repo, "--map", map_path)
-    assert code == 1
-    assert "PROBLEM the account names the function no_such_function, which the map's files of U1 lack" in out
-    assert "PROBLEM long_one (48 lines): a function over 40 lines without its line" in out
+    for line in ("- no_such_function: the sum", "no_such_function (25-72): the sum"):
+        account = ACCOUNT.replace("long_one: the sum", line)
+        code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), {"id": "U1-C1", "addressed_to": "x",
+                                                                               "what": "y"}],
+                                 account, "--repo", repo, "--map", map_path)
+        assert code == 1, line
+        assert "PROBLEM the account names the function no_such_function, which the map's files of U1 lack" in out
+        assert "PROBLEM long_one (48 lines): a function over 40 lines without its line" in out
 
 
 def test_validate_checks_the_counts_against_the_outline(tmp_path, capsys):
     repo, map_path, sha = make_repo(tmp_path)
-    account = ACCOUNT.replace("core/alpha.py: 5 of 5", "core/alpha.py: 4 of 6").replace("8/8", "7/9")
+    account = ACCOUNT.replace("core/alpha.py: 6 of 6", "core/alpha.py: 6 of 7").replace("9/9", "9/10")
     code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), {"id": "U1-C1", "addressed_to": "x",
                                                                            "what": "y"}],
                              account, "--repo", repo, "--map", map_path)
     assert code == 1
-    assert "PROBLEM core/alpha.py: the account counts 6 functions, the outline has 5" in out
+    assert "PROBLEM core/alpha.py: the account counts 7 entries, the outline has 6" in out
 
 
 def test_validate_names_a_missing_closing_line(tmp_path, capsys):
@@ -371,10 +376,10 @@ def _claim():
 
 def test_validate_wants_the_names_of_functions_not_read(tmp_path, capsys):
     repo, map_path, sha = make_repo(tmp_path)
-    account = ACCOUNT.replace("core/alpha.py: 5 of 5", "core/alpha.py: 3 of 5").replace("8/8", "6/8")
+    account = ACCOUNT.replace("core/alpha.py: 6 of 6", "core/alpha.py: 4 of 6").replace("9/9", "7/9")
     code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account, "--repo", repo,
                              "--map", map_path)
-    assert code == 1 and "core/alpha.py: 2 functions not read, the account names 0 of them" in out
+    assert code == 1 and "core/alpha.py: 2 entries not read, the account names 0 of them" in out
     code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()],
                              account + "not read: Box.grow, `Box.shrink`\n", "--repo", repo, "--map", map_path)
     assert code == 0, out
@@ -382,7 +387,7 @@ def test_validate_wants_the_names_of_functions_not_read(tmp_path, capsys):
 
 def test_validate_wants_the_ids_of_the_closing_lines_run(tmp_path, capsys):
     repo, map_path, sha = make_repo(tmp_path)
-    account = "web/app.py: 2 of 2\nEND unit=U2b files=1 functions=2/2 findings=1 claims=0\n"
+    account = "web/app.py: 3 of 3\nEND unit=U2b files=1 functions=3/3 findings=1 claims=0\n"
     code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8])], account, "--repo", repo, "--map", map_path)
     assert code == 1 and "the id U1-1 is not of the run U2b the closing line names" in out
 
@@ -420,10 +425,10 @@ def test_validate_without_the_compiler_says_so_and_spares_the_account(tmp_path, 
 
 def test_validate_checks_the_closing_lines_sums(tmp_path, capsys):
     repo, map_path, sha = make_repo(tmp_path)
-    account = ACCOUNT.replace("functions=8/8", "functions=7/8")
+    account = ACCOUNT.replace("functions=9/9", "functions=8/9")
     code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account, "--repo", repo,
                              "--map", map_path)
-    assert code == 1 and "the closing line says functions=7/8, the file lines sum to 8/8" in out
+    assert code == 1 and "the closing line says functions=8/9, the file lines sum to 9/9" in out
 
 
 def test_validate_checks_bites_evidence_changes_and_private(tmp_path, capsys):
@@ -487,7 +492,7 @@ def test_validate_takes_a_camel_case_function_by_the_outline(tmp_path, capsys):
     repo, map_path, sha = make_repo(tmp_path, {"core/panel.py": PANEL})
     account = ACCOUNT.replace("core/beta.py: 3 of 3", "core/beta.py: 3 of 3\ncore/panel.py: 1 of 1\n"
                               "ProfilePanel: the sum of rows it is not given").replace(
-        "files=2 functions=8/8", "files=3 functions=9/9")
+        "files=2 functions=9/9", "files=3 functions=10/10")
     code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account, "--repo", repo,
                              "--map", map_path)
     assert code == 0, out  # a function of the outline, though it reads like a word
@@ -495,7 +500,12 @@ def test_validate_takes_a_camel_case_function_by_the_outline(tmp_path, capsys):
     code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], prose + account,
                              "--repo", repo, "--map", map_path)
     assert code == 0, out  # prose lines outside a file's block of function lines
-    in_form = account.replace("ProfilePanel: the sum", "NoSuchHelper: a function no file has\nProfilePanel: the sum")
+    # directly under a file's line, a bare `Word: text` the outline lacks is prose too (N7 of the tool's 4th review)
+    under = account.replace("ProfilePanel: the sum", "Windows: a remark of prose\nProfilePanel: the sum")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], under, "--repo", repo,
+                             "--map", map_path)
+    assert code == 0, out
+    in_form = account.replace("ProfilePanel: the sum", "- NoSuchHelper: a function no file has\nProfilePanel: the sum")
     code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], in_form, "--repo", repo,
                              "--map", map_path)
     assert code == 1 and "names the function NoSuchHelper, which the map's files of U1 lack" in out
@@ -515,6 +525,203 @@ def test_the_guard_refuses_an_ignored_folder_that_holds_tracked_files(tmp_path):
 
 def test_validate_reads_a_half(tmp_path, capsys):
     repo, map_path, sha = make_repo(tmp_path)
-    account = "web/app.py: 2 of 2\nEND unit=U2b files=1 functions=2/2 findings=0 claims=0\n"
+    account = "web/app.py: 3 of 3\nEND unit=U2b files=1 functions=3/3 findings=0 claims=0\n"
     code, out, _ = _validate(tmp_path, capsys, [], account, "--repo", repo, "--map", map_path, "--commit", sha)
-    assert code == 0, out  # create_app.second and Hub.send lie in the second half
+    assert code == 0, out  # create_app.second, the class Hub and Hub.send begin in the second half
+    # create_app begins in the first half: its entry is that half's, though its opening part travels with U2b
+    account = "web/app.py: 4 of 4\nEND unit=U2b files=1 functions=4/4 findings=0 claims=0\n"
+    code, out, _ = _validate(tmp_path, capsys, [], account, "--repo", repo, "--map", map_path, "--commit", sha)
+    assert code == 1 and "web/app.py: the account counts 4 entries, the outline has 3" in out
+
+
+# ---------------------------------------------------------------- validate: the accounts readers write
+# Made-up copies of the shapes the pilot's readers wrote (instructions/common.md, "The form, exactly"); no real
+# file, function or finding.
+
+def test_validate_reads_lines_of_several_ranges_and_files():
+    for value in (12, [12, 40], "12", "12-40", "12–40", "12-40, 88-91", "12-14, 30-31, 77", "12-20; 60-64",
+                  "5-9; shop/io.py 70; shop/sub/tiles.py 21, 33", "10-20, 40-50; tiles.py 7-9"):
+        assert review_units._lines_ok(value), value
+    for value in ("about 120", "12-", "40-12", "12-40 and 88", "", "12-40;", "see above", [40, 12], 0,
+                  "12-40, 50-45", "io.py", "12-40; io.py"):
+        assert not review_units._lines_ok(value), value
+
+
+def test_validate_takes_a_claim_without_a_grade(tmp_path, capsys):
+    claims = [{"id": "U1-C1", "addressed_to": "x", "what": "y"},
+              {"id": "U1-C2", "addressed_to": "x", "what": "y", "grade": None},
+              {"id": "U1-C3", "addressed_to": "x", "what": "y", "grade": ""}]
+    code, out, _ = _validate(tmp_path, capsys, [_finding(lines="12-40, 88-91; core/alpha.py 7")] + claims)
+    assert code == 0, out
+    graded = {"id": "U1-C1", "addressed_to": "x", "what": "y", "grade": "C"}
+    code, out, _ = _validate(tmp_path, capsys, [_finding(), graded, _finding(id="U1-2", lines="about 12")])
+    assert code == 1 and "a claim carries no grade" in out and "`lines` is not a line, a range or several" in out
+
+
+READERS_ACCOUNT = """What I read for U1, a made-up run.
+
+core/alpha.py: 6 of 6 (every entry of the outline, the class too)
+  Scope: six entries, the class Box once.
+The long ones, with what could fail in each:
+  - long_one (25-72): the sum runs over a fixed range; a caller that passes
+    a negative count gets the same total.
+  - Box (class, 14-22): two methods and no state but its size.
+core/beta.py: 3 of 3.
+  Long functions: none here.
+
+Beyond the unit, for a finding:
+- gadget.py: main (5-7), the call of a made-up program.
+- web/app.py first half: helper.
+
+Not read: none in the unit; the tests by name only.
+
+END unit=U1 files=2 functions=9/9 findings=1 claims=1
+"""
+
+
+def test_validate_reads_the_accounts_readers_write(tmp_path, capsys):
+    """A title and headings in prose, text after a file's line, a bare `Word:` the outline lacks (prose: N7),
+    function lines bulleted or not, in backticks or not, with a range that may carry the kind, lines that run on,
+    a bulleted file name (`- gadget.py: ...`, not a function), `not read: none ...`."""
+    assert "Long functions: none" in READERS_ACCOUNT  # a prose heading inside a file's block
+    repo, map_path, sha = make_repo(tmp_path)
+    findings = [_finding(commit=sha[:8]), _claim()]
+    variants = [READERS_ACCOUNT,
+                READERS_ACCOUNT.replace("  - long_one (25-72)", "  long_one (25-72)").replace(
+                    "  - Box (class, 14-22)", "  Box (14-22, class)"),
+                READERS_ACCOUNT.replace("- long_one (25-72)", "- `long_one` (lines 25-72)").replace(
+                    "- Box (class, 14-22)", "* `Box`")]
+    for account in variants:
+        code, out, _ = _validate(tmp_path, capsys, findings, account, "--repo", repo, "--map", map_path)
+        assert code == 0, (account, out)
+    code, out, _ = _validate(tmp_path, capsys, findings, READERS_ACCOUNT.replace("  - long_one (25-72): the sum",
+                                                                                  "  the sum"),
+                             "--repo", repo, "--map", map_path)
+    assert code == 1 and "long_one (48 lines): a function over 40 lines without its line" in out
+
+
+def test_validate_checks_a_function_line_outside_a_files_block(tmp_path, capsys):
+    """N8 of the tool's fourth review: a line in a function's form names a function wherever it stands."""
+    repo, map_path, sha = make_repo(tmp_path)
+    account = ACCOUNT.replace("END unit", "\n- long_one (25-72): read again\n- gone_helper (3-9): a made-up name\n\n"
+                                          "END unit")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account, "--repo", repo,
+                             "--map", map_path)
+    assert code == 1 and "the account names the function gone_helper, which the map's files of U1 lack" in out
+    assert "long_one" not in out
+
+
+def test_validate_still_refuses(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    findings = [_finding(commit=sha[:8]), _claim()]
+    for account, problem in (
+            (ACCOUNT.replace("core/alpha.py: 6 of 6", "core/alpha.py: 7 of 6").replace("9/9", "10/9"),
+             "core/alpha.py: 7 of 6 entries read"),
+            (ACCOUNT.replace("functions=9/9", "functions=9"), "the closing line does not have the form of common.md"),
+            (ACCOUNT.replace("END unit=U1", "END unit U1"), "the closing line does not have the form of common.md"),
+            (ACCOUNT.replace("files=2", "files=3"), "the closing line says files=3, the unit U1 has 2 files")):
+        code, out, _ = _validate(tmp_path, capsys, findings, account, "--repo", repo, "--map", map_path)
+        assert code == 1 and problem in out, (problem, out)
+
+
+def test_validate_counts_a_data_file_among_the_files(tmp_path, capsys):
+    m = unit_map()
+    m["units"][0]["patterns"].append("core/*.pem")
+    repo, map_path, sha = make_repo(tmp_path, {"core/cert.pem": "-----BEGIN MADE UP-----\n"}, the_map=m)
+    account = ACCOUNT.replace("core/beta.py: 3 of 3", "core/beta.py: 3 of 3\ncore/cert.pem: read whole (data)")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account.replace(
+        "files=2", "files=3"), "--repo", repo, "--map", map_path)
+    assert code == 0, out  # a file without outline entries needs no line of its own; files= counts it
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account, "--repo", repo,
+                             "--map", map_path)
+    assert code == 1 and "the closing line says files=2, the unit U1 has 3 files" in out
+
+
+SWEEP_TABLE = """file | function | line | verdict
+---|---|---|---
+core/beta.py | save | 5 | fine: one writer | a bar inside the why
+core/beta.py | load | 10 | fault SW2p1-1
+| core/alpha.py | outer | 7 | unclear: who calls it |
+core/alpha.py | long_one | 30 | added; fine: no file written
+added: core/alpha.py | Box.grow | 19 | fault SW2p1-2
+END sweep=SW2 part=p1 places=3/3 findings=2
+"""
+
+
+def test_validate_reads_a_sweep_table_without_bars_and_its_added_rows(tmp_path, capsys):
+    findings = [_finding(id="SW2p1-1", family="SW2"), _finding(id="SW2p1-2", family="SW2")]
+    code, out, _ = _validate(tmp_path, capsys, findings, SWEEP_TABLE)
+    assert code == 0, out
+    assert "NOTE 2 rows marked added (sweep.md, step 4): not counted in places=3/3" in out
+    code, out, _ = _validate(tmp_path, capsys, findings, SWEEP_TABLE.replace("places=3/3", "places=4/4"))
+    assert code == 1
+    assert "the closing line says 4 places judged, the table gives a verdict in 3 rows (and 2 rows marked added)" in out
+    code, out, _ = _validate(tmp_path, capsys, findings, SWEEP_TABLE.replace("fault SW2p1-2", "fault SW2p1-9"))
+    assert code == 1 and "a place says fault SW2p1-9, no finding has that id" in out
+
+
+def _form_examples():
+    """The two example blocks of common.md's "The form, exactly", as they stand."""
+    with open(os.path.join(REPO, "docs", "code-review", "instructions", "common.md"), encoding="utf-8") as f:
+        text = f.read()
+    blocks, inside = [], None
+    for line in text.split("**The form, exactly**", 1)[1].splitlines():
+        if line.strip() == "```":
+            if inside is None:
+                inside = []
+            else:
+                blocks.append(textwrap.dedent("\n".join(inside)) + "\n")
+                inside = None
+                if len(blocks) == 2:
+                    break
+        elif inside is not None:
+            inside.append(line)
+    return blocks
+
+
+def _shop_tree():
+    """shop/cart.py with twelve entries (eight small functions, add_item at 40-95, the class Cart with size and
+    total at 120-171) and shop/tax.py with seven (load_rates holding line 18, _old_rates); unit U9."""
+    cart = ['"""A made-up cart."""', ""]
+    for i in range(1, 9):
+        cart += [f"def step{i}(cart):", f"    return cart + {i}", ""]
+    cart += [""] * (39 - len(cart))
+    cart += ["def add_item(cart, item):"] + ["    cart = cart + [item]"] * 54 + ["    return cart"]
+    cart += [""] * (99 - len(cart))
+    cart += ["class Cart:", "    def size(self):", "        return 0"]
+    cart += [""] * (119 - len(cart))
+    cart += ["    def total(self):"] + ["        t = 0"] * 50 + ["        return t"]
+    tax = ['"""Made-up rates."""', "", "RATE = 2", ""]
+    for name in ("rate_of", "round_tax", "apply_tax", "tax_free"):
+        tax += [f"def {name}(x):", "    return x * RATE", ""]
+    tax += ["def load_rates(path):", "    rows = []", "    return rows", "", "def _old_rates():", "    return {}", "",
+            "def summary():", "    return 0"]
+    m = unit_map()
+    m["units"].append({"id": "U9", "name": "Shop", "area": "shop", "read": "tier 2", "order": 9, "effort": "medium",
+                       "rules": [], "code_map": "core.md", "tests": [], "patterns": ["shop/*.py"]})
+    return {"shop/cart.py": "\n".join(cart) + "\n", "shop/tax.py": "\n".join(tax) + "\n"}, m
+
+
+def test_the_examples_of_common_md_pass(tmp_path, capsys):
+    """The pair of spec.md, section 6: the account's form in common.md and `validate`. The two examples of "The
+    form, exactly" pass as they stand, against a made-up tree built to fit them."""
+    unit_text, sweep_text = _form_examples()
+    assert unit_text.startswith("shop/cart.py: 12 of 12") and "END unit=U9" in unit_text
+    assert "END sweep=SW99 part=p1" in sweep_text
+    files, m = _shop_tree()
+    repo, map_path, sha = make_repo(tmp_path, files, the_map=m)
+    fns = {f.name: f for f in rc.python_outline(files["shop/cart.py"])[0]}
+    assert (fns["add_item"].start, fns["add_item"].end, fns["Cart.total"].start, fns["Cart.total"].end) == \
+        (40, 95, 120, 171) and len(fns) == 12
+    found = [_finding(id=f"U9-{n}", commit=sha[:8], file="shop/cart.py", symbol="add_item") for n in (1, 2, 3)]
+    claim = {"id": "U9-C1", "addressed_to": "shop/tax.py load_rates", "what": "the rates come back whole"}
+    code, out, _ = _validate(tmp_path, capsys, found + [claim], unit_text, "--repo", repo, "--map", map_path)
+    assert code == 0, out
+    places = tmp_path / "places.json"
+    places.write_text(json.dumps({"parts": [{"id": "SW99p1", "places": [
+        {"file": "shop/cart.py", "function": "add_item", "line": 52},
+        {"file": "shop/cart.py", "function": "Cart.save", "line": 140},
+        {"file": "shop/tax.py", "function": "load_rates", "line": 18}]}]}), encoding="utf-8")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW99p1-1", family="SW2")], sweep_text,
+                             "--places", places)
+    assert code == 0, out
