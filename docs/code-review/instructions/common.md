@@ -75,7 +75,8 @@ symbol outside your unit) and `what` it must guarantee for your code to be right
 the field out, or give `null`.
 
 `lines` is a line, a range (`"12-40"`) or several ranges (`"12-40, 88-91"`); where a fault spans files,
-another file's lines follow a semicolon, the file first (`"12-40; shop/tax.py 88-91"`).
+another file's lines follow a semicolon, the file first (`"12-40; shop/tax.py 88-91"`). Lines start at 1;
+with your account, `validate` checks each file a finding names, and its last line, against the commit.
 
 ## Grades
 - **A.** Results wrong without a sign (a kernel passes too little, a result depends on the thread count or on
@@ -118,8 +119,10 @@ another file's lines follow a semicolon, the file first (`"12-40; shop/tax.py 88
   nested function and class of the outline, a class one entry. In a half, the entries not marked as the other
   half's: a function that begins in the other half is that half's, even where its opening part travels with
   yours. In a read of late code `job.md` gives the files with late code and their late functions and blocks
-  instead. A function's line may give its line range after the name, and may run on in indented lines. A sweep
-  agent's table, one row a place, the bars at a row's ends optional:
+  instead. A function's line stands under its file's line, and a file has one file line. The line may give
+  its line range after the name, which a name that two entries share needs, and it runs on in lines indented
+  deeper than it. The names of `not read:` may run on in indented lines, or stand as bullets under a bare
+  `not read:`. A sweep agent's table, one row a place, the bars at a row's ends optional:
   ```
   shop/cart.py | add_item | 52 | fine: one writer
   shop/cart.py | Cart.save | 180 | fault SW99p1-1
@@ -128,7 +131,8 @@ another file's lines follow a semicolon, the file first (`"12-40; shop/tax.py 88
   ```
   A place you add ([sweep.md](sweep.md), step 4) is a row like the others with `added; ` before its verdict
   (`shop/tax.py | save_rates | 40 | added; fine: one writer`); `places=<judged>/<given>` counts only the rows
-  of the places you were given.
+  of the places you were given. `validate` compares your rows with the places by file and line: copy both
+  from your packet's `places.md`.
 - A report without its closing line counts as cut. Say plainly what you did not read: the unit or part is then
   given to another agent. An honest "not read" costs nothing; a silent gap is the one failure that does.
 - **If you see you will not finish** (the unit is larger than your room), stop reading, write what you have and

@@ -642,10 +642,12 @@ the map. Its options beyond this table are in its `--help`.
 - `packet` writes the digest's overflow as the second file (item 36) and only the leads of the tools that stay
   (item 38; `--all-leads` gives all).
 - A sweep part's packet carries only what concerns its places (item 40): the leads that lie in a place's
-  function, and the digest items that name a place's file, its module in a dotted name, or its function. An
-  item that names none of them is not carried; `--digest-unmatched` writes those items as the second file
-  instead. That rule and that option are the tool's own, not the user's words. A run of late places in the
-  catch-up is not a sweep part: it gets its areas' digests whole.
+  function (for a place outside any function, within five lines of it; the whole file's leads where the
+  place is a whole file, as in FL7, or the file has no outline of functions), and the digest items that name
+  a place's file, its module in a dotted name, or its function. An item that names none of them is not
+  carried; `--digest-unmatched` writes those items as the second file instead. That rule and that option are
+  the tool's own, not the user's words. So is the reading that a run of late places in the catch-up is no sweep
+  part: the tool gives it its areas' digests whole (section 12, "Open").
 - The catch-up's places a run default to 150 (item 39), and the bound of section 3.13 follows that number.
 
 The one-off script that drew [units.json](units.json) (`local/code-review-2026-11-15/scripts/unit_map.py`) is the
@@ -878,6 +880,8 @@ it: the last two lists of this section):
   (in the pilot the stock skill ran at high, the wide read at medium); and whether one unit in ten of tier 2
   still gets the independent second reader as well. Proposed by the session that prepares stage 2, shown to the
   user before stage 2.
+- Whether a run of late places in the catch-up also carries only what concerns its places. Item 40 names a
+  sweep part; the tool gives a run of late places its areas' digests whole (section 5.3).
 - What item 38 means for two tools after stage 0. It closed deptry after its one run, and it names ruff's
   unused names nowhere; item 22 said the unused-code tools run again at the catch-up, and
   [instructions/unused.md](instructions/unused.md) names deptry for stage 3's dependencies. Until the user
@@ -1013,9 +1017,12 @@ three of the coordinating session; the user's choice is quoted by the option's n
     runs outside the test lock, a `python -c` on one's own file included: common.md, rule 3, where the two
     `git` commands are this specification's examples); "Smaller sweep packets" (section 5.2); "Rules from the
     snapshot" (section 5.2). The changes of the tool were one build task, made the same day (section 5.3).
-    The form follows what the pilot's readers wrote. This specification's own, not the user's: the file names
-    `<area>-more.md` and `digest-more.md` of item 36's second file, and the rule for which digest items
-    concern a sweep part's places (section 5.3).
+    The form follows what the pilot's readers wrote; a claim's `grade` left out or `null` is theirs too (an
+    earlier text of this item said they wrote an empty text: they did not). This specification's own, not
+    the user's: the file names `<area>-more.md` and `digest-more.md` of item 36's second file; the rule for
+    which digest items concern a sweep part's places (section 5.3); and, where a file is read as two halves,
+    that a function crossing the boundary counts in the half where it begins (the pilot's two readers of one
+    half counted it differently).
 41. **The verdict on ten findings' grades** (section 8.2), asked at gate 1 and answered after it: the user
     left it to the coordinating session ("lets go with your verdict"). The session's verdicts are private;
     they changed no wording of the grades in [instructions/common.md](instructions/common.md).
