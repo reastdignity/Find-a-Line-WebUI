@@ -368,6 +368,32 @@ def test_the_lines_a_places_leads_come_from():
     assert rp.on_short_list({"tool": "tsc", "rule": "6133"}) and not rp.on_short_list({"tool": "knip", "rule": ""})
 
 
+def test_a_tool_servers_place_takes_its_whole_files_leads():
+    """A tool server's place (FL2's, at line 1 of the tool) concerns the whole file: every lead of it rides along,
+    not those of the five lines around line 1."""
+    fns = [rc.Fn(name="main", kind="function", start=10, end=30), rc.Fn(name="serve", kind="function", start=40,
+                                                                          end=60)]
+    server = {"file": "tools/made_up_server.py", "function": None, "line": 1, "kind": "tool_server"}
+    spans = rp.place_spans([server], {"tools/made_up_server.py": fns}, "FL2")
+    assert rp.in_spans(spans, "tools/made_up_server.py", 25) and rp.in_spans(spans, "tools/made_up_server.py", 50)
+    route = dict(server, kind="route")  # another kind of place at the same line: its own lines only
+    assert not rp.in_spans(rp.place_spans([route], {"tools/made_up_server.py": fns}, "FL2"),
+                           "tools/made_up_server.py", 25)
+
+
+def test_job_md_asks_for_the_count_where_the_outline_could_not_be_made(tmp_path, capsys):
+    """job.md's line for a file whose outline could not be made (the viewer's code without the compiler: the
+    made-up repository has no viewer/node_modules) asks the reader to count, never gives 0."""
+    repo, map_path, sweeps, sha = _repo(tmp_path)
+    private = tmp_path / "private"
+    code, text, _ = run(capsys, "packet", "U4", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text
+    job = (private / "packets" / "U4" / "job.md").read_text(encoding="utf-8")
+    assert re.search(r"^- viewer/src/widget\.ts: lines 1-\d+; the outline could not be made: count its functions "
+                     r"yourself$", job, re.M), job
+    assert "entries to count: 0" not in job
+
+
 def test_the_packets_count_is_the_one_validate_takes(tmp_path, capsys):
     """job.md and outline.md give per file the `<all>` of the account (one definition, review_common's
     counted_entries), and an account that copies them passes validate: a whole unit and a half."""
