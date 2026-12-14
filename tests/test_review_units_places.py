@@ -142,6 +142,53 @@ def test_a_chain_and_a_measured_sweep(tmp_path, capsys):
     assert code == 0 and "0 places" in text and "its places come from measuring the pages" in text
 
 
+def test_a_chain_in_json_and_its_files(tmp_path, capsys):
+    repo, map_path, sweeps, _ = _repo(tmp_path, {"Dockerfile": "FROM scratch\n"})
+    chain = tmp_path / "chain.json"
+    chain.write_text(json.dumps({"places": [{"file": "core/beta.py", "function": "load"},
+                                            ["core/alpha.py", "outer", 7]]}), encoding="utf-8")
+    code, text, _ = run(capsys, "places", "SW3", "--repo", repo, "--map", map_path, "--sweeps", sweeps,
+                        "--chain", chain)
+    assert code == 0 and "| core/beta.py | load | 10 |" in text and "| core/alpha.py | outer | 7 |" in text, text
+    table = tmp_path / "chain.md"
+    table.write_text("| file | function | line |\n|---|---|---|\n| Dockerfile | | 1 |\n| core/nowhere.py | gone | 5 |\n",
+                     encoding="utf-8")
+    code, text, _ = run(capsys, "places", "SW3", "--repo", repo, "--map", map_path, "--sweeps", sweeps,
+                        "--chain", table)
+    assert code == 0 and "| Dockerfile |" in text and "nowhere" not in text.split("## ")[-1]
+    assert "the chain names 1 files the commit lacks, left out: core/nowhere.py" in text
+    chain.write_text(json.dumps({"steps": []}), encoding="utf-8")
+    code, _, err = run(capsys, "places", "SW3", "--repo", repo, "--map", map_path, "--sweeps", sweeps,
+                       "--chain", chain)
+    assert code == 2 and "holds no list of places" in err
+
+
+def test_parts_drop_no_place():
+    for n in (1, 2, 7, 30, 101):
+        places = [{"file": f"f{i % 4}.py", "line": i} for i in range(n)]
+        for k in (1, 2, 3, 5, 40):
+            parts = rp.group(list(places), k)
+            got = [(p["file"], p["line"]) for part in parts for p in part]
+            assert sorted(got) == sorted((p["file"], p["line"]) for p in places) and len(parts) == min(k, n)
+
+
+def test_the_closest_notes_of_sw10_and_fl8():
+    assert "memory budget" in rp.SIGNATURES["SW10"]["closest"]
+    assert "API layer" in rp.SIGNATURES["FL8"]["closest"]
+
+
+def test_calls_tables_say_when_they_are_cut(tmp_path):
+    import review_common as rc
+    repo, _, _, sha = _repo(tmp_path)
+    git = rc.Git(str(repo))
+    files = git.files(sha)
+    outlines, _ = rc.outlines(git, sha, files)
+    text = "\n".join(rp.calls_lines(git, sha, ["core/alpha.py"], files, outlines, limit=0))
+    assert "... and 2 more" in text  # core/beta.py's use and the made-up test call outer
+    text = "\n".join(rp.calls_lines(git, sha, ["core/beta.py"], files, outlines, limit=0))
+    assert "... and 1 more" in text  # beta calls alpha.outer
+
+
 def test_packet_writes_its_files(tmp_path, capsys):
     repo, map_path, sweeps, sha = _repo(tmp_path)
     private = tmp_path / "private"
@@ -181,7 +228,9 @@ def test_packet_of_a_half_and_of_a_sweeps_part(tmp_path, capsys):
                         "--sweeps", sweeps)
     assert code == 0, text
     folder = private / "packets" / "SW2p1"
-    assert "places.md" in os.listdir(folder)
+    assert sorted(os.listdir(folder)) == ["calls.md", "candidates.json", "digest.md", "job.md", "leads.json",
+                                          "outline.md", "pairs.md", "places.md", "tests.md", "verdicts.md"]
+    assert "`save`" in (folder / "outline.md").read_text(encoding="utf-8")
     assert "| core/beta.py | save |" in (folder / "places.md").read_text(encoding="utf-8")
     code, _, err = run(capsys, "packet", "SW2p9", "--private", private, "--repo", repo, "--map", map_path,
                        "--sweeps", sweeps)

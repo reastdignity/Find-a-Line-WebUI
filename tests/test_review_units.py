@@ -365,6 +365,120 @@ def test_validate_checks_a_sweeps_closing_line(tmp_path, capsys):
     assert "the closing line says 2 places judged, the table gives a verdict in 3 rows" in out
 
 
+def _claim():
+    return {"id": "U1-C1", "addressed_to": "x", "what": "y"}
+
+
+def test_validate_wants_the_names_of_functions_not_read(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    account = ACCOUNT.replace("core/alpha.py: 5 of 5", "core/alpha.py: 3 of 5").replace("8/8", "6/8")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account, "--repo", repo,
+                             "--map", map_path)
+    assert code == 1 and "core/alpha.py: 2 functions not read, the account names 0 of them" in out
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()],
+                             account + "not read: Box.grow, `Box.shrink`\n", "--repo", repo, "--map", map_path)
+    assert code == 0, out
+
+
+def test_validate_wants_the_ids_of_the_closing_lines_run(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    account = "web/app.py: 2 of 2\nEND unit=U2b files=1 functions=2/2 findings=1 claims=0\n"
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8])], account, "--repo", repo, "--map", map_path)
+    assert code == 1 and "the id U1-1 is not of the run U2b the closing line names" in out
+
+
+def test_validate_takes_prose_lines_and_a_closing_line_in_backticks(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    account = "Summary: every function read.\n" + ACCOUNT.replace("END unit", "`END unit").rstrip() + "`\n"
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account, "--repo", repo,
+                             "--map", map_path)
+    assert code == 0, out
+    sweep = ("| core/beta.py | save | 5 | fine: written once |\n| core/beta.py | load | 10 | fault SW2p1-1 |\n"
+             "The rest was fine.\nEND sweep=SW2 part=p1 places=2/2 findings=1\n")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(id="SW2p1-1", family="SW2")], sweep)
+    assert code == 0, out
+
+
+def test_validate_the_form_of_a_run_of_late_places(tmp_path, capsys):
+    account = ("| core/beta.py | load | 10 | SW6 | fine: the handler records |\n"
+               "| core/alpha.py | outer | 7 | SW2 | fault late-core-1 |\n"
+               "END sweep=late part=late-core places=2/2 findings=1\n")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(id="late-core-1", family="SW2")], account)
+    assert code == 0, out
+    code, out, _ = _validate(tmp_path, capsys, [_finding(id="late-web-1", family="SW2")],
+                             account.replace("fault late-core-1", "fault late-web-1"))
+    assert code == 1 and "is not of the run late-core" in out
+
+
+def test_validate_without_the_compiler_says_so_and_spares_the_account(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)  # no viewer/node_modules: the viewer's outline cannot be made
+    account = "viewer/src/widget.ts: 4 of 4\nEND unit=U4 files=1 functions=4/4 findings=0 claims=0\n"
+    code, out, _ = _validate(tmp_path, capsys, [], account, "--repo", repo, "--map", map_path, "--commit", sha)
+    assert code == 0, out
+    assert "NOTE the outline could not be made, so these files are not checked against it" in out
+
+
+def test_validate_checks_the_closing_lines_sums(tmp_path, capsys):
+    repo, map_path, sha = make_repo(tmp_path)
+    account = ACCOUNT.replace("functions=8/8", "functions=7/8")
+    code, out, _ = _validate(tmp_path, capsys, [_finding(commit=sha[:8]), _claim()], account, "--repo", repo,
+                             "--map", map_path)
+    assert code == 1 and "the closing line says functions=7/8, the file lines sum to 8/8" in out
+
+
+def test_validate_checks_bites_evidence_changes_and_private(tmp_path, capsys):
+    bad = _finding(bites="everyone", evidence="I think so", changes={"results": "maybe", "stored_data": "no"},
+                   private="no")
+    code, out, _ = _validate(tmp_path, capsys, [bad])
+    assert code == 1
+    for text in ("`bites` is not one of", "`evidence` is read-only or existing-test", "`changes.results` is yes, no "
+                 "or unknown", "`changes.pair` is a pair's name or null", "`private` is true or false"):
+        assert text in out, text
+    good = _finding(bites=["public", "local"], evidence="existing-test: tests/test_x.py::test_y")
+    code, out, _ = _validate(tmp_path, capsys, [good])
+    assert code == 0, out
+
+
+def test_check_names_a_first_half_that_ends_after_the_cut(tmp_path, capsys):
+    m = unit_map()
+    m["units"][1]["parts"][0] = "U2a, from the top to the class Hub: everything"
+    repo, map_path, _ = make_repo(tmp_path, the_map=m)
+    code, out, _ = run(capsys, "check", "--repo", repo, "--map", map_path)
+    assert code == 1 and "PROBLEM U2: the class Hub where U2a ends lies after the cut" in out
+
+
+def test_ledger_refuses_a_change_without_its_row(tmp_path, capsys):
+    private = tmp_path / "private"
+    for args in (("--findings", "A=1"), ("--file", "x.json"), ("--stops", "1"), ("--model", "m"), ("--effort", "high")):
+        code, _, err = run(capsys, "ledger", "--private", private, *args)
+        assert code == 2 and "names its row with --id" in err, args
+    assert not (private / "ledger.json").exists()
+
+
+def test_the_guard_follows_a_junction_and_refuses_ids_that_are_paths(tmp_path, capsys):
+    import subprocess
+    repo, map_path, _ = make_repo(tmp_path)
+    (repo / "local").mkdir()
+    link = repo / "local" / "link"
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(repo / "docs")], check=True, capture_output=True)
+    else:
+        os.symlink(str(repo / "docs"), str(link), target_is_directory=True)
+    try:
+        with pytest.raises(rc.Refused, match="tracked tree"):
+            rc.private_dir(str(link / "out"))
+        assert not (repo / "docs" / "out").exists()
+    finally:
+        os.rmdir(str(link)) if os.name == "nt" else os.unlink(str(link))  # the link only, never its target
+    private = repo / "local" / "cr"
+    for bad in ("late-x/../../docs/evil", "U1/../x", "..", "a b"):
+        code, _, err = run(capsys, "packet", bad, "--private", private, "--repo", repo, "--map", map_path)
+        assert code == 2 and "is not an id" in err, bad
+    code, _, err = run(capsys, "packet", "late-nowhere", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 2 and "names no unit, sweep or area" in err
+    assert not (repo / "docs" / "evil").exists() and not (private / "packets").exists()
+
+
 def test_validate_reads_a_half(tmp_path, capsys):
     repo, map_path, sha = make_repo(tmp_path)
     account = "web/app.py: 2 of 2\nEND unit=U2b files=1 functions=2/2 findings=0 claims=0\n"

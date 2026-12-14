@@ -776,7 +776,8 @@ def private_dir(path: str, create: bool = True) -> str:
     every repository, or one its repository ignores (`local/`), is fine."""
     if not path:
         raise Refused("no folder given")
-    target = os.path.abspath(path)
+    # the real path: a junction or a link under an ignored folder may lead into the tracked tree
+    target = os.path.realpath(os.path.abspath(path))
     probe = target
     while not os.path.isdir(probe):
         parent = os.path.dirname(probe)
@@ -799,6 +800,13 @@ def private_dir(path: str, create: bool = True) -> str:
     if create:
         os.makedirs(target, exist_ok=True)
     return target
+
+
+def plain_id(value: str) -> str:
+    """An id used as a folder or file name: letters, digits and hyphens only, or Refused."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", value or ""):
+        raise Refused(f"refused: {value!r} is not an id (letters, digits and hyphens only)")
+    return value
 
 
 def write_text(folder: str, name: str, text: str) -> str:

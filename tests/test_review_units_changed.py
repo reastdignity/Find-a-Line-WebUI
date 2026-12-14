@@ -273,9 +273,19 @@ def test_a_sweep_is_judged_against_its_own_run(tmp_path, capsys):
                         "--map", map_path, "--sweeps", sweeps, "--out", private / "late")
     assert code == 0, text
     assert "SW6" in json.loads((private / "late" / "changed.json").read_text())["places"]
+    (private / "findings").mkdir()
+    for name, what in (("U1.json", "a finding of U1"), ("U10.json", "a finding of another unit")):
+        (private / "findings" / name).write_text(json.dumps([{"id": name[:-5] + "-1", "grade": "C", "what": what}]))
     code, text, _ = run(capsys, "packet", "late-U1", "--private", private, "--repo", repo, "--map", map_path)
     assert code == 0, text
     assert "load" not in (private / "packets" / "late-U1" / "verdicts.md").read_text(encoding="utf-8")
+    late_md = (private / "packets" / "late-U1" / "late.md").read_text(encoding="utf-8")
+    assert "a finding of U1" in late_md and "another unit" not in late_md
+    for pid in ("late-core", "late-SW6"):  # a run of an area's late places, and a sweep's own run
+        code, text, _ = run(capsys, "packet", pid, "--private", private, "--repo", repo, "--map", map_path)
+        assert code == 0, text
+        places = (private / "packets" / pid / "places.md").read_text(encoding="utf-8")
+        assert "| core/beta.py | load |" in places and "SW6" in places, pid
 
 
 def test_own_commits_by_the_ledger_and_the_cost_of_read_and_new_units(tmp_path, capsys):

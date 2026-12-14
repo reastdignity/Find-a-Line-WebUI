@@ -709,7 +709,8 @@ def late_unit_packet(git, commit, unit_map, unit, half, files, private, write, a
     folder = os.path.join(private, "findings")
     if os.path.isdir(folder):
         for name in sorted(os.listdir(folder)):
-            if name.startswith(unit["id"]) and name.endswith(".json"):
+            # the unit's own files: `<id>.json`, a half's `<id>a.json`, `<id>-...json`; never D10's for D1
+            if re.fullmatch(rf"{re.escape(unit['id'])}[ab]?(?:[-_.][^/\\]*)?\.json", name):
                 for f in rp._read_json(os.path.join(folder, name)) or []:
                     if isinstance(f, dict):
                         found.append(f"- {f.get('id')} {f.get('grade')} {f.get('file')} {f.get('symbol')}: "

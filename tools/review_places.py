@@ -318,7 +318,9 @@ SIGNATURES: Dict[str, dict] = {
                        "keys are not a search: the agent adds them"},
     "SW10": {"kinds": ("module_container", "module_constant", "module_lock", "global", "decorator_cache"),
              "what": "module-level containers (lower-case and constants), module-level locks, global statements, "
-                     "caches made by decorators", "closest": False},
+                     "caches made by decorators",
+             "closest": "the files the worker's slots share and the memory budget they share are not a search: "
+                        "the agent adds them from the job queue's and the search's code"},
     "SW11": {"kinds": ("box",), "what": "assignments and keywords named box, boxes, bbox, bounds or region(s) in "
              "sources/catalogue/", "closest": "a box under another name is not found; the method is by data"},
     "SW12": {"kinds": ("guard_call",), "what": "calls of guards by name (clean_*, commonpath, is_relative_to, "
@@ -338,7 +340,8 @@ SIGNATURES: Dict[str, dict] = {
     "FL7": {"kinds": ("deploy_file",), "what": "every file of the units the map gives to FL7", "closest": False},
     "FL8": {"kinds": ("html_sink", "fetch", "listener", "timer", "storage", "url_state"),
             "what": "the viewer's HTML sinks, fetch calls, listeners, timers, storage and URL state",
-            "closest": False},
+            "closest": "the API layer (the viewer's request helpers around fetch) is not a search: the agent "
+                       "follows the fetch calls into it; requestAnimationFrame is counted with the timers"},
     "FL10": {"kinds": ("route", "blocking_in_async", "download_loop"),
              "what": "route handlers, blocking calls in async functions, loops of requests",
              "closest": "the bundles' modules by size come from the build's file list, not from this search"},
@@ -364,7 +367,8 @@ def find_places(git: rc.Git, commit: str, unit_map: dict, sweep: str, files: Opt
     if sweep in CHAIN_SWEEPS:
         if not chain:
             return [], "a chain: give the coordinator's chain with --chain FILE (no search finds its places)"
-        return read_chain(chain, git, commit, files), f"the chain of {chain}"
+        rows, notes = read_chain(chain, git, commit, files)
+        return rows, f"the chain of {chain}" + ("; " + "; ".join(notes) if notes else "")
     sig = SIGNATURES.get(sweep)
     if sig is None:
         raise rc.Refused(f"no such sweep: {sweep}")
@@ -418,22 +422,44 @@ def find_places(git: rc.Git, commit: str, unit_map: dict, sweep: str, files: Opt
     return places, note
 
 
-def read_chain(path: str, git: rc.Git, commit: str, files: Sequence[str]) -> List[dict]:
-    """A coordinator's chain: JSON (a list of {file, function, line}) or lines `file | function | line`. A row
-    without a line gets the function's first line at the commit."""
+def read_chain(path: str, git: rc.Git, commit: str, files: Sequence[str]) -> Tuple[List[dict], List[str]]:
+    """A coordinator's chain: JSON (a list of {file, function, line} or of [file, function, line], or an object
+    with such a list under `places`) or lines `file | function | line` (a table's rows whose first cell is a file
+    of the commit). A row without a line gets the function's first line at the commit. Rows naming a file the
+    commit lacks are left out and named in the notes; a chain that gives no place is refused."""
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    rows = []
+    rows, notes = [], []
+    tracked = set(files)
     try:
         data = json.loads(text)
-        rows = [dict(r) for r in data]
     except ValueError:
+        data = None
         for line in text.splitlines():
             cells = [c.strip().strip("`") for c in line.strip().strip("|").split("|")]
-            if len(cells) >= 2 and "/" in cells[0] or (cells and cells[0].endswith((".py", ".ts", ".tsx"))):
+            if cells and cells[0] and (cells[0] in tracked or "/" in cells[0] or re.search(r"\.\w+$", cells[0])):
                 rows.append({"file": cells[0], "function": cells[1] if len(cells) > 1 and cells[1] else None,
                              "line": int(cells[2]) if len(cells) > 2 and cells[2].isdigit() else None})
-    outlines, _ = rc.outlines(git, commit, sorted({r["file"] for r in rows if r.get("file") in files}))
+    if data is not None:
+        items = data.get("places") if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            raise rc.Refused(f"refused: the chain {path} is JSON but holds no list of places")
+        for item in items:
+            if isinstance(item, dict) and item.get("file"):
+                rows.append(dict(item))
+            elif isinstance(item, (list, tuple)) and item:
+                rows.append({"file": item[0], "function": item[1] if len(item) > 1 else None,
+                             "line": item[2] if len(item) > 2 else None})
+            else:
+                notes.append(f"a row of the chain is not a place: {str(item)[:60]}")
+    missing = sorted({r["file"] for r in rows if r["file"] not in tracked})
+    if missing:
+        notes.append(f"the chain names {len(missing)} files the commit lacks, left out: {', '.join(missing)}")
+        rows = [r for r in rows if r["file"] in tracked]
+    if not rows:
+        raise rc.Refused(f"refused: the chain {path} gives no place of the commit" +
+                         (f" ({'; '.join(notes)})" if notes else ""))
+    outlines, _ = rc.outlines(git, commit, sorted({r["file"] for r in rows}))
     out = []
     for r in rows:
         if r.get("line") is None and r.get("function"):
@@ -442,7 +468,7 @@ def read_chain(path: str, git: rc.Git, commit: str, files: Sequence[str]) -> Lis
             r["line"] = fn.start if fn else None
         r.setdefault("what", "a step of the chain")
         out.append(r)
-    return out
+    return out, notes
 
 
 def group(places: List[dict], parts: int) -> List[List[dict]]:
@@ -457,15 +483,16 @@ def group(places: List[dict], parts: int) -> List[List[dict]]:
     window = max(1, int(size / 4))
     cuts = [0]
     for i in range(1, parts):
-        ideal = int(round(i * size))
+        lo, hi = cuts[-1] + 1, n - (parts - i)  # every part keeps at least one place
+        ideal = min(max(int(round(i * size)), lo), hi)
         best = ideal
         for d in range(window + 1):
-            hit = next((j for j in (ideal - d, ideal + d) if cuts[-1] < j < n and
+            hit = next((j for j in (ideal - d, ideal + d) if lo <= j <= hi and
                         places[j - 1]["file"] != places[j]["file"]), None)
             if hit is not None:
                 best = hit
                 break
-        cuts.append(max(best, cuts[-1] + 1))
+        cuts.append(best)
     cuts.append(n)
     return [places[a:b] for a, b in zip(cuts, cuts[1:]) if b > a]
 
@@ -525,6 +552,7 @@ def cmd_places(args) -> int:
     commit = git.resolve(args.commit or "HEAD")
     unit_map = rc.load_map(args.map or rc.default_map(git))
     catalogue = sweeps_catalogue(args.sweeps or default_sweeps(git))
+    rc.plain_id(args.sweep)
     out_dir = rc.private_dir(args.out) if args.out else None
     if args.since:
         import review_changed
@@ -578,9 +606,13 @@ def calls_lines(git: rc.Git, commit: str, files: Sequence[str], all_files: Seque
             continue
         names, aliases = {}, {}
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module and node.module in modules and node.module not in own:
+            if isinstance(node, ast.ImportFrom) and node.module:
                 for a in node.names:
-                    names[a.asname or a.name] = (node.module, a.name)
+                    sub = f"{node.module}.{a.name}"
+                    if sub in modules and sub not in own:  # `from core import alpha`: a module
+                        aliases[a.asname or a.name] = sub
+                    elif node.module in modules and node.module not in own:
+                        names[a.asname or a.name] = (node.module, a.name)
             elif isinstance(node, ast.Import):
                 for a in node.names:
                     if a.name in modules and a.name not in own:
@@ -601,6 +633,8 @@ def calls_lines(git: rc.Git, commit: str, files: Sequence[str], all_files: Seque
             rows.append([f"{modules[module]}:{fn.start}", f"`{fn.signature}`", fn.doc, len(sites)])
     out += rc.table(["where", "signature", "first docstring line", "calls"], rows[:limit], "lllr") if rows else \
         ["(none found)"]
+    if len(rows) > limit:
+        out.append(f"... and {len(rows) - limit} more")
     out += ["", "## The places that call the unit", ""]
     callers = []
     public = {}
@@ -616,9 +650,11 @@ def calls_lines(git: rc.Git, commit: str, files: Sequence[str], all_files: Seque
             continue
         names, aliases = {}, {}
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module in public:
+            if isinstance(node, ast.ImportFrom) and node.module:
                 for a in node.names:
-                    if a.name in public[node.module]:
+                    if f"{node.module}.{a.name}" in public:  # `from core import alpha`: a module of the unit
+                        aliases[a.asname or a.name] = f"{node.module}.{a.name}"
+                    elif node.module in public and a.name in public[node.module]:
                         names[a.asname or a.name] = (node.module, a.name)
             elif isinstance(node, ast.Import):
                 for a in node.names:
@@ -641,7 +677,7 @@ def calls_lines(git: rc.Git, commit: str, files: Sequence[str], all_files: Seque
                     fns, _ = rc.python_outline(text)
                 fn = rc.innermost(fns, node.lineno)
                 callers.append([path, fn.name if fn else "(module)", node.lineno, f"{target[0]}.{target[1]}"])
-    callers.sort()
+    callers.sort(key=lambda c: (c[0].startswith("tests/"), c))  # code first, then the tests
     out += rc.table(["file", "function", "line", "calls"], callers[:limit], "llrl") if callers else ["(none found)"]
     if len(callers) > limit:
         out.append(f"... and {len(callers) - limit} more")
@@ -703,13 +739,17 @@ def tests_lines(git: rc.Git, commit: str, unit: Optional[dict], files: Sequence[
 
 def packet(args) -> int:
     import review_units
+    pid = rc.plain_id(args.id)
     private = rc.private_dir(args.private)
-    pid = args.id
     git = rc.Git(args.repo)
     commit = git.resolve(args.commit or "HEAD")
     unit_map = rc.load_map(args.map or rc.default_map(git))
     all_files = git.files(commit)
     of, _ = rc.owners(unit_map, all_files)
+    if pid.startswith("late-") and review_late_kind(pid, unit_map) == "area":
+        areas = {u.get("area") for u in unit_map["units"]} | set(unit_map.get("outside") or {})
+        if re.sub(r"-p\d+$", "", pid[len("late-"):]) not in areas:
+            raise rc.Refused(f"refused: {pid} names no unit, sweep or area of the map")
     folder = os.path.join(private, "packets", pid)
     os.makedirs(folder, exist_ok=True)
     written = []

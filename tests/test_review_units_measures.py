@@ -31,6 +31,9 @@ KERNEL = textwrap.dedent('''\
     ''')
 
 
+BIG_RULE = '---\r\npaths:\r\n  - "web/**"\r\n---\r\n# Big\r\n\r\n' + ("x" * 99 + "\r\n") * 162  # CRLF lines
+
+
 def _history(tmp_path):
     """The made-up tree, then: a sweeping commit of 35 files; two tasks on branches whose commits overlap in time,
     each kept under a history/ tag and squashed onto main by a commit that names it; a rule over 16,000 bytes."""
@@ -38,7 +41,8 @@ def _history(tmp_path):
     m["units"][0]["patterns"] += ["kern.py"]
     repo, map_path, base = make_repo(tmp_path, {"kern.py": KERNEL}, the_map=m)
     sweep = {f"docs/notes/n{i}.md": f"note {i}\n" for i in range(34)}
-    sweep["core/alpha.py"] = (repo / "core" / "alpha.py").read_text(encoding="utf-8") + "\nLATER = 1\n"
+    sweep["core/alpha.py"] = (repo / "core" / "alpha.py").read_text(encoding="utf-8").replace(
+        "    total += 3\n", "    total += 300\n") + "\nLATER = 1\n"  # the sweep touches long_one
     commit(repo, sweep, "A sweeping change of 35 files", date="2026-01-02T12:00:00")
     beta = (repo / "core" / "beta.py").read_text(encoding="utf-8")
     for name, dates in (("t1", ("2026-01-03T12:00:00", "2026-01-05T12:00:00")),
@@ -53,7 +57,7 @@ def _history(tmp_path):
            "Task one\n\nIts commits: history/t1.", date="2026-01-07T12:00:00")
     beta = (repo / "core" / "beta.py").read_text(encoding="utf-8")
     commit(repo, {"core/beta.py": beta + "\n\ndef t2_1():\n    return 1\n",
-                  ".claude/rules/big.md": '---\npaths:\n  - "web/**"\n---\n# Big\n\n' + "x" * 16100 + "\n"},
+                  ".claude/rules/big.md": BIG_RULE},
            "Task two\n\nIts commits: history/t2.", date="2026-01-08T12:00:00")
     return repo, map_path
 
@@ -80,7 +84,13 @@ def test_measures_on_a_made_up_history(tmp_path, capsys):
     assert (cov["tags"], cov["commits_naming_a_tag"], cov["commits"]) == (2, 2, 4)
     # the rule over its bytes
     big = next(r for r in data["rule_pressure"] if r["rule"] == "big")
-    assert big["bytes"] > 16_000 and big["share"] > 1
+    # counted as tests/test_instructions.py counts: CRLF as LF, UTF-8 bytes
+    assert big["bytes"] == len(BIG_RULE.replace("\r\n", "\n").encode("utf-8")) > 16_000 and big["share"] > 1
+    # the tasks' spans are their own commits' times
+    spans = {t["tag"]: (t["start"], t["end"]) for t in data["branch_overlap"]["tasks"]}
+    day = 86400
+    t1 = spans["history/t1"]
+    assert t1[1] - t1[0] == 2 * day and spans["history/t2"][0] - t1[0] == day
     assert data["rule_pressure"][0]["rule"] == "big"
     # pairs: the two bullets of the made-up rule; the sum per file
     pairs = {r["rule"]: r for r in data["pairs"]["rules"]}
@@ -93,6 +103,9 @@ def test_measures_on_a_made_up_history(tmp_path, capsys):
     # function churn of beta's load: the first commit and the two squashes
     churn = {(f["path"], f["name"]): f for f in data["function_churn"]}
     assert churn[("core/beta.py", "load")]["all"] >= 1
+    # long_one: made in the first commit, touched by the sweeping one (35 files): counted at 50, not at 30 or 20
+    assert {k: churn[("core/alpha.py", "long_one")][k] for k in ("all", "le20", "le30", "le50")} == \
+        {"all": 2, "le20": 1, "le30": 1, "le50": 2}
     # docs drift: the code map names a function no code has
     assert any(d["name"] == "gone_name" for d in data["docs_drift"])
     assert not any(d["name"] == "outer" for d in data["docs_drift"])

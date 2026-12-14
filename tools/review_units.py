@@ -5,7 +5,7 @@ TypeScript compiler already in viewer/node_modules, when Node is there).
     python tools/review_units.py check    [--commit C]               # every tracked file in one unit or group
     python tools/review_units.py sizes    [--commit C] [--unit U] [--out DIR]
     python tools/review_units.py measures [--commit C] [--out DIR] [--ruff F] [--jscpd F] [--junit F...]
-                                          [--findings DIR] [--function-churn ...]
+                                          [--findings DIR] [--fn-lines N --fn-top-share F --fn-max N]
     python tools/review_units.py unused   [--commit C] [--out DIR]
     python tools/review_units.py places   SWEEP [--commit C] [--parts K | --per-run N] [--chain FILE]
                                           [--since C --picked A,B] [--out DIR]
@@ -420,7 +420,8 @@ def cmd_ledger(args) -> int:
     if args.id:
         ledger_update(rows, args)
         print("written", write_ledger(folder, rows))
-    elif any(getattr(args, n, None) is not None for n in ("kind", "stage", "state", "commit", "agent", "tokens")):
+    elif any(getattr(args, n, None) is not None for n in ("kind", "stage", "state", "commit", "agent", "model",
+                                                           "effort", "tokens", "stops", "findings", "file")):
         raise rc.Refused("refused: a change of the ledger names its row with --id")
     if args.json:
         print(json.dumps(rows, ensure_ascii=False, indent=1))
@@ -452,7 +453,10 @@ END_SWEEP = re.compile(r"^END sweep=(\S+) part=(\S+) places=(\d+)/(\d+) findings
 ACCOUNT_FILE = re.compile(r"^[-*\s]*`?([\w./-]+\.[A-Za-z0-9]+)`?\s*:\s*(\d+) of (\d+)\b")
 ACCOUNT_FUNCTION = re.compile(r"^[-*\s]*`?([A-Za-z_$][\w$.<>]*)(?:\(\))?`?\s*:\s*(\S.*)$")
 NOT_READ = re.compile(r"^[-*\s]*(?:functions )?not read\s*:\s*(.*)$", re.IGNORECASE)
-PLACE_VERDICT = re.compile(r"\b(?:fault\s+(\S+?)[\s|,;)]|fault\s+(\S+)$|fine\b|unclear\b)")
+PLACE_CELL = re.compile(r"(?:^|\||:)\s*(?:[-*]\s*)?`?(?:fault\s+[\w-]+|fine\b|unclear\b)", re.IGNORECASE)
+# prose lines that look like `Word: text` and are not a function's line
+PROSE = {"note", "notes", "summary", "total", "read", "see", "also", "files", "functions", "findings", "claims",
+         "account", "verdict", "unit", "commit", "seen in passing", "question", "questions"}
 
 
 def _lines_ok(value) -> bool:
@@ -545,10 +549,13 @@ def _match_function(name: str, fns: Sequence[rc.Fn]) -> bool:
 
 
 def check_account(text: str, findings: List[dict], make_context, places_file: Optional[str],
-                  late_file: Optional[str]) -> List[str]:
+                  late_file: Optional[str], notes: Optional[List[str]] = None) -> List[str]:
     """The problems of a read account: its closing line, its counts, and against the map and the outline
-    (`make_context()` gives the repository, commit and map; called only for a unit's account)."""
-    lines = [ln.rstrip() for ln in text.splitlines()]
+    (`make_context()` gives the repository, commit and map; called only for a unit's account). `notes` gets what
+    could not be checked."""
+    notes = notes if notes is not None else []
+    # a closing line may stand in backticks or as a bullet
+    lines = [re.sub(r"^[-*\s]*`?(END .*?)`?\s*$", r"\1", ln.rstrip()) for ln in text.splitlines()]
     ends = [ln for ln in lines if ln.startswith("END ")]
     n_findings = sum(1 for f in findings if isinstance(f, dict) and not CLAIM_ID.match(str(f.get("id", ""))))
     n_claims = len(findings) - n_findings
@@ -560,9 +567,22 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
     if not unit_end and not sweep_end:
         return [f"the closing line does not have the form of common.md: {end!r}"]
     if sweep_end:
+        sid_, part_ = sweep_end.group(1), sweep_end.group(2)
+        run_id = part_ if sid_ == "late" or part_.startswith(sid_) else \
+            sid_ + ("p" + part_ if part_.isdigit() else part_)
+    else:
+        run_id = unit_end.group(1)
+    for f in findings:  # every finding and claim belongs to the run of the closing line
+        m = FINDING_ID.match(str(f.get("id", ""))) or CLAIM_ID.match(str(f.get("id", ""))) \
+            if isinstance(f, dict) else None
+        if m and m.group(1) != run_id:
+            problems.append(f"the id {f['id']} is not of the run {run_id} the closing line names")
+    if sweep_end:
         sid, part, judged, given, k = sweep_end.groups()
         judged, given, k = int(judged), int(given), int(k)
-        rows = [ln for ln in lines if ln.strip() and not ln.startswith("END ") and PLACE_VERDICT.search(ln + " ")]
+        table = [ln for ln in lines if ln.lstrip().startswith("|") and not re.match(r"^\s*\|[\s|:-]+\|?\s*$", ln)]
+        source = table if table else [ln for ln in lines if re.match(r"^\s*[-*]\s", ln)]
+        rows = [ln for ln in source if PLACE_CELL.search(ln)]  # a row of the places' table with its verdict
         if k != n_findings:
             problems.append(f"the closing line says findings={k}, the findings file holds {n_findings}")
         if judged > given:
@@ -614,7 +634,13 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
         unit, half, files = resolve_unit(ctx, base)
     except rc.Refused as e:
         return problems + [str(e)]
-    fns, notes = rc.outlines(ctx.git, ctx.commit, files)
+    fns, outline_notes = rc.outlines(ctx.git, ctx.commit, files)
+    # a file whose outline could not be made (no Node or compiler, a file that does not parse) is not checked
+    # against it: the note says so, and the account is not blamed
+    unchecked = {p for p in files if (rc.is_viewer_code(p) and any("without functions" in n for n in outline_notes))
+                 or any(n.startswith(p + ":") for n in outline_notes)}
+    for note in outline_notes:
+        notes.append(f"the outline could not be made, so these files are not checked against it: {note}")
     in_half = (lambda fn: half["start"] <= fn.start <= half["end"]) if half else (lambda fn: True)
     outline = {p: [f for f in fns.get(p, []) if f.is_function and in_half(f)] for p in files}
     every = [f for p in files for f in outline[p]]
@@ -622,29 +648,41 @@ def check_account(text: str, findings: List[dict], make_context, places_file: Op
     for path, r, a in file_rows:
         if path not in files:
             problems.append(f"{path}: not a file of the unit {base} at {ctx.short}")
-        elif not late and a != len(outline[path]):
+        elif not late and path not in unchecked and a != len(outline[path]):
             problems.append(f"{path}: the account counts {a} functions, the outline has {len(outline[path])}")
     if not late:
         for path in files:
             if outline.get(path) and path not in named:
                 problems.append(f"{path}: a file of the unit with {len(outline[path])} functions is not in the account")
-    mentioned = set()
+    mentioned, not_read = set(), set()
     for ln in lines:
         if ln.startswith("END ") or ACCOUNT_FILE.match(ln):
             continue
         nr = NOT_READ.match(ln)
         if nr:
-            mentioned.update(x.strip().strip("`").rstrip("()") for x in re.split(r"[,;]", nr.group(1)) if x.strip())
+            names = {x.strip().strip("`").rstrip("()") for x in re.split(r"[,;]", nr.group(1)) if x.strip()}
+            mentioned |= names
+            not_read |= names
             continue
         m = ACCOUNT_FUNCTION.match(ln)
         if m:
             name = m.group(1)
+            quoted = ln.lstrip("-* ").startswith("`")
+            code_like = quoted or "." in name or "_" in name or "()" in ln.split(":", 1)[0] or name[:1].islower()
+            if not code_like or (not quoted and name.lower() in PROSE):
+                continue  # a line of prose
             mentioned.add(name)
-            if not _match_function(name, every):
+            if not _match_function(name, every) and not any(p in unchecked for p in files):
                 problems.append(f"the account names the function {name}, which the map's files of {base} lack")
     for fn in every:
         if fn.lines > 40 and not late and not any(_match_function(n, [fn]) for n in mentioned):
             problems.append(f"{fn.name} ({fn.lines} lines): a function over 40 lines without its line")
+    for path, r, a in file_rows:  # common.md: the names of the functions not read
+        if r < a and path in files and path not in unchecked:
+            listed = sum(1 for fn in outline[path] if any(_match_function(n, [fn]) for n in not_read))
+            if listed < a - r:
+                problems.append(f"{path}: {a - r} functions not read, the account names {listed} of them "
+                                "(a line `not read: <names>`)")
     if late:
         if not late_file:
             problems.append("a read of late code: give --late (the JSON of `changed --picked`) to check its counts")
@@ -696,7 +734,10 @@ def cmd_validate(args) -> int:
             commits = {f.get("commit") for f in findings if isinstance(f, dict) and f.get("commit")}
             if len(commits) == 1:
                 args.commit = commits.pop()
-        problems += check_account(account, findings, lambda: Context(args), args.places, args.late)
+        notes: List[str] = []
+        problems += check_account(account, findings, lambda: Context(args), args.places, args.late, notes)
+        for note in notes:
+            print("NOTE", note)
     for p in problems:
         print("PROBLEM", p)
     print(f"{len(findings)} findings and claims; " + (f"{len(problems)} problems" if problems else "no problem"))
