@@ -6,9 +6,10 @@ code. Since 2026-11-14 every build is reviewed as a diff ([agent-workflow.md](..
 no module was ever reviewed as a whole. The bar is that of a specification: complete enough that a later session
 runs it without new decisions; where a decision is still missing, it is listed in section 12, never hidden.
 
-**Status: specified, not started.** The user, 2026-11-15: "There is a lot of new features developed right now.
-For now. lets wait in its branch. Do not start even stage 0". Nothing of section 3 has run. The programme starts
-on the user's word, at a commit the user names.
+**Status: stage 0 is running** (since 2026-12-14, at `main` a435535c, on the user's word for stage 0 only; it ends
+at gate 1). No later stage has started: each starts on a word of its own. Until then the programme waited (the
+user, 2026-11-15: "There is a lot of new features developed right now. For now. lets wait in its branch. Do not
+start even stage 0").
 
 **Brought up to `main` 5f512b8d on 2026-12-13**, on the user's word ("update the plan for code that was intruduced
 since it creation."): 169 commits after the first map. The code in the units grew from 100,088 to 153,568 lines;
@@ -17,7 +18,11 @@ was a new map and new counts only: still no stage has run. The same day the user
 choices (section 12) and the specification entered `main`.
 
 **Added on 2026-12-14**, on the user's question: one catch-up for code that merges after the start (section 3.13),
-with the ten choices it needed answered the same day (section 12, items 16 to 25). Still no stage has run.
+with the ten choices it needed answered the same day (section 12, items 16 to 25). No stage had run then.
+
+**Started on 2026-12-14**, later that day: the user gave the word for stage 0 ("prepare and measure") and answered
+the three choices still open (section 12, items 1, 2 and 11). The start commit is `main` a435535c. The map was
+drawn again at that commit and the counts that had moved were made again (section 2 lists what changed).
 
 ## 1. How to read it
 
@@ -25,7 +30,7 @@ with the ten choices it needed answered the same day (section 12, items 16 to 25
 |---|---|
 | `spec.md` (this file) | the decisions, the programme's stages and rules, what is written where, the helper tool, the gates, the cost, the risks, the open choices |
 | [sweeps.md](sweeps.md) | the catalogue of stage 1: each fault family and flow, its evidence, where its places come from, what counts as a fault |
-| [units.json](units.json) | the draft unit map: every tracked file in one unit or in one group outside the units, with the reading order |
+| [units.json](units.json) | the unit map, drawn at the start commit: every tracked file in one unit or in one group outside the units, with the reading order |
 | [instructions/common.md](instructions/common.md) | what every agent of the programme holds to: the rules, the finding and its grades, the read account, the final message |
 | [instructions/sweep.md](instructions/sweep.md), [unit-read.md](instructions/unit-read.md), [verify.md](instructions/verify.md), [unused.md](instructions/unused.md), [proposal.md](instructions/proposal.md) | the instructions of each kind of agent |
 | [instructions/prepare.md](instructions/prepare.md) | the jobs that are not reviews: the tools' leads and the digest of stage 0, the ranking of candidates of stage 4 |
@@ -80,6 +85,17 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   commit, and code that merges later can get one catch-up, limited to what changed (section 3.13). The ten
   choices it needed were answered the same day, in four dialogs (section 12, items 16 to 25). It is not the
   word to start, and not a decision on which branches the start waits for (item 11).
+- On 2026-12-14, later, in a dialog before the start: the start commit "Main at the session's start" (it was
+  a435535c; no branch is waited for, and what merges later is the catch-up's); the depth "Tier 3"; the pilot "No
+  pilot"; the supervision of stage 0 "Through to gate 1" (stage 0 runs to gate 1 without a stop before each step;
+  `main`, a push and every open decision are still asked). The word to start stage 0, and only stage 0, came the
+  same day with the prompt of the coordinating session.
+- On 2026-12-14, in the coordinating session: shown the list of what the pilot was to measure and what real runs
+  could give instead, the user asked "if pilot is useful, maybe run it?" and then chose "Full pilot": the pilot of
+  section 8.2 runs as specified, as stage 0's last step. One row of that list was answered before and is kept:
+  "Ask again after 5 reads" (the unit's bound is put to the user again after the first five unit reads; section
+  3.5). On the agents at once, said for that session: "Run up to 10 agents at once", then "you can run up to 20
+  agents at once".
 
 **Taken as proposed** (the plan's assumptions, shown to the user on 2026-11-15 and not corrected):
 - A review only reads. Every fix is a separate task through [agent-workflow.md](../agent-workflow.md).
@@ -102,7 +118,8 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   how a refactor's steps enter `main` (a new choice), 13 two offers at the close, 14 the bounds this specification
   set on its own, 15 whether the pages' layout and accessibility get a sweep (the question of when the newer
   reports are tabulated stood here and is answered). Ten more (16 to 25) came with section 3.13 on 2026-12-14
-  and were answered that day.
+  and were answered that day. The last three open ones (1, 2 and 11) were answered at the start, with three
+  more (26 to 28).
 - A catch-up for code that merges after the start (section 3.13): the plan had none. Added on 2026-12-14 on the
   user's question. Its agent runs are not in the numbers above: they follow the user's pick (section 10).
 - Four files are read by two agents, not five: `tools/obstacle_study.py` is a study tool, judged in stage 3.
@@ -131,6 +148,18 @@ and decisions of that work. Work with me to find solution, possible issues etc."
 - **The standing process** gained a design reviewer for screens
   ([agent-workflow.md](../agent-workflow.md), section 4): a fix task of this programme that changes a screen gets
   one too.
+
+**What the re-check of 2026-12-14 changed** (`main` 5f512b8d to the start commit a435535c: six commits):
+- **The map** was drawn again: 1,276 tracked files, 551 of them in 62 units, 725 outside. No file changed its
+  owner and no unit passed 3,500 lines (the largest read by one agent has 3,368; `search.py`, 3,916, is read as
+  two halves).
+- **Counts made again** by the same script: three of the sweeps' place counts moved by one or two
+  ([sweeps.md](sweeps.md): SW5, SW6, SW10); the known bugs are 77 entries (76); `monkeypatch.setattr` 1,728
+  (1,721).
+- **The reviews since 2026-12-13** were tabulated (appendix A): four reports, 19 findings. The order of the
+  sweeps stays.
+- **The digest** was made by six agents, not the four planned: its sources measured 1.35 MB, and one reader
+  takes about 320 KB.
 
 **Why (the evidence of 2026-11-15).** The 17 code reviews written since 2026-11-14 hold 67 findings in freshly
 delivered code: 38 confirmed by a run, 7 "fix before merge", none withdrawn as false (reported). Eleven reach into
@@ -194,10 +223,11 @@ In this order; each step's output is in the private folder (section 4.1).
    lock's heavy lane.
 5. **The structural measures** of section 3.9, computed by the tool, as one table per area for gate 1.
 6. **The digest**: per area at most 60 lines, each item with an id (`K-` a known bug, `D-` a decision, `P-`
-   measured and not taken, `X-` deferred or parked), made by four agents
+   measured and not taken, `X-` deferred or parked), made by four agents (six on 2026-12-14: the sources measured
+   1.35 MB, and the search area got two files)
    ([instructions/prepare.md](instructions/prepare.md)) that each read named sections of
-   [roadmap.md](../roadmap.md), [performance.md](../performance.md) and [known-bugs.md](../known-bugs.md) (76
-   entries and about 200 KB on 2026-12-13: read by its entries, not whole) and add no opinion. An item of the
+   [roadmap.md](../roadmap.md), [performance.md](../performance.md) and [known-bugs.md](../known-bugs.md) (77
+   entries and about 205 KB at the start commit: read by its entries, not whole) and add no opinion. An item of the
    digest is never a finding; a finder marks a match instead of dropping it.
 7. **The pilot** (section 8.2), then gate 1.
 
@@ -209,7 +239,7 @@ many patches, and one guard that keeps the family from coming back: a bullet in 
 rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
 
 ### 3.5 Stage 2: unit reads
-- **Units.** [units.json](units.json) holds 62 units of about 1,350 to 3,400 lines at 5f512b8d (a draft).
+- **Units.** [units.json](units.json) holds 62 units of about 1,350 to 3,400 lines (drawn at a435535c).
   Seventeen are read in tier 2, 32 more in tier 3 (section 10); two are read by the deploy sweep, one is data
   checked by name, ten are study, measuring and media tools judged in stage 3 only. Four single files
   (`search.py` with 3,900 lines, `web.py`, `jobs.py`, `country.py`) are read by two agents each, as the halves
@@ -227,7 +257,9 @@ rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
   partners in "must stay in step" pairs.
 - **The budget** (estimate; the pilot measures it): 30,000 to 45,000 tokens of code, 15,000 of packet and rule,
   the rest for following calls: a run under 150,000 tokens. The ledger records each run's tokens; a run far above
-  the budget is suspect.
+  the budget is suspect. At stage 2's first gate the unit's bound is put to the user again, with the tokens and
+  the cut reads of the first five unit reads, for the units still to read (the user, 2026-12-14: "Ask again after
+  5 reads").
 - **The read account.** The agent lists per file the functions it read, one line "what could fail here" for each
   function over 40 lines, and a closing line with the counts ([instructions/common.md](instructions/common.md)).
   The tool compares the account with the map. A report without the closing line was cut. A unit not read in full
@@ -309,7 +341,7 @@ as a task of their own, and the proposals start from them.
 | Cost to agents | pairs | bullets under "Must stay in sync" per rule, and per file the bullets that name it; pairs across languages apart | one bullet can hold several pairs |
 | Cost to agents | rule pressure | a rule file's bytes of its 16,000, counted as `tests/test_instructions.py` counts (six of the 20 rule files are above 15,700; new scoped rules take the overflow) | none |
 | Cost to agents | rule gaps | tracked files of an area that no rule's `paths:` matches (46 of the 76 tools) | deliberate for one-off tools |
-| Cost to agents | structure pinned by tests | `monkeypatch.setattr` targets per module (1,721 in all; 545 four weeks earlier); tests that read source; tests that import test modules | many patches are healthy seams |
+| Cost to agents | structure pinned by tests | `monkeypatch.setattr` targets per module (1,728 in all at the start commit; 545 on 2026-11-15); tests that read source; tests that import test modules | many patches are healthy seams |
 | Cost to agents | test cost of a change | per module the wall time of the test files that import it (`tools/test_times.py`) | fixtures that dominate |
 | Other | duplicates | jscpd on non-test code, at three sizes | parametrised code |
 | Other | docs drift | names in backticks in rules, code maps and the README that the code no longer has | prose words in backticks |
@@ -514,9 +546,9 @@ line, the form of the final message.
 ### 5.1 Who runs what
 - **Agents.** General-purpose agents started by the coordinating session; Opus 5.5 at the unit's `effort` of
   [units.json](units.json) (medium by default; high for the search, stored data and the public surface, the
-  standing rule). Up to 5 at once (the user: "5 is fine"). A wave of that size can run into the account's usage
-  limit, so a stop is expected now and then: an agent stopped by a limit is resumed with `SendMessage` and keeps
-  what it read.
+  standing rule). Up to 5 at once (the user: "5 is fine"; for stage 0's session the user allowed up to 20 on
+  2026-12-14, said for that session). A wave of that size can run into the account's usage limit, so a stop is
+  expected now and then: an agent stopped by a limit is resumed with `SendMessage` and keeps what it read.
 - **The coordinating session** runs one area (10 to 12 agent runs), writes the ledger and a handoff, and ends. It
   reads final messages and the ledger, not code, except for its spot checks.
 - **The snapshot.** A wave's agents read one worktree made by the session, detached at the wave's commit:
@@ -608,7 +640,7 @@ The method is tested before it is spread, against faults whose answers are known
   `history/*` tags, and parents of past fix commits that came with a test. Each is exported without history (`git
   archive`) into a scratch folder, without the docs that name the fault, and the comments naming it are taken out:
   about 12 to 15 known faults (estimate). Plus entries of [known-bugs.md](../known-bugs.md) that a reader can see,
-  withheld from the digest: about 6 of its 13 entries on 2026-11-15; it has 76 entries on 2026-12-13, so the pilot
+  withheld from the digest: about 6 of its 13 entries on 2026-11-15; it has 77 at the start commit, so the pilot
   can pick more, and from the units it reads. Candidate commits are named in the planning session's private
   research; the coordinator picks them in stage 0. The key stays with the coordinator, in the private folder, and
   is in no committed file: an agent must not be able to read it.
@@ -627,9 +659,10 @@ Each fix task follows [agent-workflow.md](../agent-workflow.md): the verifier's 
 full pytest on the final tree, the regression set where results could move.
 
 ## 9. Acceptance
-- **This specification:** a later session can start stage 0 from this folder alone; the draft map names every
-  tracked file of its commit exactly once (checked on 2026-12-13 at 5f512b8d: 1,263 files, 551 in 62 units, 712
-  outside; every test, rule and code-map file a unit names exists).
+- **This specification:** a later session can start stage 0 from this folder alone; the map names every tracked
+  file of its commit exactly once (checked on 2026-12-13 at 5f512b8d: 1,263 files, 551 in 62 units, 712 outside;
+  drawn again on 2026-12-14 at the start commit a435535c: 1,276 files, 551 in 62 units, 725 outside; every test,
+  rule and code-map file a unit names exists).
 - **Stage 0:** `check` passes at the start commit; the pilot's numbers replace every estimate of section 10.
 - **The pilot's bars** (proposed; guesses until measured, so the user sets them at gate 1 from the numbers): the
   chosen arm finds at least half of the known faults, else the method changes before it is spread; the verifier
@@ -729,17 +762,13 @@ large); the close. Each starts from the ledger and the last handoff.
 22. **The catch-up grows without end.** One catch-up and one cut-off; the list shows the cost before the user
     picks; commits not picked keep the diff review they had.
 
-**Rollout.** In `main` since 2026-12-13 as one squash commit (its commits under the tag `history/code-review`). The
-programme starts on a later word of the user, at a named commit.
+**Rollout.** In `main` since 2026-12-13 as one squash commit (its commits under the tag `history/code-review`). Stage
+0 started on 2026-12-14 at `main` a435535c, on the user's word for that stage; every later stage starts on a word
+of its own.
 
 ## 12. Needs the user's word
 
-**Open** (the first option of each is the recommendation):
-
-1. **Depth.** a) the tier is picked at gate 1, from the pilot's numbers; b) tier 1; c) tier 2; d) tier 3.
-2. **The pilot.** a) run it as the first part of stage 0; b) no pilot, straight to the sweeps.
-11. **The start:** the commit, and which feature branches must have merged first. A branch the start does not wait
-    for can be caught up later (section 3.13): this choice stays the user's.
+**Open:** nothing. Items 1, 2 and 11 were answered at the start (the last list of this section).
 
 **Answered on 2026-12-13** (in four dialogs; the user's choice is quoted by the option's name):
 
@@ -801,6 +830,26 @@ of its rules are not the user's):
 
 Section 3.13's one bound of its own (from half of what one run judges, a sweep keeps its own run) is proposed to
 join the starting values of item 14, which the user tunes at gate 1; the user has not said.
+
+**Answered on 2026-12-14, at the start** (one dialog of the planning session before the start, two of the
+coordinating session; the user's choice is quoted by the option's name):
+
+1. **Depth:** "Tier 3". Every unit is read once. Not chosen: the tier picked at gate 1 from the pilot's numbers;
+   tier 1; tier 2.
+2. **The pilot:** first "No pilot". The same day, shown what the pilot was to measure, the user asked "if pilot is
+   useful, maybe run it?" and chose "Full pilot": section 8.2 as specified, as stage 0's last step. Not chosen
+   then: its live part only (the sweep SW2, two unit reads, a verifier); no pilot.
+11. **The start:** "Main at the session's start": `main` a435535c. No branch is waited for; what merges later is
+    the catch-up's (section 3.13). Not chosen: a commit named beforehand; waiting for a branch.
+26. **The supervision of stage 0:** "Through to gate 1". Stage 0 runs to gate 1 without a stop before each step;
+    `main`, a push and every open decision are still asked. Not chosen: a stop before each costly step; the cheap
+    steps first.
+27. **The unit's bound after gate 1:** "Ask again after 5 reads". At stage 2's first gate the bound is put to the
+    user again, with the tokens and the cut reads of the first five unit reads, for the units still to read. Not
+    chosen: the numbers recorded only; two units of different size read first. Answered before the pilot was
+    chosen, and kept.
+28. **Three code-review reports that the tabulation of 2026-12-13 had missed:** "One line in appendix A". Not
+    chosen: the tables made again with them; the private folder only.
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per
@@ -880,6 +929,16 @@ first review had missed and faults the fixes had brought; tests said to protect 
 reverted, which the reviewers showed by building reverted copies; a confirmation waited up to an hour in the test
 lock; and reviewers broke rules (section 11, risk 20).
 
+### The reports since 2026-12-13 (tabulated 2026-12-14, at the start)
+Four code-review reports of two tasks, read in full by one reader, in the same form (reported). 19 findings, none
+"fix before merge": 9 in product code (a failure hidden from the user 3, a stale or wrong text 2, a cap, old
+stored data, state after a switch, the validation of an input: one each), 4 faults in tests, 6 in docs. Too few to
+move a family's place: the order of the sweeps stays.
+
+Three reports of 2026-12-09 to 2026-12-12 were not among the 227: the index of 2026-12-13 looked for another file
+name. Tabulated apart on 2026-12-14 (the user: "One line in appendix A"): 35 findings, 2 "fix before merge", 9 in
+product code; 13 are texts and 10 concern a measurement's write-up. The tables above are as they were.
+
 ## Appendix B: tools compared
 Versions as found on 2026-11-15; each is confirmed against its docs when run. "Runner-up" is why the second choice
 was not taken.
@@ -916,7 +975,7 @@ means nothing fails.
 | The warm-up reaches `search.plan_search`, `prepare_data`, `find_lines`, `_lines` and `linesearch.PAIR_BUFFER` by name; a failure is only printed to stderr | `warmup.py` | silent in production (the first search compiles); loud only through the warm-up test |
 | The web process must not import numba, and imports inside functions are the only fence; the tests that guard it drive some routes only | `tests/test_public.py`, `tests/test_country_web.py`, `tests/test_linestore.py`, `tests/test_export.py`, `tests/test_countcube.py` | silent for a path no test drives |
 | `create_app`'s closures (117 nested functions): routers need the captured state passed in; metric labels come from route templates | `web.py` (`route_template`, `PUBLIC_ROUTES`; three mounts today: `/s`, `/app`, `/runs`) | `include_router` keeps the templates; `mount` changes them, and with them Grafana's labels, silently |
-| A test's patch of `search.X` patches nothing once a caller imports X from elsewhere | 1,721 `monkeypatch.setattr` in the tests | silent |
+| A test's patch of `search.X` patches nothing once a caller imports X from elsewhere | 1,728 `monkeypatch.setattr` in the tests | silent |
 | Guards with a fixed file scope: a new package beside `sources/` escapes them | `tests/test_units.py` (error codes: the root's files and `sources/`), `tests/test_catalogue.py` (names patched by tests, imported by name) | silent |
 | The image precompiles the root's `.py` files and `sources/` only; the root is read-only at run time | `Dockerfile` | silent: a new package compiles at every phase's start |
 | `.dockerignore` leaves out `tools/` | `.dockerignore` | loud only at run time in Docker |
