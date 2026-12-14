@@ -19,6 +19,8 @@ folder and the instruction file of your kind. Where your brief and this file dif
    folder. Never a full pytest, a search over a minute, `--first`, `--heavy` or `--exclusive`. Nothing runs with a
    key in its environment: unset `ESRI_API_KEY` and the providers' keys first (a reviewer's run once printed one
    into a log). Browser checks start from PowerShell. `PYTHONIOENCODING=utf-8` in front of Python from Git Bash.
+   Reading the snapshot's files with the shell's text tools (`git grep` and `git ls-files` among them) is
+   reading, not running. Nothing else runs outside the lock: a `python -c` over your own findings file neither.
 4. **The outside world.** No request to a data provider, to Nominatim or Overpass, to the public site or to the
    project's data server; nothing on port 8765 (the user's own app); no web search and no web fetch. A web-side
    check runs on a local app with a scratch data folder on a port your brief gives, or not at all.
@@ -33,7 +35,10 @@ folder and the instruction file of your kind. Where your brief and this file dif
    the project decided is not a finding: the digest in your packet lists them by id; mark a match, do not drop it.
 
 The one job with other rules is the run of the tools' leads in stage 0: [prepare.md](prepare.md) replaces rules
-2, 3, 4 and 8 for it, and only for it.
+2, 3, 4 and 8 for it, and only for it. And one reader is not held to rule 3's "one existing test" and "through
+the test lock": the stock `/code-review` skill as the second reader of a unit ([../spec.md](../spec.md), section
+3.5). It runs small scripts of its own accord; the user allowed its runs on the snapshot only, with its
+transcripts scanned afterwards. The rest of rule 3 holds for it: nothing runs with a key in its environment.
 
 ## Where the intended behaviour comes from
 In this order of trust: the code and its tests; the area's rule (`.claude/rules/`); docstrings; the code map; the
@@ -66,7 +71,10 @@ The verifier adds `verdict` (`confirmed`, `refuted`, `not-checkable`, `known`), 
 last lines, or the reason) and, where it disagrees, `grade_proposed`.
 
 **A claim across units** is a finding-shaped object with `id` `<your id>-C<n>`, `addressed_to` (the file and
-symbol outside your unit) and `what` it must guarantee for your code to be right. It carries no grade.
+symbol outside your unit) and `what` it must guarantee for your code to be right. It carries no grade: leave
+the field out, or give `null`.
+
+`lines` is a line, a range (`"12-40"`) or several ranges (`"12-40, 88-91"`).
 
 ## Grades
 - **A.** Results wrong without a sign (a kernel passes too little, a result depends on the thread count or on
@@ -94,6 +102,25 @@ symbol outside your unit) and `what` it must guarantee for your code to be right
   claims=<c>` (where it widened to the whole unit, all the unit's functions). A run of late places, an area's or a
   sweep's own, gives a verdict per row and sweep and ends `END sweep=late part=<its id> places=<judged>/<given>
   findings=<k>`.
+- **The form, exactly** (the form the pilot's readers wrote; the tool's `validate` is to read it). A unit
+  reader's account, here with made-up names:
+  ```
+  shop/cart.py: 12 of 12
+  - add_item (40-95): two calls at once count the stock twice
+  - Cart.total (120-171): a price that arrives as text
+  shop/tax.py: 6 of 7
+  not read: _old_rates
+  END unit=U9 files=2 functions=18/19 findings=3 claims=1
+  ```
+  `<functions in the outline>` counts the entries of your packet's outline in your files or your half, a class
+  too. A function's line may give its line range after the name, and may run on in indented lines. A sweep
+  agent's table, one row a place, the bars at a row's ends optional:
+  ```
+  shop/cart.py | add_item | 52 | fine: one writer
+  shop/cart.py | Cart.save | 140 | fault SW99p1-1
+  shop/tax.py | load_rates | 18 | unclear: who else reads the file
+  END sweep=SW99 part=p1 places=3/3 findings=1
+  ```
 - A report without its closing line counts as cut. Say plainly what you did not read: the unit or part is then
   given to another agent. An honest "not read" costs nothing; a silent gap is the one failure that does.
 - **If you see you will not finish** (the unit is larger than your room), stop reading, write what you have and

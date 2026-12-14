@@ -70,14 +70,17 @@ One area's sources by path and line range: sections of [roadmap.md](../../roadma
 coordinator lists them by heading; the file is too large to read whole), and the area's rules.
 
 ### What you do
-List what a reviewer must not report as new, at most 60 lines per area, one line per item:
+List what a reviewer must not report as new, about 60 lines in the file your brief names (what does not fit
+goes, in the same form, into a second file beside it, `<area>-more.md`, which a reader's packet carries as
+`digest-more.md`: nothing is dropped), one line per item:
 `<id> <file or function it concerns>: <the decision, known fault or measured rejection, in the source's words>
 (<source file and line>)`. Ids: `K-` a known bug, `D-` a decision, `P-` measured and not taken, `X-` deferred or
 parked, numbered per area (`D-web-3`). Keep the source's wording; add no opinion; drop nothing because it looks
 wrong to you. Where two sources disagree, list both and say so.
 
 ### What you give
-`digest/<area>.md` and a final message with the counts by kind and the sections you could not place.
+`digest/<area>.md`, where it was needed `digest/<area>-more.md`, and a final message with the counts by kind
+and file and the sections you could not place.
 
 ## The synthesis agent (stage 4)
 

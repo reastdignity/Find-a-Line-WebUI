@@ -9,7 +9,8 @@ and the final message are yours.
   docstring line). For half of a large file: your half, the whole file's outline, and the part that travels with
   it.
 - The code map's section and the area's rule, by path and line range.
-- The area's digest: what is known or decided. Not findings.
+- The area's digest: what is known or decided. Not findings. Where your packet also holds a `digest-more.md`
+  (what the digest's cap left out), search it before you call something a fault.
 - The leads of tools for your files, and the sweeps' verdicts for the places in them: do not judge those places
   again.
 - The signatures of what your unit calls outside itself, the places that call it, the tests that run it, and its

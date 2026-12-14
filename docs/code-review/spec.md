@@ -7,8 +7,9 @@ no module was ever reviewed as a whole. The bar is that of a specification: comp
 runs it without new decisions; where a decision is still missing, it is listed in section 12, never hidden.
 
 **Status: stage 0 has run to gate 1** (2026-12-14, at `main` a435535c, on the user's word for stage 0 only): the
-tool is built, the map drawn, the leads, the measures and the digest made, the pilot run (section 8.2). Gate 1's
-decisions are the user's and are open. No later stage has started: each starts on a word of its own. Until then
+tool is built, the map drawn, the leads, the measures and the digest made, the pilot run (section 8.2). Gate 1
+was held the same day: the user's decisions are items 30 to 40 of section 12, and what is still open stands at
+that section's head. No later stage has started: each starts on a word of its own. Until 2026-12-14
 the programme waited (the
 user, 2026-11-15: "There is a lot of new features developed right now. For now. lets wait in its branch. Do not
 start even stage 0").
@@ -100,6 +101,12 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   whether the pilot's reads of today's code and its sweep count as the programme's own: "Decide at gate 1". On the
   agents at once, said for that session: "Run up to 10 agents at once", then "you can run up to 20 agents at
   once".
+- On 2026-12-14, at gate 1, in five dialogs after the pilot's numbers: "Second reader on tier 2" and "Stock on
+  web, wide elsewhere"; "High for every read"; "Keep 3,500, budget 300,000"; "SW2 and the high reads"; "A
+  short list in packets"; "Keep, with three changes" and "Any finding keeps the area"; "Capped items, overflow
+  to search"; "Agent waves throughout"; "Keep, with 150 places"; and, of four changes to the instructions and
+  the tool, all four. What each means: section 12, items 30 to 40. In the same dialogs the tool and stage 0's
+  docs entered `main` on the user's word ("Both"). None of it is the word for a push or for stage 1.
 
 **Taken as proposed** (the plan's assumptions, shown to the user on 2026-11-15 and not corrected):
 - A review only reads. Every fix is a separate task through [agent-workflow.md](../agent-workflow.md).
@@ -123,7 +130,10 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   set on its own, 15 whether the pages' layout and accessibility get a sweep (the question of when the newer
   reports are tabulated stood here and is answered). Ten more (16 to 25) came with section 3.13 on 2026-12-14
   and were answered that day. The last three open ones (1, 2 and 11) were answered at the start, with three
-  more (26 to 28), and two in stage 0 itself (29 and 30).
+  more (26 to 28), and two in stage 0 itself (29 and 30). Gate 1 added ten (31 to 40).
+- Every unit of tier 2 is read twice, by readers of two kinds, and every unit read runs at high effort: the
+  user's choices at gate 1 (section 12, items 31 to 33). The plan had one read a unit, a second reader for one
+  unit in ten, and medium effort outside the search, stored data and the public surface.
 - A catch-up for code that merges after the start (section 3.13): the plan had none. Added on 2026-12-14 on the
   user's question. Its agent runs are not in the numbers above: they follow the user's pick (section 10).
 - Four files are read by two agents, not five: `tools/obstacle_study.py` is a study tool, judged in stage 3.
@@ -226,7 +236,10 @@ In this order; each step's output is in the private folder (section 4.1).
    ([instructions/prepare.md](instructions/prepare.md)). The traced full pytest (coverage.py) runs in the test
    lock's heavy lane.
 5. **The structural measures** of section 3.9, computed by the tool, as one table per area for gate 1.
-6. **The digest**: per area at most 60 lines, each item with an id (`K-` a known bug, `D-` a decision, `P-`
+6. **The digest**: about 60 lines for each agent's file (first written as at most 60 an area; on 2026-12-14
+   the capped files came to 43 to 131 items an area, and 416 items that did not fit went into a second file an
+   area; the user at gate 1, item 36: a reader's packet holds its area's capped items, and the overflow rides
+   along as a second file to search), each item with an id (`K-` a known bug, `D-` a decision, `P-`
    measured and not taken, `X-` deferred or parked), made by four agents (six on 2026-12-14: the sources measured
    1.35 MB, and the search area got two files)
    ([instructions/prepare.md](instructions/prepare.md)) that each read named sections of
@@ -237,10 +250,10 @@ In this order; each step's output is in the private folder (section 4.1).
 
 ### 3.4 Stage 1: sweeps
 [sweeps.md](sweeps.md) is the catalogue. A sweep is one question and a list of places made by the tool (a search
-or the syntax tree), split over several agents when one run cannot judge them all (the pilot measures how many
-places a run judges). Its findings are one family, so they become one fix task, often one shared helper instead of
-many patches, and one guard that keeps the family from coming back: a bullet in the area's rule, a test, or a lint
-rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
+or the syntax tree), split over several agents when one run cannot judge them all (in the pilot a run judged
+the about 150 rows of its part: section 8.2). Its findings are one family, so they become one fix task, often
+one shared helper instead of many patches, and one guard that keeps the family from coming back: a bullet in the
+area's rule, a test, or a lint rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
 
 ### 3.5 Stage 2: unit reads
 - **Units.** [units.json](units.json) holds 62 units of about 1,350 to 3,400 lines (drawn at a435535c).
@@ -256,12 +269,16 @@ rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
   dependency leads of stage 0; generated files, prose docs and instruction files are not reviewed, and a
   difference between them and the code is reported where it is met.
 - **The packet** (made by the tool): the files at the wave's commit; the code-map section and the rule file by
-  path and line range; the area's digest; the tools' leads and the sweeps' verdicts for the unit's files; the
+  path and line range; the area's digest (its capped items, and what did not fit them as a second file to
+  search: item 36); the leads of the tools that stay in packets (item 38) and the sweeps' verdicts for the
+  unit's files; the
   signatures of what the unit calls outside itself and the places that call it; the tests that run it; its
   partners in "must stay in step" pairs.
-- **The budget** (estimate; the pilot measures it): 30,000 to 45,000 tokens of code, 15,000 of packet and rule,
-  the rest for following calls: a run under 150,000 tokens. The ledger records each run's tokens; a run far above
-  the budget is suspect. At stage 2's first gate the unit's bound is put to the user again, with the tokens and
+- **The budget:** a run under 300,000 tokens (the user at gate 1, item 34). The estimate had been 150,000
+  (30,000 to 45,000 tokens of code, 15,000 of packet and rule, the rest for following calls); the pilot's reads
+  of today's code with their packets reached 214,000 to 291,000 (section 8.2). The ledger records each run's
+  tokens as the harness reports them: the largest context the run reached. A run far above the budget is
+  suspect. At stage 2's first gate the unit's bound is put to the user again, with the tokens and
   the cut reads of the first five unit reads, for the units still to read (the user, 2026-12-14: "Ask again after
   5 reads").
 - **The read account.** The agent lists per file the functions it read, one line "what could fail here" for each
@@ -273,6 +290,16 @@ rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
   as a claim addressed to that code. The verifier of that code's area checks it like a finding.
 - **A second reader.** One unit in ten is read again by an independent agent. The overlap of the two sets of
   findings estimates how many faults stay unfound.
+- **A second reader of another kind for every unit of tier 2** (the user at gate 1, items 31 and 32, after no
+  arm of the pilot found half of the known faults): the stock `/code-review` skill for the public surface (W1
+  to W3), a *wide read* by the programme's own reader for the other fourteen: the unit together with its
+  neighbours, as the pilot's wide arm read (about 2,500 lines there). The stock skill runs small scripts of its
+  own accord, outside the test lock, where a finder of the programme may run one existing test: its runs are
+  allowed on the snapshot only, and each of its transcripts, its forked runs' too, is scanned afterwards for
+  what it opened and ran. Not decided, and so not written here: how a unit's neighbours are chosen, what a
+  wide read hands back, what it is for a unit that is itself above 2,500 lines, the effort of a second read,
+  and whether the one unit in ten above is still read a third time in tier 2. The session that prepares stage
+  2 proposes these and shows them to the user (section 12, "Open").
 - The agent's instructions: [instructions/unit-read.md](instructions/unit-read.md).
 
 ### 3.6 Verification
@@ -508,8 +535,9 @@ is compared with, how new and moved files are treated, what is left out, the ids
   it widens to the whole unit), `late-<area>` for a run of late places (`late-<area>-p<k>` where an area needs
   several), `late-<sweep>` for a sweep's own run; a unit that waited keeps its id.
 - **One bound of its own.** "About a third" is the chosen option's. From how many late places a sweep keeps its own
-  run is this specification's guess: half of what one run judges. It is proposed as a starting value like those of
-  item 14, tuned at gate 1 from the pilot's numbers; the user has not said.
+  run was this specification's guess: half of what one run judges. At gate 1 the user joined it to the starting
+  values of item 14, at 75 late places: half of the 150 rows a sweep's run judged in the pilot (item 35). A run
+  of late places takes up to 150 (item 39).
 - **The cut-off.** What merges after the catch-up commit is the standing reviewers' alone, with the checklist
   lines the close gives them (section 3.10). There is one catch-up, so that the programme ends.
 
@@ -549,9 +577,10 @@ line, the form of the final message.
 
 ### 5.1 Who runs what
 - **Agents.** General-purpose agents started by the coordinating session; Opus 5.5 at the unit's `effort` of
-  [units.json](units.json) (medium by default; high for the search, stored data and the public surface, the
-  standing rule). Up to 5 at once (the user: "5 is fine"; for stage 0's session the user allowed up to 20 on
-  2026-12-14, said for that session). A wave of that size can run into the account's usage limit, so a stop is
+  [units.json](units.json): high for every unit that is read (the user at gate 1, item 33; until then medium
+  by default, and high for the search, stored data and the public surface, the standing rule). Up to 5 at once
+  (the user: "5 is fine"; for stage 0's session the user allowed up to 20 on 2026-12-14, said for that session).
+  A wave of that size can run into the account's usage limit, so a stop is
   expected now and then: an agent stopped by a limit is resumed with `SendMessage` and keeps what it read.
 - **The coordinating session** runs one area (10 to 12 agent runs), writes the ledger and a handoff, and ends. It
   reads final messages and the ledger, not code, except for its spot checks.
@@ -561,23 +590,29 @@ line, the form of the final message.
   `git status --porcelain` there must be empty. Removed at the wave's end. The built-in worktree isolation of
   agents is not used: it branches from the repository's default branch, which is not `main` here.
 - **The engine.** Agent waves with a contract and briefs ([instructions/templates.md](instructions/templates.md)),
-  as in [agent-workflow.md](../agent-workflow.md). A workflow script per wave (read, then verify, with findings
-  checked against a schema) is an option for stage 2, decided after the pilot (section 12, choice 7).
+  as in [agent-workflow.md](../agent-workflow.md), for the whole programme (the user at gate 1, item 37: "Agent
+  waves throughout"). A workflow script per wave (read, then verify, with findings checked against a schema)
+  was the option for stage 2, and is not taken.
 
 ### 5.2 What an agent gets and gives
 - **Gets:** the contract of its wave, its brief, its packet, the instruction file of its kind and
   [instructions/common.md](instructions/common.md). The area's rule loads by itself when the agent opens one of
-  its files; the brief names it anyway.
+  its files; the brief names it anyway. What loads is the main checkout's copy of the rule, not the snapshot's
+  (seen in the pilot): where the snapshot is not at `main`'s commit, the brief names the snapshot's copy and
+  says that it holds (item 40; [instructions/templates.md](instructions/templates.md)).
 - **Gives:** its findings file, its read account, for a unit its card, and a final message of at most 20 lines.
 - **The packet** is a folder, `packets/<id>/` of the private folder, written by the tool's `packet`: `job.md`
   (the unit's or the sweep part's id, the commit, the files with their line ranges, for a half its boundary);
-  `outline.md`; for a sweep `places.md` (file, function, line); `digest.md`; `leads.json` (the tools' leads for
-  these files); `verdicts.md` (the sweeps' verdicts for places in these files); `calls.md` (the signatures called
-  outside the unit, and the places that call it); `tests.md`; `pairs.md`; `candidates.json` (the unused-code
-  candidates). For a read of late code (section 3.13) also `late.md`: the late functions and blocks with their
+  `outline.md`; for a sweep `places.md` (file, function, line); `digest.md` (the area's capped items; what did
+  not fit them, the digest's `<area>-more.md`, rides along as `digest-more.md`, to search: item 36);
+  `leads.json` (the leads, for these files, of the tools that stay in packets: item 38); `verdicts.md` (the
+  sweeps' verdicts for places in these files); `calls.md` (the signatures called outside the unit, and the
+  places that call it); `tests.md`; `pairs.md`; `candidates.json` (the unused-code candidates). For a read of
+  late code (section 3.13) also `late.md`: the late functions and blocks with their
   line ranges, the unit's earlier card and findings, and the places that call the late code; `candidates.json`
   then holds only the new candidates in that code. For a run of late places, `places.md` names for each row the
-  sweeps that ask of it.
+  sweeps that ask of it. A sweep part's packet carries only the digest lines and the leads that concern its own
+  places (item 40; the pilot's carried its areas' whole digests and leads, 249 KB a packet).
 
 ### 5.3 The helper tool: `tools/review_units.py`
 Built in stage 0 (2026-12-14) by a worker (section 12, choice 3), with a scope review and four rounds of code
@@ -597,6 +632,12 @@ the map. Its options beyond this table are in its `--help`.
 | `packet <unit or sweep part>` | writes the packet of section 3.5; for the catch-up's ids that of section 3.13 |
 | `validate <findings file>` | the fields and grades; the read account against the map, for a read of late code against the list of `changed --picked`; the closing line |
 | `ledger` | adds or updates a row; prints the table |
+
+**To change after gate 1** (one build task, not made on 2026-12-14; until it is, the text above runs ahead of
+the tool): `validate` reads an account in the form of [instructions/common.md](instructions/common.md), which
+is the form the pilot's readers wrote and it refused (item 40); `packet` writes the digest's overflow as the
+second file (item 36), only the leads of the tools that stay (item 38) and, for a sweep part, only what
+concerns its places (item 40); the catch-up's places a run default to 150, where the tool has 40 (item 39).
 
 The one-off script that drew [units.json](units.json) (`local/code-review-2026-11-15/scripts/unit_map.py`) is the
 model of `check`: patterns with `**` (any path) and `*` (within one folder); an exact path beats a pattern, then
@@ -667,7 +708,8 @@ estimate was 16) from a plan that named three departures from the text above: th
 old trees, not on all; the unit sizes compared at about 1,250 to 1,450 lines against 2,500, because the units
 in which faults were known came out at 1,076 to 1,630 lines; and the two units of today's code holding one
 known bug between them that a reader can see whole. Whether the pilot's reads of today's code and its sweep
-count as the programme's own, the user decides at gate 1 ("Decide at gate 1").
+count as the programme's own, the user decides at gate 1 ("Decide at gate 1"; decided there: section 12,
+item 30).
 - **The known answers:** four old trees (two parents of fix commits that came with tests, two commits that a
   code review had read before their fixes), exported without history; 20 known faults, of which their key
   calls 17 visible from the unit alone. The readers got an outline and no commit, repository path, digest or
@@ -689,7 +731,7 @@ count as the programme's own, the user decides at gate 1 ("Decide at gate 1").
   whatever a run of the programme says of the code as it stands is private (section 4.1) and goes to the user
   at a gate.
 - **Not measured as planned:** the known bugs held back from the digest (one was visible whole in its unit;
-  no reader found it); the user's verdict on ten findings is asked at gate 1.
+  no reader found it); the user's verdict on ten findings was asked at gate 1 and is not given yet.
 
 ### 8.3 Of a fix
 Each fix task follows [agent-workflow.md](../agent-workflow.md): the verifier's script as the failing test, the
@@ -704,15 +746,19 @@ full pytest on the final tree, the regression set where results could move.
 - **The pilot's bars** (proposed; guesses until measured, so the user sets them at gate 1 from the numbers): the
   chosen arm finds at least half of the known faults, else the method changes before it is spread; the verifier
   confirms at least half of the grade A and B findings, else read-only findings are verified before the user sees
-  any; every read account is complete; a run stays under 150,000 tokens.
+  any; every read account is complete; a run stays under 150,000 tokens. At gate 1: the first bar was not met
+  over the 20 known faults (section 8.2), and the user's change of the method is the second reader of another
+  kind on tier 2 (section 3.5); the run's bar is 300,000 tokens; the other two stand.
 - **A unit counts as reviewed** only with a complete read account and its closing line.
 - **A finding reaches a gate** as grade A or B only with the verifier's verdict.
 - **The catch-up:** `check` passes at the catch-up commit; every unit that waited, of a tier that is read, has
   its complete read account; all late code in a unit that was read is in a read account; every late place has a
   verdict for each sweep that names it; every new unused-code candidate the catch-up takes has a verdict.
 - **Each gate** shows the confirmed findings per agent run of its stage, beside the earlier stages', so the user
-  can stop where the yield no longer pays. Proposed rule of thumb, for the user to change: after two units in a
-  row of one area without a confirmed grade A or B finding, the area's remaining units are offered for skipping.
+  can stop where the yield no longer pays. The rule of thumb (the user at gate 1, item 35: "Any finding keeps
+  the area"): after two units in a row of one area with no finding at all (a grade C counts as raised, an A or
+  B must be confirmed), the area's remaining units are offered for skipping. Before gate 1 the proposal was:
+  two units in a row without a confirmed grade A or B finding.
 - **Gain of a refactor:** the measures "branch overlap", "context of a change", "rule pressure" and "test cost of
   a change" computed again after the next ten tasks in the area (estimate of the number), against their values
   before.
@@ -722,8 +768,8 @@ full pytest on the final tree, the regression set where results could move.
 | Stage | Agent runs (estimate) | Notes |
 |---|---|---|
 | 0 | 25 (9 without the pilot); 37 as it ran | the newest reviews tabulated 1; the tool's worker and two reviewers 3; the leads 1; the digest 4 (6 ran); the pilot 16 (23 ran, and two agents that looked for its known answers); one scope reviewer of the specification's update |
-| 1 | 68 | 60 finder runs by the place counts of [sweeps.md](sweeps.md) and 8 verifier runs; the least certain number: the pilot's sweep measures the places one run judges |
-| 2 | 27 in tier 2, 70 in tier 3 | tier 2: 17 units in 20 runs, 5 verifiers, 2 second readers; tier 3 adds 32 units in 33 runs, 7 verifiers, 3 second readers |
+| 1 | 68 | 60 finder runs by the place counts of [sweeps.md](sweeps.md) and 8 verifier runs; the least certain number: the pilot's sweep measured the places one run judges (about 150 rows), and the 60 are not counted again from it (below) |
+| 2 | 27 in tier 2, 70 in tier 3 | tier 2: 17 units in 20 runs, 5 verifiers, 2 second readers; tier 3 adds 32 units in 33 runs, 7 verifiers, 3 second readers. Gate 1 adds a second reader of another kind for each unit of tier 2: about 20 runs more (estimate; below) |
 | 3 | 7 | by category |
 | 4 | 13 | the diagrams checked against the code 2; one synthesis; five candidates with a proposal and its check each |
 | 5 | 2 | docs |
@@ -739,10 +785,17 @@ approved on 2026-11-15 said 75, 95 and 125 for the tiers; the first specificatio
 sweeps' places were counted; the numbers here follow the code of 2026-12-13, which is half as large again. They
 grow with the code:
 the later the start, the larger the programme. A research agent of the planning session
-took 66,000 to 414,000 tokens; a sweep or a unit read is expected at 100,000 to 200,000 (estimate). Verifiers use
+took 66,000 to 414,000 tokens; a sweep or a unit read was expected at 100,000 to 200,000 (estimate; what the
+pilot measured: section 8.2; the budget since gate 1: section 3.5). Verifiers use
 the test lock's shared lane, one at a time; measurements of speed hypotheses use the exclusive lane, for the few
 the user picks; no full pytest runs before the fix tasks, except the traced ones of stage 0 and of the catch-up
 (item 24).
+
+**After gate 1** (2026-12-14; the tables above are not made again, and both numbers here are the estimates of
+the options shown to the user): the second readers of tier 2 add about 20 runs to tiers 2 and 3; the pilot's
+runs that count (item 30) save about 5. Every unit read runs at high effort, which cost about a fifth more
+tokens than medium in the pilot. Stage 1's 60 finder runs are not counted again from the about 150 rows a
+run judged: the session that prepares stage 1 does that.
 
 **The catch-up** (section 3.13) is not in these tables: its size is the user's pick from the list, which shows the
 cost first. The rule (estimate): one read run per unit that was read and holds late code and per new unit, a unit
@@ -778,7 +831,7 @@ large); the close. Each starts from the ledger and the last handoff.
 13. **Coverage data are partial.** Numba kernels are invisible to it; tests that need Node, Edge or the `tui`
     group must run for the data to count.
 14. **Grades drift from agent to agent.** The examples of [instructions/common.md](instructions/common.md); the
-    user's ten verdicts at gate 1; regrading only with the verifier's evidence.
+    user's ten verdicts (asked at gate 1, not given yet); regrading only with the verifier's evidence.
 15. **Yield falls from area to area.** Section 9's rule of thumb; the user can stop at any gate.
 16. **This specification ages while it waits.** It names files and functions rather than lines where it can; the
     map was a draft until the start; stage 0 began with the re-check. Measured once: in the four weeks to
@@ -806,9 +859,18 @@ of its own.
 
 ## 12. Needs the user's word
 
-**Open:** item 30, until gate 1. Items 1, 2 and 11 were answered at the start (the last list of this section).
-Two things the user has still to say stand where they belong: the engine of the unit reads (item 7: decided
-after the pilot) and whether section 3.13's bound joins those of item 14 (the last paragraph before that list).
+**Open** after gate 1; every numbered item is answered (1, 2 and 11 at the start, 30 to 40 at gate 1: the last
+two lists of this section):
+- The user's verdict on ten findings' grades (section 8.2): asked at gate 1, not given yet.
+- The rules of the second reads of tier 2 (section 3.5): for a wide read how a unit's neighbours are chosen,
+  what it hands back and what it is for a unit above 2,500 lines; the effort of a second read, of either kind
+  (in the pilot the stock skill ran at high, the wide read at medium); and whether one unit in ten of tier 2
+  still gets the independent second reader as well. Proposed by the session that prepares stage 2, shown to the
+  user before stage 2.
+- What item 38 means for two tools after stage 0. It closed deptry after its one run, and it names ruff's
+  unused names nowhere; item 22 said the unused-code tools run again at the catch-up, and
+  [instructions/unused.md](instructions/unused.md) names deptry for stage 3's dependencies. Until the user
+  says, [instructions/prepare.md](instructions/prepare.md) and unused.md stand as they were.
 
 **Answered on 2026-12-13** (in four dialogs; the user's choice is quoted by the option's name):
 
@@ -818,7 +880,7 @@ after the pilot) and whether section 3.13's bound joins those of item 14 (the la
 6. **Study tools that are records of a past measurement:** "Freeze them". Removed from `main`; the code map names
    the commit that holds each.
 7. **Engine:** "Agent waves, decide later". Agent waves as today; a workflow script for the unit reads is decided
-   after the pilot.
+   after the pilot. Decided at gate 1: item 37.
 8. **Agent types in `.claude/agents/`:** "At the close".
 9. **Triage:** "Page plus an interactive list". One page per gate answered by letters, and a private interactive
    page for the findings that are not about security.
@@ -834,7 +896,7 @@ after the pilot) and whether section 3.13's bound joins those of item 14 (the la
     lines; a sweep's guard proposal is at most 15 lines; task churn leaves out commits that touch more than 30
     files; the fixed bar of a function over 150 lines among the cut-offs; the test lock's `--timeout 900` for an
     agent's run; the rule of thumb for skipping the rest of an area and the pilot's bars (section 9); "the next
-    ten tasks" for a refactor's gain.
+    ten tasks" for a refactor's gain. Tuned at gate 1: item 35.
 15. **Layout and accessibility of the pages:** "One more sweep". FL12 of [sweeps.md](sweeps.md), by measurement
     first.
 
@@ -868,8 +930,8 @@ of its rules are not the user's):
 25. **FL12 (layout and accessibility) at the catch-up:** "Leave FL12 out". A page changed after the start keeps
     the design review it had. Not chosen: the changed pages measured again; decided at the catch-up.
 
-Section 3.13's one bound of its own (from half of what one run judges, a sweep keeps its own run) is proposed to
-join the starting values of item 14, which the user tunes at gate 1; the user has not said.
+Section 3.13's one bound of its own (from half of what one run judges, a sweep keeps its own run) was proposed to
+join the starting values of item 14. At gate 1 the user joined it to them, at 75 late places (item 35).
 
 **Answered on 2026-12-14, at the start and in stage 0** (one dialog of the planning session before the start,
 three of the coordinating session; the user's choice is quoted by the option's name):
@@ -893,7 +955,56 @@ three of the coordinating session; the user's choice is quoted by the option's n
 29. **The pilot's size:** "As planned, 22 runs" (section 8.2, "As it ran"). Not chosen: "Trimmed, about 17 runs";
     "Old trees only, about 12".
 30. **Whether the pilot's reads of today's code and its sweep count as the programme's own:** "Decide at gate 1".
-    Not chosen: "They count"; "Measurements only". Open until gate 1.
+    Not chosen: "They count"; "Measurements only". At gate 1: "SW2 and the high reads". The pilot's three runs
+    of SW2 are stage 1's SW2, and its two reads at high effort are the first reads of what they read (one of
+    them read the second half of a file: the first half is still to read); their second readers come in stage
+    2. Not chosen: "SW2 only"; "Measurements only".
+
+**Answered on 2026-12-14, at gate 1** (five dialogs; the user's choice is quoted by the option's name):
+
+31. **The bar of half the known faults, which no arm met over the 20** (section 8.2): "Second reader on tier
+    2". The method stands, and each unit of tier 2 gets a second reader of another kind: about 20 runs more
+    (estimate). Not chosen: "Stands, all reads at high"; "Change instructions, re-run"; "Sweeps only (tier
+    1)".
+32. **The kind of second reader:** "Stock on web, wide elsewhere". The stock `/code-review` skill for W1 to W3,
+    its runs allowed on the snapshot only and each transcript scanned afterwards; a wide read by the
+    programme's own reader for every other unit of tier 2 (section 3.5, with what is not decided). Not chosen:
+    "Stock skill everywhere"; "Wide read everywhere".
+33. **The effort of the unit reads:** "High for every read", of tiers 2 and 3: the map's `effort` is high for
+    all 49 units that are read (40 had medium; the option as shown said 38, the session's miscount). Not
+    chosen: "The map's efforts"; "Medium for every read".
+34. **The unit size:** "Keep 3,500, budget 300,000". A unit above 3,500 lines is split; a run's budget is
+    300,000 tokens; the bound is put to the user again after the first five unit reads (item 27). Not chosen:
+    "Keep 3,500 as written"; "Split at 2,500 lines".
+35. **The bounds of item 14:** "Keep, with three changes". All stay, except: the run's budget of item 34;
+    section 3.13's bound joins them, at 75 late places (half of the 150 rows a sweep's run judged in the
+    pilot); and the rule for skipping the rest of an area. The option's wording of that rule was the
+    session's and could not hold (it counted confirmed findings of any grade, and grade C findings are not
+    verified), so it was asked again on its own: "Any finding keeps the area" (section 9). The bounds without
+    a number from the pilot are shown again at the gate of their own stage. Not chosen: "Keep all as
+    written"; "I give my own values"; of the skip rule "As the specification has it"; "Drop the rule".
+36. **The digest's cap:** "Capped items, overflow to search" (section 3.3, step 6). Not chosen: "60 an area, as
+    written"; "Everything in the packet".
+37. **The engine of the unit reads:** "Agent waves throughout". Not chosen: "Workflow script for stage 2";
+    "Decide after stage 1".
+38. **Which of the ten tools stay** (appendix B): "A short list in packets". In the readers' packets: the
+    viewer's compiler with its unused flags, ruff's complexity numbers and its rules F402, B020, B018 and F811,
+    jscpd. For stage 3 only, each with an allow-list: the traced suite, vulture, knip. Closed after their one
+    run: deptry, zizmor, gitleaks, shellcheck. Not chosen: "All ten in packets"; "None in packets".
+39. **The tool's own choices** (tokens as bytes / 3.5; churn per function for functions of 150 code lines or
+    more, and for those of 40 or more in the top tenth of files by churn, at most 400; 0.33 for "about a
+    third"; 40 places a run in the catch-up): "Keep, with 150 places". The catch-up takes a run to judge 150
+    places, as the pilot measured. Not chosen: "Keep all four"; "I give my own values".
+40. **Four changes after the pilot** (several could be chosen; all four were): "The account's form and
+    validate" (the tool's `validate` refused every account of the pilot's runs on today's code for its form:
+    [instructions/common.md](instructions/common.md) now gives the form, and `validate` is to read it);
+    "Reading through the shell" (reading the snapshot with the shell's text tools is reading; nothing else
+    runs outside the test lock, a `python -c` on one's own file included: common.md, rule 3, where the two
+    `git` commands are this specification's examples); "Smaller sweep packets" (section 5.2); "Rules from the
+    snapshot" (section 5.2). The changes of the tool are one build task, not made yet (section 5.3). The
+    form follows what the pilot's readers wrote, with one detail that is this specification's: a claim's
+    `grade` is left out or `null` (the readers wrote an empty text). The file names `<area>-more.md` and
+    `digest-more.md` of item 36's second file are this specification's too.
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per
@@ -987,7 +1098,8 @@ product code; 13 are texts and 10 concern a measurement's write-up. The tables a
 Versions as found on 2026-11-15; each is confirmed against its docs when run. "Runner-up" is why the second choice
 was not taken. The ten chosen (section 12, item 4) ran on 2026-12-14 at: ruff 0.16.10, vulture 2.16, coverage.py
 7.17.5 with pytest-cov 7.1.0, deptry 0.25.1, the viewer's own compiler 7.0.2, knip 6.56.0, jscpd 5.4.3,
-shellcheck 0.11.0, zizmor 1.33.1, gitleaks 8.30.1. The traced suite needs coverage's C tracer on Python 3.15
+shellcheck 0.11.0, zizmor 1.33.1, gitleaks 8.30.1. Which of them stay, the user chose at gate 1 (section 12,
+item 38). The traced suite needs coverage's C tracer on Python 3.15
 (the newer one drops the context of each test), and one test that replaces `sqlite3.connect` for the whole
 process has to be left out of a traced run.
 

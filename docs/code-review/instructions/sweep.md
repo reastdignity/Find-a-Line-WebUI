@@ -8,7 +8,8 @@ yours.
 - The sweep's id and your part of it, and the entry of [../sweeps.md](../sweeps.md): the question, what a fault is
   and what is not.
 - Your places: a table of file, function and line at the snapshot's commit, made by the tool.
-- The digest of the areas your places lie in, and the leads of tools for those files, where there are any.
+- The digest lines and the tools' leads that concern your places, where there are any: not the whole digests
+  of the areas your places lie in.
 - For a flow (FL): the chain of functions the flow passes through, and the rule files of its areas by name.
 
 ## What you do

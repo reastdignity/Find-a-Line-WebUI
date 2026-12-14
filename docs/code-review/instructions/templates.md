@@ -14,19 +14,24 @@ The user's words that bind this wave (verbatim, with dates): <from user-inputs.m
 
 | Agent | Kind | Job | Scratch | Model, effort | Expected |
 |---|---|---|---|---|---|
-| <id> | sweep / unit read / verifier / unused / proposal / late read / late places | <SW2p1> / <W1a> / <the findings of area web> / <late-W2a> / <late-web> | C:\fal\cr-<id>\ | Opus 5.5, <medium or high> | <minutes>; milestones: <...> |
+| <id> | sweep / unit read / second read (stock skill or wide) / verifier / unused / proposal / late read / late places | <SW2p1> / <W1a> / <the findings of area web> / <late-W2a> / <late-web> | C:\fal\cr-<id>\ | Opus 5.5, <medium or high> | <minutes>; milestones: <...> |
 
 Rules for all: docs/code-review/instructions/common.md, in full. For this wave also:
 - The digest: <path>. The packets: <path>\<id>\. A local app, where a check needs one: port <p>, data folder
   <scratch>.
 - Units in flux (a live branch changes them; not reviewed in this wave): <ids and branches>.
+- The rule files: an agent is given the main checkout's copy of a rule when it opens a file the rule names,
+  not the snapshot's. The snapshot is at `main`'s commit: <yes / no: then every brief names the snapshot's
+  copies, <snapshot>\.claude\rules\<name>.md, and says that they hold>.
 - In the catch-up (spec.md, section 3.13): the start commit and the commits the user picked.
 - Stuck (agent-workflow.md, section 3): you cannot meet a point of your brief; twice your expected time without
   a new milestone; a failing step repeated three times. Then stop and say so. Waiting in the test lock is not
   stuck.
 
 After each agent the session checks: `git status --porcelain` of the snapshot is empty; the closing line is
-there; `tools/review_units.py validate` passes; the tokens used go into the ledger. Order: finders first, then
+there; `tools/review_units.py validate` passes; the tokens used go into the ledger; after a run of the stock
+skill its transcript, and those of its forked runs, are scanned for what they opened and ran (it runs on the
+snapshot only). Order: finders first, then
 the verifier of each area on their grade A and B findings. The gate: <which, and what the user decides>.
 ```
 

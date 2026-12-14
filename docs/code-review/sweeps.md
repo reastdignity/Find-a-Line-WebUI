@@ -61,7 +61,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
   on Windows while the target is open.
 - **Not a fault:** a file written once before anything can read it and made again when missing; write, then
   replace, with a reader that tolerates the file's absence.
-- **Runs:** 3. The pilot's sweep.
+- **Runs:** 3. The pilot's sweep: run on 2026-12-14, each run judging the about 150 rows of its part. At gate 1
+  the user decided that those runs are stage 1's ([spec.md](spec.md), section 12, item 30).
 
 ### SW3: a failure kept for months
 - **Question:** is a transient failure or an empty answer ever recorded as "no data"?
