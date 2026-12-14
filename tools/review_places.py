@@ -700,10 +700,11 @@ def packet(args) -> int:
     elif late and review_late_kind(pid, unit_map) == "area":
         import review_changed
         files, job, places = review_changed.late_area_packet(git, commit, unit_map, pid, private, write, args)
-        area = pid[len("late-"):].rsplit("-p", 1)[0]
+        area, sweep = re.sub(r"-p\d+$", "", pid[len("late-"):]), pid
     elif late and review_late_kind(pid, unit_map) == "sweep":
         import review_changed
         files, job, places = review_changed.late_sweep_packet(git, commit, unit_map, pid, private, write, args)
+        sweep = pid
     else:
         base = pid[len("late-"):] if late else pid
         ctx = review_units.Context(args)
@@ -820,6 +821,4 @@ def add_parsers(add) -> None:
     k.add_argument("--parts", type=int, help="for a sweep's part: the parts of the sweep (default: its Runs)")
     k.add_argument("--per-run", type=int, help="for a sweep's part: places per part")
     k.add_argument("--chain", help="for a chain sweep's part: the coordinator's chain")
-    k.add_argument("--since", help="for a catch-up id: the start commit")
-    k.add_argument("--picked", help="for a catch-up id: the picked commits, comma-separated")
     k.set_defaults(run=packet)

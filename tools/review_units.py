@@ -9,8 +9,9 @@ TypeScript compiler already in viewer/node_modules, when Node is there).
     python tools/review_units.py unused   [--commit C] [--out DIR]
     python tools/review_units.py places   SWEEP [--commit C] [--parts K | --per-run N] [--chain FILE]
                                           [--since C --picked A,B] [--out DIR]
-    python tools/review_units.py packet   ID --private DIR [--commit C]
+    python tools/review_units.py packet   ID --private DIR [--commit C]   # S2, W1a, SW2p1, late-W2a, late-web
     python tools/review_units.py changed  --since C [--commit D] [--without A,B] [--picked A,B] [--private DIR]
+                                          [--out DIR]
     python tools/review_units.py validate FINDINGS.json [--account FILE] [--commit C] [--places F] [--late F]
     python tools/review_units.py ledger   --private DIR [--id ID --kind K --stage S --state S ...]
 
@@ -33,8 +34,9 @@ repository ignores (`local/`): the tool refuses the tracked tree, since the repo
   part, the catch-up's two forms). Exit 1 on any problem, each named.
 - `ledger`: adds or updates a row of `ledger.json` in `--private DIR` (instructions/templates.md) and prints the
   table; an unknown kind, stage or state is refused.
-- The others: tools/review_measures.py (`measures`, `unused`) and tools/review_places.py (`places`, `packet`,
-  `changed`), each with its docstring.
+- The others: tools/review_measures.py (`measures`, `unused`), tools/review_places.py (`places`, `packet`) and
+  tools/review_changed.py (`changed`, `places --since`, the catch-up's packets), each with its docstring;
+  tools/review_common.py holds what they share.
 """
 
 import argparse
@@ -745,6 +747,8 @@ def parser() -> argparse.ArgumentParser:
     try:
         import review_places
         review_places.add_parsers(add)
+        import review_changed
+        review_changed.add_parsers(add)
     except ImportError:
         pass
     return p
