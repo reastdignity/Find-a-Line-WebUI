@@ -195,7 +195,7 @@ tool, a coverage tool, any review of whole modules.
 
 | Stage | What happens | Gate: the user decides |
 |---|---|---|
-| 0 Prepare and measure | the re-check of this specification; the tool; the unit map at the start commit; leads and measures from tools; the digest; the pilot | gate 1: the depth (tier), the unit size, the effort per area, which tools stay; a first look at the structural measures |
+| 0 Prepare and measure | the re-check of this specification; the tool; the unit map at the start commit; leads and measures from tools; the digest; the pilot | gate 1: the unit size, the effort per area, which tools stay; a first look at the structural measures (the depth was chosen at the start: tier 3) |
 | 1 Sweeps | the 25 sweeps of [sweeps.md](sweeps.md), then verification | two gates (security and deploy first, then the rest): per family one fix task, later, or not a fault |
 | 2 Unit reads | one unit per agent in the order of [units.json](units.json), waves of up to 5, then verification | one gate per area: each serious finding |
 | 3 Unused code | candidates checked against dynamic use, into a register | per group: remove, keep or freeze |
@@ -697,9 +697,10 @@ full pytest on the final tree, the regression set where results could move.
 | 2 | tier 1 and the unit reads of the public surface, stored data, the sources' shared layers and the search (40,500 lines) | 140 | high | light |
 | 3 | tier 2 and every remaining unit read once (viewer, country layer, catalogue, the tools that write data or run in CI; 80,500 lines more) | 185 | high | light |
 
-Each tier is a prefix of the next, so the choice can wait for gate 1. The plan the user approved on 2026-11-15
-said 75, 95 and 125 for the tiers; the first specification said 85, 105 and 135 once the sweeps' places were
-counted; the numbers here follow the code of 2026-12-13, which is half as large again. They grow with the code:
+Each tier is a prefix of the next; the user chose tier 3 at the start (section 12, item 1). The plan the user
+approved on 2026-11-15 said 75, 95 and 125 for the tiers; the first specification said 85, 105 and 135 once the
+sweeps' places were counted; the numbers here follow the code of 2026-12-13, which is half as large again. They
+grow with the code:
 the later the start, the larger the programme. A research agent of the planning session
 took 66,000 to 414,000 tokens; a sweep or a unit read is expected at 100,000 to 200,000 (estimate). Verifiers use
 the test lock's shared lane, one at a time; measurements of speed hypotheses use the exclusive lane, for the few
@@ -743,8 +744,8 @@ large); the close. Each starts from the ledger and the last handoff.
     user's ten verdicts at gate 1; regrading only with the verifier's evidence.
 15. **Yield falls from area to area.** Section 9's rule of thumb; the user can stop at any gate.
 16. **This specification ages while it waits.** It names files and functions rather than lines where it can; the
-    map is a draft; stage 0 begins with the re-check. Measured once: in the four weeks to 2026-12-13 the code grew
-    by 53 %, 20 units had to be added, and the cost rose by a third.
+    map was a draft until the start; stage 0 began with the re-check. Measured once: in the four weeks to
+    2026-12-13 the code grew by 53 %, 20 units had to be added, and the cost rose by a third.
 17. **One-off tools from the network.** Pinned versions; no keys in their environment; their output is a lead,
     never run as code.
 18. **A moved file loses its rule.** Each proposal says which rule's `paths:` gains which files and the rule's
@@ -768,7 +769,9 @@ of its own.
 
 ## 12. Needs the user's word
 
-**Open:** nothing. Items 1, 2 and 11 were answered at the start (the last list of this section).
+**Open:** none of the numbered items: 1, 2 and 11 were answered at the start (the last list of this section).
+Two things the user has still to say stand where they belong: the engine of the unit reads (item 7: decided
+after the pilot) and whether section 3.13's bound joins those of item 14 (the last paragraph before that list).
 
 **Answered on 2026-12-13** (in four dialogs; the user's choice is quoted by the option's name):
 
@@ -838,9 +841,9 @@ coordinating session; the user's choice is quoted by the option's name):
    tier 1; tier 2.
 2. **The pilot:** first "No pilot". The same day, shown what the pilot was to measure, the user asked "if pilot is
    useful, maybe run it?" and chose "Full pilot": section 8.2 as specified, as stage 0's last step. Not chosen
-   then: its live part only (the sweep SW2, two unit reads, a verifier); no pilot.
+   then: "Live part only", "No pilot, as answered".
 11. **The start:** "Main at the session's start": `main` a435535c. No branch is waited for; what merges later is
-    the catch-up's (section 3.13). Not chosen: a commit named beforehand; waiting for a branch.
+    the catch-up's (section 3.13). Not chosen: "Today's main, a435535c", "Wait for a branch first".
 26. **The supervision of stage 0:** "Through to gate 1". Stage 0 runs to gate 1 without a stop before each step;
     `main`, a push and every open decision are still asked. Not chosen: a stop before each costly step; the cheap
     steps first.
