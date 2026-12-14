@@ -799,16 +799,17 @@ def packet(args) -> int:
                 leads.append(r)
     written.append(rc.write_json(folder, "leads.json", {"notes": lead_notes, "leads": leads}))
     verdicts, vfolder = [], os.path.join(private, "verdicts")
-    stale = set()  # in the catch-up: a verdict on code that changed since no longer holds (section 3.13)
-    if late:
-        caught = _read_json(os.path.join(private, "late", "changed.json")) or {}
-        stale = {(x["file"], x["name"]) for u in caught.get("units", []) if not u.get("half_of")
-                 for x in u.get("changed", [])}
+    # in the catch-up: a sweep's verdict on code that changed since that sweep ran no longer holds (section 3.13)
+    caught = (_read_json(os.path.join(private, "late", "changed.json")) or {}) if late else {}
+    since_of = {b: {(f, re.sub(r"#\d+$", "", n)) for f, n in rows} for b, rows in
+                caught.get("changed_since", {}).items()}
     if os.path.isdir(vfolder):
         for name in sorted(os.listdir(vfolder)):
             rows = _read_json(os.path.join(vfolder, name)) if name.endswith(".json") else None
             for r in rows if isinstance(rows, list) else []:
-                if (r.get("file"), r.get("function") or "<module>") in stale:
+                ran = caught.get("sweep_base", {}).get(re.sub(r"p\d+$", "", str(r.get("sweep", ""))),
+                                                       caught.get("since"))
+                if (r.get("file"), r.get("function") or "<module>") in since_of.get(ran, set()):
                     continue
                 if r.get("file") in files and r.get("sweep") != sweep:
                     verdicts.append([r.get("sweep"), r.get("file"), r.get("function"), r.get("line"), r.get("verdict"),

@@ -71,7 +71,7 @@ def test_the_pick_gives_late_functions_by_their_own_lines(tmp_path, capsys):
                 for n in ("alpha.py", "beta.py", "gamma.py", "delta.py"))
     assert u1["lines"] == lines and u1["late_lines"] == 1 + 2
     assert u1["share"] == round(3 / lines, 3) and not u1["whole"]
-    assert data["cost"]["reads"] == ["U1"] and data["cost"]["runs"] >= 4
+    assert data["cost"]["reads"] == [] and data["cost"]["runs"] >= 3  # U1 was never read: it waits in its tier
 
 
 def test_a_whole_unit_above_the_share(tmp_path, capsys):
@@ -201,6 +201,111 @@ def _sweeps(tmp_path):
     path = tmp_path / "sweeps.md"
     path.write_text(SWEEPS, encoding="utf-8")
     return str(path)
+
+
+def _diff(tmp_path, before, after):
+    """The changes between two commits of a made-up repository, by Differ, as {(file, block): how}."""
+    import review_common as rc
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    repo, _, _ = make_repo(tmp_path)
+    old = commit(repo, before, "before", date="2026-01-02T12:00:00")
+    new = commit(repo, after, "after", date="2026-01-03T12:00:00")
+    git = rc.Git(str(repo))
+    paths = sorted(set(before) | set(after))
+    changes, _ = rch.Differ(git).changes(old, new, paths, paths)
+    return {(c.path, c.block.name): (c.how, len(c.changed_lines)) for c in changes}
+
+
+def test_a_statement_that_changes_its_depth_is_a_change(tmp_path):
+    old = "def total(xs, log):\n    s = 0\n    for x in xs:\n        s += x\n        log(s)\n    return s\n"
+    new = "def total(xs, log):\n    s = 0\n    for x in xs:\n        s += x\n    log(s)\n    return s\n"
+    assert _diff(tmp_path, {"core/m.py": old}, {"core/m.py": new}) == {("core/m.py", "total"): ("changed", 1)}
+
+
+def test_a_function_moved_whole_to_another_depth_is_a_move(tmp_path):
+    old = "def keep(a):\n    if a:\n        return a\n    return 0\n"
+    new = "class Holder:\n    def keep(a):\n        if a:\n            return a\n        return 0\n"
+    got = _diff(tmp_path, {"core/m.py": old}, {"core/m.py": new})
+    assert ("core/m.py", "Holder.keep") not in got and got == {("core/m.py", "class Holder"): ("new", 1)}
+
+
+def test_a_getter_and_its_setter_are_two_blocks(tmp_path):
+    old = ("class Box:\n    @property\n    def size(self):\n        return self._s\n\n"
+           "    @size.setter\n    def size(self, v):\n        self._s = v\n")
+    new = old.replace("return self._s", "return self._s * 2")
+    assert _diff(tmp_path, {"core/m.py": old}, {"core/m.py": new}) == {("core/m.py", "Box.size"): ("changed", 1)}
+    changed_setter = old.replace("self._s = v", "self._s = -v")
+    assert _diff(tmp_path / "b", {"core/m.py": old}, {"core/m.py": changed_setter}) == {
+        ("core/m.py", "Box.size#2"): ("changed", 1)}
+
+
+def test_a_move_with_changed_defaults_is_a_change(tmp_path):
+    fetch = "def fetch(url, tries=3):\n    for _ in range(tries):\n        return url\n"
+    got = _diff(tmp_path, {"core/net1.py": fetch, "core/net2.py": "X = 1\n"},
+                {"core/net1.py": None, "core/net2.py": "X = 1\n\n\n" + fetch.replace("tries=3", "tries=0")})
+    assert got == {("core/net2.py", "fetch"): ("changed", 1)}  # compared with what it was where it stood
+    renamed = _diff(tmp_path / "b", {"core/net1.py": fetch, "core/net2.py": "X = 1\n"},
+                    {"core/net1.py": None, "core/net2.py": "X = 1\n\n\n" + fetch.replace("fetch", "get")})
+    assert renamed == {}  # a rename with the body as it was
+
+
+def test_a_new_function_is_new_beside_one_of_its_name_that_stands(tmp_path):
+    old_class = "class Old:\n    def __init__(self):\n        self.a = 1\n"
+    fresh = "class Fresh:\n    def __init__(self):\n        self.a = 1\n        self.b = 2\n        self.c = 3\n"
+    got = _diff(tmp_path, {"core/old.py": old_class}, {"core/old.py": old_class, "core/fresh.py": fresh})
+    assert got[("core/fresh.py", "Fresh.__init__")] == ("new", 4)
+
+
+def test_a_sweep_is_judged_against_its_own_run(tmp_path, capsys):
+    repo, map_path, start, p1, p2, sweeps = _history(tmp_path)
+    private = tmp_path / "private"
+    run(capsys, "ledger", "--private", private, "--id", "SW6p1", "--kind", "sweep", "--stage", "1", "--state",
+        "returned", "--commit", start)
+    run(capsys, "ledger", "--private", private, "--id", "U1", "--kind", "unit read", "--stage", "2", "--state",
+        "read in full", "--commit", p2)  # the unit was read after P2 changed load; the sweep ran before
+    code, text, _ = run(capsys, "places", "SW6", "--since", start, "--picked", p2, "--private", private, "--repo",
+                        repo, "--map", map_path, "--sweeps", sweeps)
+    assert code == 0 and "| core/beta.py | load |" in text, text
+    (private / "verdicts").mkdir()
+    (private / "verdicts" / "SW6p1.json").write_text(json.dumps([
+        {"file": "core/beta.py", "function": "load", "line": 12, "sweep": "SW6p1", "verdict": "fine"}]))
+    code, text, _ = run(capsys, "changed", "--since", start, "--picked", p2, "--private", private, "--repo", repo,
+                        "--map", map_path, "--sweeps", sweeps, "--out", private / "late")
+    assert code == 0, text
+    assert "SW6" in json.loads((private / "late" / "changed.json").read_text())["places"]
+    code, text, _ = run(capsys, "packet", "late-U1", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text
+    assert "load" not in (private / "packets" / "late-U1" / "verdicts.md").read_text(encoding="utf-8")
+
+
+def test_own_commits_by_the_ledger_and_the_cost_of_read_and_new_units(tmp_path, capsys):
+    from test_review_units_tree import unit_map
+    m = unit_map()
+    m["units"].append({"id": "U5", "name": "Extra", "area": "core", "read": "tier 3", "order": 4, "effort": "low",
+                       "rules": [], "code_map": "core.md", "tests": [], "patterns": ["extra/**"]})
+    repo, map_path, start = make_repo(tmp_path, the_map=m)
+    alpha = (repo / "core" / "alpha.py").read_text(encoding="utf-8")
+    p1 = commit(repo, {"core/alpha.py": alpha.replace("return y + 1", "return y + 5"),
+                       "extra/new.py": "def made():\n    return 1\n"}, "P1", date="2026-01-02T12:00:00")
+    without_use = BETA.split("\n\n\ndef use")[0] + "\n"
+    p2 = commit(repo, {"core/beta.py": without_use}, "P2: a removal", date="2026-01-03T12:00:00")
+    p3 = commit(repo, {"core/beta.py": without_use + "\n\ndef fixed():\n    return 0\n"}, "P3: a fix",
+                date="2026-01-04T12:00:00")
+    private = tmp_path / "private"
+    for rid, kind, stage, sha in (("U1", "unit read", "2", start), ("removal-old", "fix task", "3", p2),
+                                  ("fix-1", "fix task", "catch-up", p3)):
+        run(capsys, "ledger", "--private", private, "--id", rid, "--kind", kind, "--stage", stage, "--state",
+            "decided", "--commit", sha)
+    code, text, _ = run(capsys, "changed", "--since", start, "--private", private, "--repo", repo, "--map",
+                        map_path, "--sweeps", _sweeps(tmp_path))
+    assert code == 0, text
+    assert "| own: the ledger's removal-old |" in text and "P3: a fix" not in text
+    code, text, _ = run(capsys, "changed", "--since", start, "--picked", p1, "--private", private, "--repo", repo,
+                        "--map", map_path, "--sweeps", _sweeps(tmp_path), "--out", tmp_path / "late")
+    assert code == 0, text
+    data = json.loads((tmp_path / "late" / "changed.json").read_text(encoding="utf-8"))
+    assert data["cost"]["reads"] == ["U1", "U5"]  # U1 was read and holds late code; U5 is a new unit
+    assert next(u for u in data["units"] if u["id"] == "U5")["new_unit"]
 
 
 def test_blocks_and_moves():
