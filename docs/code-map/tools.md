@@ -150,8 +150,136 @@ session lost means one sign-in and one retry, three credential sendings without 
 before an answer's headers is an outage of the step that failed (sign-in, address search, download; waits
 doubling, up to `--outage-hours`, ended only by that step coming through), one after them that file's attempt (three, then failed); no proxy; five failures in a row, low disk or SIGTERM stop cleanly; `fetch.lock`: one fetch per
 folder, `--no-lock` for a filesystem without locks), `fetch-list wallonia` the embedded list of SPW's ten province
-ZIPs (no Range: a broken file starts again), `status` both. Secrets are masked in every output (`Scrub`);
-`tests/test_cdd_fetch.py` runs it against a fake CDD.
+ZIPs (no Range: a broken file starts again), `status` every area. Spain (CNIG's MDT/MDS at 2 m and 0.5 m, the area
+`downloads/spain/`): `spain_name` reads product, zone, sheet and release from a file's name whatever its separators
+and case (collections `<product>-h<zone>`, zones 27 to 31; WGS84 files in none), `spain_version` is CNIG's id and the
+list's size text; `spain-lists` keeps list answers whole under `lists/` with `lists.jsonl` (`--jnlp`: one GET of the
+tool's own `SPAIN_LIST_URL` per JNLP, the download id masked the moment it is read and never written, `User-Agent:
+Java/21.0.11` and `Accept: */*` on every Spanish request and no cookie sent back, no redirect or retry, a bad
+answer refused whole; `--import`: answers on disk), the newest list naming a product with a zone speaks for it
+(`spain_current`), the highest release of each sheet is wanted (`spain_wanted`). Held (`spain_held`) = the id's last done row whole and its
+file at its path: the ledger alone never holds a file ("recorded, file missing" is counted and fetched again), and a
+file at a path no whole row describes is never recorded. Every rename, link and removal of the area's files (rasters,
+old/, lists/, the manifest, `.part`; not the state files or `--json FILE`) passes `_guard` (below the area's own
+folder by identity: `_below` compares each parent with os.path.samefile, so `\\?\`, 8.3 names, case and
+junctions fall under one rule); `_move` is the one rename, never over a file; `_aside` files a file in `old/` as
+`<id>.<version tag>.tif`, `.damaged` or `<id>.unrecorded.tif`, `.2`/`.3` when taken. Nothing is made or opened
+before its guard (an item's folder, the `.part` files, status.json, diff.json, the manifest's dated copy); a refused
+path is that file's error in spain-fetch (`SpainJob.trouble`: failed.jsonl, exit 1) and spain-check. Where the
+filesystem gives no file identity (`st_ino` 0) the guard refuses everything, by design. The inventory is format 1
+version 2 (`_inventory` refuses one holding a line without `"v": 2`; an "unread" line is no line;
+`_inventory_problem` gives a refusal's reason). `spain-adopt` hard-links an earlier fetch's files decoded "ok" with
+no open_messages (`--take-sparse`, `--take-messages` widen it) into the area, never a copy, `list_fit` in its rows,
+"no checksum: not verified" counted apart, every refusal counted by reason, and with `--link` a damaged row
+(`was_sha256`, `adopted: false`) for a failed or zeros file (a sparse or open-messages one only counted: no row, so
+a later flag takes it or the fetch asks for it), every copy of an id looked at before a damaged row is written, the
+link target always guarded; the area and `--from` never one
+inside the other by identity. Several lists must be kept lists and are ordered by their `taken` in lists.jsonl, not by
+the command line; `_adopted_entry` records a file under the newest list whose size text its bytes fit, else the oldest
+(so a size text changed since the fetch shows as "changed"); the files fitting lists of different CNIG ids are counted
+apart; `_gone_from` (missing or changed under `--from`) also decides whether a sparse copy still bars a damaged row. `spain-diff` (a report: new, changed by id or size with `fits_new`, superseded, gone,
+damaged, served, missing, same, kept, `held_misfit`, case clashes of the lists and the ledger; diff.json) and
+`spain-plan` (manifest.jsonl, held files no longer listed kept as `gone`, refused beyond `--allow-gone` and always on a case
+clash); `spain-fetch` (`SpainJob`, `SpainRun`: plain GETs of CNIG's file server only, http allowed there, a rename that
+fails that file's error (`trouble`, cleared when a later attempt fetches it; the `.part` it left removed first),
+Content-Length and TIFF magic checked, ETag and Last-Modified into done.jsonl; a file at the path hashed first: a held
+whole copy (the sha256 of the id's whole last row) stays and the new version goes to `new/` (check first, below),
+any other file to `old/` as `.unrecorded`; `SpainJob.place`: bytes equal
+to the last damaged row's `was_sha256` (non-null only for bytes shown damaged: "failed", "zeros", a fetched file's
+unreadable header) are not kept and give a
+"damaged as served" row, not asked again until the manifest's version changes or `--retry-served`, which records
+what comes as fetched with `"retried": true`; `SpainJob.served_zeros`: a `ZeroStart` answer (first 8 bytes zero,
+nothing written) with a Content-Length, of an id whose last row says its first bytes were zero, gives such a row at
+once, `was_sha256` and sha256 null, neither a failure nor a break in the failures in a row; any other start without
+the magic stays a failed file); `spain-check` marks rows decoded (with `checked`, `blocks_sparse`, `verified`) or
+damaged from an inventory of the area (a sha256 not the row's, the line still current, moves the file to
+`.unrecorded`, `was_sha256` null; a damaged file moved to `old/` before its row, so tools/mirror_tiles.py's
+`Fetched("spain", collection=...)` counts it missing; a move that fails is that file's error, exit 1; `_check_damage`:
+a failed decode or zeros, and for a fetched file a header unreadable for its own sake (`_UNREADABLE`: GDAL's "not
+recognized as being in a supported file format", libtiff's "<Function>:" messages such as "TIFFReadDirectory:Failed to
+read directory", GTiff's "Cannot open TIFF file with", a missing codec of code 0; never with `_NOT_THE_FILES`: no such
+file, permission, a file in use, out of memory, an I/O error; another missing codec or a CRS call is no verdict), is
+"damaged as served" at once when
+the row's check is "fetched" (the bytes as CNIG sent them: not asked again, `--retry-served` asks), "damaged" in an adopted,
+kept or earlier "decoded" row; a kept row found whole is left as it is). spain-check, spain-adopt `--link` and
+spain-restore `--apply` close a torn last line of done.jsonl (`_repair`) before their first row. `spain-restore` (once,
+after a round whose fetch moved held copies to `old/` for versions CNIG served damaged; `--inventory` repeatable, the
+lines matched by sha256 (`_lines_by_sha`), `--apply`, `--json FILE`, without `--apply` a report: no lock, nothing
+written in the area): a candidate is an id not held in the manifest's version whose last row is "damaged as served"
+for it (`_served`; a "damaged:" row never), or whole under an older version with nothing at its path and a zero start
+in failed.jsonl (`_ZERO_STARTS`: the running tool's `it starts b'\x00\x00\x00\x00'` or ZeroStart's words, exactly)
+dated after that row and after manifest.jsonl's mtime (`_after`; a page, an empty body, any other failure, an older
+line or none is reported by id, never kept); its held copy (`_held_copy`) is the newest whole row whose sha256 is no
+later row's `was_sha256`, found by `_old_copy` where `_aside` filed it (`_old_base`, shared), hashed again, its
+inventory line decoding; per id the copy is hashed, a journal line appended to restore.jsonl (`_restore_journal`,
+`_journal_done`), the copy renamed back (`_move`, never over a file), then the kept row appended (`_record_kept`, its
+one writer: the listed version, `kept_version`, `served_sha256`, the check by `_kept_check`: "older heights" when the
+two copies' headers differ in width, height, dtype or nodata, or in res or origin by more than 1 mm (`_within`), never
+the CRS code; "headers not compared" without the served copy's header); a file at an id's path is taken only for an id
+whose newest journal line has no kept row yet and only with that line's sha256 (a kill between the rename and the row;
+a kill before the rename moves the copy again). The report names every zero-start candidate and every id not restored
+with its reason; "no held copy" only for an id with an older whole row, the rest apart. A kept row (`_kept`) is
+whole, so held: spain-fetch and `--retry-served` do not ask it, spain-diff and status count it as kept, mirror_tiles
+reads it as the listed version's input. Check first, then replace (the user's S24, wave 2b): `SpainJob.address`
+routes a held whole copy's new version to `new/<collection>/<folder>/<id>.<version tag>.tif` (`_free_name`: `.2`,
+`.3`; the download goes there through the `Job.into` hook), `SpainJob._wait` renames it in and appends its
+incoming.jsonl row ("waiting"; no done row, so the held copy and its row stay). While a copy waits, tools/mirror_tiles.py
+(which reads only the manifest's paths and the done rows, never new/) reports the id as "a newer version in the
+manifest": not an input until spain-check takes the copy or keeps the held one. `_spain_incoming` reads the rows by
+their new/ path (the last holds); `spain_waiting` gives {id: rows} of the ids with a copy waiting, of any version (a
+promote or keep begun and not finished included): `SpainRun` asks no such id at all ("waiting for spain-check",
+logged and counted; `--retry-served` neither), spain-diff counts it "waiting" (not "changed", nothing to fetch),
+status "waiting for spain-check", spain-restore leaves it (reported apart). spain-check's held pass skips new/ names,
+an id whose waiting copy left new/ only when its path holds that copy's bytes (hashed: a promote stopped after its
+rename), and a line of the bytes a taken copy replaced; it files a damaged kept row's bytes under their own version
+(`_own_version`: `kept_version`), and the ids whose file it could not move are `troubled`. Then `_check_waiting`: a
+copy of the listed version whose line (by its new/ name, its sha256) decodes, its bytes hashed again, takes the path
+in four steps ((1) the held file to `old/` under its own version, (2) the copy in, (3) a "decoded" done row,
+`_promoted_row`, with the copy's ETag, Last-Modified and `fetched`, (4) the state "taken"); a damaged one, when a line
+of the held copy's bytes in the same inventory decodes (`unkept`; else it waits, as for a troubled id), goes to
+`old/` as `.damaged`, then a kept row (`_kept_or_served`: `_record_kept`, `served_sha256` the copy's, `kept_version`
+the held bytes' own, passed on by a kept row, `_kept_check` against the held copy's line) or, with no held copy at the
+path (the held pass moved it aside as damaged), a "damaged as served" row, then the state "kept" or "damaged"; a copy
+of a version the manifest no longer names (a newer list came before the check) goes unjudged to `old/` as `.stale`
+(state "stale"), other bytes than its row's as `.unrecorded`, one found nowhere is "missing"; without a line, a
+decode, or manifest.jsonl, or with bytes changed since the scan, it still waits (named). A rerun after a kill between
+two steps completes them: the copy's row already the last (only the state), the copy at the id's path (hashed: its
+row from a decoding line of its bytes), in `old/` as `.damaged` (hashed: its kept or damaged row), as `.stale` (its
+sha256) or `.unrecorded` (its line's other bytes; only the state, with that old path). spain-restore looks a held
+copy up in `old/` by `_own_version` too (the running tool's rows are never kept rows: their version), then for a kept
+row under its listed version (`_old_copy(also=)`: where an older tool files it). incoming.jsonl's
+torn last line is closed (`_repair`) by the fetch and spain-check; the queue walks new/ only to remove a `.tif.part`
+left by a kill, and no command reads a file in new/ as a held file.
+`_CookiesNotSent` (Spain's `Http(cookies=False)`) adds no cookie to an http or https request while its jar still
+learns them.
+`Http(headers=, hosts=, redirects=, cookies=)`, `download(meta=, need_length=)` and the `Job` hooks (`new_run`, `queue`,
+`into`, `place`, `served_zeros`: never for them) serve Spain without changing Portugal's or Wallonia's paths. How a round runs on real data:
+docs/mirror-hosting/updates.md. Secrets are masked in every output (`Scrub`);
+`tests/test_cdd_fetch.py` runs it against a fake CDD, `tests/test_cdd_fetch_spain.py` against a fake CNIG.
+
+## `tools/raster_inventory.py`
+
+Run by hand, read-only (a provider's downloads known file by file before a cut: Spain's 2 m and 0.5 m GeoTIFFs).
+`scan` lists a folder (`list_files`: names below it, `--include`/`--exclude` fnmatch in either case; `order_files`:
+`--first-written A B` first, then by name) and appends one JSON line of version 2 per file (`inspect_file`, never
+raising but for `Stopped`): sha256, `magic_of` (tiff, bigtiff, zeros, other; "unread" when the bytes could not be
+read), the header (`_header`: crs, grid, dtype, nodata, area_or_point, compression, predictor, tiled, block,
+overviews, datetime, software), GDAL's messages at open (`open_messages`, through rasterio's `catch_errors` into
+`_ThreadErrors`), every block of band 1 (`_decode`: sparse when GDAL's `BLOCK_OFFSET_<x>_<y>`/`BLOCK_SIZE_...` give
+0; failed when a read raises or GDAL only logs an error; for a DEFLATE file (`CHECKED_COMPRESSIONS`) each block's raw
+bytes (`_RawBlocks`: the bytes held or a seek on disk) through `zlib.decompress` and its length (`_check_block`):
+`checked`, `checksum`; zero when it decodes to 0.0 alone; a block above `BLOCK_CAP` read in parts of rows), the valid
+values' range, valid and zero share; `decode` derived by `_verdict` (ok, sparse, failed; skipped for `--no-decode`, an
+unreadable header or a decode given up for memory, `GivenUp`). A file that fits `--max-memory-gb` with
+`DECODE_RESERVE` is read once (`MemoryFile` over the bytes, no copy), a larger one hashed in `CHUNK`s and decoded from
+disk; files start in order within the bound (`_cost`). `GDAL_SETTINGS` (PAM off, one GDAL thread, no folder listing)
+are set before rasterio's import when run as a script, and by `gdal_settings` for the time of `scan()` from Python;
+`out_refusal` refuses an `--out` whose parent is the folder or below it by `os.path.samefile`, or with more than one
+link. Resumable (`_held`: `"v": 2`, a sha256, bytes, mtime, and not "skipped" with a header when decoding), Ctrl-C
+keeps whole lines. `summary` (`summarize`, `format_summary`, `--json`): files and bytes by magic and decode, ok files
+verified or without a checksum, the files GDAL passed and the check refused, open messages, header variety (software,
+datetime by month), origins modulo `TILE` and the pixel per crs and res, the files not ok, the unverified ok files
+with pixels of 0, the unread ones; first-build lines counted apart. `tests/test_raster_inventory.py`.
 
 ## `tools/mirror_publish.py`
 
