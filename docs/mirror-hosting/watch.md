@@ -6,7 +6,8 @@ or publishing tools asks a provider again: `cache update` covers the cached tile
 `tools/mirror_tiles.py` treats changed inputs as a new edition without ever looking for them. `tools/mirror_watch.py`
 does that look, for every dataset on the mirror (the user's words of 2026-11-22: "implement strategy for all data,
 which is provided on mirror"; "Implement if for every data set in the mirror."). It never downloads a data file and
-never recuts: a report is for the user, and a new edition is his decision.
+never recuts: a report is for the user, and a new edition is his decision. Spain's CNIG models, whose provider keeps
+publishing, are followed list by list instead: [updates.md](updates.md).
 
 ## Two kinds of change, two checks
 
