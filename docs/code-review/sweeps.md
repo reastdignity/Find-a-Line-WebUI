@@ -11,7 +11,9 @@ family (appendix A of the specification, as reported): first of the 67 findings 
 `main` 5f512b8d by a one-off script over the Python files outside `tests/` and `docs/` (38 root modules, 107 files
 of `sources/`, 76 tools), with the count of 2026-11-15 in brackets where it moved much; they size the sweep. Counted
 again on 2026-12-14 at the start commit a435535c by the same script: three counts had moved by one or two (SW5, SW6,
-SW10: corrected below). *A fault* and *not a fault* draw the line for the agent. *Runs*: an estimate of
+SW10: corrected below). And on 2026-12-15 at the moved start 1a5412f3 (82 tools: a fetch area, a raster
+inventory and the programme's own helper had joined): the tools' counts moved, as corrected below. *A fault* and
+*not a fault* draw the line for the agent. *Runs*: an estimate of
 the agents needed, to be corrected by the pilot's sweep, which reports how many places one run judged. The lists of
 places themselves are made at the start and kept in the private folder. For SW3, FL1, FL5, FL6, FL9 and FL11 no
 search finds the places: their list is the chain of functions, written by the coordinator from the code map and
@@ -36,9 +38,10 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Question:** is each "must stay in step" pair still in step?
 - **Evidence:** 8 of the 67 past findings, the largest family then. Since: 63, 24 in product code, 9 in older
   code.
-- **Places:** the bullets under "Must stay in sync" of the rule files: 123 bullets in 14 of the 20 files (55 in
-  11): place-map 22, run-files 16, viewer 13, country-layer 10, search-pipeline 10, line-test 9, web-app 8,
-  metrics 7, osm 7, mirror 6, sources 6, view3d 6, coverage-map 2, job-queue 1. For each bullet, open every place
+- **Places:** the bullets under "Must stay in sync" of the rule files: 134 bullets in 15 of the 21 files (55 in
+  11; 123 in 14 of 20 before the start moved, which brought the rule bulk-fetch): place-map 22, run-files 16,
+  viewer 13, bulk-fetch 11, country-layer 10, search-pipeline 10, line-test 9, web-app 8, metrics 7, osm 7,
+  mirror 6, sources 6, view3d 6, coverage-map 2, job-queue 1. For each bullet, open every place
   it names and compare what they repeat: constants, formulas, lists of names, orders, texts.
 - **A fault:** the places disagree on an input both handle; a list in one lacks an item of the other; the test the
   bullet names as its guard does not compare the two, or no longer exists.
@@ -52,8 +55,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Question:** can a reader ever see a half-written file, or two writers meet?
 - **Evidence:** 3 findings. Since: 48 races and writes in place, 31 in product code, 11 in older code: no
   family was found in older code more often.
-- **Places:** every write of a file that another process or a later run reads: 198 `open` in a write mode (root
-  26, sources 22, tools 150) and 149 `json.dump`, `pickle.dump` or `np.save`, against 59 `os.replace`, `os.rename`
+- **Places:** every write of a file that another process or a later run reads: 206 `open` in a write mode (root
+  26, sources 22, tools 158) and 151 `json.dump`, `pickle.dump` or `np.save`, against 63 `os.replace`, `os.rename`
   or `shutil.move`; and the readers of the same files. Of the tools only those that write the cache, a mirror or
   stored data. A run's lines are the Arrow store alone now: its writer and its export belong here.
 - **A fault:** a file written in place while a reader exists (another process, or a later run after a crash); a
@@ -92,8 +95,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
   metric's label?
 - **Evidence:** 1 finding, "fix before merge". Since: 5, one "fix before merge"; 17 findings in all touch
   security.
-- **Places:** every text built from a URL, a request's error or a setting: of 770 `raise` with an f-string, the
-  123 that name a URL or an inner error (68 in `sources/`; 75 before); the writers of events and logs; the 156
+- **Places:** every text built from a URL, a request's error or a setting: of 800 `raise` with an f-string, the
+  124 that name a URL or an inner error (68 in `sources/`; 75 before); the writers of events and logs; the 156
   uses of `cache.clean_error` and `cache.clean_url`, and what each masks, against every source's key and signing
   parameters; share links' tokens wherever a URL is logged or shown; the data server's request log, the one place
   allowed to hold addresses (CLAUDE.md, "Always": at most 14 days): its retention, and that nothing copies them on.
@@ -107,8 +110,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
   survived where the run can go on?
 - **Evidence:** the quota error is a `ValueError`; two reviews traced a silent fallback to a handler meant for bad
   input. Since: 90 wrong error paths, 52 in product code (27 in the sources): the largest family there.
-- **Places:** 160 `except Exception` or bare (root 55, sources 22, tools 83; 80 before) and 247 handlers that
-  catch `ValueError` alone or in a tuple (root 81, sources 60, tools 106; 144 before). Of the tools only those
+- **Places:** 168 `except Exception` or bare (root 55, sources 22, tools 91; 80 before) and 272 handlers that
+  catch `ValueError` alone or in a tuple (root 81, sources 60, tools 131; 144 before). Of the tools only those
   that write the cache, a mirror or stored data, or run in CI.
 - **A fault:** the handler swallows an error of another kind and the caller goes on with a wrong value; a server's
   or a provider's failure is reported as the user's bad parameter; an error leaves no trace anywhere; an error
@@ -121,8 +124,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Question:** can an exact value land one step off?
 - **Evidence:** 3 entries of [known-bugs.md](../known-bugs.md). Since: 62 boundary and edge cases, 37 in
   product code (not all of them arithmetic: the rest are the unit reads').
-- **Places:** of the 928 calls of `ceil`, `floor`, `round`, `rint` and `trunc` (root 221, sources 281, tools
-  426; 666 before), those over a product or quotient of coordinates, resolutions, lengths or steps, and `int()` of
+- **Places:** of the 949 calls of `ceil`, `floor`, `round`, `rint` and `trunc` (root 221, sources 281, tools
+  447; 666 before), those over a product or quotient of coordinates, resolutions, lengths or steps, and `int()` of
   such; each one's twin in the viewer.
 - **A fault:** a product a hair above or below a whole number changes a count of pixels or steps; a tile and the
   whole grid compute a different value for one pixel; twins that round differently.
@@ -135,7 +138,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Evidence:** 2 known bugs, 1 finding. Since: 22 waits without bound or hopeless retries and 29 leftovers,
   26 of the two in product code.
 - **Places:** 79 HTTP call sites (30 without `timeout=` at the call: check the session's default), GDAL's remote
-  reads, 46 subprocess calls (20 without a timeout, all in tools), every retry loop, every `.part` and temporary
+  reads, 53 subprocess calls (24 without a timeout, all in tools), every retry loop, every `.part` and temporary
   file; the bulk fetches and the publishing of the mirror, which run for hours.
 - **A fault:** no bound on a wait; a retry that cannot succeed or never ends; a leftover that a later run reads
   as data, or that fills the disk.
@@ -146,7 +149,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Question:** can two different things get the same id, key or file name?
 - **Evidence:** 4 findings. Since: 33, 18 in product code and 15 of those in the sources (the names and keys of
   cached blocks); a third last or change results.
-- **Places:** the 33 `CREATE TABLE` (primary keys, reuse of ids, uniqueness); ids given to clients; share tokens
+- **Places:** the 35 `CREATE TABLE` (primary keys, reuse of ids, uniqueness); ids given to clients; share tokens
   and view links; cache keys and file names built from parameters; the viewer's keys of lines, spots and runs.
 - **A fault:** an id reused for another thing after a delete; a position used as identity; a key or name that
   lacks a parameter which changes the content.
@@ -156,7 +159,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Question:** is any state changed from two threads or processes without a lock, and can a result depend on the
   thread count?
 - **Evidence:** 3 races. Since: with SW2, 48.
-- **Places:** 21 module-level containers with lower-case names and 294 named as constants (are they ever
+- **Places:** 21 module-level containers with lower-case names and 306 named as constants (are they ever
   changed), 18 module-level locks and what each guards, 8 `global` statements, caches made by
   decorators, files shared by the worker's slots, the memory budget the slots share.
 - **A fault:** an unguarded change from two threads or processes; a result that depends on the order or number of
@@ -199,7 +202,7 @@ New on 2026-12-13, from the tabulation. The project's first platform; CI's other
 - **Evidence:** since: 40 findings marked "only on Windows": wrong error paths 11, then races, checks of a path,
   edge cases, leftovers. Several older places are named for one pattern: a data path with a bracket in it given
   to a glob unescaped.
-- **Places:** every `os.replace`, `os.rename`, `os.remove` and `shutil.rmtree` (59 renames and moves counted);
+- **Places:** every `os.replace`, `os.rename`, `os.remove` and `shutil.rmtree` (63 renames and moves counted);
   every glob over a path the user chooses; every comparison of two paths as text; every check that a path lies
   inside a folder.
 - **A fault:** a held file turns into a lost update, a traceback or a state nothing cleans up; a check of a path

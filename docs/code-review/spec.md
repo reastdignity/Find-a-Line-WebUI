@@ -28,6 +28,11 @@ with the ten choices it needed answered the same day (section 12, items 16 to 25
 the three choices still open (section 12, items 1, 2 and 11). The start commit is `main` a435535c. The map was
 drawn again at that commit and the counts that had moved were made again (section 2 lists what changed).
 
+**The start moved on 2026-12-15** to `main` 1a5412f3, on the user's word (section 12, item 44): another task's
+code had entered `main` before any sweep of stage 1 and before any read of the unit it changed. The map, the
+counts and stage 0's leads were made again for what changed (section 2 lists it). Where this text names the
+start commit without a date, it is 1a5412f3 from here on; a435535c is the commit stage 0 and its pilot ran at.
+
 ## 1. How to read it
 
 | File | Covers |
@@ -108,6 +113,10 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   to search"; "Agent waves throughout"; "Keep, with 150 places"; and, of four changes to the instructions and
   the tool, all four. What each means: section 12, items 30 to 40. In the same dialogs the tool and stage 0's
   docs entered `main` on the user's word ("Both"). None of it is the word for a push or for stage 1.
+- On 2026-12-15, after a fetch area for Spain and a raster inventory tool had entered `main` from another
+  task: "Spain session merged into main, update code review programme plan to include it." Shown what that
+  commit changes, measured with the tool, and three ways to include it, the user chose "Move the start to
+  today's main": the start commit is 1a5412f3. It is not the word for stage 1.
 
 **Taken as proposed** (the plan's assumptions, shown to the user on 2026-11-15 and not corrected):
 - A review only reads. Every fix is a separate task through [agent-workflow.md](../agent-workflow.md).
@@ -176,6 +185,36 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   sweeps stays.
 - **The digest** was made by six agents, not the four planned: its sources measured 1.35 MB, and one reader
   takes about 320 KB.
+
+**What the move of the start on 2026-12-15 changed** (`main` a435535c to 1a5412f3: five commits, four of them
+the programme's own tool and docs; the fifth changed two tools, their tests, one rule file and docs):
+- **The map** was drawn again: 1,292 tracked files, 557 of them in 65 units, 735 outside. `tools/cdd_fetch.py`
+  grew from 1,532 to 3,901 lines and is now a unit of its own (T15), read as two halves like the four large
+  files before it. Its former companions and the new `tools/raster_inventory.py` are the new unit T18 (2,834
+  lines, tier 3). The programme's own helper, `tools/review_*.py` (5,406 lines), is in the map as T19 and T20:
+  by the standing rule for tools (it writes no cache or stored data and does not run in CI) it is judged in
+  stage 3 only. That placing is this specification's application of the rule, not a word of the user's; the
+  helper was reviewed as a diff when it was built.
+- **Counts made again** by the same script ([sweeps.md](sweeps.md)): the tools' counts moved in eight sweeps'
+  places (the largest: handlers that catch `ValueError` 272, before 247; `raise` with an f-string 800, before
+  770; rounding calls 949, before 928; the "must stay in sync" bullets 134 in 15 of 21 rule files, before
+  123 in 14 of 20). With the tool and the new map, the commit that brought the fetch area holds 133 places
+  over eleven sweeps; the list shown to the user, made with the old map, in which the new file had no unit,
+  said 112 over nine.
+- **Stage 0's leads** (ruff, vulture, jscpd) and the helper's unused-code scans were made again for the
+  seven Python files that changed; the digest got the items of the new rule file and the new docs. Not made
+  again: the traced full pytest, so the new code has no "never run" leads until the suite is traced again
+  (at the catch-up, or earlier on the user's word); the tools closed by item 38; the viewer's tools (no
+  viewer file changed); the structural measures of section 3.9, whose table still holds the counts of the
+  earlier commits (the tool computes them at the start commit when stage 4 is prepared).
+- **The pilot's runs that count** (item 30): the two unit reads hold, no file of theirs changed. Of the rows
+  the pilot's SW2 judged, eleven lie in `tools/cdd_fetch.py`, two of them in functions that changed: those
+  two verdicts no longer hold (section 3.13's rule for earlier verdicts), the other rows' do. The tool lists
+  ten places of SW2 in new or changed code at the new start (one of the two is among them; the other's
+  write moved into new functions, which are): they form a small part of their own in stage 1. The option
+  shown to the user had said that the new code touched none of the pilot's files: wrong for SW2.
+- **Cost:** tier 3 has two more unit reads (T15's second half, T18) and about 3,400 lines more (estimate
+  from the map's lines).
 
 **Why (the evidence of 2026-11-15).** The 17 code reviews written since 2026-11-14 hold 67 findings in freshly
 delivered code: 38 confirmed by a run, 7 "fix before merge", none withdrawn as false (reported). Eleven reach into
@@ -258,10 +297,11 @@ one shared helper instead of many patches, and one guard that keeps the family f
 area's rule, a test, or a lint rule. The agent's instructions: [instructions/sweep.md](instructions/sweep.md).
 
 ### 3.5 Stage 2: unit reads
-- **Units.** [units.json](units.json) holds 62 units of about 1,350 to 3,400 lines (drawn at a435535c).
-  Seventeen are read in tier 2, 32 more in tier 3 (section 10); two are read by the deploy sweep, one is data
-  checked by name, ten are study, measuring and media tools judged in stage 3 only. Four single files
-  (`search.py` with 3,900 lines, `web.py`, `jobs.py`, `country.py`) are read by two agents each, as the halves
+- **Units.** [units.json](units.json) holds 65 units of about 1,350 to 3,400 lines (drawn at 1a5412f3).
+  Seventeen are read in tier 2, 33 more in tier 3 (section 10); two are read by the deploy sweep, one is data
+  checked by name, twelve are judged in stage 3 only: study, measuring and media tools and the programme's
+  own helper. Five single files (`search.py` and `tools/cdd_fetch.py` with 3,900 lines each, `web.py`,
+  `jobs.py`, `country.py`) are read by two agents each, as the halves
   `<unit>a` and `<unit>b`, cut at the name the map gives; `create_app` (one function of 1,525 lines) is cut
   between two groups of its routes, its opening part travelling with the second half. Every half gets the whole
   file's outline: each function's signature and first docstring line.
@@ -760,7 +800,8 @@ full pytest on the final tree, the regression set where results could move.
 ## 9. Acceptance
 - **This specification:** a later session can start stage 0 from this folder alone; the map names every tracked
   file of its commit exactly once (checked on 2026-12-13 at 5f512b8d: 1,263 files, 551 in 62 units, 712 outside;
-  drawn again on 2026-12-14 at the start commit a435535c: 1,276 files, 551 in 62 units, 725 outside; every test,
+  drawn again on 2026-12-14 at the start commit a435535c: 1,276 files, 551 in 62 units, 725 outside; and on
+  2026-12-15 at the moved start 1a5412f3: 1,292 files, 557 in 65 units, 735 outside; every test,
   rule and code-map file a unit names exists).
 - **Stage 0:** `check` passes at the start commit; the pilot's numbers replace every estimate of section 10.
 - **The pilot's bars** (proposed; guesses until measured, so the user sets them at gate 1 from the numbers): the
@@ -815,7 +856,8 @@ the user picks; no full pytest runs before the fix tasks, except the traced ones
 the options shown to the user): the second readers of tier 2 add about 20 runs to tiers 2 and 3; the pilot's
 runs that count (item 30) save about 5. Every unit read runs at high effort, which cost about a fifth more
 tokens than medium in the pilot. Stage 1's 60 finder runs are not counted again from the about 150 rows a
-run judged: the session that prepares stage 1 does that.
+run judged: the session that prepares stage 1 does that. The moved start (2026-12-15) adds two unit reads to
+tier 3 and one small run to SW2 (estimate).
 
 **The catch-up** (section 3.13) is not in these tables: its size is the user's pick from the list, which shows the
 cost first. The rule (estimate): one read run per unit that was read and holds late code and per new unit, a unit
@@ -886,6 +928,11 @@ after it: the last two lists of this section):
   (in the pilot the stock skill ran at high, the wide read at medium); and whether one unit in ten of tier 2
   still gets the independent second reader as well. Proposed by the session that prepares stage 2, shown to the
   user before stage 2.
+- Two things the move of the start (item 44) left to the user. Where the programme's own helper stands in
+  the map: this specification placed it in stage 3 only, by the standing rule for tools (section 2); the
+  other reading is to read it for faults like the tools that write data. And whether the traced full pytest
+  runs again before the catch-up, so that the code that joined at the moved start has its "never run" leads
+  for stage 3.
 - What item 38 means for two tools after stage 0. It closed deptry after its one run, and it names ruff's
   unused names nowhere; item 22 said the unused-code tools run again at the catch-up, and
   [instructions/unused.md](instructions/unused.md) names deptry for stage 3's dependencies. Until the user
@@ -961,7 +1008,8 @@ three of the coordinating session; the user's choice is quoted by the option's n
    useful, maybe run it?" and chose "Full pilot": section 8.2, with what it records under "As it ran". Not chosen
    then: "Live part only", "No pilot, as answered".
 11. **The start:** "Main at the session's start": `main` a435535c. No branch is waited for; what merges later is
-    the catch-up's (section 3.13). Not chosen: "Today's main, a435535c", "Wait for a branch first".
+    the catch-up's (section 3.13). Not chosen: "Today's main, a435535c", "Wait for a branch first". Moved on
+    2026-12-15 to 1a5412f3: item 44.
 26. **The supervision of stage 0:** "Through to gate 1". Stage 0 runs to gate 1 without a stop before each step;
     `main`, a push and every open decision are still asked. Not chosen: a stop before each costly step; the cheap
     steps first.
@@ -1040,6 +1088,12 @@ three of the coordinating session; the user's choice is quoted by the option's n
     part". Not chosen: "Whole digests, as built"; "Decide at the catch-up". The question spoke of the
     digest; that such a run also gets only the leads that lie in its places' functions, as a sweep part
     does, is this specification's reading (section 5.3).
+44. **How the programme includes code that entered `main` after the start and before stage 1** (2026-12-15: a
+    fetch area for Spain and a raster inventory tool, 2,200 changed lines in one unit of tier 3, a new file
+    of 998 lines, 112 places over nine sweeps as shown, 133 over eleven once the new file had its unit):
+    "Move the start to today's main". The start commit is
+    1a5412f3; section 2 lists what was made again. Not chosen: "Pick it for the catch-up"; "Decide when
+    stage 1 is prepared".
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per

@@ -1,7 +1,7 @@
 {
- "about": "Unit map of the code review programme (docs/code-review/spec.md, section 3.5). Every tracked file of the commit is in exactly one unit or in one group of `outside`. Drawn at the start commit of the review (2026-12-14). `read`: `tier 2` or `tier 3` (a unit read, in `order`), a sweep's id (read by that sweep), `stage 3` (judged only for 'still needed') or `by name` (data checked by name). `parts`: the two halves of a file read by two agents, with their ids and the name where the second begins. `tests`: the tests/test_<name>.py files that mainly run the unit. `patterns`: what the unit owns (`**` any path, `*` within one folder; an exact path beats a pattern, then the pattern with more fixed characters wins); `files`: the patterns over the commit's tracked files, as [path, lines], lines null for a data file.",
- "commit": "a435535c",
- "made": "2026-12-14",
+ "about": "Unit map of the code review programme (docs/code-review/spec.md, section 3.5). Every tracked file of the commit is in exactly one unit or in one group of `outside`. Drawn at the start commit of the review (the start as moved on 2026-12-15). `read`: `tier 2` or `tier 3` (a unit read, in `order`), a sweep's id (read by that sweep), `stage 3` (judged only for 'still needed') or `by name` (data checked by name). `parts`: the two halves of a file read by two agents, with their ids and the name where the second begins. `tests`: the tests/test_<name>.py files that mainly run the unit. `patterns`: what the unit owns (`**` any path, `*` within one folder; an exact path beats a pattern, then the pattern with more fixed characters wins); `files`: the patterns over the commit's tracked files, as [path, lines], lines null for a data file.",
+ "commit": "1a5412f3",
+ "made": "2026-12-15",
  "units": [
   {"id": "S1", "name": "Search library", "area": "search", "read": "tier 2", "order": 14, "effort": "high", "lines": 3916,
    "binds": "One library for the plan, the estimate, steps 1-5, tiles, the count mode's steps 2-3 and the quick lane's single-line services.",
@@ -948,19 +948,31 @@
     ["tools/mirror_tiles.py", 2715],
     ["tools/sk_tiles.py", 650]
    ]},
-  {"id": "T15", "name": "Bulk fetches and the mirror's upkeep", "area": "tools", "read": "tier 3", "order": 48, "effort": "high", "lines": 3368,
-   "binds": "Bulk fetches into the mirror and into the cache (the known lines' data), the watch of the providers (run monthly in CI) and the mirror's sizes.",
-   "rules": ["mirror"], "code_map": "tools.md",
-   "tests": ["cdd_fetch", "slackmap_data", "rates", "mirror_watch", "mirror_sizes"],
-   "patterns": ["tools/cdd_fetch.py", "tools/slackmap_data.py", "tools/mirror_watch.py", "tools/mirror_sizes.py", "tools/mirror_watch.json"],
+  {"id": "T15", "name": "Bulk fetches", "area": "tools", "read": "tier 3", "order": 48, "effort": "high", "lines": 3901,
+   "binds": "Bulk fetches into the mirror: one job with its ledger, pacing and safety, the countries' commands, and Spain's fetch area that follows the provider's lists.",
+   "rules": ["mirror", "bulk-fetch"], "code_map": "tools.md",
+   "parts": [
+    "T15a, from the top to the function fetch_list: the job, its ledger and runs, the HTTP client, names and lists, disk and lock, the countries' fetch commands",
+    "T15b, from the function _spain_area to the end: Spain's lists, the comparison with what is held, the plan, the runs, the inventory's commands, the command line"
+   ],
+   "tests": ["cdd_fetch", "cdd_fetch_spain", "cdd_fetch_inventory", "rates"],
+   "patterns": ["tools/cdd_fetch.py"],
    "files": [
-    ["tools/cdd_fetch.py", 1532],
+    ["tools/cdd_fetch.py", 3901]
+   ]},
+  {"id": "T18", "name": "The mirror's upkeep, the known lines' data and the raster inventory", "area": "tools", "read": "tier 3", "order": 49, "effort": "high", "lines": 2834,
+   "binds": "The watch of the providers (run monthly in CI), the mirror's sizes, the fetch of the known lines' data into the cache, and the inventory of the rasters a fetch area holds.",
+   "rules": ["mirror", "bulk-fetch"], "code_map": "tools.md",
+   "tests": ["slackmap_data", "mirror_watch", "mirror_sizes", "raster_inventory"],
+   "patterns": ["tools/slackmap_data.py", "tools/mirror_watch.py", "tools/mirror_sizes.py", "tools/raster_inventory.py", "tools/mirror_watch.json"],
+   "files": [
     ["tools/mirror_sizes.py", 434],
     ["tools/mirror_watch.json", null],
     ["tools/mirror_watch.py", 851],
+    ["tools/raster_inventory.py", 998],
     ["tools/slackmap_data.py", 551]
    ]},
-  {"id": "T9", "name": "Area download and the band study", "area": "tools", "read": "tier 3", "order": 49, "effort": "high", "lines": 2992,
+  {"id": "T9", "name": "Area download and the band study", "area": "tools", "read": "tier 3", "order": 50, "effort": "high", "lines": 2992,
    "binds": "Tools that work on whole countries in the real data folder: the area download with its window and rows, and the study of a country's bands.",
    "rules": ["country-layer"], "code_map": "tools.md",
    "tests": ["area_download", "area_download_tui", "area_rows", "band_study"],
@@ -1003,10 +1015,29 @@
     ["tools/lan_app.py", 482],
     ["tools/perf_run_load.py", 570],
     ["tools/view_numbers.py", 1027]
+   ]},
+  {"id": "T19", "name": "The review programme's helper I", "area": "tools", "read": "stage 3", "effort": "medium", "lines": 3305,
+   "binds": "The command line of the code review programme's helper: the map's check, sizes, validate, the ledger, the sweeps' places and the packets.",
+   "rules": [], "code_map": "tools.md",
+   "tests": ["review_units", "review_units_tree", "review_units_places"],
+   "patterns": ["tools/review_units.py", "tools/review_common.py", "tools/review_places.py"],
+   "files": [
+    ["tools/review_common.py", 889],
+    ["tools/review_places.py", 1209],
+    ["tools/review_units.py", 1207]
+   ]},
+  {"id": "T20", "name": "The review programme's helper II", "area": "tools", "read": "stage 3", "effort": "medium", "lines": 2101,
+   "binds": "The helper's structural measures and its list of code that changed after the start.",
+   "rules": [], "code_map": "tools.md",
+   "tests": ["review_units_measures", "review_units_changed"],
+   "patterns": ["tools/review_measures.py", "tools/review_changed.py"],
+   "files": [
+    ["tools/review_changed.py", 941],
+    ["tools/review_measures.py", 1160]
    ]}
  ],
  "outside": {
-  "tests": {"files": 471, "patterns": ["tests/**", "viewer/test/**"]},
+  "tests": {"files": 479, "patterns": ["tests/**", "viewer/test/**"]},
   "docs-code": {"files": 37, "lines": 1992, "patterns": ["docs/**/*.py", "docs/**/*.js", "docs/**/*.mjs", "docs/**/*.sh"], "paths": [
    "docs/3d-view-research/scripts/r2/attrib.py",
    "docs/3d-view-research/scripts/r2/cors_urls.py",
@@ -1046,9 +1077,9 @@
    "docs/country-precompute/report/sanitize_samples.py",
    "docs/country-precompute/samples.sh"
   ]},
-  "docs": {"files": 155, "patterns": ["docs/**"]},
+  "docs": {"files": 156, "patterns": ["docs/**"]},
   "generated": {"files": 27, "patterns": ["viewer/dist/**", "viewer/home-screen/**"]},
-  "instructions": {"files": 23, "patterns": ["CLAUDE.md", ".claude/**", "README.md", "getting-started.md"]},
+  "instructions": {"files": 24, "patterns": ["CLAUDE.md", ".claude/**", "README.md", "getting-started.md"]},
   "config": {"files": 12, "patterns": ["uv.lock", ".python-version", ".gitattributes", ".gitignore", "viewer/package.json", "viewer/package-lock.json", "viewer/tsconfig.json", "viewer/licences/**", "LICENSE", "NOTICE"]}
  }
 }
