@@ -651,8 +651,9 @@ the third bullet as a third, small build task changed it the same day, on the us
   file, as in FL7, or the file has no outline of functions), and in `digest.md` the digest items that name a
   place's file, its module in a dotted name, or its function. Every other item of its areas rides along in
   `digest-more.md`, to search (item 42); `--digest-matched-only` leaves those out, for a check. Which items
-  name a place is the tool's own rule, not the user's words. A run of late places in the catch-up follows
-  the same rule, for its digest and its leads (item 43).
+  name a place, and that option, are the tool's own, not the user's words. A run of late places in the
+  catch-up follows the same rule for its digest (item 43), and for its leads too: that half is this
+  specification's reading of "Same as a sweep part", since the question put to the user spoke of the digest.
 - The catch-up's places a run default to 150 (item 39), and the bound of section 3.13 follows that number.
 
 The one-off script that drew [units.json](units.json) (`local/code-review-2026-11-15/scripts/unit_map.py`) is the
@@ -1036,7 +1037,9 @@ three of the coordinating session; the user's choice is quoted by the option's n
     ride along as a second file the reader searches before calling something a fault. Not chosen: "Only its
     places' items"; "Whole area digests again".
 43. **What a run of late places carries** (the tool had given it its areas' digests whole): "Same as a sweep
-    part". Not chosen: "Whole digests, as built"; "Decide at the catch-up".
+    part". Not chosen: "Whole digests, as built"; "Decide at the catch-up". The question spoke of the
+    digest; that such a run also gets only the leads that lie in its places' functions, as a sweep part
+    does, is this specification's reading (section 5.3).
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per
