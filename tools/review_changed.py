@@ -35,6 +35,10 @@ What counts (section 3.13, the specification's proposal):
   sweep that keeps a run of its own (at least half of `--per-run`, so 75 by default), two for unused code, one
   verifier. `packet late-<area>` cuts an area's late places into runs by its own `--per-run`, LATE_PER_RUN when
   not given.
+- **The packets.** A read of late code (`late-<unit>`) gets late.md, and the digest and the leads as a unit's packet;
+  a run of late places (`late-<area>`, `late-<area>-p<k>`, `late-<sweep>`) gets places.md, and the digest and the
+  leads as a sweep's part (tools/review_places.py; the user, 2026-12-15: "Same as a sweep part"); a tool server's
+  place keeps its kind in an area's run, so its whole file's leads ride along.
 """
 
 import difflib
@@ -892,6 +896,8 @@ def late_area_packet(git, commit, unit_map, pid, private, write, args) -> Tuple[
                                         "what": p.get("what", ""), "sweeps": []})
             if sweep not in row["sweeps"]:
                 row["sweeps"].append(sweep)
+            if p.get("kind") == "tool_server":  # the whole file's leads, as for a sweep's part (place_spans)
+                row["kind"] = "tool_server"
     places = sorted(rows.values(), key=lambda r: (r["file"], r.get("line") or 0))
     per_run = getattr(args, "per_run", None) or LATE_PER_RUN
     parts = rp.group(places, max(1, math.ceil(len(places) / per_run))) if places else []

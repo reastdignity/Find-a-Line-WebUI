@@ -338,15 +338,87 @@ def test_a_sweep_parts_packet_carries_what_concerns_its_places(tmp_path, capsys)
     assert kept == ["D-core-11", "D-core-2", "D-core-3", "D-core-4", "K-core-1", "X-core-8"], digest
     assert "and a line that runs on" in digest  # an item's indented lines go with it
     assert "5 of 8 items" in digest and "1 of 2 items" in digest
-    assert not (folder / "digest-more.md").exists()
     assert "digest items kept: 6 of 10" in text
     leads = json.loads((folder / "leads.json").read_text(encoding="utf-8"))
     assert [(x["rule"], x["line"]) for x in leads["leads"]] == [("C901", 6)]  # in save; load and alpha hold no place
-    run(capsys, "packet", "SW2p1", "--private", private, "--repo", repo, "--map", map_path, "--sweeps", sweeps,
-        "--digest-unmatched")
+    # the items that name none of the places ride along to search (the user, 2026-12-15: "Carry the rest to search")
     more = (folder / "digest-more.md").read_text(encoding="utf-8")
     assert sorted(set(re.findall(r"^[KDX]-core-\d+", more, re.M))) == ["D-core-10", "D-core-5", "D-core-6",
                                                                        "D-core-7"]
+
+
+MORE = "D-core-10 [core] rebound is not a word here\nD-core-11 [core] writers.rebound in the overflow\n"
+MORE_FIRST_LINE = "# The digest's other items of your areas: search them before you call something a fault"
+
+
+def _sweep_part_tree(tmp_path):
+    repo, map_path, sweeps, sha = _repo(tmp_path, {"core/writers.py": WRITERS})
+    private = tmp_path / "private"
+    (private / "digest").mkdir(parents=True)
+    (private / "digest" / "core.md").write_text(DIGEST, encoding="utf-8")
+    (private / "digest" / "core-more.md").write_text(MORE, encoding="utf-8")
+    return repo, map_path, sweeps, private
+
+
+def test_a_sweep_parts_second_digest_file_holds_every_other_item_once(tmp_path, capsys):
+    """By default a sweep part's digest.md holds the items that name its places, digest-more.md every other item of
+    its areas' two files, under a first line that says what it is: together each item once, none lost."""
+    from collections import Counter
+    repo, map_path, sweeps, private = _sweep_part_tree(tmp_path)
+    code, text, _ = run(capsys, "packet", "SW2p1", "--private", private, "--repo", repo, "--map", map_path,
+                        "--sweeps", sweeps)
+    assert code == 0, text
+    folder = private / "packets" / "SW2p1"
+    digest = (folder / "digest.md").read_text(encoding="utf-8")
+    more = (folder / "digest-more.md").read_text(encoding="utf-8")
+    assert more.splitlines()[0] == MORE_FIRST_LINE
+    assert "are in digest-more.md: search it before you call something a fault" in digest
+    first, second = rp.digest_items(digest)[1], rp.digest_items(more)[1]
+    assert any(i.startswith("K-core-1 ") for i in first) and not any(i.startswith("K-core-1 ") for i in second)
+    assert any(i.startswith("D-core-7 ") for i in second) and not any(i.startswith("D-core-7 ") for i in first)
+    assert Counter(first + second) == Counter(rp.digest_items(DIGEST)[1] + rp.digest_items(MORE)[1])
+    assert len(first + second) == 10 and "  and a line that runs on" in "\n".join(first)
+    assert "digest items kept: 6 of 10, the other 4 in digest-more.md" in text
+    assert "3 of 8 items, naming none of your places" in more and "1 of 2 items, naming none" in more
+
+
+def test_digest_matched_only_leaves_the_other_items_out(tmp_path, capsys):
+    """`--digest-matched-only` gives the old behaviour, for a check: the matched items only, no digest-more.md (an
+    earlier packet's removed); a unit's packet keeps its area's second file with it too."""
+    repo, map_path, sweeps, private = _sweep_part_tree(tmp_path)
+    run(capsys, "packet", "SW2p1", "--private", private, "--repo", repo, "--map", map_path, "--sweeps", sweeps)
+    folder = private / "packets" / "SW2p1"
+    matched = rp.digest_items((folder / "digest.md").read_text(encoding="utf-8"))[1]
+    assert (folder / "digest-more.md").exists()
+    code, text, _ = run(capsys, "packet", "SW2p1", "--private", private, "--repo", repo, "--map", map_path,
+                        "--sweeps", sweeps, "--digest-matched-only")
+    assert code == 0, text
+    assert not (folder / "digest-more.md").exists()
+    digest = (folder / "digest.md").read_text(encoding="utf-8")
+    assert rp.digest_items(digest)[1] == matched and "The other items of your areas are not in this packet." in digest
+    assert "digest items kept: 6 of 10, the other 4 left out (--digest-matched-only)" in text
+    code, text, _ = run(capsys, "packet", "U1", "--private", private, "--repo", repo, "--map", map_path,
+                        "--digest-matched-only")
+    assert code == 0 and (private / "packets" / "U1" / "digest-more.md").read_text(encoding="utf-8").endswith(
+        MORE + "\n"), text
+
+
+def test_a_units_packet_keeps_its_areas_two_files_as_they_are(tmp_path, capsys):
+    """A unit's packet does not change: digest.md is its area's <area>.md, digest-more.md its <area>-more.md, each
+    under one comment line with its path; no first line of a sweep's part; its files' leads, not its places'."""
+    repo, map_path, sweeps, private = _sweep_part_tree(tmp_path)
+    (private / "leads").mkdir()
+    (private / "leads" / "U1.json").write_text(json.dumps(LEADS), encoding="utf-8")
+    code, text, _ = run(capsys, "packet", "U1", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text
+    folder = private / "packets" / "U1"
+    for name, source in (("digest.md", DIGEST), ("digest-more.md", MORE)):
+        got = (folder / name).read_text(encoding="utf-8")
+        stem = name.replace("digest", "core")
+        assert re.fullmatch(r"<!-- [^\n]*" + re.escape(stem) + r" -->\n" + re.escape(source) + r"\n", got), got
+    leads = json.loads((folder / "leads.json").read_text(encoding="utf-8"))["leads"]
+    assert [(x["rule"], x["line"]) for x in leads] == [("C901", 6), ("PLR0913", 11), ("", 18), ("F811", 9)]
+    assert "digest items kept" not in text
 
 
 def test_the_lines_a_places_leads_come_from():

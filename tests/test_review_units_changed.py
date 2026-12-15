@@ -492,3 +492,82 @@ def test_a_run_judges_150_late_places_and_a_sweep_keeps_its_own_from_half(tmp_pa
     code, text, _ = run(capsys, "packet", "late-core-p4", "--private", private, "--repo", repo, "--map", map_path,
                         "--per-run", "40")
     assert code == 0, text
+
+
+CORE_DIGEST = "# Made-up digest of the area core\nK-core-1 [core] beta.load gives None on any error, decided\n" \
+              "D-core-2 [core] alpha.outer is decided\n"
+CORE_MORE = "D-core-3 [core] core/beta.py in the overflow\nD-core-4 [core] Box.grow in the overflow\n"
+TOOLS_DIGEST = "D-tools-1 [tools] gadget.main is decided\nD-tools-2 [tools] another made-up tool, unrelated\n"
+U1_LEADS = [{"file": "core/beta.py", "line": 6, "tool": "ruff", "rule": "C901", "text": "in save"},
+            {"file": "core/beta.py", "line": 12, "tool": "ruff", "rule": "PLR0912", "text": "in load"},
+            {"file": "core/beta.py", "line": 18, "tool": "jscpd", "rule": "", "text": "in use"},
+            {"file": "core/alpha.py", "line": 9, "tool": "ruff", "rule": "F811", "text": "no place's file"}]
+
+
+def _late_tree(tmp_path):
+    """The made-up tree with a made-up pick: late places of SW6 (load) and of a tool server (FL2) grouped by area, SW2
+    (save) in a run of its own; the areas' digests and the units' leads."""
+    repo, map_path, start = make_repo(tmp_path)
+    private = tmp_path / "private"
+    for folder in ("late", "digest", "leads"):
+        (private / folder).mkdir(parents=True)
+    places = {"SW6": [{"file": "core/beta.py", "function": "load", "line": 14, "what": "made up", "area": "core"}],
+              "FL2": [{"file": "tools/gadget.py", "function": None, "line": 1, "what": "made up", "area": "tools",
+                       "kind": "tool_server"}],
+              "SW2": [{"file": "core/beta.py", "function": "save", "line": 6, "what": "made up", "area": "core",
+                       "kind": "write_open"}]}
+    (private / "late" / "changed.json").write_text(json.dumps({
+        "since": start, "picked": [start], "units": [], "places": places,
+        "cost": {"sweeps_with_their_own_run": ["SW2"]}}), encoding="utf-8")
+    for name, text in (("core.md", CORE_DIGEST), ("core-more.md", CORE_MORE), ("tools.md", TOOLS_DIGEST)):
+        (private / "digest" / name).write_text(text, encoding="utf-8")
+    (private / "leads" / "U1.json").write_text(json.dumps(U1_LEADS), encoding="utf-8")
+    (private / "leads" / "U3.json").write_text(json.dumps([
+        {"file": "tools/gadget.py", "line": 10, "tool": "ruff", "rule": "C901", "text": "below main"}]),
+        encoding="utf-8")
+    return repo, map_path, private
+
+
+def _ids(text):
+    import review_places as rp
+    return sorted(item.split()[0] for item in rp.digest_items(text)[1])
+
+
+def test_a_run_of_late_places_carries_its_places_digest_and_leads_as_a_sweep_part(tmp_path, capsys):
+    """The user, 2026-12-15, "Same as a sweep part": a run of an area's late places and a sweep's own late run carry
+    in digest.md the items that name their places, every other item of their areas in digest-more.md, and of the
+    short list only the leads in a place's function (a tool server's place: its whole file)."""
+    repo, map_path, private = _late_tree(tmp_path)
+    for pid, lead in (("late-core", ("PLR0912", 12)), ("late-SW2", ("C901", 6))):
+        code, text, _ = run(capsys, "packet", pid, "--private", private, "--repo", repo, "--map", map_path)
+        assert code == 0, text
+        folder = private / "packets" / pid
+        digest = (folder / "digest.md").read_text(encoding="utf-8")
+        more = (folder / "digest-more.md").read_text(encoding="utf-8")
+        assert _ids(digest) == ["D-core-3", "K-core-1"] and _ids(more) == ["D-core-2", "D-core-4"], pid
+        assert more.startswith("# The digest's other items of your areas: search them before you call something")
+        assert "digest items kept: 2 of 4, the other 2 in digest-more.md" in text, pid
+        leads = json.loads((folder / "leads.json").read_text(encoding="utf-8"))["leads"]
+        assert [(x["rule"], x["line"]) for x in leads] == [lead], pid  # the place's function only
+    code, text, _ = run(capsys, "packet", "late-tools", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text
+    folder = private / "packets" / "late-tools"
+    assert _ids((folder / "digest.md").read_text(encoding="utf-8")) == ["D-tools-1"]
+    assert _ids((folder / "digest-more.md").read_text(encoding="utf-8")) == ["D-tools-2"]
+    # a tool server's place keeps its kind in the area's run: the lead below main rides along, not 5 lines of line 1
+    assert [(x["rule"], x["line"]) for x in json.loads((folder / "leads.json").read_text())["leads"]] == [("C901", 10)]
+
+
+def test_a_read_of_late_code_keeps_a_units_digest_and_leads(tmp_path, capsys):
+    """A read of late code (`late-<unit>`) is a unit's packet: its area's two files as they are, its files' leads."""
+    import re
+    repo, map_path, private = _late_tree(tmp_path)
+    code, text, _ = run(capsys, "packet", "late-U1", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text
+    folder = private / "packets" / "late-U1"
+    for name, stem, source in (("digest.md", "core.md", CORE_DIGEST), ("digest-more.md", "core-more.md", CORE_MORE)):
+        got = (folder / name).read_text(encoding="utf-8")
+        assert re.fullmatch(r"<!-- [^\n]*" + re.escape(stem) + r" -->\n" + re.escape(source) + r"\n", got), got
+    leads = json.loads((folder / "leads.json").read_text(encoding="utf-8"))["leads"]
+    assert [(x["rule"], x["line"]) for x in leads] == [("C901", 6), ("PLR0912", 12), ("", 18), ("F811", 9)]
+    assert "digest items kept" not in text

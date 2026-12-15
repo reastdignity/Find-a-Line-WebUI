@@ -20,17 +20,23 @@ outline.md give per file the entries the reader counts as `<all>` (review_common
 checks against) and job.md the number of files (the closing line's `files=`); for a read of late code job.md gives
 the numbers `validate --late` counts (`job_files`: the files with late code and their late functions and blocks,
 or, where it reads the unit whole, the files with entries and their entries).
-- **The digest** (spec.md, items 36 and 40): a unit, a half and the catch-up's packets get their area's
+- **The digest** (spec.md, items 36 and 40): a unit, a half and a read of late code (`late-W2a`) get their area's
   `digest/<area>.md` as digest.md and, where it exists, `digest/<area>-more.md` (what the cap left out) as
-  digest-more.md. A sweep's part (`SW2p1`) gets in digest.md only the items of its areas' two files that concern
-  its places (`digest_matcher`: an item names a place's file by path, glob, folder or a base name one tracked file
-  has, its module in a dotted name, or a place's function by its qualified name or by its own name where that holds
-  an underscore or a capital); the others are left out, or written as digest-more.md with `--digest-unmatched`.
+  digest-more.md. A sweep's part (`SW2p1`) and a run of late places (`late-web`, `late-web-p2`, `late-SW6`; the user,
+  2026-12-15: "Same as a sweep part") get in digest.md the items of their areas' two files that concern their places
+  (`digest_matcher`: an item names a place's file by path, glob, folder or a base name one tracked file has, its
+  module in a dotted name, or a place's function by its qualified name or by its own name where that holds an
+  underscore or a capital), and in digest-more.md every other item of those files, in the same form, under a first
+  line that says what the file is (the user, 2026-12-15: "Carry the rest to search"); each item in one of the two,
+  once. `--digest-matched-only` leaves the others out (as before 2026-12-15, for a check). No digest file of the
+  areas: no digest-more.md.
 - **The leads** (item 38): only those of the tools that stay in packets (`PACKET_LEADS`: tsc and jscpd whole, ruff's
   C901, PLR0911, PLR0912, PLR0913, PLR0915, F402, B020, B018, F811); `--all-leads` gives every lead, for a check.
-  For a sweep's part only the leads in the function that holds a place, within MODULE_LEAD_LINES (5) lines of a
-  place outside any function, anywhere in a file that is a place as a whole (FL7's, a tool server's, a file whose
-  outline is not read or could not be made: `place_spans`). candidates.json is not filtered.
+  For a sweep's part and a run of late places only the leads in the function that holds a place, within
+  MODULE_LEAD_LINES (5) lines of a place outside any function, anywhere in a file that is a place as a whole (FL7's,
+  a tool server's, a file whose outline is not read or could not be made: `place_spans`). candidates.json is not
+  filtered. The printed line gives the leads kept and, for these two kinds, the digest items kept and the number
+  that went into digest-more.md.
 It reads, where they exist, the private
 folder's `digest/<area>.md`, `leads/<unit>.json` (lists of {file, line, tool, rule, text}), `verdicts/*.json`
 (lists of {file, function, line, sweep, verdict, why}), `places/<sweep>.json` (the output of `places --out`),
@@ -1060,21 +1066,31 @@ def packet(args) -> int:
                 not late or bool(late_row and late_row.get("whole"))))
     write("job.md", "\n".join(job))
     write("outline.md", "\n".join(text))
-    # a sweep's part carries only the digest items and the leads that concern its places (spec.md, section 5.2, item
-    # 40); a unit, a half and the catch-up's runs their areas' whole digests
-    by_places = sweep_match is not None
+    # a sweep's part and a run of late places (`late-<area>`, `late-<sweep>`: `sweep` set) carry in digest.md the
+    # digest items that concern their places, in digest-more.md the other items of their areas, and only the leads
+    # that concern their places (spec.md, section 5.2, items 36 and 40; the user, 2026-12-15: "Carry the rest to
+    # search", "Same as a sweep part"); a unit, a half and a read of late code their area's two files as they are
+    by_places = sweep is not None
+    matched_only = bool(getattr(args, "digest_matched_only", False))
     unmade = {p for p in files if rc.outline_unmade(p, notes)}
     areas = sorted({area} if area else {rc.area_of(unit_map, of.get(p)) for p in files})
     digest: List[str] = []
     more: List[str] = []
-    kept = given = 0
+    kept = given = sources = 0
     concerns = digest_matcher(places, all_files) if by_places else None
     if by_places:
         digest += ["# The digest's items that concern your places", "",
                    "Only the items that name a file of your places (its path, or a base name one tracked file has), "
                    "its module in a dotted name (`store.save`), or a function of a place (its qualified name; its "
                    "own name alone where that holds an underscore or a capital). Each item is known or decided, not "
-                   "a finding: where one matches what you judge, give its id and keep it.", ""]
+                   "a finding: where one matches what you judge, give its id and keep it. " +
+                   ("The other items of your areas are not in this packet." if matched_only else
+                    "The other items of your areas are in digest-more.md: search it before you call something a "
+                    "fault."), ""]
+        more += ["# The digest's other items of your areas: search them before you call something a fault", "",
+                 "The items of your areas' digests that name none of your places' files, modules or functions (those "
+                 "that do are in digest.md). Each is known or decided, not a finding: where one matches what you "
+                 "judge, give its id and keep it.", ""]
     for a in areas:
         for suffix in ("", "-more"):
             path = os.path.join(private, "digest", f"{a}{suffix}.md")
@@ -1088,12 +1104,17 @@ def packet(args) -> int:
                 (more if suffix else digest).extend([f"<!-- {path} -->", text, ""])
                 continue
             _, items = digest_items(text)
-            hits = [item for item in items if concerns(item)]
-            kept, given = kept + len(hits), given + len(items)
+            hits, rest = [], []
+            for item in items:
+                (hits if concerns(item) else rest).append(item)
+            kept, given, sources = kept + len(hits), given + len(items), sources + 1
             digest += [f"<!-- {path}: {len(hits)} of {len(items)} items -->"] + hits + [""]
-            if getattr(args, "digest_unmatched", False):
-                rest = [item for item in items if item not in hits]
-                more += [f"<!-- {path}: {len(rest)} items that name none of the places -->"] + rest + [""]
+            more += [f"<!-- {path}: {len(rest)} of {len(items)} items, naming none of your places -->"] + rest + [""]
+    if by_places and (matched_only or not sources):  # the rest left out, for a check; or no digest file to split
+        more = []
+    elif by_places and kept == given:
+        more.append("(none: every item of your areas' digests names one of your places)" if given else
+                    "(none: your areas' digest files hold no item)")
     write("digest.md", "\n".join(digest))
     if more:
         write("digest-more.md", "\n".join(more))
@@ -1161,8 +1182,11 @@ def packet(args) -> int:
             rows = [c for uid in owners_of for c in unused.get("by_unit", {}).get(uid, []) if c.get("file") in files]
             cands = {"commit": unused.get("commit"), "candidates": rows}
         written.append(rc.write_json(folder, "candidates.json", cands))
+    carried = "" if not by_places else " (no digest file of the areas)" if not sources else \
+        f", the other {given - kept} left out (--digest-matched-only)" if matched_only else \
+        f", the other {given - kept} in digest-more.md"
     print(f"packet {pid} at {commit[:10]}: {len(files)} files; leads: {lead_summary}"
-          + (f"; digest items kept: {kept} of {given}" if by_places else ""))
+          + (f"; digest items kept: {kept} of {given}{carried}" if by_places else ""))
     for path in written:
         print("written", path)
     return 0
@@ -1203,7 +1227,7 @@ def add_parsers(add) -> None:
     k.add_argument("--chain", help="for a chain sweep's part: the coordinator's chain")
     k.add_argument("--all-leads", action="store_true", help="every lead of the files in leads.json, not only those of "
                                                             "the tools that stay in packets (for a check)")
-    k.add_argument("--digest-unmatched", action="store_true", help="for a sweep's part: write the digest's items that "
-                                                                   "name none of its places as digest-more.md "
-                                                                   "(default: left out)")
+    k.add_argument("--digest-matched-only", action="store_true",
+                   help="for a sweep's part or a run of late places: carry only the digest's items that name one of "
+                        "its places, leave the others out (for a check; default: the others go into digest-more.md)")
     k.set_defaults(run=packet)
