@@ -20,6 +20,8 @@ Rules for all: docs/code-review/instructions/common.md, in full. For this wave a
 - The digest: <path>. The packets: <path>\<id>\. A local app, where a check needs one: port <p>, data folder
   <scratch>.
 - Units in flux (a live branch changes them; not reviewed in this wave): <ids and branches>.
+- Wide reads (the second read of a tier-2 unit): per unit the neighbours' files, taken from its packet's
+  `calls.md`: <unit: files>. A unit above 2,500 lines is read alone.
 - The rule files: an agent is given the main checkout's copy of a rule when it opens a file the rule names,
   not the snapshot's. The snapshot is at `main`'s commit: <yes / no: then every brief names the snapshot's
   copies, <snapshot>\.claude\rules\<name>.md, and says that they hold>.

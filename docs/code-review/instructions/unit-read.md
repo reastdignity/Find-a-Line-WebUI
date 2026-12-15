@@ -73,6 +73,14 @@ earlier card and findings and the places that call them; the outline is of the w
 - If your brief gives you the whole unit (more than about a third of it changed), you are a unit reader as above:
   the earlier card is one more input and your card takes its place; the candidates are still only the new ones.
 
+## A second read (tier 2)
+Your brief says so ([../spec.md](../spec.md), section 3.5). Another reader has read the unit; you get none of
+its findings and not its card. In a *wide read* your packet holds the unit and, unless the unit is above
+2,500 lines, the neighbours your wave's contract names (files the unit calls or that call it):
+read all of it as above. You give findings, claims and the read account, counted over everything you were
+given; not the ten riskiest functions and not a card. A finding in a neighbour's file names that file and
+goes to its unit.
+
 ## Limits
 - Your unit. Its tests only as far as the ten functions and your findings need them.
 - No confirmation by scripts of your own: the verifier does that. One existing test, if it settles a doubt.

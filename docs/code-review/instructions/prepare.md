@@ -56,7 +56,7 @@ Your final message, at most 20 lines: one line per tool (version, messages, nois
 
 ### In the catch-up
 The same job at the catch-up commit ([../spec.md](../spec.md), section 3.13), with the same rules and the versions
-of stage 0, for what gives unused-code candidates only: ruff's unused names, vulture, deptry, the compiler's unused
+of stage 0, for what gives unused-code candidates only: ruff's unused names, vulture, the compiler's unused
 flags, knip, and the traced full pytest (once, in the heavy lane, as above). The helper tool's own scans (its
 `unused`; the specification, section 3.8) are made again by the coordinator and you are given their output. Beside
 the split per unit you give the candidates that stage 0's lists did not hold, each with its file and symbol.

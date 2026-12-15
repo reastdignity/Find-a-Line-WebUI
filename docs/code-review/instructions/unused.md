@@ -20,7 +20,7 @@ tools, the table of what refers to each.
 | Styles | CSS classes without a use |
 | Viewer files and exports | knip; the compiler's unused flags |
 | Metrics | names without a panel or an alert |
-| Dependencies | deptry; knip |
+| Dependencies | deptry's one run of stage 0 (it is not run again); knip |
 | Paths kept for old stored data | code that says "before", "of before", older schema versions or encodings |
 | Features that were replaced | the roadmap's "replaced", "removed"; options nobody can set |
 | Tests of removed things | tests whose subject is gone; tests always skipped |

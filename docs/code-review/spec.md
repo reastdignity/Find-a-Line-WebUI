@@ -8,7 +8,7 @@ runs it without new decisions; where a decision is still missing, it is listed i
 
 **Status: stage 0 has run to gate 1** (2026-12-14, at `main` a435535c, on the user's word for stage 0 only): the
 tool is built, the map drawn, the leads, the measures and the digest made, the pilot run (section 8.2). Gate 1
-was held the same day: the user's decisions are items 30 to 40 of section 12 (41 to 43 followed by
+was held the same day: the user's decisions are items 30 to 40 of section 12 (41 to 47 followed by
 2026-12-15), and what is still open stands at
 that section's head. No later stage has started: each starts on a word of its own. Until 2026-12-14
 the programme waited (the
@@ -140,8 +140,8 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   set on its own, 15 whether the pages' layout and accessibility get a sweep (the question of when the newer
   reports are tabulated stood here and is answered). Ten more (16 to 25) came with section 3.13 on 2026-12-14
   and were answered that day. The last three open ones (1, 2 and 11) were answered at the start, with three
-  more (26 to 28), and two in stage 0 itself (29 and 30). Gate 1 added ten (31 to 40); three came after it
-  (41 to 43).
+  more (26 to 28), and two in stage 0 itself (29 and 30). Gate 1 added ten (31 to 40); seven came after it
+  (41 to 47).
 - Every unit of tier 2 is read twice, by readers of two kinds, and every unit read runs at high effort: the
   user's choices at gate 1 (section 12, items 31 to 33). The plan had one read a unit, a second reader for one
   unit in ten, and medium effort outside the search, stored data and the public surface.
@@ -202,11 +202,14 @@ the programme's own tool and docs; the fifth changed two tools, their tests, one
   over eleven sweeps; the list shown to the user, made with the old map, in which the new file had no unit,
   said 112 over nine.
 - **Stage 0's leads** (ruff, vulture, jscpd) and the helper's unused-code scans were made again for the
-  seven Python files that changed; the digest got the items of the new rule file and the new docs. Not made
-  again: the traced full pytest, so the new code has no "never run" leads until the suite is traced again
-  (at the catch-up, or earlier on the user's word); the tools closed by item 38; the viewer's tools (no
-  viewer file changed); the structural measures of section 3.9, whose table still holds the counts of the
-  earlier commits (the tool computes them at the start commit when stage 4 is prepared).
+  seven Python files that changed; the digest got the items of the new rule file and the new docs. The
+  traced full pytest ran again at 1a5412f3 on the user's word (item 47), set up as stage 0's: 6,592 passed,
+  7 skipped, and the same 14 tests failed as in stage 0's traced run (they fail under tracing only; the
+  suite without tracing passes them). From its data the "never run" leads of the four units whose code
+  changed were made; in the 61 other units the two runs give the same never-run functions. Not made
+  again: the tools closed by item 38; the viewer's tools (no viewer file changed); the structural measures
+  of section 3.9, whose table still holds the counts of the earlier commits (the tool computes them at the
+  start commit when stage 4 is prepared).
 - **The pilot's runs that count** (item 30): the two unit reads hold, no file of theirs changed. Of the rows
   the pilot's SW2 judged, eleven lie in `tools/cdd_fetch.py`, two of them in functions that changed: those
   two verdicts no longer hold (section 3.13's rule for earlier verdicts), the other rows' do. The tool lists
@@ -338,10 +341,13 @@ area's rule, a test, or a lint rule. The agent's instructions: [instructions/swe
   neighbours, as the pilot's wide arm read (about 2,500 lines there). The stock skill runs small scripts of its
   own accord, outside the test lock, where a finder of the programme may run one existing test: its runs are
   allowed on the snapshot only, and each of its transcripts, its forked runs' too, is scanned afterwards for
-  what it opened and ran. Not decided, and so not written here: how a unit's neighbours are chosen, what a
-  wide read hands back, what it is for a unit that is itself above 2,500 lines, the effort of a second read,
-  and whether the one unit in ten above is still read a third time in tier 2. The session that prepares stage
-  2 proposes these and shows them to the user (section 12, "Open").
+  what it opened and ran. The rules of these second reads (the user, 2026-12-15, item 45): a wide read's
+  neighbours come from the packet's call lists (what the unit calls outside itself and what calls it) and
+  are named in the wave's contract; a unit that is itself above 2,500 lines is read alone; a second read
+  hands back findings, claims and the read account only, not the ten riskiest functions and not a card;
+  second reads run at high effort; and the one unit in ten above is not read a third time in tier 2: that
+  reader stays for tier 3. This specification's own: a second read's finding in a neighbour's file goes to
+  that file's unit, and a second reader is given none of the first reader's findings and not its card.
 - The agent's instructions: [instructions/unit-read.md](instructions/unit-read.md).
 
 ### 3.6 Verification
@@ -558,8 +564,9 @@ is compared with, how new and moved files are treated, what is left out, the ids
   the catch-up ("Leave FL12 out"): its places come from measuring the pages, and a screen changed after the start
   had its design reviewer in its own task.
 - **Unused code** ("Faults and unused code"). Everything that gave stage 0's unused-code candidates runs again at
-  the catch-up commit ([instructions/prepare.md](instructions/prepare.md)): the tools, the traced full pytest among
-  them in the test lock's heavy lane ("Run it again"), and the helper tool's own scans of section 3.8. Of their
+  the catch-up commit ([instructions/prepare.md](instructions/prepare.md)), except deptry (item 46): the tools,
+  the traced full pytest among them in the test lock's heavy lane ("Run it again"), and the helper tool's own
+  scans of section 3.8. Of their
   candidates the catch-up takes those that the start's list did not hold and that lie in late code, or that lost
   their last use in a picked commit; a file of `tools/` that a picked commit added is asked "still needed" like the
   others. A reader of late code gives its verdict on those in its code, as an input; one agent judges them all by
@@ -857,7 +864,8 @@ the options shown to the user): the second readers of tier 2 add about 20 runs t
 runs that count (item 30) save about 5. Every unit read runs at high effort, which cost about a fifth more
 tokens than medium in the pilot. Stage 1's 60 finder runs are not counted again from the about 150 rows a
 run judged: the session that prepares stage 1 does that. The moved start (2026-12-15) adds two unit reads to
-tier 3 and one small run to SW2 (estimate).
+tier 3 and one small run to SW2 (estimate). Item 45 takes tier 2's two independent second readers of the
+table above away.
 
 **The catch-up** (section 3.13) is not in these tables: its size is the user's pick from the list, which shows the
 cost first. The rule (estimate): one read run per unit that was read and holds late code and per new unit, a unit
@@ -921,22 +929,8 @@ of its own.
 
 ## 12. Needs the user's word
 
-**Open** after gate 1; every numbered item is answered (1, 2 and 11 at the start, 30 to 40 at gate 1, 41 to 43
-after it: the last two lists of this section):
-- The rules of the second reads of tier 2 (section 3.5): for a wide read how a unit's neighbours are chosen,
-  what it hands back and what it is for a unit above 2,500 lines; the effort of a second read, of either kind
-  (in the pilot the stock skill ran at high, the wide read at medium); and whether one unit in ten of tier 2
-  still gets the independent second reader as well. Proposed by the session that prepares stage 2, shown to the
-  user before stage 2.
-- Two things the move of the start (item 44) left to the user. Where the programme's own helper stands in
-  the map: this specification placed it in stage 3 only, by the standing rule for tools (section 2); the
-  other reading is to read it for faults like the tools that write data. And whether the traced full pytest
-  runs again before the catch-up, so that the code that joined at the moved start has its "never run" leads
-  for stage 3.
-- What item 38 means for two tools after stage 0. It closed deptry after its one run, and it names ruff's
-  unused names nowhere; item 22 said the unused-code tools run again at the catch-up, and
-  [instructions/unused.md](instructions/unused.md) names deptry for stage 3's dependencies. Until the user
-  says, [instructions/prepare.md](instructions/prepare.md) and unused.md stand as they were.
+**Open:** nothing but the word for each later stage. Every numbered item is answered (1, 2 and 11 at the
+start, 30 to 40 at gate 1, 41 to 47 after it: the last two lists of this section).
 
 **Answered on 2026-12-13** (in four dialogs; the user's choice is quoted by the option's name):
 
@@ -1035,7 +1029,7 @@ three of the coordinating session; the user's choice is quoted by the option's n
     1)".
 32. **The kind of second reader:** "Stock on web, wide elsewhere". The stock `/code-review` skill for W1 to W3,
     its runs allowed on the snapshot only and each transcript scanned afterwards; a wide read by the
-    programme's own reader for every other unit of tier 2 (section 3.5, with what is not decided). Not chosen:
+    programme's own reader for every other unit of tier 2 (section 3.5; its rules: item 45). Not chosen:
     "Stock skill everywhere"; "Wide read everywhere".
 33. **The effort of the unit reads:** "High for every read", of tiers 2 and 3: the map's `effort` is high for
     all 49 units that are read (40 had medium; the option as shown said 38, the session's miscount). Not
@@ -1094,6 +1088,17 @@ three of the coordinating session; the user's choice is quoted by the option's n
     "Move the start to today's main". The start commit is
     1a5412f3; section 2 lists what was made again. Not chosen: "Pick it for the catch-up"; "Decide when
     stage 1 is prepared".
+45. **The rules of the second reads of tier 2** (2026-12-15; explained to the user with one recommendation,
+    which the user took: "go with your recommendations"): a wide read's neighbours come from the packet's
+    call lists and are named in the wave's contract; a second read hands back findings, claims and the
+    account only; a unit above 2,500 lines is read alone; second reads run at high effort; the one-in-ten
+    reader is dropped for tier 2 and kept for tier 3 (section 3.5).
+46. **What item 38 means for deptry and for ruff's unused names** (the same answer): deptry is not run
+    again, at the catch-up either, and its one output of stage 0 stays stage 3's input for dependencies;
+    ruff's unused names feed stage 3 as candidates beside vulture and stay out of readers' packets.
+47. **Two things the move of the start had left** (2026-12-15, answered by their numbers in the session's
+    list): the place of the programme's own helper in the map, judged in stage 3 only: "ok"; and whether
+    the traced full pytest runs again before the catch-up: "run it" (section 2 says what it gave).
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per
