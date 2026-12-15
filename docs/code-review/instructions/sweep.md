@@ -8,11 +8,9 @@ yours.
 - The sweep's id and your part of it, and the entry of [../sweeps.md](../sweeps.md): the question, what a fault is
   and what is not.
 - Your places: a table of file, function and line at the snapshot's commit, made by the tool.
-- For a sweep's part: the digest lines and the tools' leads that concern your places, where there are any,
-  not the whole digests of the areas your places lie in. Where your packet also holds a `digest-more.md`
-  (the areas' other items, carried only when the coordinator chose so), search it before you call something
-  a fault. For a run of late places (below): your areas' digests, each with its `digest-more.md` where the
-  area has one, and the leads for your files.
+- The digest lines and the tools' leads that concern your places, where there are any: not the whole digests
+  of the areas your places lie in. The areas' other items are in your packet's `digest-more.md`: search it
+  before you call something a fault. A run of late places (below) gets the same.
 - For a flow (FL): the chain of functions the flow passes through, and the rule files of its areas by name.
 
 ## What you do

@@ -1225,8 +1225,10 @@ viewer by TypeScript 7's API in `viewer/node_modules`), the count of an account'
 `packet` prints and `validate` checks), rules, imports, `LATE_PER_RUN` (150); `review_measures.py`: `measures`
 (section 3.9), `unused` (section 3.8); `review_places.py`: `places` (its `SIGNATURES` and sweeps.md's ids are a
 pair), `packet` (the counts an account copies: `job_files`; the area's digest and its overflow as digest-more.md;
-the leads of `PACKET_LEADS` only, `--all-leads`; a sweep's part only what concerns its places: `digest_matcher`,
-`place_spans`, `--digest-unmatched`); `review_changed.py`: `changed` and the catch-up's forms (section 3.13);
+the leads of `PACKET_LEADS` only, `--all-leads`; a sweep's part and a run of late places: in digest.md the items
+that concern their places, every other item of their areas in digest-more.md, only their places' leads:
+`digest_matcher`, `place_spans`; `--digest-matched-only` leaves the other items out); `review_changed.py`: `changed`
+and the catch-up's forms (section 3.13);
 standard library only; `tests/test_review_units*.py` (made-up git repositories, `tests/test_review_units_tree.py`)
 
 ## `tools/flaky_repeat.py`
