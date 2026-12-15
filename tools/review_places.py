@@ -725,7 +725,7 @@ def digest_items(text: str) -> Tuple[List[str], List[str]]:
     with an id is a new item only where it is indented no more than the item above; indented deeper (`  - D-x-2` under
     `D-x-1`) it runs on. Blank lines are not kept; a byte-order mark before the first line is dropped. So every line
     after the first item that is not blank is in exactly one item."""
-    if text.startswith("﻿"):
+    if text.startswith("\ufeff"):
         text = text[1:]
     head: List[str] = []
     items: List[str] = []

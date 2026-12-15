@@ -450,8 +450,8 @@ def test_an_indented_line_shaped_like_an_id_runs_on():
 
 
 def test_a_byte_order_mark_loses_no_item():
-    assert rp.digest_items("﻿K-x-1 [x] first\nD-x-2 [x] two\n") == ([], ["K-x-1 [x] first", "D-x-2 [x] two"])
-    assert rp.digest_items("﻿# head\nK-x-1 [x] first\n") == (["# head"], ["K-x-1 [x] first"])
+    assert rp.digest_items("\ufeffK-x-1 [x] first\nD-x-2 [x] two\n") == ([], ["K-x-1 [x] first", "D-x-2 [x] two"])
+    assert rp.digest_items("\ufeff# head\nK-x-1 [x] first\n") == (["# head"], ["K-x-1 [x] first"])
 
 
 def test_the_lines_a_places_leads_come_from():

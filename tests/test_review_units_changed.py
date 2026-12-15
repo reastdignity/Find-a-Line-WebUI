@@ -563,7 +563,7 @@ def test_the_two_digest_files_hold_every_line_after_the_head(tmp_path, capsys):
     an indented run-on line shaped like an id: every line is in one of the two files once, with its item."""
     from collections import Counter
     repo, map_path, private = _late_tree(tmp_path)
-    source = ("﻿K-core-1 [core] beta.load gives None, decided\nlazy words of the first item\n"
+    source = ("\ufeffK-core-1 [core] beta.load gives None, decided\nlazy words of the first item\n"
               "## A heading between items\nD-core-2 [core] alpha.outer is decided\n"
               "  - D-core-9 [core] beta.load again, said under it\nX-core-7 [core] Box.grow is parked\n")
     (private / "digest" / "core.md").write_text(source, encoding="utf-8")
@@ -574,7 +574,7 @@ def test_the_two_digest_files_hold_every_line_after_the_head(tmp_path, capsys):
     digest = (folder / "digest.md").read_text(encoding="utf-8").splitlines()
     more = (folder / "digest-more.md").read_text(encoding="utf-8").splitlines()
     lines = Counter(digest + more)
-    assert all(lines[ln] == 1 for ln in source.lstrip("﻿").splitlines()), (digest, more)
+    assert all(lines[ln] == 1 for ln in source.lstrip("\ufeff").splitlines()), (digest, more)
     # the item that names save's file through its run-on line goes whole into digest.md, the lazy line with its item
     assert {"lazy words of the first item", "## A heading between items", "D-core-2 [core] alpha.outer is decided",
             "  - D-core-9 [core] beta.load again, said under it"} <= set(digest)
