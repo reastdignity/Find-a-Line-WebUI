@@ -138,7 +138,7 @@ with your account, `validate` checks each file a finding names, and its last lin
   of the places you were given. For a sweep's part `validate` compares your rows with the places by file and
   line: copy both from your packet's `places.md`. A second table of places counts its rows of a place's
   shape (a file, a line number, a verdict; a root file without a suffix only where it is one of your places
-  or the table has the first table's header); a summary table counts nothing.
+  or the table's header begins `file | function | line`); a summary table counts nothing.
 - A report without its closing line counts as cut. Say plainly what you did not read: the unit or part is then
   given to another agent. An honest "not read" costs nothing; a silent gap is the one failure that does.
 - **If you see you will not finish** (the unit is larger than your room), stop reading, write what you have and

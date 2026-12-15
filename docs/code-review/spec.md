@@ -8,7 +8,8 @@ runs it without new decisions; where a decision is still missing, it is listed i
 
 **Status: stage 0 has run to gate 1** (2026-12-14, at `main` a435535c, on the user's word for stage 0 only): the
 tool is built, the map drawn, the leads, the measures and the digest made, the pilot run (section 8.2). Gate 1
-was held the same day: the user's decisions are items 30 to 40 of section 12, and what is still open stands at
+was held the same day: the user's decisions are items 30 to 40 of section 12 (41 to 43 followed by
+2026-12-15), and what is still open stands at
 that section's head. No later stage has started: each starts on a word of its own. Until 2026-12-14
 the programme waited (the
 user, 2026-11-15: "There is a lot of new features developed right now. For now. lets wait in its branch. Do not
@@ -130,8 +131,8 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   set on its own, 15 whether the pages' layout and accessibility get a sweep (the question of when the newer
   reports are tabulated stood here and is answered). Ten more (16 to 25) came with section 3.13 on 2026-12-14
   and were answered that day. The last three open ones (1, 2 and 11) were answered at the start, with three
-  more (26 to 28), and two in stage 0 itself (29 and 30). Gate 1 added ten (31 to 40); one came after it
-  (41).
+  more (26 to 28), and two in stage 0 itself (29 and 30). Gate 1 added ten (31 to 40); three came after it
+  (41 to 43).
 - Every unit of tier 2 is read twice, by readers of two kinds, and every unit read runs at high effort: the
   user's choices at gate 1 (section 12, items 31 to 33). The plan had one read a unit, a second reader for one
   unit in ten, and medium effort outside the search, stored data and the public surface.
@@ -613,8 +614,10 @@ line, the form of the final message.
   late code (section 3.13) also `late.md`: the late functions and blocks with their
   line ranges, the unit's earlier card and findings, and the places that call the late code; `candidates.json`
   then holds only the new candidates in that code. For a run of late places, `places.md` names for each row the
-  sweeps that ask of it. A sweep part's packet carries only the digest lines and the leads that concern its own
-  places (item 40; the pilot's carried its areas' whole digests and leads, 249 KB a packet).
+  sweeps that ask of it. A sweep part's packet, and a run of late places like it, carries in `digest.md` only
+  the digest lines that concern its own places, the areas' other items in `digest-more.md`, to search, and
+  only the leads that concern its places (items 40, 42 and 43; the pilot's carried its areas' whole digests
+  and leads to read, 249 KB a packet).
 
 ### 5.3 The helper tool: `tools/review_units.py`
 Built in stage 0 (2026-12-14) by a worker (section 12, choice 3), with a scope review and four rounds of code
@@ -635,19 +638,21 @@ the map. Its options beyond this table are in its `--help`.
 | `validate <findings file>` | the fields and grades; the read account against the map, for a read of late code against the list of `changed --picked`; the closing line |
 | `ledger` | adds or updates a row; prints the table |
 
-**Changed after gate 1** (a second build task on 2026-12-14, with a scope review and a code review):
+**Changed after gate 1** (a second build task, in `main` on 2026-12-15, with a scope review and a code review;
+the third bullet as a third, small build task changed it the same day, on the user's answers of items 42 and
+43):
 - `validate` reads an account in the form of [instructions/common.md](instructions/common.md), the form the
   pilot's readers wrote (item 40). So that a reader copies the numbers instead of counting, `packet` prints in
   `job.md` the files and, per file, the entries the account counts.
 - `packet` writes the digest's overflow as the second file (item 36) and only the leads of the tools that stay
   (item 38; `--all-leads` gives all).
-- A sweep part's packet carries only what concerns its places (item 40): the leads that lie in a place's
-  function (for a place outside any function, within five lines of it; the whole file's leads where the
-  place is a whole file, as in FL7, or the file has no outline of functions), and the digest items that name
-  a place's file, its module in a dotted name, or its function. An item that names none of them is not
-  carried; `--digest-unmatched` writes those items as the second file instead. That rule and that option are
-  the tool's own, not the user's words. So is the reading that a run of late places in the catch-up is no sweep
-  part: the tool gives it its areas' digests whole (section 12, "Open").
+- A sweep part's packet is made by its places (item 40): the leads that lie in a place's function (for a
+  place outside any function, within five lines of it; the whole file's leads where the place is a whole
+  file, as in FL7, or the file has no outline of functions), and in `digest.md` the digest items that name a
+  place's file, its module in a dotted name, or its function. Every other item of its areas rides along in
+  `digest-more.md`, to search (item 42); `--digest-matched-only` leaves those out, for a check. Which items
+  name a place is the tool's own rule, not the user's words. A run of late places in the catch-up follows
+  the same rule, for its digest and its leads (item 43).
 - The catch-up's places a run default to 150 (item 39), and the bound of section 3.13 follows that number.
 
 The one-off script that drew [units.json](units.json) (`local/code-review-2026-11-15/scripts/unit_map.py`) is the
@@ -873,15 +878,13 @@ of its own.
 
 ## 12. Needs the user's word
 
-**Open** after gate 1; every numbered item is answered (1, 2 and 11 at the start, 30 to 40 at gate 1, 41 after
-it: the last two lists of this section):
+**Open** after gate 1; every numbered item is answered (1, 2 and 11 at the start, 30 to 40 at gate 1, 41 to 43
+after it: the last two lists of this section):
 - The rules of the second reads of tier 2 (section 3.5): for a wide read how a unit's neighbours are chosen,
   what it hands back and what it is for a unit above 2,500 lines; the effort of a second read, of either kind
   (in the pilot the stock skill ran at high, the wide read at medium); and whether one unit in ten of tier 2
   still gets the independent second reader as well. Proposed by the session that prepares stage 2, shown to the
   user before stage 2.
-- Whether a run of late places in the catch-up also carries only what concerns its places. Item 40 names a
-  sweep part; the tool gives a run of late places its areas' digests whole (section 5.3).
 - What item 38 means for two tools after stage 0. It closed deptry after its one run, and it names ruff's
   unused names nowhere; item 22 said the unused-code tools run again at the catch-up, and
   [instructions/unused.md](instructions/unused.md) names deptry for stage 3's dependencies. Until the user
@@ -1026,6 +1029,14 @@ three of the coordinating session; the user's choice is quoted by the option's n
 41. **The verdict on ten findings' grades** (section 8.2), asked at gate 1 and answered after it: the user
     left it to the coordinating session ("lets go with your verdict"). The session's verdicts are private;
     they changed no wording of the grades in [instructions/common.md](instructions/common.md).
+42. **What a sweep part's packet carries of the digest** (2026-12-15, after the tool was built to item 40's
+    "only": on the pilot's sweep a part then kept 136 of 669, 8 of 457 and 35 of 406 of its areas' items, and
+    a reviewer found dropped items that a reader of those places needed, because they name a behaviour in
+    words): "Carry the rest to search". The items that name a place stay in the packet's digest; the others
+    ride along as a second file the reader searches before calling something a fault. Not chosen: "Only its
+    places' items"; "Whole area digests again".
+43. **What a run of late places carries** (the tool had given it its areas' digests whole): "Same as a sweep
+    part". Not chosen: "Whole digests, as built"; "Decide at the catch-up".
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per
