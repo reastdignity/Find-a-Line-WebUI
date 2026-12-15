@@ -2063,12 +2063,13 @@ Follow-ups, not part of the build:
   its `PUBLISHABLE` row and the user's approval: datasets at a native 0.5 m ("0.5m" folders, already served), several
   products under one dataset with one card, folder names with a hyphen. A dataset that cannot be published and is
   kept as an own copy reaches the site only through a local copy on the VPS, an exception to U4 the user decides then.
-- **Spain at 2 m and 0.5 m** (CNIG's MDT02, MDS02, MDT50cm, MDS50cm; task `spain-mirror`, from 2026-12-04): the
-  fetch and how it follows CNIG's lists, the user's decisions (the fetch in `tools/cdd_fetch.py`, Java's User-Agent,
-  no HEAD requests, no mail, all four products, native 0.5 m, a changed zone a new edition: M1) and what the trial
-  found: [mirror-hosting/updates.md](mirror-hosting/updates.md). Open: the trial's last steps after the fetch (the
-  check, the restore of the displaced held copies), the check before a held file is displaced (2026-12-08), then
-  the cut stage in its own plan (rows marked gone, five CRSs, V2's walls and the version each sheet is cut from, a
+- **Spain at 2 m and 0.5 m** (CNIG's MDT02, MDS02, MDT50cm, MDS50cm; from 2026-12-04, its commits under the tag
+  `history/spain-mirror`): the fetch and how it follows CNIG's lists, the user's decisions (the fetch in
+  `tools/cdd_fetch.py`, Java's User-Agent, no HEAD requests, no mail, all four products, native 0.5 m, a changed zone
+  a new edition: M1) and what the trial found: [mirror-hosting/updates.md](mirror-hosting/updates.md). Open: the
+  trial's last steps after the fetch ends (the decode check of the fetched files, `spain-check`, `spain-restore` of
+  the displaced held copies: built and tested on made-up files, not yet run on the real area), then the cut stage
+  in its own plan (rows marked gone, five CRSs, V2's walls and the version each sheet is cut from, a
   sample cut for the sizes, the `PUBLISHABLE` row and the catalogue on the user's approval).
 - **Valle d'Aosta's DTM 2022** (a candidate, the user's note of 2026-11-23): the region's download page offers a "DTM
   2022" of the Dora Baltea valley (`DTM2022_DORA`, read 2026-11-23) beside the 2005/2008 model on the mirror; its
