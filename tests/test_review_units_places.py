@@ -266,6 +266,8 @@ def test_packet_of_a_half_and_of_a_sweeps_part(tmp_path, capsys):
                                           "outline.md", "pairs.md", "places.md", "tests.md", "verdicts.md"]
     assert "`save`" in (folder / "outline.md").read_text(encoding="utf-8")
     assert "| core/beta.py | save |" in (folder / "places.md").read_text(encoding="utf-8")
+    assert "digest-more.md" not in (folder / "digest.md").read_text(encoding="utf-8")  # no digest file, no pointer
+    assert "(no digest file of the areas)" in text
     code, _, err = run(capsys, "packet", "SW2p9", "--private", private, "--repo", repo, "--map", map_path,
                        "--sweeps", sweeps)
     assert code == 2 and "has no part SW2p9" in err

@@ -1079,14 +1079,15 @@ def packet(args) -> int:
     kept = given = sources = 0
     concerns = digest_matcher(places, all_files) if by_places else None
     if by_places:
+        # the pointer to the second file only where a digest file of the areas exists (else none is written)
+        split = any(os.path.exists(os.path.join(private, "digest", f"{a}{s}.md")) for a in areas for s in ("", "-more"))
+        rest_note = "" if not split else " The other items of your areas are not in this packet." if matched_only \
+            else " The other items of your areas are in digest-more.md: search it before you call something a fault."
         digest += ["# The digest's items that concern your places", "",
                    "Only the items that name a file of your places (its path, or a base name one tracked file has), "
                    "its module in a dotted name (`store.save`), or a function of a place (its qualified name; its "
                    "own name alone where that holds an underscore or a capital). Each item is known or decided, not "
-                   "a finding: where one matches what you judge, give its id and keep it. " +
-                   ("The other items of your areas are not in this packet." if matched_only else
-                    "The other items of your areas are in digest-more.md: search it before you call something a "
-                    "fault."), ""]
+                   "a finding: where one matches what you judge, give its id and keep it." + rest_note, ""]
         more += ["# The digest's other items of your areas: search them before you call something a fault", "",
                  "The items of your areas' digests that name none of your places' files, modules or functions (those "
                  "that do are in digest.md). Each is known or decided, not a finding: where one matches what you "
