@@ -28,8 +28,9 @@ or, where it reads the unit whole, the files with entries and their entries).
   module in a dotted name, or a place's function by its qualified name or by its own name where that holds an
   underscore or a capital), and in digest-more.md every other item of those files, in the same form, under a first
   line that says what the file is (the user, 2026-12-15: "Carry the rest to search"); each item in one of the two,
-  once. `--digest-matched-only` leaves the others out (as before 2026-12-15, for a check). No digest file of the
-  areas: no digest-more.md.
+  once, with every line up to the next item (`digest_items`: only the head lines before the first item and blank
+  lines are not carried). `--digest-matched-only` leaves the others out (as before 2026-12-15, for a check). No
+  digest file of the areas: no digest-more.md.
 - **The leads** (item 38): only those of the tools that stay in packets (`PACKET_LEADS`: tsc and jscpd whole, ruff's
   C901, PLR0911, PLR0912, PLR0913, PLR0915, F402, B020, B018, F811); `--all-leads` gives every lead, for a check.
   For a sweep's part and a run of late places only the leads in the function that holds a place, within
@@ -717,17 +718,27 @@ DIGEST_ITEM = re.compile(r"^\s*(?:[-*]\s+)?[`*]*[KDPX]-[A-Za-z0-9][\w-]*")
 
 
 def digest_items(text: str) -> Tuple[List[str], List[str]]:
-    """(the lines before the first item, the items) of a digest file: an item is a line that begins with a digest
-    id (K-, D-, P-, X-), with the indented lines that run on after it."""
+    """(the lines before the first item, the items) of a digest file. An item is a line that begins with a digest id
+    (K-, D-, P-, X-; after a bullet, backticks or stars), with every line after it up to the next item: an indented
+    line that runs on, and also a line that is neither indented nor an item (a continuation left unindented, a
+    `## heading` between items), which goes with the item above it and lands in the same file. A line that begins
+    with an id is a new item only where it is indented no more than the item above; indented deeper (`  - D-x-2` under
+    `D-x-1`) it runs on. Blank lines are not kept; a byte-order mark before the first line is dropped. So every line
+    after the first item that is not blank is in exactly one item."""
+    if text.startswith("﻿"):
+        text = text[1:]
     head: List[str] = []
     items: List[str] = []
+    depth = 0  # the indentation of the current item's first line
     for line in text.splitlines():
-        if DIGEST_ITEM.match(line):
+        indent = len(line) - len(line.lstrip())
+        if DIGEST_ITEM.match(line) and (not items or indent <= depth):
             items.append(line)
-        elif items and line.strip() and line[:1] in (" ", "\t"):
-            items[-1] += "\n" + line
+            depth = indent
         elif not items:
             head.append(line)
+        elif line.strip():
+            items[-1] += "\n" + line
     return head, items
 
 

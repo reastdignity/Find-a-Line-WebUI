@@ -558,6 +558,71 @@ def test_a_run_of_late_places_carries_its_places_digest_and_leads_as_a_sweep_par
     assert [(x["rule"], x["line"]) for x in json.loads((folder / "leads.json").read_text())["leads"]] == [("C901", 10)]
 
 
+def test_the_two_digest_files_hold_every_line_after_the_head(tmp_path, capsys):
+    """A digest file with a byte-order mark and no head, a continuation left unindented, a heading between items and
+    an indented run-on line shaped like an id: every line is in one of the two files once, with its item."""
+    from collections import Counter
+    repo, map_path, private = _late_tree(tmp_path)
+    source = ("﻿K-core-1 [core] beta.load gives None, decided\nlazy words of the first item\n"
+              "## A heading between items\nD-core-2 [core] alpha.outer is decided\n"
+              "  - D-core-9 [core] beta.load again, said under it\nX-core-7 [core] Box.grow is parked\n")
+    (private / "digest" / "core.md").write_text(source, encoding="utf-8")
+    (private / "digest" / "core-more.md").unlink()
+    code, text, _ = run(capsys, "packet", "late-SW2", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0, text
+    folder = private / "packets" / "late-SW2"
+    digest = (folder / "digest.md").read_text(encoding="utf-8").splitlines()
+    more = (folder / "digest-more.md").read_text(encoding="utf-8").splitlines()
+    lines = Counter(digest + more)
+    assert all(lines[ln] == 1 for ln in source.lstrip("﻿").splitlines()), (digest, more)
+    # the item that names save's file through its run-on line goes whole into digest.md, the lazy line with its item
+    assert {"lazy words of the first item", "## A heading between items", "D-core-2 [core] alpha.outer is decided",
+            "  - D-core-9 [core] beta.load again, said under it"} <= set(digest)
+    assert "X-core-7 [core] Box.grow is parked" in more
+    assert "digest items kept: 2 of 3, the other 1 in digest-more.md" in text
+
+
+def test_digest_more_says_when_no_item_is_left(tmp_path, capsys):
+    """digest-more.md says so where every item names a place, and where the areas' digest files hold no item."""
+    repo, map_path, private = _late_tree(tmp_path)
+    (private / "digest" / "core.md").write_text("K-core-1 [core] beta.load gives None\n", encoding="utf-8")
+    (private / "digest" / "core-more.md").write_text("D-core-3 [core] core/beta.py in the overflow\n",
+                                                    encoding="utf-8")
+    code, text, _ = run(capsys, "packet", "late-SW2", "--private", private, "--repo", repo, "--map", map_path)
+    assert code == 0 and "digest items kept: 2 of 2, the other 0 in digest-more.md" in text, text
+    more = (private / "packets" / "late-SW2" / "digest-more.md").read_text(encoding="utf-8").splitlines()
+    assert more[0].startswith("# The digest's other items") and \
+        more[-1] == "(none: every item of your areas' digests names one of your places)"
+    (private / "digest" / "core.md").write_text("# A made-up digest with a head and no item\n", encoding="utf-8")
+    (private / "digest" / "core-more.md").unlink()
+    code, text, _ = run(capsys, "packet", "late-SW2", "--private", private, "--repo", repo, "--map", map_path)
+    more = (private / "packets" / "late-SW2" / "digest-more.md").read_text(encoding="utf-8").splitlines()
+    assert code == 0 and more[-1] == "(none: your areas' digest files hold no item)", (text, more)
+
+
+def test_each_run_of_an_areas_late_places_carries_its_own_digest_and_leads(tmp_path, capsys):
+    """`late-<area>-p<k>`: each run of an area's late places takes the digest items and the leads of its own places."""
+    repo, map_path, private = _late_tree(tmp_path)
+    start = json.loads((private / "late" / "changed.json").read_text(encoding="utf-8"))["since"]
+    places = [{"file": "core/alpha.py", "function": "outer", "line": 8, "what": "made up", "area": "core"},
+              {"file": "core/beta.py", "function": "load", "line": 14, "what": "made up", "area": "core"}]
+    (private / "late" / "changed.json").write_text(json.dumps({
+        "since": start, "picked": [start], "units": [], "places": {"SW6": places},
+        "cost": {"sweeps_with_their_own_run": []}}), encoding="utf-8")
+    for pid, first, second, lead in (("late-core-p1", ["D-core-2"], ["D-core-3", "D-core-4", "K-core-1"], ("F811", 9)),
+                                     ("late-core-p2", ["D-core-3", "K-core-1"], ["D-core-2", "D-core-4"],
+                                      ("PLR0912", 12))):
+        code, text, _ = run(capsys, "packet", pid, "--private", private, "--repo", repo, "--map", map_path,
+                            "--per-run", "1")
+        assert code == 0, text
+        folder = private / "packets" / pid
+        assert "(part {} of 2)".format(pid[-1]) in (folder / "job.md").read_text(encoding="utf-8")
+        assert _ids((folder / "digest.md").read_text(encoding="utf-8")) == first, pid
+        assert _ids((folder / "digest-more.md").read_text(encoding="utf-8")) == second, pid
+        leads = json.loads((folder / "leads.json").read_text(encoding="utf-8"))["leads"]
+        assert [(x["rule"], x["line"]) for x in leads] == [lead], pid
+
+
 def test_a_read_of_late_code_keeps_a_units_digest_and_leads(tmp_path, capsys):
     """A read of late code (`late-<unit>`) is a unit's packet: its area's two files as they are, its files' leads."""
     import re
