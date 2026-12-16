@@ -3532,7 +3532,8 @@ def test_web_process_keeps_off_the_workers_files(tmp_path, settings, account_set
             "assert c.delete(f'/api/jobs/{j}', headers=h).status_code == 200\n"  # cancelled, then removed
             "assert c.post(f'/api/jobs/{j}/remove', headers=h).status_code == 200\n"
             # the OSM tab without the cached index of Geofabrik's regions: no request, a job queued for the worker
-            "assert c.get('/api/osm?lat=50&lon=19').status_code == 503\n"
+            "o = c.get('/api/osm?lat=50&lon=19')\n"
+            "assert o.status_code == 503 and o.json()['detail']['code'] == 'osm_index_missing', o.text\n"
             # the metrics too (the web process serves them), with a budget the worker published
             "import metrics; from prometheus_client import generate_latest\n"
             f"assert b'findaline_compute_reserved_bytes' in generate_latest(metrics.registry({str(tmp_path / 'local')!r}))\n"

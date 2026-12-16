@@ -725,7 +725,7 @@ def test_both_lists_share_the_bound(site):
             assert refused.status_code == 503 and refused.headers["retry-after"] == str(web.FAVOURITES_RETRY)
             assert refused.json()["detail"]["code"] == "favourites_busy"
             assert slots.waiting == 0
-            slots.wait = web.FAVOURITES_WAIT  # set while nothing waits
+            slots.wait = LONG  # set while nothing waits: the third request must be served, however slow the PC
             third = threading.Thread(target=ask, args=(a,), daemon=True)
             threads.append(third)
             third.start()
@@ -854,6 +854,17 @@ def test_edit_rate_default():
     assert Limits.load(public=True).edit_rate == "120/minute;1200/hour"
     assert web.RATE_NAMES["edit"] == "changes"
     assert messages.text("error.rate_edit") == "Too many changes in a short time. Wait a minute and try again."
+
+
+@pytest.mark.parametrize("name", ["favourites_rate", "edit_rate", "estimate_rate"])
+def test_rate_values_checked(name):
+    """A rate's value is checked by Limits in the limits library's notation, the two new rates as the others: a
+    value it cannot read is refused, a valid one kept."""
+    from settings import Limits
+    for bad in ("10/fortnight", "ten a minute", "10/minute;"):
+        with pytest.raises(ValueError):
+            Limits(**{name: bad})
+    assert getattr(Limits(**{name: "3/minute;30/hour"}), name) == "3/minute;30/hour"
 
 
 @pytest.mark.parametrize("name", EDIT_ROUTES)

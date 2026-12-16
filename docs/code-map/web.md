@@ -40,7 +40,8 @@ nothing of the route; 429 `rate_edit`); `POST /api/jobs/<id>/again` ("run again"
 rate `job_rate` (`starting_user`, before `own_job`; one budget with new searches), the quotas (`admitted`), then the
 stored request validated; after a job is stored (`queue`) or a quick task (`quick`) the user's status is read once
 more (`blocked_now`, the public site, not for an administrator or a link's visitor): a user blocked meanwhile has the
-job cancelled (audit `job_cancel`, `reason` blocked) or the task deleted (audit `refused`), and the request is 403 as
+job cancelled (audit `job_cancel`, `reason` blocked, when this request's own cancel took effect; a job the
+administrator's route cancelled already is in its `user_status` row only) or the task deleted (audit `refused`), and the request is 403 as
 `current_user` answers one; `/api/estimate` counts `estimate_rate` before it validates the request; the admin tab's
 `/api/admin/*` (status, users, runs), `/api/osm` and the demo flag behind `require_admin` (`/api/osm`'s GET and a
 download's POST read Geofabrik's index from the cache only, `osm_index` with `osmextract.cached_index`; without the
@@ -196,7 +197,8 @@ one user, an administrator), Authlib's OAuth clients (`oauth_clients`, `identity
 
 Its connections, `audit.py`'s and `jobs.py`'s: each use opens one with `_use()` (committed at the end of the block,
 rolled back on an error, then closed; `jobs.Jobs._write` for a BEGIN IMMEDIATE transaction), or `_db()` followed at
-once by `try: ... finally: db.close()`; never `with self._db() as db:`, which commits and leaves the connection open
+once by `try: ... finally: db.close()`, or `with contextlib.closing(self._db()) as db:` (a read without a
+transaction: `Jobs.quick_take`'s look, `quick_waiting`, `run_quick`'s reader); never `with self._db() as db:`, which commits and leaves the connection open
 (`tests/test_public_rates.py` reads the three modules for it)
 
 ## `audit.py`
