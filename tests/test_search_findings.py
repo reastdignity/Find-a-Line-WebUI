@@ -1,5 +1,6 @@
 """Phase 4's findings of the line-volume task (docs/line-volume/spec.md section 7), fixed: an unfinished tiled
-sag job resumes after migration 17 of jobs.sqlite (search._search_keys), the funnel counts of a search the square
+sag job's key of before migration 17 of jobs.sqlite (search._search_keys; a run of before is no longer taken up:
+its progress.json holds nothing of what its tiles were cut from), the funnel counts of a search the square
 rule's early check stops, and the truth analysis' reason for a known line the square rule dropped."""
 
 import json
@@ -14,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import jobs as jb  # noqa: E402
 import params as pm  # noqa: E402
 import search  # noqa: E402
+from grid import Grid  # noqa: E402
 
 AREA = {"area": "coast", "within": "osm:Gozo"}  # no file path: the hashes hold in every checkout
 CLI = ["--area", "coast", "--within", "osm:Gozo"]
@@ -32,10 +34,23 @@ COMMAND_LINE = {"sag --fall-zone 3": (["--model", "sag", "--fall-zone", "3"], "1
 BEFORE = {None: "48404ab58fd24175", 7: "58018a4c32966889"}
 
 
+def _grid():
+    """The stand-in plans' grid: 800 m square at 2 m in EPSG:2180, its area the whole square."""
+    from shapely.geometry import box
+    return Grid(left=0.0, top=800.0, res=2.0, height=400, width=400, crs="EPSG:2180", area_shape=box(0, 0, 800, 800))
+
+
+CORES = [(0.0, 400.0, 400.0, 800.0), (400.0, 400.0, 800.0, 800.0), (0.0, 0.0, 400.0, 400.0), (400.0, 0.0, 800.0, 400.0)]
+
+
 def _plan(params, owner=None, runs=None):
-    # the slope threshold as plan_search resolves it on the 2 m grid (params.with_slope: 45, the default of before)
+    # the slope threshold as plan_search resolves it on the 2 m grid (params.with_slope: 45, the default of before);
+    # the grid, its four tiles of 400 m (their cores), no obstacle rule (no surface model), no limits and no budget:
+    # what _open_run compares a run's progress.json with
     return SimpleNamespace(params=pm.with_slope(params, 2.0), source=SimpleNamespace(id="geoportal"), resolution=2.0,
-                           owner=owner, paths=SimpleNamespace(runs=runs), tile_core=400, tiles=[None] * 4,
+                           owner=owner, paths=SimpleNamespace(runs=runs), tile_core=400,
+                           tiles=[(core, None) for core in CORES], grid=_grid(), obstacles=None, limits=None,
+                           budget=None,
                            access_skipped=None,  # a search without --access (search.Plan.access_skipped)
                            emit=lambda kind, text: None)
 
@@ -71,12 +86,20 @@ def test_hashes_stay(owner):
         assert search._search_keys(_plan(_web(values), owner)) == [search._search_hash(_plan(_web(values), owner))]
 
 
-def _unfinished(runs, key, name="unfinished"):
+def _cut():
+    """What the stand-in plans' tiles are cut from, as a run's progress.json keeps it (search._cut_of)."""
+    plan = _plan(_migrated())
+    return json.loads(json.dumps(search._cut_of(plan, plan.tiles)))
+
+
+def _unfinished(runs, key, name="unfinished", before=False):
+    """A stand-in unfinished tiled run under `key`, cut as the stand-in plans cut their tiles; before: a run of
+    before, whose progress.json holds no record of what its tiles were cut from."""
     folder = os.path.join(runs, name)
     os.makedirs(os.path.join(folder, "tiles"))
     with open(os.path.join(folder, "progress.json"), "w", encoding="utf-8") as f:
         json.dump({"status": "running", "search": key, "tile_core": 400, "name": "Gozo",
-                   "created": "2026-11-13T10:00:00"}, f)
+                   "created": "2026-11-13T10:00:00", **({} if before else _cut())}, f)
     return folder
 
 
@@ -85,20 +108,26 @@ def _state(folder):
         return json.load(f)
 
 
+def _bytes(folder):
+    with open(os.path.join(folder, "progress.json"), "rb") as f:
+        return f.read()
+
+
 @pytest.mark.parametrize("owner", [None, 7])
-def test_migrated_job_resumes_the_run_of_before(tmp_path, owner):
-    """A run written under the hash of before resumes for the migrated request, and its progress.json then holds
-    today's key (so a later resume finds it under that one)."""
+def test_migrated_job_leaves_the_run_of_before(tmp_path, owner):
+    """A run written under the hash of before (before migration 17 of jobs.sqlite, so its progress.json holds nothing
+    of what its tiles were cut from) is not taken up by the migrated request: its folder and its progress.json stay
+    as they were, and the search has a run of its own under today's key."""
     runs = str(tmp_path)
-    folder = _unfinished(runs, BEFORE[owner])
+    folder = _unfinished(runs, BEFORE[owner], before=True)
+    state = _bytes(folder)
     plan = _plan(_migrated(), owner, runs)
     run = search._open_run(plan)
-    assert run["path"] == folder and run["search"] == search._search_hash(plan)
-    assert _state(folder)["search"] == search._search_hash(plan)
-    assert {k: v for k, v in _state(folder).items() if k != "search"} == {
-        "status": "running", "tile_core": 400, "name": "Gozo", "created": "2026-11-13T10:00:00"}
-    assert search._open_run(_plan(_migrated(), owner, runs))["path"] == folder  # again, under today's key
-    assert [n for n in os.listdir(runs) if not n.startswith("_")] == ["unfinished"]
+    assert run["path"] != folder and run["search"] == search._search_hash(plan)
+    assert _state(run["path"])["search"] == search._search_hash(plan)
+    assert _bytes(folder) == state and sorted(os.listdir(folder)) == ["progress.json", "tiles"]
+    assert sorted(n for n in os.listdir(runs) if not n.startswith("_")) == sorted(
+        ["unfinished", os.path.basename(run["path"])])
 
 
 def test_run_under_todays_key_is_not_rewritten(tmp_path):
@@ -109,6 +138,17 @@ def test_run_under_todays_key_is_not_rewritten(tmp_path):
     os.utime(os.path.join(folder, "progress.json"), (before - 100, before - 100))
     assert search._open_run(plan)["path"] == folder
     assert os.path.getmtime(os.path.join(folder, "progress.json")) == before - 100
+
+
+def test_run_of_before_under_todays_key_is_not_taken_up(tmp_path):
+    """The same run without what its tiles were cut from (a run of before) is not taken up: the search opens a run
+    of its own, and the folder of before is left as it was."""
+    runs = str(tmp_path)
+    plan = _plan(_migrated(), None, runs)
+    folder = _unfinished(runs, search._search_hash(plan), before=True)
+    state = _bytes(folder)
+    assert search._open_run(plan)["path"] != folder
+    assert _bytes(folder) == state and sorted(os.listdir(folder)) == ["progress.json", "tiles"]
 
 
 @pytest.mark.parametrize("params, owner", [
