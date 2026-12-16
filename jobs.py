@@ -572,6 +572,13 @@ def _facts_of(db: sqlite3.Connection) -> Dict[str, Dict]:
     return facts
 
 
+def readable_text(text, json_valid) -> bool:
+    """Whether a stored JSON text is one a browser's JSON.parse reads, told without parsing it here: SQLite's
+    json_valid of it (`json_valid`: 0 for NaN, Infinity, a broken or empty text) and no NUL in it (SQLite's check stops
+    at a NUL, while the whole text, what follows it too, comes back to Python)."""
+    return bool(json_valid) and isinstance(text, str) and "\x00" not in text
+
+
 def _new_id() -> str:
     """A job's id: the second it is added and six hex digits (Jobs.add draws again when it is taken)."""
     return f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
@@ -1246,16 +1253,16 @@ class Jobs:
 
     def favourites_stored(self, user_id: Optional[int]) -> Tuple[List[Tuple], Dict[str, Dict], List[Dict]]:
         """What the list of all of a user's favourites needs (web's GET /api/favourites), read in one connection:
-        the favourites as stored, newest first, as (run_id, line, data, created, folder_id) with `data` the stored
-        JSON text, never parsed (a row whose text is not JSON as a browser reads it, NaN or broken, is left out:
-        SQLite's json_valid); the rows of their runs (run_id -> row of `runs`, one query); the user's folders."""
+        the favourites as stored, newest first, as (run_id, line, data, created, folder_id, readable) with `data` the
+        stored JSON text, never parsed, and `readable` whether a browser's JSON.parse reads it (readable_text); the
+        rows of their runs (run_id -> row of `runs`, one query); the user's folders."""
         with self._use() as db:
-            rows = db.execute("SELECT run_id, line, data, created, folder_id FROM favourites WHERE user_id IS ? AND "
-                              "json_valid(data) ORDER BY created DESC, rowid DESC", (user_id,)).fetchall()
+            rows = db.execute("SELECT run_id, line, data, created, folder_id, json_valid(data) FROM favourites WHERE "
+                              "user_id IS ? ORDER BY created DESC, rowid DESC", (user_id,)).fetchall()
             runs = {r["run_id"]: dict(r) for r in db.execute(
                 "SELECT * FROM runs WHERE run_id IN (SELECT run_id FROM favourites WHERE user_id IS ?)", (user_id,))}
             folders = self._folders(db, user_id)
-        return [tuple(r) for r in rows], runs, folders
+        return [(*r[:5], readable_text(r[2], r[5])) for r in rows], runs, folders
 
     def favourite_lines(self, user_id: Optional[int], run_id: str) -> Tuple[List[Tuple[str, Optional[int]]],
                                                                              List[Dict]]:

@@ -990,7 +990,7 @@ class _GivenUp(Exception):
 class FavouriteListSlots:
     """The bound on the favourites lists built at once in the web process (FAVOURITES_AT_ONCE, the two routes share
     it). A request takes a slot, or waits for one on the event loop without a thread (in order of arrival) until
-    FAVOURITES_WAIT (then 503 favourites_busy, Retry-After) or until its client goes away (a task awaiting
+    its deadline (`wait`, FAVOURITES_WAIT unless given; then 503 favourites_busy, Retry-After) or until its client goes away (a task awaiting
     http.disconnect, as the quick lane's wait: Request.is_disconnected never sees it behind the guard middleware).
     Its build runs in a pool thread; the slot is given back when that build has ended, by the thread itself, also when
     the request was given up meanwhile (the thread works on), so the bound counts every build that runs; a request
@@ -998,8 +998,9 @@ class FavouriteListSlots:
     to the first waiting request. The counts are guarded by a lock, and a waiter is woken on its own event loop
     (call_soon_threadsafe), so a slot may be given back from any thread."""
 
-    def __init__(self, slots: Optional[int] = None):
+    def __init__(self, slots: Optional[int] = None, wait: Optional[float] = None):
         self.slots = FAVOURITES_AT_ONCE if slots is None else slots
+        self.wait = FAVOURITES_WAIT if wait is None else wait  # a request's deadline, read when it starts to wait
         self.lock = threading.Lock()
         self.busy = 0
         self.queue: "collections.deque[list]" = collections.deque()  # [future, its loop, granted]
@@ -1031,6 +1032,7 @@ class FavouriteListSlots:
         """A slot for this request: at once if one is free and nobody waits, else after waiting its turn."""
         from fastapi import HTTPException
         loop = asyncio.get_running_loop()
+        deadline = self.wait
         with self.lock:
             if self.busy < self.slots and not self.queue:
                 self.busy += 1
@@ -1040,7 +1042,7 @@ class FavouriteListSlots:
         gone = asyncio.ensure_future(_disconnect(client.receive))
         outcome = "cancelled"
         try:
-            done, _ = await asyncio.wait({waiter[0], gone}, timeout=FAVOURITES_WAIT,
+            done, _ = await asyncio.wait({waiter[0], gone}, timeout=deadline,
                                          return_when=asyncio.FIRST_COMPLETED)
             outcome = "slot" if waiter[0] in done else "gone" if gone in done else "time"
         finally:
@@ -2079,13 +2081,9 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         within_rate("favourites", user)
         return user
 
-    def favourites_run(run: str, user: ac.User = Depends(favourites_user)) -> str:
-        """run_access after the rate of the favourites lists."""
-        return run_access(run, user)
-
     @app.get("/api/runs/{run}/favourites")
-    async def run_favourites(request: Request, run: str = Depends(favourites_run),
-                             user: ac.User = Depends(favourites_user)):
+    async def run_favourites(request: Request, user: ac.User = Depends(favourites_user),
+                             run: str = Depends(run_access)):  # in this order: the rate before run_access reads
         """The user's favourite lines of a run (lat1,lon1,lat2,lon2), and the token the map's changes need:
         a map is a static page without one (an answer in JSON, which only a page of this site can read).
         The lines' values are not read."""
@@ -2256,20 +2254,21 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         drops out), with the run's name and date, newest first, and the user's folders. Whether a run may
         be opened is asked once per run (may_open with the runs' rows of one query); each favourite's stored
         values go into the answer as their stored text, never parsed (a row whose text is no JSON a browser
-        reads is left out: Jobs.favourites_stored)."""
+        reads is left out: jobs.readable_text tells which)."""
         def build() -> Response:
             rows, run_rows, folders = jobs.favourites_stored(user.id)
-            ids = dict.fromkeys(r[0] for r in rows)
-            meta = {r["id"]: r for r in rn.list_runs(runs_dir, [i for i in ids if may_open(user, i, run_rows)])}
-            head, tail = {}, {}  # per run: the text of a favourite before its line, after its folder
-            for run_id in ids:
+            allowed = [i for i in dict.fromkeys(r[0] for r in rows) if may_open(user, i, run_rows)]
+            meta = {r["id"]: r for r in rn.list_runs(runs_dir, allowed)}  # keyed by the id inside each run.json
+            head, tail = {}, {}  # per run may_open admits: the text of a favourite before its line, after its folder
+            for run_id in allowed:
                 if run_id in meta:
                     head[run_id] = '{"run_id":' + _json(run_id) + ',"line":'
                     tail[run_id] = (',"run_name":' + _json(meta[run_id].get("name", run_id)) + ',"run_created":'
                                     + _json(meta[run_id].get("created", "")) + "}")
             body = ('{"favourites":[' + ",".join(
                 head[run_id] + _json(line) + ',"data":' + data + ',"created":' + _json(created) + ',"folder_id":'
-                + _json(folder_id) + tail[run_id] for run_id, line, data, created, folder_id in rows if run_id in head)
+                + _json(folder_id) + tail[run_id] for run_id, line, data, created, folder_id, readable in rows
+                if run_id in head and readable)  # a text the page cannot read: left out
                 + '],"folders":' + _json(folders) + "}")
             return Response(body.encode("utf-8"), media_type="application/json")
         return await favourite_lists.run(request, build)

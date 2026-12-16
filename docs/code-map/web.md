@@ -20,11 +20,13 @@ token a map's changes need, a map being a static page; POST marks or unmarks one
 by `FavouriteLine` (`lift_needed`/`lift_no_zone` optional, `OPTIONAL`: null dropped), `/favourites/folder` moves one;
 `/api/favourites`: all of them in runs the user may open, with the user's folders, `may_open` asked once per run with
 the runs' rows of one query (`Jobs.favourites_stored`) and each favourite's stored values put into the answer as
-stored text, never parsed (a row whose text is no JSON a browser reads is left out); the run's GET reads only the lines
+stored text, never parsed (`jobs.readable_text` tells whether a browser reads it, the list leaves out those it does
+not), only for the runs `may_open` admits; the run's GET reads only the lines
 and their folders (`Jobs.favourite_lines`); both GETs count against `favourites_rate` (`favourites_user`, before
-anything of the list is read; `favourites_run` puts it before `run_access`) and share `FavouriteListSlots` (at most
+anything of the list is read; the run's GET names it before `run_access`) and share `FavouriteListSlots` (at most
 `FAVOURITES_AT_ONCE` answers built at once in the process, built in a pool thread and given back by that thread when
-its build ends; a further request waits without a thread, first come first served, until `FAVOURITES_WAIT` (503
+its build ends; a further request waits without a thread, first come first served, until its deadline (`wait`,
+`FAVOURITES_WAIT` unless given; 503
 `favourites_busy`, `Retry-After` `FAVOURITES_RETRY`) or until its client goes away (`_disconnect`)); `/api/favourites/folders`: make,
 rename/move (POST `/<id>`), delete with what is in it; audit `favourite`, `favourite_folder`), the saved rigs of
 the Basic form (`/api/rigs`: GET the user's with `max`, POST makes one (`jobs.rig_name`, `params.check_rig`, and

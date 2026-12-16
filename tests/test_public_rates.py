@@ -239,9 +239,10 @@ RUN_D = "2026-10-03_100000_D_00000000000000cc"  # b's, a demo run
 RUN_X = "2026-10-04_100000_X_00000000000000dd"  # b's, a demo run no more
 RUN_G = "2026-10-05_100000_G_00000000000000ee"  # a's, its folder gone
 RUN_B = "2026-10-06_100000_B_00000000000000ff"  # b's, private
+RUN_Z = "2026-10-07_100000_Z_0000000000000011"  # b's, a demo run whose run.json names RUN_X (a folder copied by hand)
 NAMES = {RUN_A: "A's run", RUN_N: "Łańcuch nad doliną – szlak ✓ 山", RUN_D: "B's demo", RUN_X: "B's old demo",
-         RUN_G: "Gone", RUN_B: "B's run"}
-OWNERS = {RUN_A: "a", RUN_N: "a", RUN_D: "b", RUN_X: "b", RUN_G: "a", RUN_B: "b"}
+         RUN_G: "Gone", RUN_B: "B's run", RUN_Z: "B's copied folder"}
+OWNERS = {RUN_A: "a", RUN_N: "a", RUN_D: "b", RUN_X: "b", RUN_G: "a", RUN_B: "b", RUN_Z: "b"}
 VALUES = {"len": 120.123456, "clr": 25.5, "clrN": None, "e1": 1200.5, "e2": 1210.25, "over": False, "water": 0.0,
           "filled": 0.0, "hmax": 40.5, "hmean": None, "highPct": 50.0, "angle1": 60.0, "angle2": None, "prom1": 30.0,
           "prom2": 28.0, "drop1": None, "drop2": 45.0}
@@ -265,7 +266,8 @@ def add_runs(data_dir, jobs, ids, runs):
 @pytest.fixture
 def site(tmp_path, settings, account_settings, providers):
     """A public app with runs of a and b and favourites of both: in their own runs, in a demo run, in a run that
-    is a demo no more, in a run whose folder is gone, in a folder, with and without the optional values."""
+    is a demo no more, in a run whose folder is gone, in a demo run whose run.json names the run that is a demo no
+    more, in a folder, with and without the optional values."""
     app = _public_app(tmp_path, settings, account_settings, providers)
     people = _clients(app, tmp_path, account_settings, ("a", "b", "admin"))
     ids = {who: client.user_id for who, client in people.items()}
@@ -273,12 +275,15 @@ def site(tmp_path, settings, account_settings, providers):
     add_runs(tmp_path, jobs, ids, list(NAMES))
     jobs.set_visibility(RUN_D, "demo")
     jobs.set_visibility(RUN_X, "demo")
+    jobs.set_visibility(RUN_Z, "demo")
+    (tmp_path / "runs" / RUN_Z / "run.json").write_text(json.dumps({"id": RUN_X, "name": NAMES[RUN_Z],
+                                                                    "created": "2026-10-07T10:00:00+00:00"}))
     folder = jobs.add_folder(ids["a"], "Tatry ✓")
     jobs.add_folder(ids["a"], "Pieniny", folder)
     n = iter(range(1000))
     for run_id, data, in_folder in ((RUN_A, VALUES, None), (RUN_A, LIFTED, folder), (RUN_N, VALUES, None),
                                     (RUN_D, LIFTED, None), (RUN_X, VALUES, folder), (RUN_G, VALUES, None),
-                                    (RUN_N, LIFTED, folder), (RUN_A, VALUES, None)):
+                                    (RUN_N, LIFTED, folder), (RUN_A, VALUES, None), (RUN_Z, VALUES, None)):
         jobs.set_favourite(ids["a"], run_id, key(next(n)), data, in_folder)
     for run_id in (RUN_D, RUN_B, RUN_A, RUN_B):  # RUN_A: marked by b while it was a demo
         jobs.set_favourite(ids["b"], run_id, key(next(n)), VALUES)
@@ -321,7 +326,8 @@ def strict(body: bytes):
 def test_favourites_list_as_before(site):
     """GET /api/favourites answers what it answered before, parsed: the same favourites with the same values
     (optional ones present or absent as stored), newest first, without those of runs the user may no longer open
-    (no longer a demo, folder gone, another's), with the run's name and date, and the user's folders."""
+    (no longer a demo, folder gone, another's; none through a run.json that names another run), with the run's
+    name and date, and the user's folders."""
     for who in ("a", "b", "admin"):
         answer = site["people"][who].get("/api/favourites")
         assert answer.status_code == 200 and answer.headers["content-type"] == "application/json"
@@ -371,7 +377,9 @@ def test_the_list_and_the_run_agree_on_access(site):
         for run_id in marked:
             opens = client.get(f"/api/runs/{run_id}/favourites").status_code
             assert opens in (200, 404)
-            assert (run_id in listed) == (opens == 200), (who, run_id, opens)
+            # RUN_Z opens, but its run.json names another run: its favourites are left out, as before
+            assert (run_id in listed) == (opens == 200 and run_id != RUN_Z), (who, run_id, opens)
+    assert RUN_Z in {f["run_id"] for f in site["jobs"].favourites(site["ids"]["a"])}
     # the administrator opens every run with a row and a folder, so b's favourites of a's run are listed for none
     admin = site["people"]["admin"]
     assert admin.get(f"/api/runs/{RUN_X}/favourites").status_code == 200
@@ -380,12 +388,12 @@ def test_the_list_and_the_run_agree_on_access(site):
 
 def test_stored_values_the_page_cannot_read(site, monkeypatch):
     """A favourite whose stored values are no JSON a browser reads (NaN, Infinity: Python writes and reads them;
-    or a broken text) is left out of GET /api/favourites, which stays JSON for the rest; before, the whole list
+    a broken text; a value followed by a NUL and more) is left out of GET /api/favourites, which stays JSON for the rest; before, the whole list
     failed for such a row (its rendering refuses NaN, its reading the broken text). The run's own list reads no
     values and lists the line."""
     jobs, a = site["jobs"], site["ids"]["a"]
     texts = {key(900): json.dumps({**VALUES, "len": float("nan")}), key(901): json.dumps({**VALUES, "clr": float("inf")}),
-             key(902): '{"len": 1.0, "clr"', key(903): ""}
+             key(902): '{"len": 1.0, "clr"', key(903): "", key(904): '{"len": 1.0}\x00{"more": 1}'}
     db = sqlite3.connect(jobs.path)
     db.executemany("INSERT INTO favourites (user_id, run_id, line, data, created, folder_id) VALUES (?, ?, ?, ?, ?, "
                    "NULL)", [(a, RUN_A, line, text, f"2026-12-0{i + 1}T00:00:00+00:00")
@@ -402,7 +410,7 @@ def test_stored_values_the_page_cannot_read(site, monkeypatch):
     with pytest.raises(ValueError):
         old_listing(jobs, site["users"].user(a), site["runs"])  # the broken text
     db = sqlite3.connect(jobs.path)
-    db.execute("DELETE FROM favourites WHERE line IN (?, ?)", (key(902), key(903)))
+    db.execute("DELETE FROM favourites WHERE line IN (?, ?, ?)", (key(902), key(903), key(904)))
     db.commit()
     db.close()
     with pytest.raises(ValueError):  # NaN: Starlette's JSONResponse renders with allow_nan=False
@@ -441,16 +449,12 @@ def test_run_favourites_as_before(site):
 
 # --- At most FAVOURITES_AT_ONCE lists built at once ---
 
-BUILDS = []  # every Blocked made, the last one the running test's
-
-
 class Blocked:
     """A build that waits on an event of its own: the calls started, the calls running, the most at once."""
 
     def __init__(self):
         self.lock = threading.Lock()
         self.started, self.running, self.most, self.gates, self.free = 0, 0, 0, [], False
-        BUILDS.append(self)
 
     def __call__(self, result="built"):
         gate = threading.Event()
@@ -510,14 +514,31 @@ class Client:
         self.gone.set()
 
 
+def run_slots_test(main):
+    """asyncio.run(main(slots, build)) with fresh slots and a fresh build; every gate opened when main ends, also on a
+    failure, so no thread of the pool stays waiting (and the loop's end never waits for one)."""
+    build = Blocked()
+
+    async def guarded():
+        try:
+            await main(build)
+        finally:
+            build.open_all()
+    try:
+        asyncio.run(guarded())
+    finally:
+        build.open_all()
+
+
 def test_slots_bound_the_builds():
     """At most FAVOURITES_AT_ONCE (2) builds run at once; a third waits holding no thread of the pool and is
     built when a slot frees."""
     import anyio
     assert web.FAVOURITES_AT_ONCE == 2 and web.FAVOURITES_WAIT == 10
+    assert web.FavouriteListSlots().wait == web.FAVOURITES_WAIT
 
-    async def main():
-        slots, build = web.FavouriteListSlots(), Blocked()
+    async def main(build):
+        slots = web.FavouriteListSlots()
         tasks = [asyncio.ensure_future(slots.run(Client(), build)) for _ in range(3)]
         await until_async(lambda: build.started == 2 and slots.waiting == 1)
         assert slots.running == 2
@@ -527,40 +548,31 @@ def test_slots_bound_the_builds():
         assert slots.running == 2 and slots.waiting == 0
         build.open(1)
         build.open(2)
-        assert await asyncio.gather(*tasks) == ["built"] * 3
+        assert await asyncio.wait_for(asyncio.gather(*tasks), 30) == ["built"] * 3
         assert build.most == 2 and slots.running == 0
-    try:
-        asyncio.run(main())
-    finally:
-        if BUILDS:
-            BUILDS[-1].open_all()
+    run_slots_test(main)
 
 
-def test_slots_answer_503_after_the_deadline(monkeypatch):
+def test_slots_answer_503_after_the_deadline():
     """A request that waited the deadline is answered 503 with Retry-After and the code favourites_busy; nothing
     of it is built."""
     from fastapi import HTTPException
-    monkeypatch.setattr(web, "FAVOURITES_WAIT", 0.05)
 
-    async def main():
-        slots, build = web.FavouriteListSlots(), Blocked()
+    async def main(build):
+        slots = web.FavouriteListSlots(wait=0.05)
         held = [asyncio.ensure_future(slots.run(Client(), build)) for _ in range(2)]
         await until_async(lambda: build.started == 2)
         with pytest.raises(HTTPException) as refused:
-            await slots.run(Client(), build)
+            await asyncio.wait_for(slots.run(Client(), build), 30)
         assert refused.value.status_code == 503 and refused.value.headers == {"Retry-After": str(web.FAVOURITES_RETRY)}
         assert refused.value.detail["code"] == "favourites_busy"
         assert refused.value.detail["message"] == messages.text("error.favourites_busy")
         assert build.started == 2 and slots.waiting == 0
         build.open(0)
         build.open(1)
-        await asyncio.gather(*held)
+        await asyncio.wait_for(asyncio.gather(*held), 30)
         assert slots.running == 0
-    try:
-        asyncio.run(main())
-    finally:
-        if BUILDS:
-            BUILDS[-1].open_all()
+    run_slots_test(main)
 
 
 def test_slots_held_until_the_build_ends():
@@ -569,8 +581,8 @@ def test_slots_held_until_the_build_ends():
     of it two build at once again and a third waits."""
     from fastapi import HTTPException
 
-    async def main():
-        slots, build = web.FavouriteListSlots(), Blocked()
+    async def main(build):
+        slots = web.FavouriteListSlots()
         first = asyncio.ensure_future(slots.run(Client(), build))
         second = asyncio.ensure_future(slots.run(Client(), lambda: build("error")))
         await until_async(lambda: build.started == 2)
@@ -581,7 +593,7 @@ def test_slots_held_until_the_build_ends():
         waiting.cancel()  # given up while it waits
         leaving.leave()  # its client went away while it waits
         with pytest.raises(HTTPException) as refused:
-            await gone
+            await asyncio.wait_for(gone, 30)
         assert refused.value.status_code == 503
         await until_async(lambda: slots.waiting == 0)
         assert waiting.cancelled() and slots.running == 2 and build.started == 2
@@ -592,7 +604,7 @@ def test_slots_held_until_the_build_ends():
         await until_async(lambda: slots.running == 1)
         build.open(1)  # the build that fails
         with pytest.raises(RuntimeError):
-            await second
+            await asyncio.wait_for(second, 30)
         assert slots.running == 0 and slots.waiting == 0
         again = [asyncio.ensure_future(slots.run(Client(), build)) for _ in range(3)]
         await until_async(lambda: build.started == 4 and slots.waiting == 1)
@@ -600,51 +612,147 @@ def test_slots_held_until_the_build_ends():
         for i in (2, 3, 4):
             await until_async(lambda: len(build.gates) > i)
             build.open(i)
-        assert await asyncio.gather(*again) == ["built"] * 3
+        assert await asyncio.wait_for(asyncio.gather(*again), 30) == ["built"] * 3
         assert build.most == 2 and slots.running == 0
-    try:
-        asyncio.run(main())
-    finally:
-        if BUILDS:
-            BUILDS[-1].open_all()
+    run_slots_test(main)
 
 
-def test_both_lists_share_the_bound(site, monkeypatch):
-    """The two routes share the bound of the process: with two lists of all favourites being built, a third waits
-    and is built when one ends; a run's list that waits past the deadline is answered 503 (Retry-After, code
-    favourites_busy)."""
+def test_slot_handed_to_a_request_gone_goes_to_the_next(monkeypatch):
+    """A slot handed to a waiting request whose client has gone by then is passed on to the next waiting request,
+    which builds; the one gone is answered 503 and builds nothing. The hand-over's wake-up is held back (`_wake`
+    recorded, not run), so the departure is seen first whatever the event loop's order."""
+    from fastapi import HTTPException
+    held_back = []
+    real_wake = web._wake
+    monkeypatch.setattr(web, "_wake", held_back.append)
+
+    async def main(build):
+        slots = web.FavouriteListSlots()
+        running = [asyncio.ensure_future(slots.run(Client(), build)) for _ in range(2)]
+        await until_async(lambda: build.started == 2)
+        leaving = Client()
+        first = asyncio.ensure_future(slots.run(leaving, build))
+        await until_async(lambda: slots.waiting == 1)
+        second = asyncio.ensure_future(slots.run(Client(), build))
+        await until_async(lambda: slots.waiting == 2)
+        leaving.leave()
+        build.open(0)  # its thread hands the slot to the first waiting request
+        until(lambda: slots.waiting == 1)  # the loop held meanwhile: the departure is seen only after the hand-over
+        with pytest.raises(HTTPException) as refused:
+            await asyncio.wait_for(first, 30)
+        assert refused.value.status_code == 503 and slots.waiting == 0
+        await until_async(lambda: len(held_back) == 2 and slots.waiting == 0)  # passed on to the second
+        assert slots.running == 2 and build.started == 2
+        real_wake(held_back[1])
+        await until_async(lambda: build.started == 3)
+        build.open(1)
+        build.open(2)
+        assert await asyncio.wait_for(asyncio.gather(second, *running), 30) == ["built"] * 3
+        assert slots.running == 0 and build.most == 2
+    run_slots_test(main)
+
+
+def test_slot_handed_over_at_the_deadline_is_taken(monkeypatch):
+    """A slot handed over when the request's deadline has passed too is taken: the request builds, no 503. The
+    hand-over's wake-up is held back (`_wake` recorded, not run) and the loop is held until the deadline has passed,
+    so the deadline is seen first."""
+    held_back = []
+    monkeypatch.setattr(web, "_wake", held_back.append)
+
+    async def main(build):
+        slots = web.FavouriteListSlots(wait=0.2)
+        running = [asyncio.ensure_future(slots.run(Client(), build)) for _ in range(2)]
+        await until_async(lambda: build.started == 2)
+        late = asyncio.ensure_future(slots.run(Client(), build))
+        await until_async(lambda: slots.waiting == 1)
+        queued = time.monotonic()
+        build.open(0)
+        until(lambda: slots.waiting == 0)  # the loop held: the hand-over is done in the thread
+        until(lambda: time.monotonic() - queued > 0.4)  # and the deadline passed meanwhile
+        await until_async(lambda: build.started == 3)
+        build.open(1)
+        build.open(2)
+        assert await asyncio.wait_for(asyncio.gather(late, *running), 30) == ["built"] * 3
+        assert slots.running == 0 and slots.waiting == 0
+    run_slots_test(main)
+
+
+def test_both_lists_share_the_bound(site):
+    """The two routes share the bound of the process: with two lists of all favourites being built, a run's list
+    that waits past the deadline is answered 503 (Retry-After, code favourites_busy); a third list waits and is
+    built when one ends."""
     build = Blocked()
     real = rn.list_runs
 
     def list_runs(*args, **kwargs):
         build()
         return real(*args, **kwargs)
-    monkeypatch.setattr(rn, "list_runs", list_runs)
+    slots = site["app"].state.favourite_lists
     a, b = _signed(site["people"]["a"]), _signed(site["people"]["b"])
-    with TestClient(site["app"], base_url=URL) as client:
-        answers = []
-        threads = [threading.Thread(target=lambda h=h: answers.append(client.get("/api/favourites", headers=h)),
-                                    daemon=True) for h in (a, b, a)]
+    answers = []
+
+    def ask(headers):
+        answers.append(client.get("/api/favourites", headers=headers))
+    with pytest.MonkeyPatch.context() as patch, TestClient(site["app"], base_url=URL) as client:
+        patch.setattr(rn, "list_runs", list_runs)
+        threads = [threading.Thread(target=ask, args=(h,), daemon=True) for h in (a, b)]
         try:
+            slots.wait = 0.2  # set while nothing waits
             for thread in threads:
                 thread.start()
-            slots = getattr(site["app"].state, "favourite_lists", None)
-            until(lambda: build.started == 3 or (build.started == 2 and slots is not None and slots.waiting == 1))
-            assert build.started == 2
-            monkeypatch.setattr(web, "FAVOURITES_WAIT", 0.2)
+            until(lambda: build.started == 2)
             refused = client.get(f"/api/runs/{RUN_A}/favourites", headers=a)
             assert refused.status_code == 503 and refused.headers["retry-after"] == str(web.FAVOURITES_RETRY)
             assert refused.json()["detail"]["code"] == "favourites_busy"
+            assert slots.waiting == 0
+            slots.wait = web.FAVOURITES_WAIT  # set while nothing waits
+            third = threading.Thread(target=ask, args=(a,), daemon=True)
+            threads.append(third)
+            third.start()
+            until(lambda: slots.waiting == 1)
+            assert build.started == 2
             build.open(0)
             until(lambda: build.started == 3)
             build.open(1)
             build.open(2)
-            for thread in threads:
-                thread.join(30)
-        finally:
+        finally:  # no request left in flight when the client closes, also when an assert above failed
             build.open_all()
+            for thread in threads:
+                if thread.is_alive():
+                    thread.join(30)
         assert sorted(r.status_code for r in answers) == [200, 200, 200] and build.most == 2
         assert client.get(f"/api/runs/{RUN_A}/favourites", headers=a).status_code == 200
+
+
+def test_the_run_route_names_its_access_rule(site):
+    """GET /api/runs/<run>/favourites depends on run_access itself (the access-rule test of tests/test_public.py
+    reads the route's dependencies), after the rate's dependency: the rate is checked first."""
+    from fastapi.routing import APIRoute
+    route = next(r for r in site["app"].routes if isinstance(r, APIRoute) and r.path == "/api/runs/{run}/favourites"
+                 and "GET" in r.methods)
+    names = [getattr(d.call, "__name__", "") for d in route.dependant.dependencies]
+    assert "run_access" in names and "favourites_user" in names
+    assert names.index("favourites_user") < names.index("run_access")
+
+
+def test_quick_lane_reader_closed_when_the_lane_ends(tmp_path, monkeypatch):
+    """The quick lane's process (jobs.run_quick) closes every connection it opened, its idle reader too, when it
+    ends (its worker gone)."""
+    import progress
+    import servicecounts
+    import sources.choose
+    monkeypatch.setattr(progress, "utf8_output", lambda: None)
+    monkeypatch.setattr(servicecounts, "enable", lambda *args, **kwargs: None)
+    for name in ("SLOT_MEMORY", "PUBLIC_TEXTS", "LANE_LIMITS"):
+        monkeypatch.setattr(jb, name, getattr(jb, name))
+    monkeypatch.setattr(sources.choose, "PUBLIC_SITE", sources.choose.PUBLIC_SITE)
+    import psutil
+    gone = next(pid for pid in range(4_000_000, 4_100_000, 4) if not psutil.pid_exists(pid))
+    with counted_connections(monkeypatch) as opened:
+        jb.run_quick(str(tmp_path), "w1", gone)  # its parent gone: it returns at its first look (after 2 s)
+    assert opened.of("jobs.sqlite") >= 2
+    left = [i for i, db in enumerate(opened) if not is_closed(db)]
+    assert not left, f"{len(left)} of {len(opened)} connections left open"
 
 
 # --- The rate of the two lists ---
@@ -661,8 +769,8 @@ def test_favourites_rate(site, monkeypatch):
     a, b, admin = site["people"]["a"], site["people"]["b"], site["people"]["admin"]
     assert [a.get("/api/favourites").status_code for _ in range(30)] == [200] * 30
     assert [a.get(f"/api/runs/{RUN_A}/favourites").status_code for _ in range(30)] == [200] * 30
-    with counted_connections(monkeypatch) as opened:
-        for path in ("/api/favourites", f"/api/runs/{RUN_A}/favourites"):
+    with counted_connections(monkeypatch) as opened:  # also for a run the user may not open
+        for path in ("/api/favourites", f"/api/runs/{RUN_A}/favourites", f"/api/runs/{RUN_X}/favourites"):
             refused = a.get(path)
             assert refused.status_code == 429 and int(refused.headers["retry-after"]) >= 1
             detail = refused.json()["detail"]
