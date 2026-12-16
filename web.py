@@ -517,6 +517,7 @@ SESSION_CHECK = 30  # seconds between checks of the session inside an open event
 # the others are counted, and the next row says how many there were ("repeated")
 REFUSAL_WINDOW = 600
 PLACE_CHARS_MAX = 200  # of a name the place box looks up
+OSM_INDEX_JOB = {"osm": {"action": "index"}}  # the worker's job that fetches Geofabrik's index (web.osm_index)
 RATE_NAMES = {"estimate": "estimates", "profile": "profiles", "patch": "3D views", "reach": "reach calculations",
               "place": "place lookups", "export": "downloads",
               # Limits.<kind>_rate
@@ -2410,26 +2411,44 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         record("report", user, report, {"do": "delete"})
         return {"ok": True}
 
+    def osm_index(user: ac.User) -> Dict[str, Dict]:
+        """The Geofabrik regions of the cached index (osmextract.cached_index: this process never requests it). While
+        it is not there: one job of the worker fetches it (OSM_INDEX_JOB, queued unless one waits or runs: a failed
+        fetch is queued again at the next look) and the answer is 503 osm_index_missing (the OSM tab shows its text;
+        the administrator looks again)."""
+        import osmextract
+        regions = osmextract.cached_index(cache_dir)
+        if regions is not None:
+            return regions
+        if not any(json.loads(j["request"]) == OSM_INDEX_JOB for j in jobs.waiting_or_running()):
+            queue(OSM_INDEX_JOB, "OSM index: Geofabrik regions", user)
+        raise HTTPException(503, messages.UserError(
+            "the list of Geofabrik regions is not fetched yet: the worker fetches it, look again in a minute",
+            "osm_index_missing").detail())
+
     @app.get("/api/osm")
     async def osm_regions(lat: float, lon: float, user: ac.User = Depends(require_admin)):
-        """The Geofabrik regions at a point and the downloaded extracts."""
+        """The Geofabrik regions at a point (of the cached index: osm_index) and the downloaded extracts."""
         import osmextract
 
         def work():
-            return {"regions": osmextract.regions_at(cache_dir, lat, lon),
+            return {"regions": osmextract.regions_at(cache_dir, lat, lon, osm_index(user)),
                     "extracts": osmextract.downloaded(cache_dir)}
         try:
             return await run_in_threadpool(work)
-        except Exception as e:  # the Geofabrik index could not be fetched
+        except HTTPException:
+            raise
+        except Exception as e:  # the cached index could not be read
             raise HTTPException(502, f"Geofabrik index: {cache.clean_error(e)}")
 
     @app.post("/api/osm")
     async def osm_job(body: Dict, user: ac.User = Depends(require_admin)):
-        """Queue the download or the update of an extract: {"action": "download"|"update", "region": id}."""
+        """Queue the download or the update of an extract: {"action": "download"|"update", "region": id}; a download
+        needs the cached index (osm_index); the worker refuses a continent too (jobs.run_phase)."""
         import osmextract
         action, region = body.get("action"), str(body.get("region", ""))
         if action == "download":
-            regions = await run_in_threadpool(osmextract._index, cache_dir)
+            regions = await run_in_threadpool(osm_index, user)
             if region not in regions:
                 raise HTTPException(400, "unknown Geofabrik region")
             if not osmextract.offered(regions[region]):

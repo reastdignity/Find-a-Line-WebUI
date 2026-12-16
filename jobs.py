@@ -1909,12 +1909,18 @@ def run_phase(data_dir: str, job_id: str, phase: str, limits: Optional[Limits] =
     plan = None
     try:
         check_disk(data_dir, safeguards, "download" if phase == "download" else "computing")
-        if "osm" in request:  # an OpenStreetMap extract: one phase only
+        if "osm" in request:  # an OpenStreetMap extract, or Geofabrik's index of them: one phase only
             import osmextract
-            region = request["osm"]["region"]
-            if request["osm"]["action"] == "download":
+            action = request["osm"]["action"]
+            if action == "index":  # queued by the OSM tab (web.osm_index), which only reads the cached file
+                osmextract._index(paths.cache)  # fetched while it is missing
+            elif action == "download":
+                region = request["osm"]["region"]
+                if not osmextract.offered(osmextract.region(paths.cache, region)):  # whatever queued it
+                    raise ValueError(f"{region} is a continent: choose a country or a smaller region")
                 osmextract.download(paths.cache, region)
             else:
+                region = request["osm"]["region"]
                 osmextract.update(paths.cache, region, dict(osmextract.extracts(paths.cache))[region])
             jobs.set(job_id, "done", when=working, error=None)
             failed = False

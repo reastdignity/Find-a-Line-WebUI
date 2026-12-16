@@ -42,7 +42,10 @@ stored request validated; after a job is stored (`queue`) or a quick task (`quic
 more (`blocked_now`, the public site, not for an administrator or a link's visitor): a user blocked meanwhile has the
 job cancelled (audit `job_cancel`, `reason` blocked) or the task deleted (audit `refused`), and the request is 403 as
 `current_user` answers one; `/api/estimate` counts `estimate_rate` before it validates the request; the admin tab's
-`/api/admin/*` (status, users, runs), `/api/osm` and the demo flag behind `require_admin`; `/api/runs` (the user's runs
+`/api/admin/*` (status, users, runs), `/api/osm` and the demo flag behind `require_admin` (`/api/osm`'s GET and a
+download's POST read Geofabrik's index from the cache only, `osm_index` with `osmextract.cached_index`; without the
+file 503 `osm_index_missing` and one job `OSM_INDEX_JOB` queued unless one waits or runs, which the worker's
+`run_phase` runs (`osmextract._index`); the worker refuses a continent's download too); `/api/runs` (the user's runs
 and the demo runs, locally all: `id`, `name`, `created`, `summary`, `has_map`, `description`, `shared`, `own`,
 `demo`, and since line volume's round 7 `bytes`, run.json's `store.bytes` as an integer, else null: Home's size); the Admin page is
 `viewer/src/app/c/AdminC.tsx` (public site only), the OSM extracts `app/c/OsmC.tsx` (locally and for administrators)),

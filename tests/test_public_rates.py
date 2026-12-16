@@ -1130,3 +1130,136 @@ def test_not_blocked_user_reads_the_status_once_more(tmp_path, settings, account
     assert answers["a"].json() == answers["admin"].json() == {"answered": True}
     assert not [e for e in audit.Audit(str(tmp_path)).entries(a.user_id) if e["action"] in ("job_cancel", "refused")]
     assert admin.get("/api/jobs").status_code == 200
+
+
+# --- The OSM regions' index: read by the web from the cache, fetched by the worker ---
+
+def square(west, south, east, north) -> dict:
+    return {"type": "Polygon", "coordinates": [[[west, south], [east, south], [east, north], [west, north],
+                                                [west, south]]]}
+
+
+GEOFABRIK = {"features": [  # a continent and two countries, as tests/test_osm.py's
+    {"properties": {"id": "europe", "name": "Europe", "urls": {"pbf": "https://example.org/europe.osm.pbf"}},
+     "geometry": square(0, 40, 30, 60)},
+    {"properties": {"id": "island", "name": "Island", "parent": "europe",
+                    "urls": {"pbf": "https://example.org/island.osm.pbf"}}, "geometry": square(10.05, 50.05, 10.2, 50.2)},
+    {"properties": {"id": "mainland", "name": "Mainland", "parent": "europe",
+                    "urls": {"pbf": "https://example.org/mainland.osm.pbf"}}, "geometry": square(10.3, 50.0, 12, 52)}]}
+INDEX_JOB = {"osm": {"action": "index"}}
+
+
+def no_network(monkeypatch) -> list:
+    """Every request of osmextract's (servicecounts.get, requests.get) refused and noted in the list returned."""
+    import osmextract
+    asked = []
+
+    def refuse(url, *args, **kwargs):
+        asked.append(url)
+        raise osmextract.requests.ConnectionError("no network in this test")
+    monkeypatch.setattr(osmextract.servicecounts, "get", refuse)
+    monkeypatch.setattr(osmextract.requests, "get", refuse)
+    return asked
+
+
+def index_jobs(jobs) -> list:
+    """The OSM index jobs, oldest first."""
+    db = sqlite3.connect(jobs.path)
+    try:
+        ids = [r[0] for r in db.execute("SELECT id, request FROM jobs ORDER BY created, rowid")
+               if json.loads(r[1]) == INDEX_JOB]
+    finally:
+        db.close()
+    return [jobs.get(i) for i in ids]
+
+
+def run_osm_job(monkeypatch, data_dir, jobs, job_id):
+    """The worker's phase of an OSM job (jobs.run_phase) in this process; what it changes here is put back."""
+    import osm
+    import progress
+    import servicecounts
+    import sources.choose
+    monkeypatch.setattr(sys, "stdout", sys.stdout)
+    monkeypatch.setattr(progress, "TEXT_INTERVAL", progress.TEXT_INTERVAL)
+    monkeypatch.setattr(progress, "_listeners", list(progress._listeners))
+    monkeypatch.setattr(progress, "utf8_output", lambda: None)
+    monkeypatch.setattr(osm, "BEFORE_REQUEST", osm.BEFORE_REQUEST)
+    monkeypatch.setattr(sources.choose, "PUBLIC_SITE", sources.choose.PUBLIC_SITE)
+    assert jobs.claim("queued", "downloading", "w1")["id"] == job_id
+    try:
+        jb.run_phase(str(data_dir), job_id, "download", None, True)
+    finally:
+        servicecounts.disable()
+    return jobs.get(job_id)
+
+
+def test_osm_routes_without_the_index(tmp_path, settings, account_settings, providers, monkeypatch):
+    """Without the cached index of Geofabrik's regions the OSM tab's two routes make no request: they answer 503
+    osm_index_missing and queue one job that fetches it (not twice while one waits); an update needs no index."""
+    import osmextract
+    asked = no_network(monkeypatch)
+    site = job_site(tmp_path, settings, account_settings, providers, monkeypatch)
+    admin, jobs = site["people"]["admin"], site["jobs"]
+    for answer in (admin.get("/api/osm?lat=50.1&lon=10.1"),
+                   admin.post("/api/osm", json={"action": "download", "region": "island"}),
+                   admin.get("/api/osm?lat=50.1&lon=10.1")):
+        assert answer.status_code == 503, answer.text
+        detail = answer.json()["detail"]
+        assert detail["code"] == "osm_index_missing" and detail["message"] == messages.text("error.osm_index_missing")
+    assert asked == [] and not os.path.exists(tmp_path / "cache" / "osm" / "geofabrik-index.json")
+    [job] = index_jobs(jobs)
+    assert job["status"] == "queued" and job["user_id"] == admin.user_id
+    assert admin.post("/api/osm", json={"action": "update", "region": "island"}).status_code == 400  # none downloaded
+    assert osmextract.cached_index(str(tmp_path / "cache")) is None
+
+
+def test_worker_fetches_the_index(tmp_path, settings, account_settings, providers, monkeypatch):
+    """The index job the OSM tab queued is run by the worker, which writes the cached file; the routes then answer
+    from it as before (the regions at a point, a continent refused early); a failed fetch fails the job and the next
+    look queues another."""
+    import osmextract
+    site = job_site(tmp_path, settings, account_settings, providers, monkeypatch)
+    admin, jobs = site["people"]["admin"], site["jobs"]
+    asked = no_network(monkeypatch)
+    assert admin.get("/api/osm?lat=50.1&lon=10.1").status_code == 503
+    [job] = index_jobs(jobs)
+    failed = run_osm_job(monkeypatch, tmp_path, jobs, job["id"])  # no network: the fetch fails
+    assert failed["status"] == "failed" and asked == [osmextract.INDEX_URL]
+    assert admin.get("/api/osm?lat=50.1&lon=10.1").status_code == 503
+    second = [j for j in index_jobs(jobs) if j["status"] == "queued"]
+    assert len(second) == 1
+
+    class Answer:
+        content = json.dumps(GEOFABRIK).encode()
+        headers = {"Last-Modified": "Wed, 16 Dec 2026 00:00:00 GMT"}
+
+        def raise_for_status(self):
+            pass
+    monkeypatch.setattr(osmextract.servicecounts, "get", lambda url, **kwargs: asked.append(url) or Answer())
+    assert run_osm_job(monkeypatch, tmp_path, jobs, second[0]["id"])["status"] == "done"
+    assert os.path.isfile(tmp_path / "cache" / "osm" / "geofabrik-index.json")
+    asked.clear()
+    regions = admin.get("/api/osm?lat=50.1&lon=10.1")
+    assert regions.status_code == 200 and regions.json() == {
+        "regions": [{"id": "island", "name": "Island", "depth": 1, "downloaded": False}], "extracts": []}
+    continent = admin.post("/api/osm", json={"action": "download", "region": "europe"})
+    assert continent.status_code == 400 and "continent" in continent.text
+    assert admin.post("/api/osm", json={"action": "download", "region": "island"}).status_code == 200
+    assert asked == [] and len(index_jobs(jobs)) == 2
+
+
+def test_worker_refuses_a_continent(tmp_path, monkeypatch):
+    """A download of a whole continent queued by any path is refused by the worker before anything is
+    downloaded; a country is downloaded."""
+    import osmextract
+    (tmp_path / "cache" / "osm").mkdir(parents=True)
+    (tmp_path / "cache" / "osm" / "geofabrik-index.json").write_text(json.dumps(GEOFABRIK))
+    no_network(monkeypatch)
+    downloads = []
+    monkeypatch.setattr(osmextract, "download", lambda cache_dir, region: downloads.append(region))
+    jobs = jb.Jobs(str(tmp_path), public=True)
+    continent = jobs.add({"osm": {"action": "download", "region": "europe"}}, "OSM download: europe", 1)
+    row = run_osm_job(monkeypatch, tmp_path, jobs, continent)
+    assert row["status"] == "failed" and "continent" in row["error"] and downloads == []
+    country = jobs.add({"osm": {"action": "download", "region": "island"}}, "OSM download: island", 1)
+    assert run_osm_job(monkeypatch, tmp_path, jobs, country)["status"] == "done" and downloads == ["island"]
