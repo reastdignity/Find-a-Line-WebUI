@@ -1737,8 +1737,9 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
 
     @app.post("/api/estimate")
     async def estimate(body: Dict, client: Request, user: ac.User = Depends(current_user)):
-        request, _ = await run_in_threadpool(parse, body, user)
+        """The estimate of a search request: the rate first (an invalid request counts too), then the request."""
         await run_in_threadpool(within_rate, "estimate", user)
+        request, _ = await run_in_threadpool(parse, body, user)
         return await quick("estimate", request, user, client)
 
     @app.post("/api/place")
@@ -1785,13 +1786,21 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
                 "error_info": json.loads(job["error_info"]) if job.get("error_info") else None,
                 "request": json.loads(job["request"])}
 
+    def starting_user(user: ac.User = Depends(current_user)) -> ac.User:
+        """current_user, counted against the rate of started searches (Limits.job_rate, 429 rate_job), as a new
+        search (add_job) counts: "run again" names it first, before own_job reads the job."""
+        within_rate("job", user)
+        return user
+
     @app.post("/api/jobs/{job_id}/again")
-    def run_again(job: Dict = Depends(own_job), user: ac.User = Depends(current_user)):
+    def run_again(user: ac.User = Depends(starting_user), job: Dict = Depends(own_job)):
         """Queue a finished job again with the same request (a tiled area resumes where it stopped; one on a grid of
         30 m or coarser stored before 2026-12-03 without a slope threshold runs at the new default, 35°, and, tiled,
-        starts anew: the user's choice of 2026-12-03, no migration)."""
+        starts anew: the user's choice of 2026-12-03, no migration). In add_job's order: the rate of started searches
+        (starting_user), the quotas and safeguards (admitted), then the stored request is validated."""
         if job["status"] not in ("done", "failed", "cancelled"):
             raise HTTPException(409, "the job is still waiting or running")
+        admitted(user)
         title = re.sub(r"( \(again\))+$", "", job["title"]) + " (again)"
         request = json.loads(job["request"])
         if "osm" not in request:

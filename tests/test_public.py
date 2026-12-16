@@ -1534,7 +1534,8 @@ def test_tiers_and_quotas(tmp_path, settings, account_settings, providers, monke
     # Rates of estimates: refused before the (missing) worker
     assert [b.post("/api/estimate", json=request).status_code for _ in range(3)] == [503, 503, 429]
     assert {unlimited.post("/api/estimate", json=request).status_code for _ in range(3)} == {503}
-    assert b.post("/api/estimate", json={"params": {**point, "threads": 2}}).status_code == 400
+    # a's estimate (b's rate is spent, and the rate is checked before the request)
+    assert a.post("/api/estimate", json={"params": {**point, "threads": 2}}).status_code == 400
 
     # The server's safeguards: everyone
     small = limits.model_copy(update={"queue_max": 1})

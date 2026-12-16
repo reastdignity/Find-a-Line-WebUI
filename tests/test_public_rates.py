@@ -942,3 +942,87 @@ def test_edit_rate_not_counted_locally(tmp_path):
         headers = {"x-findaline-token": "t"}
         assert [local.post("/api/favourites/folders", json={"name": f"f{i}"}, headers=headers).status_code
                 for i in range(130)] == [200] * 130
+
+
+# --- "Run again" against the rate of started searches; the estimate's rate before its request is read ---
+
+def job_site(tmp_path, settings, account_settings, providers, monkeypatch, **limits_update) -> dict:
+    """A public app with the site's limits changed by `limits_update` (the disk guard off, so that this PC's free
+    space does not decide an answer) and the clients of a, b and an administrator; the rate's clock held."""
+    from settings import Limits
+    _hold_rate_clock(monkeypatch)
+    limits = Limits.load(public=True).model_copy(update={"free_disk_gb_min": None, **limits_update})
+    app = _public_app(tmp_path, settings, account_settings, providers, limits=limits)
+    return {"app": app, "people": _clients(app, tmp_path, account_settings, ("a", "b", "admin")),
+            "jobs": app.state.jobs}
+
+
+def counted_validations(monkeypatch) -> list:
+    """Every validation of a search request by the web (web.search_params) appends to the list returned."""
+    validated = []
+    real = web.search_params
+    monkeypatch.setattr(web, "search_params", lambda request: validated.append(request) or real(request))
+    return validated
+
+
+def job_rows(jobs) -> int:
+    return read(jobs.path, "SELECT COUNT(*) FROM jobs")[0]
+
+
+def test_run_again_counts_against_the_job_rate(tmp_path, settings, account_settings, providers, monkeypatch):
+    """Starting a search and "run again" share one budget, the rate of started searches (10 a minute): ten starts
+    in a minute, mixed, then the eleventh of either kind is a 429 rate_job; a refused "run again" stores no job;
+    another user counts alone."""
+    from test_public import POINT
+    site = job_site(tmp_path, settings, account_settings, providers, monkeypatch)
+    a, b = site["people"]["a"], site["people"]["b"]
+    first = a.post("/api/jobs", json={"params": POINT})
+    assert first.status_code == 200, first.text
+    done = first.json()["id"]
+    assert a.delete(f"/api/jobs/{done}").status_code == 200  # finished: it may run again
+    for i in range(9):  # nine more: "run again" and new searches in turn, each cancelled at once
+        started = a.post(f"/api/jobs/{done}/again") if i % 2 == 0 else a.post("/api/jobs", json={"params": POINT})
+        assert started.status_code == 200, (i, started.text)
+        assert a.delete(f"/api/jobs/{started.json()['id']}").status_code == 200
+    rows = job_rows(site["jobs"])
+    for refused in (a.post(f"/api/jobs/{done}/again"), a.post("/api/jobs", json={"params": POINT})):
+        assert refused.status_code == 429 and refused.json()["detail"]["code"] == "rate_job", refused.text
+        assert int(refused.headers["retry-after"]) >= 1
+    assert job_rows(site["jobs"]) == rows  # nothing stored
+    assert b.post("/api/jobs", json={"params": POINT}).status_code == 200
+
+
+def test_run_again_checks_the_quotas_before_the_request(tmp_path, settings, account_settings, providers,
+                                                        monkeypatch):
+    """With a quota spent, "run again" is refused by it before its stored request is validated, as a new search
+    is; within the quota the stored request is validated once."""
+    from test_public import POINT
+    site = job_site(tmp_path, settings, account_settings, providers, monkeypatch, jobs_active_max=1)
+    a = site["people"]["a"]
+    done = a.post("/api/jobs", json={"params": POINT}).json()["id"]
+    assert a.delete(f"/api/jobs/{done}").status_code == 200
+    waiting = a.post("/api/jobs", json={"params": POINT}).json()["id"]  # the one search a may have waiting
+    validated = counted_validations(monkeypatch)
+    refused = a.post(f"/api/jobs/{done}/again")
+    assert refused.status_code == 429 and refused.json()["detail"]["code"] == "quota_active", refused.text
+    assert validated == []
+    assert a.delete(f"/api/jobs/{waiting}").status_code == 200
+    again = a.post(f"/api/jobs/{done}/again")
+    assert again.status_code == 200 and len(validated) == 1
+
+
+def test_estimate_rate_before_the_request(tmp_path, settings, account_settings, providers, monkeypatch):
+    """The estimate's rate is checked before its request is validated: past the rate a request is refused without
+    being validated, and a request that fails validation counts against the rate."""
+    from test_public import POINT
+    site = job_site(tmp_path, settings, account_settings, providers, monkeypatch, estimate_rate="2/minute")
+    a, b = site["people"]["a"], site["people"]["b"]
+    validated = counted_validations(monkeypatch)
+    assert [a.post("/api/estimate", json={"params": POINT}).status_code for _ in range(2)] == [503, 503]  # no worker
+    validated.clear()
+    refused = [a.post("/api/estimate", json={"params": POINT}) for _ in range(3)]
+    assert [r.status_code for r in refused] == [429] * 3 and validated == []
+    assert refused[0].json()["detail"]["code"] == "rate_estimate"
+    invalid = {"params": {**POINT, "max_length": 10 ** 6}}
+    assert [b.post("/api/estimate", json=invalid).status_code for _ in range(2)] == [400, 400]
+    assert b.post("/api/estimate", json={"params": POINT}).status_code == 429
