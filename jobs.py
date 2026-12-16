@@ -598,6 +598,17 @@ class Jobs:
         db.row_factory = sqlite3.Row
         return db
 
+    @contextlib.contextmanager
+    def _use(self):
+        """A connection for one use: committed at the end of the block, rolled back on an error (as `with db:`),
+        then closed (tests/test_public_rates.py reads this module for connections that stay open)."""
+        db = self._db()
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
     def folder(self, job_id: str) -> str:
         return os.path.join(self.data_dir, "work", "jobs", job_id)
 
@@ -748,13 +759,13 @@ class Jobs:
 
     def forget_usage(self) -> int:
         """Delete what users used before the last two days (the quotas look at 24 hours)."""
-        with self._db() as db:
+        with self._use() as db:
             return db.execute("DELETE FROM usage WHERE at < ?", (time.time() - 2 * DAY,)).rowcount
 
     def set_area(self, job_id: str, km2: Optional[float], country: Optional[str], outline: Optional[str] = None):
         """The area of a job's search in km², the country it lies in and its outline (GeoJSON text,
         area.outline_geojson), set by the worker when it plans it."""
-        with self._db() as db:
+        with self._use() as db:
             db.execute("UPDATE jobs SET area_km2 = ?, country = ?, area_outline = ? WHERE id = ?",
                        (km2, country, outline, job_id))
 
@@ -763,7 +774,7 @@ class Jobs:
         """The source (sources.Source.id) and resolution of a job's search, set by the worker when it
         plans it (the compute side of the statistics: Mpx = km² / resolution²), and the millions of pixels
         of its whole grid (what it reserves of the shared memory budget: Jobs.claim)."""
-        with self._db() as db:
+        with self._use() as db:
             db.execute("UPDATE jobs SET source = ?, resolution = ?, box_mpx = ? WHERE id = ?",
                        (source, resolution, box_mpx, job_id))
 
@@ -771,19 +782,19 @@ class Jobs:
         """The seconds of the steps of a job's computing phase (STEP_KEYS -> seconds), and their CPU
         seconds (None: unknown)."""
         cpu = cpu or {}
-        with self._db() as db:
+        with self._use() as db:
             db.executemany("INSERT OR REPLACE INTO job_steps (job_id, step, seconds, cpu_seconds) VALUES (?, ?, ?, ?)",
                            [(job_id, step, s, cpu.get(step)) for step, s in seconds.items()])
 
     def set_stages(self, job_id: str, stages: Dict[str, Tuple[float, float]]):
         """The seconds and CPU seconds of the stages of a job's line search (STAGE_KEYS)."""
-        with self._db() as db:
+        with self._use() as db:
             db.executemany("INSERT OR REPLACE INTO job_stages (job_id, stage, seconds, cpu_seconds) "
                            "VALUES (?, ?, ?, ?)", [(job_id, stage, s, c) for stage, (s, c) in stages.items()])
 
     def set_funnel(self, job_id: str, counts: Dict[str, int]):
         """The counts of a job's line search (FUNNEL_STEPS, search.Plan.funnel)."""
-        with self._db() as db:
+        with self._use() as db:
             db.executemany("INSERT OR REPLACE INTO job_funnel (job_id, step, count) VALUES (?, ?, ?)",
                            [(job_id, step, int(n)) for step, n in counts.items()])
 
@@ -834,7 +845,7 @@ class Jobs:
         return total, count
 
     def get(self, job_id: str) -> Optional[Dict]:
-        with self._db() as db:
+        with self._use() as db:
             row = db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
         return dict(row) if row else None
 
@@ -843,7 +854,7 @@ class Jobs:
         job_ids = tuple(job_ids)
         if not job_ids:
             return {}
-        with self._db() as db:
+        with self._use() as db:
             rows = db.execute(f"SELECT id, status FROM jobs WHERE id IN {_in(job_ids)}", job_ids).fetchall()
         return {r[0]: r[1] for r in rows}
 
@@ -854,7 +865,7 @@ class Jobs:
         here at every listing, never stored, so a run that comes back brings its job back (one stat per finished
         job with a run)."""
         mine = "" if user_id is None else "WHERE user_id = ? AND removed_at IS NULL "
-        with self._db() as db:
+        with self._use() as db:
             rows = db.execute(f"SELECT id, created, status, title, run_id, error, error_info, finished, user_id, "
                               f"removed_at, held_at "
                               f"FROM jobs {mine}ORDER BY created DESC LIMIT 200",
@@ -873,7 +884,7 @@ class Jobs:
 
     def waiting_or_running(self) -> List[Dict]:
         """The jobs not finished yet, with their requests."""
-        with self._db() as db:
+        with self._use() as db:
             rows = db.execute(f"SELECT * FROM jobs WHERE status IN {_in(WAITING + ACTIVE)}",
                               WAITING + ACTIVE).fetchall()
         return [dict(r) for r in rows]
@@ -882,8 +893,8 @@ class Jobs:
     def _write(self):
         """A connection in one BEGIN IMMEDIATE transaction: committed at the end, rolled back on an error."""
         db = self._db()
-        db.isolation_level = None  # our own BEGIN / COMMIT
         try:
+            db.isolation_level = None  # our own BEGIN / COMMIT
             db.execute("BEGIN IMMEDIATE")
             try:
                 yield db
@@ -981,7 +992,7 @@ class Jobs:
         return bool(changed)
 
     def event(self, job_id: str, kind: str, data):
-        with self._db() as db:
+        with self._use() as db:
             self._insert_event(db, job_id, kind, data)
 
     def _insert_event(self, db: sqlite3.Connection, job_id: str, kind: str, data):
@@ -994,7 +1005,7 @@ class Jobs:
     def job_events(self, job_id: str, limit: int = JOB_EVENTS_MAX) -> Dict:
         """The history of one job for its page: its newest `limit` events other than progress, and
         its last progress event, oldest first; "omitted": how many older messages were left out."""
-        with self._db() as db:
+        with self._use() as db:
             rows = db.execute("SELECT * FROM (SELECT * FROM events WHERE job = ? AND kind != 'progress' ORDER BY "
                               "seq DESC LIMIT ?) UNION ALL SELECT * FROM (SELECT * FROM events WHERE job = ? AND "
                               "kind = 'progress' ORDER BY seq DESC LIMIT 1) ORDER BY seq",
@@ -1009,7 +1020,7 @@ class Jobs:
         """The events after `since` (and up to `until`): of one job, or of all jobs (of one user's
         jobs with user_id; EVENTS_LIMIT of them at most)."""
         end = until if until is not None else 2 ** 63 - 1
-        with self._db() as db:
+        with self._use() as db:
             if job_id:
                 rows = db.execute("SELECT * FROM events WHERE seq > ? AND seq <= ? AND job = ? ORDER BY seq",
                                   (since, end, job_id))
@@ -1027,7 +1038,7 @@ class Jobs:
         """The events of all jobs after `since` (EVENTS_LIMIT at most), each with the owner of its
         job (None: the local app's, or a job gone): for the event poller of the web process
         (web.EventHub), which hands each stream the events its user may see."""
-        with self._db() as db:
+        with self._use() as db:
             rows = db.execute("SELECT e.*, j.user_id AS owner FROM events e LEFT JOIN jobs j ON j.id = e.job "
                               "WHERE e.seq > ? ORDER BY e.seq LIMIT ?", (since, EVENTS_LIMIT)).fetchall()
         return [(r["owner"], {"seq": r["seq"], "job": r["job"], "kind": r["kind"], "data": json.loads(r["data"])})
@@ -1035,7 +1046,7 @@ class Jobs:
 
     def last_seq(self, user_id: Optional[int] = None) -> int:
         """The id of the last event (of one user's jobs with user_id)."""
-        with self._db() as db:
+        with self._use() as db:
             if user_id is not None:
                 return db.execute("SELECT COALESCE(MAX(e.seq), 0) FROM events e JOIN jobs j ON j.id = e.job "
                                   "WHERE j.user_id = ?", (user_id,)).fetchone()[0]
@@ -1046,19 +1057,19 @@ class Jobs:
     def add_run(self, run_id: str, user_id: Optional[int], size: int):
         """A run saved by a job of a user (None: the local app's); the job's owner wins over an owner
         given by adopt_runs meanwhile."""
-        with self._db() as db:
+        with self._use() as db:
             db.execute("INSERT INTO runs (run_id, user_id, bytes, created) VALUES (?, ?, ?, ?) ON CONFLICT (run_id) "
                        "DO UPDATE SET user_id = excluded.user_id, bytes = excluded.bytes",
                        (run_id, user_id, size, cache.now_iso()))
 
     def run(self, run_id: str) -> Optional[Dict]:
-        with self._db() as db:
+        with self._use() as db:
             row = db.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
         return dict(row) if row else None
 
     def runs_of(self, user_id: int) -> Set[str]:
         """The ids of a user's runs."""
-        with self._db() as db:
+        with self._use() as db:
             return {r[0] for r in db.execute("SELECT run_id FROM runs WHERE user_id = ?", (user_id,))}
 
     def adopt_runs(self, runs_dir: str, user_id: Optional[int]) -> int:
@@ -1100,12 +1111,12 @@ class Jobs:
 
     def set_share(self, run_id: str, share_hash: Optional[str]):
         """The sha256 of a run's share link (None: not shared); a new one replaces the old link."""
-        with self._db() as db:
+        with self._use() as db:
             db.execute("UPDATE runs SET share_hash = ? WHERE run_id = ?", (share_hash, run_id))
 
     def shared_runs(self, user_id: int) -> Set[str]:
         """The ids of a user's runs that have a share link."""
-        with self._db() as db:
+        with self._use() as db:
             return {r[0] for r in db.execute("SELECT run_id FROM runs WHERE user_id = ? AND share_hash IS NOT NULL",
                                              (user_id,))}
 
@@ -1114,7 +1125,7 @@ class Jobs:
         signing in); whether the run has a row."""
         if visibility not in VISIBILITIES:
             raise ValueError(visibility)
-        with self._db() as db:
+        with self._use() as db:
             return bool(db.execute("UPDATE runs SET visibility = ? WHERE run_id = ?", (visibility, run_id)).rowcount)
 
     def delete_run(self, run_id: str, runs_dir: str) -> Optional[str]:
@@ -1172,7 +1183,7 @@ class Jobs:
         """The database's part of deleting a run (delete_run): its row, everyone's favourite lines in it, the jobs
         that saved it marked removed (the privacy page says so: their rows stay and count as before; Jobs.all would
         leave them out of their owner's list anyway, a run gone)."""
-        with self._db() as db:
+        with self._use() as db:
             db.execute("DELETE FROM runs WHERE run_id = ?", (run_id,))
             db.execute("DELETE FROM favourites WHERE run_id = ?", (run_id,))
             db.execute("UPDATE jobs SET removed_at = ? WHERE run_id = ? AND removed_at IS NULL",
@@ -1182,7 +1193,7 @@ class Jobs:
         """Remove a cancelled job from its owner's list (removed_at; the row stays, so it counts toward the
         daily quota and the statistics as before). Whether this call removed it: False for a job that is not
         cancelled and for one removed before (a second removal changes nothing; of two at once, one is True)."""
-        with self._db() as db:
+        with self._use() as db:
             return bool(db.execute("UPDATE jobs SET removed_at = ? WHERE id = ? AND status = 'cancelled' AND "
                                    "removed_at IS NULL", (cache.now_iso(), job_id)).rowcount)
 
@@ -1195,7 +1206,7 @@ class Jobs:
         if run_id is not None:
             query += " AND run_id = ?"
             args.append(run_id)
-        with self._db() as db:
+        with self._use() as db:
             rows = db.execute(query + " ORDER BY created DESC, rowid DESC", args).fetchall()
         return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
@@ -1235,7 +1246,7 @@ class Jobs:
 
     def folders(self, user_id: Optional[int]) -> List[Dict]:
         """A user's folders of favourites: id, parent_id (None: the top level), name, created; by name."""
-        with self._db() as db:
+        with self._use() as db:
             rows = db.execute("SELECT id, parent_id, name, created FROM favourite_folders WHERE user_id IS ? "
                               "ORDER BY name COLLATE NOCASE, id", (user_id,)).fetchall()
         return [dict(r) for r in rows]
@@ -1322,7 +1333,7 @@ class Jobs:
 
     def rigs(self, user_id: Optional[int]) -> List[Dict]:
         """A user's rigs, by id: id, name, values (a dict of params.RIG_FIELDS)."""
-        with self._db() as db:
+        with self._use() as db:
             rows = db.execute("SELECT id, name, rig FROM rigs WHERE user_id IS ? ORDER BY id", (user_id,)).fetchall()
         return [{"id": r["id"], "name": r["name"], "values": json.loads(r["rig"])} for r in rows]
 
@@ -1371,7 +1382,7 @@ class Jobs:
 
     def add_report(self, user_id: Optional[int], category: str, text: str, context: Dict) -> int:
         """A user's problem report (checked by web.checked_report); its id."""
-        with self._db() as db:
+        with self._use() as db:
             return db.execute("INSERT INTO reports (user_id, created, category, text, context) VALUES (?, ?, ?, ?, ?)",
                               (user_id, cache.now_iso(), category, text,
                                json.dumps(context))).lastrowid
@@ -1379,7 +1390,7 @@ class Jobs:
     def reports(self, limit: int = 200) -> List[Dict]:
         """The latest problem reports, newest first: id, user_id, created, category, text, context (a
         dict), status."""
-        with self._db() as db:
+        with self._use() as db:
             rows = db.execute("SELECT * FROM reports ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [{**dict(r), "context": json.loads(r["context"])} for r in rows]
 
@@ -1387,36 +1398,36 @@ class Jobs:
         """Mark a report open or done; KeyError when there is none, ValueError for another status."""
         if status not in REPORT_STATUSES:
             raise ValueError(status)
-        with self._db() as db:
+        with self._use() as db:
             if not db.execute("UPDATE reports SET status = ? WHERE id = ?", (status, report_id)).rowcount:
                 raise KeyError(report_id)
 
     def delete_report(self, report_id: int):
         """Delete a report; KeyError when there is none."""
-        with self._db() as db:
+        with self._use() as db:
             if not db.execute("DELETE FROM reports WHERE id = ?", (report_id,)).rowcount:
                 raise KeyError(report_id)
 
     def all_runs(self) -> List[Dict]:
         """Every run's row (the admin tab), newest first."""
-        with self._db() as db:
+        with self._use() as db:
             return [dict(r) for r in db.execute("SELECT run_id, user_id, visibility, bytes, created, "
                                                 "share_hash IS NOT NULL AS shared FROM runs ORDER BY created DESC")]
 
     def workers(self) -> List[Dict]:
         """The workers holding a lease (the admin tab)."""
-        with self._db() as db:
+        with self._use() as db:
             return [dict(r) for r in db.execute("SELECT id, pid, host, started FROM workers WHERE expires > ?",
                                                 (time.time(),))]
 
     def demo_runs(self) -> Set[str]:
         """The ids of the demo runs."""
-        with self._db() as db:
+        with self._use() as db:
             return {r[0] for r in db.execute("SELECT run_id FROM runs WHERE visibility = 'demo'")}
 
     def shared_run(self, share_hash: str) -> Optional[str]:
         """The run of a share link's sha256 (None if no run has it)."""
-        with self._db() as db:
+        with self._use() as db:
             row = db.execute("SELECT run_id FROM runs WHERE share_hash = ?", (share_hash,)).fetchone()
         return row[0] if row else None
 
@@ -1424,7 +1435,7 @@ class Jobs:
 
     def register(self, worker_id: str):
         """A worker starts: its lease."""
-        with self._db() as db:
+        with self._use() as db:
             db.execute("INSERT OR REPLACE INTO workers (id, pid, host, started, expires) VALUES (?, ?, ?, ?, ?)",
                        (worker_id, os.getpid(), socket.gethostname(), cache.now_iso(),
                         time.time() + LEASE))
@@ -1432,17 +1443,17 @@ class Jobs:
     def heartbeat(self, worker_id: str) -> bool:
         """Renew a worker's lease; False if it had expired already (its jobs may have been failed)."""
         now = time.time()
-        with self._db() as db:
+        with self._use() as db:
             return bool(db.execute("UPDATE workers SET expires = ? WHERE id = ? AND expires > ?",
                                    (now + LEASE, worker_id, now)).rowcount)
 
     def unregister(self, worker_id: str):
-        with self._db() as db:
+        with self._use() as db:
             db.execute("DELETE FROM workers WHERE id = ?", (worker_id,))
 
     def worker_alive(self) -> bool:
         """Whether any worker holds a lease (the page says so when none does)."""
-        with self._db() as db:
+        with self._use() as db:
             return db.execute("SELECT 1 FROM workers WHERE expires > ? LIMIT 1", (time.time(),)).fetchone() is not None
 
     def interrupted(self, worker_id: Optional[str] = None) -> List[str]:
@@ -1485,14 +1496,14 @@ class Jobs:
 
     def quick_forget_user(self, user_id: int) -> int:
         """Delete the waiting tasks of a user (blocked); how many."""
-        with self._db() as db:
+        with self._use() as db:
             return db.execute("DELETE FROM quick WHERE user_id = ? AND status = 'waiting'", (user_id,)).rowcount
 
     def quick_ahead(self, task_id: int) -> int:
         """Tasks of the quick lane before this one: every other running task, and the waiting tasks
         quick_claim takes first (QUICK_ORDER: a user's task waits behind every waiting task of a user before it,
         a share link's behind every waiting task of a user and the links' before it)."""
-        with self._db() as db:
+        with self._use() as db:
             return db.execute(
                 "SELECT COUNT(*) FROM quick AS q, (SELECT user_id IS NULL AS late, id FROM quick WHERE id = ?) AS t "
                 "WHERE q.id != t.id AND (q.status = 'running' OR (q.status = 'waiting' AND "
@@ -1514,7 +1525,7 @@ class Jobs:
     def quick_forget(self, task_id: int):
         """Delete a task nobody waits for any more; a running one stays until it is answered (the
         lane's time limit applies to it) and is deleted with the other answers nobody took."""
-        with self._db() as db:
+        with self._use() as db:
             db.execute("DELETE FROM quick WHERE id = ? AND status != 'running'", (task_id,))
 
     def quick_waiting(self, db: Optional[sqlite3.Connection] = None) -> bool:
@@ -1534,7 +1545,7 @@ class Jobs:
         return dict(rows[0]) if rows else None
 
     def quick_running(self, worker_id: str) -> Optional[Dict]:
-        with self._db() as db:
+        with self._use() as db:
             row = db.execute("SELECT * FROM quick WHERE status = 'running' AND worker_id = ?", (worker_id,)).fetchone()
         return dict(row) if row else None
 
@@ -1543,20 +1554,20 @@ class Jobs:
         nobody took, waiting tasks of a web process that stopped (KEEP_WAITING_QUICK_SECONDS; a web
         process deletes its own when it gives up). Waiting tasks someone awaits stay."""
         now = time.time()
-        with self._db() as db:
+        with self._use() as db:
             return db.execute("DELETE FROM quick WHERE (status = 'done' AND created < ?) OR (status = 'waiting' AND "
                               "created < ?)", (now - seconds, now - KEEP_WAITING_QUICK_SECONDS)).rowcount
 
     def forget_events(self, days: float) -> int:
         """Delete the events (messages, progress) of jobs finished more than `days` ago; the jobs stay."""
         cutoff = cache.now_iso(ago=days * 86400)
-        with self._db() as db:
+        with self._use() as db:
             return db.execute(f"DELETE FROM events WHERE job IN (SELECT id FROM jobs WHERE status IN {_in(FINISHED)} "
                               "AND finished < ?)", (*FINISHED, cutoff)).rowcount
 
     def quick_answer(self, task_id: int, code: int, body):
         """The answer of a running task."""
-        with self._db() as db:
+        with self._use() as db:
             db.execute("UPDATE quick SET status = 'done', answer = ? WHERE id = ? AND status = 'running'",
                        (json.dumps({"code": code, "body": self.redact(body)}), task_id))
 
@@ -1584,7 +1595,7 @@ class Jobs:
         """Which of these jobs are to be cancelled; jobs that wait with the request are cancelled
         here (a download that ended just after it)."""
         job_ids = tuple(job_ids)
-        with self._db() as db:
+        with self._use() as db:
             waiting = [r[0] for r in db.execute(f"SELECT id FROM jobs WHERE cancel_requested = 1 AND status IN "
                                                 f"{_in(WAITING)}", WAITING)]
             found = {r[0] for r in db.execute(f"SELECT id FROM jobs WHERE cancel_requested = 1 AND id IN "
@@ -2166,33 +2177,35 @@ def run_quick(data_dir: str, worker_id: str, parent: int, limits: Optional[Limit
 
     servicecounts.enable(jobs.add_service_requests, tile_writer=jobs.add_layer_downloads)  # flushed every
     # minute and after each task
-    reader = jobs._db()  # one connection for the idle looks (reads, so no write lock 1/QUICK_POLL times a second)
     looked = time.time()
-    while True:
-        task = jobs.quick_claim(worker_id) if jobs.quick_waiting(reader) else None
-        if task is None:
-            if time.time() - looked > 2:
-                looked = time.time()
-                if not psutil.pid_exists(parent):
-                    return
-            time.sleep(QUICK_POLL)
-            continue
-        task_limits = None if task["unlimited"] else limits  # a user without limits: none
-        nominatim_quota(jobs, task["user_id"], task_limits)
-        try:
-            jobs.quick_answer(task["id"], 200, QUICK[task["kind"]](data_dir, json.loads(task["request"]), task_limits))
-        except QuotaExceeded as e:
-            jobs.quick_answer(task["id"], e.status, e.detail())
-        except UnicodeError as e:  # a ValueError, but of our own texts and files, never of the request
-            internal(task["id"], e)
-        except (ValueError, search.SearchError, requests.RequestException) as e:  # ValueError: parameters
-            coded = messages.user_error(e)  # {"message", "code", "params"} (web.error_detail)
-            jobs.quick_answer(task["id"], 400, coded.detail(public=public) if coded is not None else
-                              cache.clean_error(e))
-        except Exception as e:
-            internal(task["id"], e)
-        finally:
-            servicecounts.flush()
+    # one connection for the idle looks (reads, so no write lock 1/QUICK_POLL times a second), closed at the end
+    with contextlib.closing(jobs._db()) as reader:
+        while True:
+            task = jobs.quick_claim(worker_id) if jobs.quick_waiting(reader) else None
+            if task is None:
+                if time.time() - looked > 2:
+                    looked = time.time()
+                    if not psutil.pid_exists(parent):
+                        return
+                time.sleep(QUICK_POLL)
+                continue
+            task_limits = None if task["unlimited"] else limits  # a user without limits: none
+            nominatim_quota(jobs, task["user_id"], task_limits)
+            try:
+                jobs.quick_answer(task["id"], 200, QUICK[task["kind"]](data_dir, json.loads(task["request"]),
+                                                                       task_limits))
+            except QuotaExceeded as e:
+                jobs.quick_answer(task["id"], e.status, e.detail())
+            except UnicodeError as e:  # a ValueError, but of our own texts and files, never of the request
+                internal(task["id"], e)
+            except (ValueError, search.SearchError, requests.RequestException) as e:  # ValueError: parameters
+                coded = messages.user_error(e)  # {"message", "code", "params"} (web.error_detail)
+                jobs.quick_answer(task["id"], 400, coded.detail(public=public) if coded is not None else
+                                  cache.clean_error(e))
+            except Exception as e:
+                internal(task["id"], e)
+            finally:
+                servicecounts.flush()
 
 
 class Running(NamedTuple):
