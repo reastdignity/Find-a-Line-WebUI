@@ -1,7 +1,8 @@
 """The end zone and the lift in the line search (helpers.end_zone_rule): the kernels against a brute
-force over every anchor pair with helpers.evaluate_line, the evaluation and the profiles against their
-Python references, the ladder's buckets against re-runs, nesting, the count mode, threads, the zone's
-steps and the refusals (offline, seconds)."""
+force over every anchor pair with helpers.evaluate_line (also on the canyon turned, at 0.5 m and 2 m),
+_line_ok on lines of up to 1025 steps, the evaluation and the profiles against their Python references
+(also at 0.5 m and 2 m), the rings' offsets, the ladder's buckets against re-runs, nesting, the count
+mode, threads, the zone's steps and the refusals (offline, seconds)."""
 
 import functools
 import json
@@ -56,10 +57,20 @@ def canyon_of(seed=5):
     return canyon(seed)
 
 
-def search(case, rule, zones=(), threads=2, sink=None):
-    """find_valid_lines on the canyon of a case at a rule (end_zone, lift, end_clearance)."""
+@functools.lru_cache(maxsize=None)
+def turned_canyon_of():
+    """The canyon turned by 90 degrees (its walls along the rows): many lines join two anchors of one column, where
+    a tile's first anchor is the one of the larger row (the smaller y)."""
+    z, surface, anchors, first, strong, values = canyon_of()
+    return (np.ascontiguousarray(z.T), np.ascontiguousarray(surface.T), np.ascontiguousarray(anchors[:, ::-1]), first,
+            strong, values)
+
+
+def search(case, rule, zones=(), threads=2, sink=None, turned=False):
+    """find_valid_lines on the canyon of a case (turned: turned_canyon_of) at a rule (end_zone, lift,
+    end_clearance)."""
     model, nmpt, first, strong, wall = case
-    z, surface, anchors, first_mask, strong_mask, values = canyon_of()
+    z, surface, anchors, first_mask, strong_mask, values = turned_canyon_of() if turned else canyon_of()
     end_zone, lift, end_clearance = rule
     return ls.find_valid_lines(z, surface if nmpt else None, anchors, 1.0, MIN_LENGTH, MAX_LENGTH, nmpt_mode=nmpt,
                                threads=threads, sag_table=table_of(model), max_dh_ratio=DH_RATIO,
@@ -69,12 +80,13 @@ def search(case, rule, zones=(), threads=2, sink=None):
                                end_clearance=end_clearance, zones=zones)
 
 
-def brute_force(case, rule):
+def brute_force(case, rule, turned=False):
     """Every anchor pair that find_valid_lines' filters let through (the line belongs to its first
-    anchor, smaller x then y, with first; one strong anchor; length; height difference), decided by
+    anchor, smaller x then y, with first: the smaller column, then the larger row, as linesearch._pairs
+    and mapping.first_anchor; one strong anchor; length; height difference), decided by
     helpers.evaluate_line at the rule and helpers.is_valid, then the wall-angle limit: Lines."""
     model, nmpt, first, strong, wall = case
-    z, surface, anchors, first_mask, strong_mask, values = canyon_of()
+    z, surface, anchors, first_mask, strong_mask, values = turned_canyon_of() if turned else canyon_of()
     end_zone, lift, end_clearance = rule
     table = table_of(model)
     s = surface if nmpt else None
@@ -84,7 +96,7 @@ def brute_force(case, rule):
     for i in range(len(anchors)):
         for j in range(i + 1, len(anchors)):
             if first:
-                f = i if (anchors[i, 1], anchors[i, 0]) < (anchors[j, 1], anchors[j, 0]) else j
+                f = i if (anchors[i, 1], -anchors[i, 0]) < (anchors[j, 1], -anchors[j, 0]) else j
                 if not first_mask[f]:
                     continue
             if strong and not (strong_mask[i] or strong_mask[j]):
@@ -113,21 +125,33 @@ def pairs(table):
     return list(zip(map(tuple, table.columns["a1"].tolist()), map(tuple, table.columns["a2"].tolist())))
 
 
-@pytest.mark.parametrize("case", CASES, ids=["-".join(map(str, c)) for c in CASES])
-def test_search_equals_brute_force(case):
+# the four cases on the canyon, and those with a first mask on the canyon turned
+INPUTS = [(case, False) for case in CASES] + [(case, True) for case in CASES if case[2]]
+
+
+@pytest.mark.parametrize("case, turned", INPUTS,
+                         ids=["-".join(map(str, c)) + ("-turned" if t else "") for c, t in INPUTS])
+def test_search_equals_brute_force(case, turned):
     """find_valid_lines at every rule gives exactly the lines (every value) of the brute force, longest
-    first; the rule matters on the canyon (every zone and lift adds lines)."""
-    counts = []
+    first; the rule matters on the canyon (every zone and lift adds lines). On the canyon turned, lines
+    join two anchors of one column of which the first mask holds one only: which of them is a tile's
+    first anchor decides whether the line is the tile's."""
+    counts, one_column = [], 0
+    anchors, first_mask = (turned_canyon_of() if turned else canyon_of())[2:4]
+    first_of = {tuple(map(int, a)): bool(f) for a, f in zip(anchors, first_mask)}
     for rule in RULES:
-        found = search(case, rule)
+        found = search(case, rule, turned=turned)
         lines = found.lines()
-        want = brute_force(case, rule)
+        want = brute_force(case, rule, turned=turned)
         key = lambda line: (line.a1, line.a2)  # noqa: E731
-        assert sorted(lines, key=key) == sorted(want, key=key), (case, rule)
+        assert sorted(lines, key=key) == sorted(want, key=key), (case, turned, rule)
         lengths = found.columns["length"]
         assert np.all(lengths[:-1] >= lengths[1:])  # longest first
         counts.append(len(lines))
+        one_column += sum(line.a1[1] == line.a2[1] and first_of[line.a1] != first_of[line.a2] for line in want)
     assert counts[0] < counts[1] and counts[0] < counts[2] and counts[0] < counts[4], counts
+    if turned:  # the input reaches the rule: valid lines on one column whose anchors the first mask splits
+        assert one_column > 0
 
 
 def test_evaluate_lines_matches_evaluate_line():
@@ -428,3 +452,242 @@ def test_refusals():
     assert sh.end_delta(table, fall) == 0.0 and sh.end_delta(None) == sh.LEASH_FALL
     with pytest.raises(ValueError):
         sh.end_delta(table, fall + 0.1)
+
+
+# The kernels at other resolutions than 1 m and on lines longer than 129 steps (the bit-reversal loop of _line_ok,
+# rings up to RINGS): the comparisons below take one sag table each of these spans (spans min * 1.05^n: for a line
+# up to a shorter table's end the values of that table)
+LONGEST = 1025 * math.sqrt(2) * 2.0 + 10  # 1025 diagonal steps at 2 m
+LONG_SPANS = (20.0, LONGEST)  # the long lines and the chain
+EVAL_SPANS = (2.0, 300 * 2.0 * 1.5)  # the evaluation's grids of 300 x 300 pixels at 0.5 and 2 m
+
+
+@functools.lru_cache(maxsize=None)
+def sag_table(min_span, max_span):
+    return sag.EnvelopeTable(sag.Rigging(), min_span, max_span)
+
+
+def line_ok_tables(table):
+    """_line_ok's model arguments (use_sag, log_spans, ratios, table, fall_zone) as find_valid_lines gives them."""
+    if table is None:
+        return False, np.zeros(2), np.zeros(2), np.zeros((2, 2, 2)), 0.0
+    return (True, np.log(table.spans), table.RATIOS.astype(np.float64), np.ascontiguousarray(table.sag),
+            float(table.rig.fall_zone))
+
+
+def test_line_ok_passes_every_long_line_evaluate_line_passes():
+    """linesearch._line_ok against helpers.evaluate_line on lines of 129 to 1025 steps at 0.5, 1 and 2 m, both
+    models, five zones and lifts: on each line one chosen step (in the zone where the bit-reversal loop reads it,
+    the first steps past the zone, the middle, one at random) lies 2 cm above or below the rule's bound, every
+    other pixel far below. One-sided, as the kernel may pass too much, never too little: _line_ok passes every
+    line evaluate_line passes. The input reaches the bit-reversal loop (130 to 1024 steps) with steps in the zone."""
+    rng = np.random.default_rng(31)
+    n = 1100
+    z = np.full((n, n), -2000.0, dtype=np.float32)
+    rejected, decided, zone_in_loop = [], 0, 0
+    for model in ("formula", "sag"):
+        table = sag_table(*LONG_SPANS) if model == "sag" else None
+        args = line_ok_tables(table)
+        delta = sh.end_delta(table)
+        for res in (0.5, 1.0, 2.0):
+            for end_zone, lift in ((5.0, 2.0), (10.0, 1.0), (20.0, 3.0), (20.0, 0.0), (0.0, 2.0)):
+                for steps in (129, 130, 200, 400, 1024, 1025):
+                    for _ in range(6):
+                        r1, c1 = int(rng.integers(0, n)), int(rng.integers(0, n - steps))
+                        c2 = c1 + steps
+                        r2 = r1 + int(rng.integers(-steps, steps + 1))
+                        if not 0 <= r2 < n:
+                            continue
+                        if rng.random() < 0.5:  # either direction
+                            r1, c1, r2, c2 = r2, c2, r1, c1
+                        dr, dc = r2 - r1, c2 - c1
+                        length = math.hypot(dr, dc) * res
+                        e1 = 500.0 + rng.random() * 20
+                        e2 = e1 + (rng.random() - 0.5) * 0.4 * length * 0.5
+                        kz = sh.zone_steps(steps, length, end_zone)
+                        t = np.arange(1, steps) / steps
+                        limit = sh.max_safe_elevation(t, length, float(np.float32(e1)), float(np.float32(e2)), table)
+                        picks = []
+                        if kz > 3:  # in the zone, where the bit-reversal loop reads it (k >= 3), at either end
+                            picks += [int(rng.integers(3, kz)), steps - int(rng.integers(3, kz))]
+                        if 0 < kz < steps // 2:
+                            picks += [kz, kz + 1, steps - kz - 1]  # past the zone (kz first, kz + 1 in the loops)
+                        picks += [steps // 2, int(rng.integers(3, steps - 2))]
+                        for k in picks:
+                            if not 1 <= k <= steps - 1:
+                                continue
+                            in_zone = min(k, steps - k) < kz
+                            bound = lift + (delta if in_zone else 0.0)
+                            rr, cc = r1 + int(np.rint(dr * k / steps)), c1 + int(np.rint(dc * k / steps))
+                            for s in (0.02, -0.02):  # the margin of step k: s - bound
+                                z[r1, c1], z[r2, c2] = e1, e2
+                                z[rr, cc] = limit[k - 1] + bound - s
+                                want = sh.is_valid(sh.evaluate_line((r1, c1), (r2, c2), z, res, None, table,
+                                                                    end_zone=end_zone, lift=lift), None)
+                                got = bool(ls._line_ok(z, r1, c1, r2, c2, res, *args, float(end_zone), float(lift),
+                                                       float(delta), sh.ZONE_CAP))
+                                z[r1, c1] = z[r2, c2] = z[rr, cc] = -2000.0
+                                decided += 1
+                                if want and not got:
+                                    rejected.append((model, res, end_zone, lift, (r1, c1), (r2, c2), steps, k, kz, s))
+                                if want and in_zone and 3 <= min(k, steps - k) and \
+                                        ls.LINE_ORDER_SPLIT < steps <= ls.LINE_ORDER_MAX:
+                                    zone_in_loop += 1
+    assert not rejected, (len(rejected), decided, rejected[:5])
+    assert zone_in_loop >= 100, (zone_in_loop, decided)
+
+
+# res, pixels a side, rims at (of the width), depth, min and max length, rims rounded over (m), what the input bites:
+# "long": lines of over 129 steps valid only with a zone and lift; "short": steep rims, lines valid at 0 / 0 and lines
+# of at most 129 steps at every rule
+CHAIN_CASES = [(0.5, 320, 0.2, 0.75, 45.0, 20.0, 150.0, (8.0, 6.0), "long"),
+               (2.0, 210, 0.15, 0.85, 80.0, 60.0, 400.0, (8.0, 6.0), "long"),
+               (0.5, 240, 0.3, 0.7, 25.0, 20.0, 80.0, (1.5, 1.0), "short")]
+
+
+def canyon_at(res, n, w1, w2, depth, rims=(8.0, 6.0), seed=7):
+    """A canyon across the columns of n x n pixels at res (in metres: rims at w1 and w2 of the width, rounded over
+    rims metres), gentle ramps, noise, a few NaNs; anchors on steep pixels, anywhere, and on the grid's edge and
+    corners."""
+    rng = np.random.default_rng(seed)
+    rows, cols = np.mgrid[0:n, 0:n].astype(np.float64)
+    x, y = cols * res, rows * res
+    width = n * res
+    edge = lambda v, v0, w: 0.5 - 0.5 * np.cos(np.pi * np.clip((v - v0) / w, 0, 1))  # noqa: E731
+    z = 300 - depth * edge(x, w1 * width, rims[0]) + (depth + 5) * edge(x, w2 * width, rims[1])
+    z += 0.04 * y + 0.02 * np.abs(x - width / 2) + rng.random(z.shape) * 0.6
+    z[rng.random(z.shape) < 0.001] = np.nan
+    z = z.astype(np.float32)
+    steep = sh.find_significant_slopes(z, res, 20, np.ones(z.shape, dtype=bool), threads=1)
+    steep = steep[np.isfinite(z[steep[:, 0], steep[:, 1]])]
+    pick = steep[rng.choice(len(steep), min(150, len(steep)), replace=False)]
+    rim1 = int(np.argmin(np.abs(np.arange(n) * res - (w1 * width + rims[0] / 2))))
+    rim2 = int(np.argmin(np.abs(np.arange(n) * res - (w2 * width + rims[1] / 2))))
+    edges = [(0, rim1), (n - 1, rim1), (0, rim2), (n - 1, rim2), (0, 0), (0, n - 1), (n - 1, 0), (n - 1, n - 1),
+             (n // 2, 0), (n // 2, n - 1), (1, rim1 - 1), (n - 2, rim2 + 1)]
+    anchors = np.unique(np.vstack([pick, rng.integers(0, n, (20, 2)), np.array(edges)]).astype(np.int64), axis=0)
+    return z, anchors[np.isfinite(z[anchors[:, 0], anchors[:, 1]])]
+
+
+@pytest.mark.parametrize("case", CHAIN_CASES, ids=["0.5m", "2m", "0.5m-short"])
+def test_search_equals_brute_force_at_half_and_two_metres(case):
+    """find_valid_lines (the rings with their offsets up to RINGS, the pairs, _line_ok, the evaluation) at 0.5 m
+    and 2 m gives exactly the pairs and clearances of a brute force over every anchor pair with
+    helpers.evaluate_line, both models, at four zones and lifts, anchors on the grid's edge too; the rings reach
+    RINGS. On the "long" inputs some line of over 129 steps is valid at each zone and lift that is not at 0 / 0; on
+    the "short" one (steep rims at 0.5 m) lines are valid at 0 / 0 and lines of at most 129 steps at every rule."""
+    res, n, w1, w2, depth, min_length, max_length, rims, bites = case
+    ratio = 0.4
+    z, anchors = canyon_at(res, n, w1, w2, depth, rims)
+    assert ls.largest_need(min_length, max_length, res) == ls.RINGS
+    elev = z[anchors[:, 0], anchors[:, 1]]
+    differences = []
+    for model in ("formula", "sag"):
+        table = sag_table(*LONG_SPANS) if model == "sag" else None
+        plain = None
+        for end_zone, lift in ((0.0, 0.0), (5.0, 2.0), (10.0, 1.0), (20.0, 3.0)):
+            found = ls.find_valid_lines(z, None, anchors, res, min_length, max_length, threads=2, sag_table=table,
+                                        max_dh_ratio=ratio, end_zone=end_zone, lift=lift)
+            got = {(tuple(a), tuple(b)): c for a, b, c in zip(found.columns["a1"].tolist(),
+                                                              found.columns["a2"].tolist(),
+                                                              found.columns["clearance"].tolist())}
+            want = {}
+            for i in range(len(anchors)):
+                for j in range(i + 1, len(anchors)):
+                    dr, dc = anchors[j] - anchors[i]
+                    length = math.hypot(dr, dc) * res
+                    if length > max_length or length < min_length:
+                        continue
+                    if not abs(float(elev[j]) - float(elev[i])) <= ratio * length:
+                        continue
+                    result = sh.evaluate_line(anchors[i], anchors[j], z, res, None, table, end_zone=end_zone, lift=lift)
+                    if sh.is_valid(result, None):
+                        want[(tuple(map(int, anchors[i])), tuple(map(int, anchors[j])))] = result[3]
+            setting = (model, end_zone, lift)
+            missing, extra = sorted(set(want) - set(got)), sorted(set(got) - set(want))
+            if missing:
+                differences.append((setting, "missing in the search", len(missing), missing[:3]))
+            if extra:
+                differences.append((setting, "not in the brute force", len(extra), extra[:3]))
+            differ = sorted(p for p in set(got) & set(want) if got[p] != want[p])
+            if differ:
+                differences.append((setting, "clearances differ", len(differ),
+                                    [(p, got[p], want[p]) for p in differ[:3]]))
+            steps = {p: max(abs(p[0][0] - p[1][0]), abs(p[0][1] - p[1][1])) for p in want}
+            if bites == "short":  # the input reaches the rule of 0 / 0 and lines of at most 129 steps
+                if not want or not any(s <= 129 for s in steps.values()):
+                    differences.append((setting, "no valid line of at most 129 steps"))
+            elif plain is None:
+                plain = set(want)
+            elif not any(s > 129 and p not in plain for p, s in steps.items()):  # the rule on long lines
+                differences.append((setting, "no line over 129 steps valid only with the zone and lift"))
+    assert not differences, differences
+
+
+@pytest.mark.parametrize("res", [0.5, 2.0])
+def test_evaluate_lines_matches_evaluate_line_at_half_and_two_metres(res):
+    """linesearch.evaluate_lines gives exactly (==) helpers.evaluate_line's decisions, values and bucket minima of
+    the ladder (the surface's too) at 0.5 m and 2 m, for both models and nmpt modes, on lines of up to 300 steps."""
+    rng = np.random.default_rng(7)
+    n = 300
+    terrain = (rng.random((n, n)) * 30 + 100).astype(np.float32)
+    terrain[rng.random((n, n)) < 0.002] = np.nan
+    surface = (terrain + rng.random((n, n)) * 15).astype(np.float32)
+    surface[rng.random((n, n)) < 0.3] = np.nan
+    terrain[:, :8] += 60 + 0.1 * n * res
+    terrain[:, -8:] += 60 + 0.1 * n * res
+    anchors = np.column_stack([rng.integers(0, n, 400),
+                               np.where(rng.random(400) < 0.5, rng.integers(0, 8, 400), rng.integers(n - 8, n, 400))])
+    anchors[:50] = rng.integers(0, n, (50, 2))
+    found = rng.integers(0, 400, (2000, 2))
+    long_lines = 0
+    for model in ("formula", "sag"):
+        table = sag_table(*EVAL_SPANS) if model == "sag" else None
+        for mode, (end_zone, lift, end_clearance) in (("mark", (10.0, 1.0, 0.0)), ("reject", (5.0, 2.0, 1.5)),
+                                                      (None, (20.0, 3.0, 0.0))):
+            values = rng.random((len(anchors), 2)) * 50
+            s = surface if mode else None
+            fast = ls.evaluate_lines(found, anchors, terrain, res, s, table, mode, anchor_values=values,
+                                     end_zone=end_zone, lift=lift, end_clearance=end_clearance, zones=ZONES)
+            down = sh.downslope(terrain, anchors, res)
+            angles = np.column_stack(sh.wall_angles(anchors[found[:, 0]], anchors[found[:, 1]],
+                                                    down[found[:, 0]], down[found[:, 1]])).tolist()
+            slow, buckets, buckets_nmpt = [], [], []
+            for (i, j), (angle1, angle2) in zip(found, angles):
+                result = sh.evaluate_line(anchors[i], anchors[j], terrain, res, s, table, end_zone=end_zone,
+                                          lift=lift, end_clearance=end_clearance, zones=ZONES)
+                if sh.is_valid(result, mode):
+                    elev_a1, elev_a2, length, clearance, clearance_nmpt, *heights = result[:8]
+                    slow.append(sh.Line(tuple(map(int, anchors[i])), tuple(map(int, anchors[j])), length, elev_a1,
+                                        elev_a2, clearance, clearance_nmpt, *heights, angle1, angle2, values[i, 0],
+                                        values[j, 0], values[i, 1], values[j, 1]))
+                    buckets.append(result[8])
+                    buckets_nmpt.append(result[9])
+            assert slow and fast.lines() == slow, (model, mode, len(fast.lines()), len(slow))
+            assert np.array_equal(fast.columns["zone_margins"], np.array(buckets)), (model, mode)
+            if s is not None:
+                assert np.array_equal(fast.columns["zone_margins_nmpt"], np.array(buckets_nmpt)), (model, mode)
+            long_lines += sum(max(abs(a - b) for a, b in zip(line.a1, line.a2)) > 129 for line in slow)
+    assert long_lines
+
+
+def test_ring_offsets_carry_the_zone_at_every_resolution():
+    """linesearch.ring_offsets at 0.25 to 5 m against the plain rule, for lines of 2 to 167 steps of 1 to 1.42
+    pixels each: every ring a pair needs (up to half its steps, at most RINGS) whose step lies in the pair's zone
+    (helpers.zone_steps) carries the lift and delta, every ring the lift."""
+    wrong, checked = [], 0
+    for res in (0.25, 0.5, 1.0, 2.0, 5.0):
+        for end_zone in (2.0, 5.0, 10.0, 20.0):
+            for lift, delta, offset in ((2.0, 6.0, 6.0), (0.0, 3.5, 2.0)):
+                offsets = ls.ring_offsets(offset, res, ls.RINGS, end_zone, lift, delta)
+                for steps in range(2, 2 * ls.RINGS + 40):
+                    for stretch in (1.0, 1.1, 1.3, math.sqrt(2)):
+                        length = steps * stretch * res
+                        kz = sh.zone_steps(steps, length, end_zone)
+                        for k in range(1, min(ls.RINGS, steps // 2) + 1):
+                            checked += 1
+                            if min(k, steps - k) < kz and not offsets[k] <= offset - lift - delta:
+                                wrong.append((res, end_zone, lift, steps, round(length, 2), k, kz, offsets[k]))
+                            if not offsets[k] <= offset - lift:
+                                wrong.append((res, end_zone, lift, steps, k, offsets[k]))
+    assert not wrong, (len(wrong), checked, wrong[:5])
