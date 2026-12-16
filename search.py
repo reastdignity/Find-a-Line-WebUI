@@ -2522,53 +2522,140 @@ def _search_key(plan: Plan) -> Dict:
     return key
 
 
+_held_runs: Dict[str, object] = {}  # the tiled runs this process holds: its lock file's path -> the FileLock
+
+
+def _lock_key(runs_dir: str, run_id: str) -> str:
+    return os.path.normcase(os.path.abspath(os.path.join(runs_dir, cache.RUN_LOCKS, f"{run_id}.lock")))
+
+
+def _hold_run(runs_dir: str, run_id: str) -> bool:
+    """Take the hold of a tiled run for this process (cache.run_lock, without waiting): True when this process holds
+    it now, also when it held it already (one hold per run, never nested: a search tried again in the process takes
+    its own run up again), False when another process holds it. The lock object is kept in _held_runs: dropping
+    its last reference would release it."""
+    from filelock import Timeout
+    key = _lock_key(runs_dir, run_id)
+    if key in _held_runs:
+        return True
+    lock = cache.run_lock(runs_dir, run_id)
+    try:
+        lock.acquire(blocking=False)
+    except Timeout:
+        return False
+    _held_runs[key] = lock
+    return True
+
+
+def _release_run(run: Dict, saved: bool):
+    """End this process's hold of a tiled run (nothing for a run it does not hold: no file and no folder is made).
+    `saved`: the run is saved (its run.json written), so its lock file is removed too; filelock removes it on
+    release on Windows, keeps it on Linux. Removing it then is safe: a process that opened the old file before the
+    removal and locks it after holds a file nobody else finds, and one that comes later makes a new file, but both
+    read the run's state again under the hold (_open_run) and find run.json: neither takes the run up. A run that
+    was not saved keeps its file on Linux, so a run that may be taken up again has one lock file at a time; such a
+    file (a run whose save failed, or whose process was killed) stays until its next search saves the run."""
+    lock = _held_runs.pop(_lock_key(os.path.dirname(run["path"]), run["id"]), None)
+    if lock is None:
+        return
+    lock.release()
+    if saved:
+        with contextlib.suppress(OSError):
+            os.remove(lock.lock_file)
+
+
+def _read_state(path: str) -> Optional[Dict]:
+    """A run's progress.json, None when it cannot be read or is no object."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return state if isinstance(state, dict) else None
+
+
 def _open_run(plan: Plan) -> Dict:
     """The run folder of a tiled search: an unfinished one of the same search (whose tile
     size is then used again, so its finished tiles fit), or a new one. A run found under a key of before
     (_search_keys) goes on under today's key. A progress.json that cannot be read (an empty one, left by a
-    process killed while _progress wrote it before it wrote whole) is skipped: its run never resumes."""
+    process killed while _progress wrote it before it wrote whole) is skipped: its run never resumes. A folder
+    whose name starts with "." or "_" (runs/_locks, a run being removed) is no run.
+
+    The run returned is held by this process (_hold_run: runs/_locks/<run id>.lock) until save_run saved it, its
+    save failed, search_lines raised, or the process ends; a search_lines that returned without save_run being called
+    leaves the hold with the process. The hold is taken before anything is written: a new run's before its
+    progress.json says "running", a found run's before its folder is touched. A run another process holds is left
+    alone: this search looks on, and starts a run of its own when none is left. Once the hold is taken the state is
+    read again: a run saved meanwhile is not taken up, which is what makes removing a saved run's lock file safe
+    (_release_run). A saved run (its run.json) is never taken up, whatever progress.json says: one still "running"
+    (its "done" mark not written) gets the mark, its other fields as they were."""
     keys = _search_keys(plan)
     key = keys[0]
+
+    def resumes(state: Optional[Dict]) -> bool:
+        return state is not None and state.get("status") == "running" and state.get("search") in keys \
+            and state.get("access_skipped") == plan.access_skipped  # a mark left out: tiles without it
     for path in sorted(glob.glob(os.path.join(glob.escape(plan.paths.runs), "*", "progress.json")), reverse=True):
+        folder = os.path.dirname(path)
+        run_id = os.path.basename(folder)
+        if run_id.startswith((".", "_")) or not resumes(_read_state(path)):
+            continue
+        if not _hold_run(plan.paths.runs, run_id):
+            plan.emit("info", f"Run {run_id} is in use by another process: this search starts a run of its own")
+            continue
         try:
-            with open(path, encoding="utf-8") as f:
-                state = json.load(f)
-        except (OSError, ValueError):
-            continue
-        if not isinstance(state, dict):
-            continue
-        if state.get("status") == "running" and state.get("search") in keys \
-                and state.get("access_skipped") == plan.access_skipped:  # a mark left out: tiles without it
-            folder = os.path.dirname(path)
+            state = _read_state(path)  # again, under the hold: its holder may have saved it since the first look
+            if os.path.exists(os.path.join(folder, "run.json")):  # saved: never taken up
+                if state is not None and state.get("status") == "running":
+                    _write_state(path, {**state, "status": "done"})
+                _release_run({"id": run_id, "path": folder}, saved=True)
+                continue
+            if not resumes(state):
+                _release_run({"id": run_id, "path": folder}, saved=False)
+                continue
             if state["tile_core"] != plan.tile_core:
                 plan.tile_core = state["tile_core"]
                 plan.tiles = _tiles(plan.grid, plan.params, plan.resolution, plan.source.grid_origin, plan.tile_core)
             done = len(glob.glob(os.path.join(glob.escape(folder), "tiles", TILE_FILE.format("*"))))
-            plan.emit("info", f"Resuming run {os.path.basename(folder)}: {done} of {len(plan.tiles)} tiles done")
-            run = {"id": os.path.basename(folder), "path": folder, "name": state["name"],
+            plan.emit("info", f"Resuming run {run_id}: {done} of {len(plan.tiles)} tiles done")
+            run = {"id": run_id, "path": folder, "name": state["name"],
                    "created": datetime.fromisoformat(state["created"]), "search": key,
                    "tile_core": state["tile_core"], "access_skipped": plan.access_skipped}
             if state["search"] != key:  # found under a key of before: today's from now on
                 _progress(run, "running")
             return run
+        except BaseException:
+            _release_run({"id": run_id, "path": folder}, saved=False)
+            raise
     created = datetime.now()
     name = _run_name(plan)
     run = rn.new_run(plan.paths.runs, name, created)
-    run.update(name=name, created=created, search=key, tile_core=plan.tile_core, access_skipped=plan.access_skipped)
-    _progress(run, "running")
+    if not _hold_run(plan.paths.runs, run["id"]):  # a new id (new_run's random part): no other process has it
+        raise RuntimeError(f"The new run {run['id']} is held by another process")
+    try:
+        run.update(name=name, created=created, search=key, tile_core=plan.tile_core,
+                   access_skipped=plan.access_skipped)
+        _progress(run, "running")
+    except BaseException:
+        _release_run(run, saved=False)
+        raise
     return run
 
 
 def _progress(run: Dict, status: str):
     """progress.json of a tiled run: its state while running (run.json is written at the end). Written whole
-    (a .part beside it, then replaced), so another search's _open_run never reads it half written. A search whose
+    (_write_state), so another search's _open_run never reads it half written. A search whose
     access mark was left out (Plan.access_skipped) says so ("access_skipped"): its tiles have no access columns, so
     only a search of the same choice resumes it (the same request on a larger budget starts a run of its own)."""
-    path = os.path.join(run["path"], "progress.json")
     state = {"status": status, "search": run["search"], "tile_core": run["tile_core"], "name": run["name"],
              "created": run["created"].isoformat()}
     if run.get("access_skipped"):
         state["access_skipped"] = run["access_skipped"]
+    _write_state(os.path.join(run["path"], "progress.json"), state)
+
+
+def _write_state(path: str, state: Dict):
+    """A run's progress.json written whole: a .part beside it, then replaced (only the run's holder writes it)."""
     with open(path + ".part", "w", encoding="utf-8") as f:
         json.dump(state, f)
     os.replace(path + ".part", path)
@@ -3030,7 +3117,10 @@ def search_lines(plan: Plan) -> Tuple[Lines, Optional[Dict]]:
     once the last tile is done. What save_run needs of step 1 is kept in the run's folder (USED_FILE,
     SHORE_FILE, ORIGINS_FILE), so a search resumed with no tile left (stopped before its run was saved,
     or its save failed) skips step 1 and saves the run of one go.
-    Returns the lines and, for a tiled search, its run (to be completed by save_run).
+    Returns the lines and, for a tiled search, its run (to be completed by save_run). The run is held by this
+    process (_open_run): a search that raises (any exception, an interrupt too) ends the hold, so another process
+    may take the run up at once; one that returns keeps it for save_run, which ends it, and keeps it until the
+    process ends when save_run is never called.
     """
     if not plan.tiles:
         # with --access its grid in memory, or in the work folder where the rule takes blocks in files (find_lines)
@@ -3038,6 +3128,15 @@ def search_lines(plan: Plan) -> Tuple[Lines, Optional[Dict]]:
         progress.set_step("")
         return lines, None
     run = _open_run(plan)
+    try:
+        return _search_tiles(plan, run)
+    except BaseException:
+        _release_run(run, saved=False)
+        raise
+
+
+def _search_tiles(plan: Plan, run: Dict) -> Tuple[Lines, Dict]:
+    """search_lines of a tiled search, in its run's folder (held by this process: _open_run)."""
     folder = os.path.join(run["path"], "tiles")
     os.makedirs(folder, exist_ok=True)
     tables, count = [], 0
@@ -3274,7 +3373,9 @@ def save_run(plan: Plan, lines: Lines, run: Optional[Dict] = None) -> Result:
     and keeps no run (_not_saved); the view's columns that cannot be computed leave a store without them,
     run.json's runs.VIEW_FAILED and a warning ("view_columns_failed"): a run of today all the same.
 
-    run: the run folder of a tiled search (search_lines); otherwise a new one is made.
+    run: the run folder of a tiled search (search_lines); otherwise a new one is made. A tiled run's hold
+    (_open_run) ends here: once its progress.json says "done" (its lock file removed: _release_run), or after the
+    cleanup of a save that failed. A run dict made by hand (no hold) is saved the same way.
     """
     p, emit = plan.params, plan.emit
     results, spot_groups = lines.results, lines.spot_groups
@@ -3368,12 +3469,20 @@ def save_run(plan: Plan, lines: Lines, run: Optional[Dict] = None) -> Result:
             map_path = mp.save_map(run["path"], plan.paths.runs, meta)  # and the viewer installed
         rn.save_results(run["path"], results, spot_groups, meta, files=("ATTRIBUTION.txt", "run.json"))
     except Exception as error:
-        _not_saved(run, own)
+        try:
+            _not_saved(run, own)
+        finally:
+            if not own:  # a tiled run: its hold ends after the cleanup (another process may take it up at once)
+                _release_run(run, saved=False)
         if isinstance(error, SearchError):
             raise
         raise SearchError(f"The run could not be saved ({type(error).__name__}: {error})", "run_not_saved") from error
-    if "search" in run:  # a tiled run is done: not resumed again
-        _progress(run, "done")
+    if not own:  # a tiled run is done: not resumed again, and no more held (also when the mark cannot be written:
+        # its run.json keeps it from being taken up)
+        try:
+            _progress(run, "done")
+        finally:
+            _release_run(run, saved=True)
     emit("info", f"Run \"{name}\" saved to {os.path.abspath(run['path'])}")
     if plan.index_runs:
         rn.write_index(plan.paths.runs)

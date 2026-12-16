@@ -309,8 +309,9 @@ def test_a_run_saved_before_the_hold_is_not_taken_up(runs, monkeypatch):
 
     def late(runs_dir, run_id):
         if run_id == "unfinished":
+            done = {**_state(folder), "status": "done"}
             with open(os.path.join(folder, "progress.json"), "w", encoding="utf-8") as f:
-                json.dump({**_state(folder), "status": "done"}, f)
+                json.dump(done, f)
         return real(runs_dir, run_id)
     monkeypatch.setattr(search, "_hold_run", late)
     run = search._open_run(plan)

@@ -128,6 +128,20 @@ def runs_lock(runs_dir: str):
     return FileLock(os.path.join(runs_dir, RUNS_LOCK), timeout=RUNS_LOCK_SECONDS)
 
 
+RUN_LOCKS = "_locks"  # in the runs folder: a lock file per tiled run in use (run_lock); "_": no run
+
+
+def run_lock(runs_dir: str, run_id: str):
+    """The lock of a tiled run in use (search._hold_run): runs/_locks/<run id>.lock, held by the process that
+    computes the run. An OS lock (filelock: LockFileEx on Windows, flock on Linux), so a killed process frees it at
+    once; never filelock's soft lock (fallback_to_soft=False), which a killed process would leave held. Shared by
+    the process's threads (thread_local=False): a release from another thread than the one that took it ends the
+    hold too. Its folder is made when the lock is taken."""
+    from filelock import FileLock
+    return FileLock(os.path.join(runs_dir, RUN_LOCKS, f"{run_id}.lock"), thread_local=False,
+                    fallback_to_soft=False)
+
+
 def _statements(script: str) -> Iterable[str]:
     """The SQL statements of a script, one by one (executescript would commit before it runs)."""
     current = ""

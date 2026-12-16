@@ -98,7 +98,7 @@ def test_migrated_job_resumes_the_run_of_before(tmp_path, owner):
     assert {k: v for k, v in _state(folder).items() if k != "search"} == {
         "status": "running", "tile_core": 400, "name": "Gozo", "created": "2026-11-13T10:00:00"}
     assert search._open_run(_plan(_migrated(), owner, runs))["path"] == folder  # again, under today's key
-    assert os.listdir(runs) == ["unfinished"]
+    assert [n for n in os.listdir(runs) if not n.startswith("_")] == ["unfinished"]
 
 
 def test_run_under_todays_key_is_not_rewritten(tmp_path):
