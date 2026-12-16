@@ -437,3 +437,240 @@ def test_run_favourites_as_before(site):
             "lines": [f["line"] for f in marked], "in": {f["line"]: f["folder_id"] for f in marked},
             "folders": jobs.folders(a.user_id), "token": a.headers["x-findaline-token"]}
     assert a.get(f"/api/runs/{RUN_X}/favourites").status_code == 404
+
+
+# --- At most FAVOURITES_AT_ONCE lists built at once ---
+
+BUILDS = []  # every Blocked made, the last one the running test's
+
+
+class Blocked:
+    """A build that waits on an event of its own: the calls started, the calls running, the most at once."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.started, self.running, self.most, self.gates, self.free = 0, 0, 0, [], False
+        BUILDS.append(self)
+
+    def __call__(self, result="built"):
+        gate = threading.Event()
+        if self.free:
+            gate.set()
+        with self.lock:
+            self.started += 1
+            self.running += 1
+            self.most = max(self.most, self.running)
+            self.gates.append(gate)
+        try:
+            if not gate.wait(30):
+                raise TimeoutError("the test never opened the gate")
+            if result == "error":
+                raise RuntimeError("a build that fails")
+            return result
+        finally:
+            with self.lock:
+                self.running -= 1
+
+    def open(self, index: int):
+        self.gates[index].set()
+
+    def open_all(self):
+        """Every gate open, and the later builds not held (a failing test leaves no thread waiting)."""
+        self.free = True
+        for gate in self.gates:
+            gate.set()
+
+
+def until(condition, seconds: float = 10.0):
+    """Wait (polling) until `condition()` holds; fail after `seconds`."""
+    end = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < end, "the state was not reached"
+        time.sleep(0.005)
+
+
+async def until_async(condition, seconds: float = 10.0):
+    end = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < end, "the state was not reached"
+        await asyncio.sleep(0.005)
+
+
+class Client:
+    """A request's client for the slots: it goes away when `leave()` is called."""
+
+    def __init__(self):
+        self.gone = asyncio.Event()
+
+    async def receive(self):
+        await self.gone.wait()
+        return {"type": "http.disconnect"}
+
+    def leave(self):
+        self.gone.set()
+
+
+def test_slots_bound_the_builds():
+    """At most FAVOURITES_AT_ONCE (2) builds run at once; a third waits holding no thread of the pool and is
+    built when a slot frees."""
+    import anyio
+    assert web.FAVOURITES_AT_ONCE == 2 and web.FAVOURITES_WAIT == 10
+
+    async def main():
+        slots, build = web.FavouriteListSlots(), Blocked()
+        tasks = [asyncio.ensure_future(slots.run(Client(), build)) for _ in range(3)]
+        await until_async(lambda: build.started == 2 and slots.waiting == 1)
+        assert slots.running == 2
+        assert anyio.to_thread.current_default_thread_limiter().borrowed_tokens == 2  # the waiting one holds none
+        build.open(0)
+        await until_async(lambda: build.started == 3)
+        assert slots.running == 2 and slots.waiting == 0
+        build.open(1)
+        build.open(2)
+        assert await asyncio.gather(*tasks) == ["built"] * 3
+        assert build.most == 2 and slots.running == 0
+    try:
+        asyncio.run(main())
+    finally:
+        if BUILDS:
+            BUILDS[-1].open_all()
+
+
+def test_slots_answer_503_after_the_deadline(monkeypatch):
+    """A request that waited the deadline is answered 503 with Retry-After and the code favourites_busy; nothing
+    of it is built."""
+    from fastapi import HTTPException
+    monkeypatch.setattr(web, "FAVOURITES_WAIT", 0.05)
+
+    async def main():
+        slots, build = web.FavouriteListSlots(), Blocked()
+        held = [asyncio.ensure_future(slots.run(Client(), build)) for _ in range(2)]
+        await until_async(lambda: build.started == 2)
+        with pytest.raises(HTTPException) as refused:
+            await slots.run(Client(), build)
+        assert refused.value.status_code == 503 and refused.value.headers == {"Retry-After": str(web.FAVOURITES_RETRY)}
+        assert refused.value.detail["code"] == "favourites_busy"
+        assert refused.value.detail["message"] == messages.text("error.favourites_busy")
+        assert build.started == 2 and slots.waiting == 0
+        build.open(0)
+        build.open(1)
+        await asyncio.gather(*held)
+        assert slots.running == 0
+    try:
+        asyncio.run(main())
+    finally:
+        if BUILDS:
+            BUILDS[-1].open_all()
+
+
+def test_slots_held_until_the_build_ends():
+    """A slot stays taken until its build has ended, also when its request was given up meanwhile; a waiting
+    request that is given up or whose client goes away takes no slot; a build that fails frees its slot. After all
+    of it two build at once again and a third waits."""
+    from fastapi import HTTPException
+
+    async def main():
+        slots, build = web.FavouriteListSlots(), Blocked()
+        first = asyncio.ensure_future(slots.run(Client(), build))
+        second = asyncio.ensure_future(slots.run(Client(), lambda: build("error")))
+        await until_async(lambda: build.started == 2)
+        waiting = asyncio.ensure_future(slots.run(Client(), build))
+        leaving = Client()
+        gone = asyncio.ensure_future(slots.run(leaving, build))
+        await until_async(lambda: slots.waiting == 2)
+        waiting.cancel()  # given up while it waits
+        leaving.leave()  # its client went away while it waits
+        with pytest.raises(HTTPException) as refused:
+            await gone
+        assert refused.value.status_code == 503
+        await until_async(lambda: slots.waiting == 0)
+        assert waiting.cancelled() and slots.running == 2 and build.started == 2
+        first.cancel()  # given up while it builds: the thread goes on, the slot stays taken
+        await until_async(lambda: first.done())
+        assert slots.running == 2 and build.running == 2
+        build.open(0)
+        await until_async(lambda: slots.running == 1)
+        build.open(1)  # the build that fails
+        with pytest.raises(RuntimeError):
+            await second
+        assert slots.running == 0 and slots.waiting == 0
+        again = [asyncio.ensure_future(slots.run(Client(), build)) for _ in range(3)]
+        await until_async(lambda: build.started == 4 and slots.waiting == 1)
+        assert slots.running == 2
+        for i in (2, 3, 4):
+            await until_async(lambda: len(build.gates) > i)
+            build.open(i)
+        assert await asyncio.gather(*again) == ["built"] * 3
+        assert build.most == 2 and slots.running == 0
+    try:
+        asyncio.run(main())
+    finally:
+        if BUILDS:
+            BUILDS[-1].open_all()
+
+
+def test_both_lists_share_the_bound(site, monkeypatch):
+    """The two routes share the bound of the process: with two lists of all favourites being built, a third waits
+    and is built when one ends; a run's list that waits past the deadline is answered 503 (Retry-After, code
+    favourites_busy)."""
+    build = Blocked()
+    real = rn.list_runs
+
+    def list_runs(*args, **kwargs):
+        build()
+        return real(*args, **kwargs)
+    monkeypatch.setattr(rn, "list_runs", list_runs)
+    a, b = _signed(site["people"]["a"]), _signed(site["people"]["b"])
+    with TestClient(site["app"], base_url=URL) as client:
+        answers = []
+        threads = [threading.Thread(target=lambda h=h: answers.append(client.get("/api/favourites", headers=h)),
+                                    daemon=True) for h in (a, b, a)]
+        try:
+            for thread in threads:
+                thread.start()
+            slots = getattr(site["app"].state, "favourite_lists", None)
+            until(lambda: build.started == 3 or (build.started == 2 and slots is not None and slots.waiting == 1))
+            assert build.started == 2
+            monkeypatch.setattr(web, "FAVOURITES_WAIT", 0.2)
+            refused = client.get(f"/api/runs/{RUN_A}/favourites", headers=a)
+            assert refused.status_code == 503 and refused.headers["retry-after"] == str(web.FAVOURITES_RETRY)
+            assert refused.json()["detail"]["code"] == "favourites_busy"
+            build.open(0)
+            until(lambda: build.started == 3)
+            build.open(1)
+            build.open(2)
+            for thread in threads:
+                thread.join(30)
+        finally:
+            build.open_all()
+        assert sorted(r.status_code for r in answers) == [200, 200, 200] and build.most == 2
+        assert client.get(f"/api/runs/{RUN_A}/favourites", headers=a).status_code == 200
+
+
+# --- The rate of the two lists ---
+
+def test_favourites_rate(site, monkeypatch):
+    """The two lists share one rate of a limited user (Limits.favourites_rate, the public default 60 a minute and 600
+    an hour): the 61st request in a minute is a 429 with Retry-After and the code rate_favourites, refused before
+    anything of the list is read, and in the audit log as the other rates are; each user counts alone, an
+    administrator not at all."""
+    from settings import Limits
+    _hold_rate_clock(monkeypatch)
+    assert Limits.load(public=True).favourites_rate == "60/minute;600/hour"
+    assert web.RATE_NAMES["favourites"] == "requests for favourites"
+    a, b, admin = site["people"]["a"], site["people"]["b"], site["people"]["admin"]
+    assert [a.get("/api/favourites").status_code for _ in range(30)] == [200] * 30
+    assert [a.get(f"/api/runs/{RUN_A}/favourites").status_code for _ in range(30)] == [200] * 30
+    with counted_connections(monkeypatch) as opened:
+        for path in ("/api/favourites", f"/api/runs/{RUN_A}/favourites"):
+            refused = a.get(path)
+            assert refused.status_code == 429 and int(refused.headers["retry-after"]) >= 1
+            detail = refused.json()["detail"]
+            assert detail["code"] == "rate_favourites" and detail["message"] == messages.text(
+                "error.rate_favourites") == ("Too many requests for your favourites in a short time. Wait a minute "
+                                             "and try again.")
+    assert opened.of("jobs.sqlite") == 0  # nothing of a list read
+    assert b.get("/api/favourites").status_code == 200  # b's own count
+    assert [admin.get("/api/favourites").status_code for _ in range(70)] == [200] * 70
+    rows = [e for e in audit.Audit(os.path.dirname(site["runs"])).entries(site["ids"]["a"]) if e["action"] == "refused"]
+    assert [e["detail"] for e in rows] == [{"reason": "favourites rate", "status": 429}]

@@ -167,6 +167,7 @@ Each limit is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limit
 | `TIME_ZONE_RATE` | `5/minute;20/day` | Time zones a user's app may send (the country of the account), refused ones too |
 | `JOB_RATE` | `10/minute;60/hour` | Requests to start a search a user may send, refused ones too |
 | `LAYER_RATE` | `240/minute;3000/hour` | Requests of the [*Highline layer*](highline-layer.md) a user may send (its cells, charts and outlines, and the search of a cell); the page sends one or two after each move or click once the map stands still (measured: 38 to 57 a minute while browsing, at most 182 when panning or clicking the charts briskly) |
+| `FAVOURITES_RATE` | `60/minute;600/hour` | Requests for a user's favourite lines a user may send: the list of all of them (the *Favourites* page, Home's side panel) and a run's (each map or 3D view opened, *Compare*) together, refused ones too |
 | `QUEUE_MAX` | 50 | Searches waiting or running on the site at once (everyone) |
 | `FREE_DISK_GB_MIN` | 30 | No new searches while the data folder's disk has less free space, GB (everyone); a search fails when it is short before its download or its computing. 30 holds the largest work folder a box of `BOX_MPX_MAX` can need by the search's own estimate (at most 29.4 GB, under 30 for every source; it would hold boxes up to about 561 Mpx, so little is left to spare); the check looks at the free space, not at the folder a search will write. The same margin gates the exports of a run's lines (CSV or GeoJSON, `jobs.quick_export`): one is refused when the free space less the file would be under it |
 
@@ -176,6 +177,7 @@ Other rules of the public site:
 | --- | --- |
 | A profile computed on a map | Must lie in the run's area (with a margin of its `--max-length`) and be at most `--max-length` long. On runs from `nasadem` (example runs) and `usa_opr` only administrators compute profiles. |
 | The access mark | With a compute slot's 4.95 GB, the mark is left out where the box around the area is larger than about 34 by 34 km at 1 m data, about 69 km at 2 m (computed) |
+| The favourites lists | At most 2 answers of the two lists of favourite lines (all of them, a run's) are made at once on the site, for everyone together; a further request waits its turn for at most 10 s, then it is refused (503) with a note to try again in a few seconds (`web.FAVOURITES_AT_ONCE`, `FAVOURITES_WAIT`; not settings). A favourite whose stored values are not readable JSON is left out of the list of all of them; its run's map still shows it. |
 
 ## What the site stores
 

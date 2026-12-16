@@ -18,7 +18,14 @@ and accounts not approved; who may open a run: `may_open` (owner, administrators
 `run_access` and `RunFiles`; favourite lines (`/api/runs/<run>/favourites`: GET the user's lines of a run with the
 token a map's changes need, a map being a static page; POST marks or unmarks one (into a folder), its values checked
 by `FavouriteLine` (`lift_needed`/`lift_no_zone` optional, `OPTIONAL`: null dropped), `/favourites/folder` moves one;
-`/api/favourites`: all of them in runs the user may open, with the user's folders; `/api/favourites/folders`: make,
+`/api/favourites`: all of them in runs the user may open, with the user's folders, `may_open` asked once per run with
+the runs' rows of one query (`Jobs.favourites_stored`) and each favourite's stored values put into the answer as
+stored text, never parsed (a row whose text is no JSON a browser reads is left out); the run's GET reads only the lines
+and their folders (`Jobs.favourite_lines`); both GETs count against `favourites_rate` (`favourites_user`, before
+anything of the list is read; `favourites_run` puts it before `run_access`) and share `FavouriteListSlots` (at most
+`FAVOURITES_AT_ONCE` answers built at once in the process, built in a pool thread and given back by that thread when
+its build ends; a further request waits without a thread, first come first served, until `FAVOURITES_WAIT` (503
+`favourites_busy`, `Retry-After` `FAVOURITES_RETRY`) or until its client goes away (`_disconnect`)); `/api/favourites/folders`: make,
 rename/move (POST `/<id>`), delete with what is in it; audit `favourite`, `favourite_folder`), the saved rigs of
 the Basic form (`/api/rigs`: GET the user's with `max`, POST makes one (`jobs.rig_name`, `params.check_rig`, and
 `rig_within`: the user's bounds of the search, `at_most`/`at_least` as the search refuses, so a saved rig never blocks
@@ -174,6 +181,11 @@ pending/approved/blocked, no e-mail, `country` of the browser's time zone (`set_
 `first_admin`), `User.limited` (the tier: users without limits and administrators are not), `LOCAL` (the local app's
 one user, an administrator), Authlib's OAuth clients (`oauth_clients`, `identity`), `local_path` (`next`)
 
+Its connections, `audit.py`'s and `jobs.py`'s: each use opens one with `_use()` (committed at the end of the block,
+rolled back on an error, then closed; `jobs.Jobs._write` for a BEGIN IMMEDIATE transaction), or `_db()` followed at
+once by `try: ... finally: db.close()`; never `with self._db() as db:`, which commits and leaves the connection open
+(`tests/test_public_rates.py` reads the three modules for it)
+
 ## `audit.py`
 
 The audit log of the public site: `audit.sqlite` (its own database: the web server and the worker write it, the worker
@@ -196,7 +208,8 @@ per `STAGE_KEYS`, the stages of steps 2 and 3) and table `job_funnel` (`FUNNEL_S
 downloaded (table `layer_downloads`: `add_layer_downloads`, the writer of `servicecounts.tiles`, F18), the runs'
 owners, visibility, share-link hash and size (table `runs`: `add_run`, `adopt_runs`, `runs_of`, `set_share`,
 `shared_run`, `set_visibility`/`demo_runs`: private or demo), the events and the workers' leases; the favourite lines
-(table `favourites`: `favourites`, `set_favourite`, `move_favourite`, at most `FAVOURITES_MAX` per user, deleted with
+(table `favourites`: `favourites`, `favourites_stored`, `favourite_lines`, `set_favourite`, `move_favourite`, at most
+`FAVOURITES_MAX` per user, deleted with
 their run, the local user's (NULL) given to the first administrator by `adopt_runs`), the saved rigs (table `rigs`,
 migration 18: `rigs`, `add_rig`, `change_rig`, `delete_rig`; `RIGS_MAX`, `RIG_NAME_MAX`, `rig_name` stores a name
 composed (NFC), `rig_key` compares it once per user casefolded; the local user's given by `adopt_runs` while the administrator holds fewer than `RIGS_MAX` and none of
@@ -302,7 +315,8 @@ resolution too, on the validated `SearchParams`; `bounds`, `not_allowed`; `Limit
 `area_km2_max` also for circles, ...), a user's quotas (`jobs_active_max`, `jobs_day_max`, `mpx_day_max`: km² /
 resolution² (`jobs.plan_mpx`, the page shows it as km² at the search's resolution), `km2_day_max` (off on the public
 site), `download_mb_day_max`, `runs_gb_max`, `nominatim_day_max`) and rates (`estimate_rate`, `profile_rate`,
-`place_rate`, `report_rate`, `time_zone_rate`, `patch_rate`, `reach_rate`, `export_rate`, `job_rate`, `layer_rate`: the `limits` library's notation), the
+`place_rate`, `report_rate`, `time_zone_rate`, `patch_rate`, `reach_rate`, `export_rate`, `job_rate`, `layer_rate`,
+`favourites_rate`: the `limits` library's notation), the
 server's safeguards for everyone (`queue_max`, `free_disk_gb_min`, also checked by the worker before each phase),
 `lines_early_stop` (F7, true unless set: the line search stops as soon as its lines are over `lines_max` or the
 memory; false: refused at the end with their exact number); `PublicSettings` of `--public` (`FINDALINE_PUBLIC_URL`,
