@@ -1,6 +1,8 @@
 """Database connections of the queue, the accounts and the audit log (jobs.py, accounts.py, audit.py): each use
 opens one and closes it; the favourites lists (GET /api/favourites, GET /api/runs/<run>/favourites): their answers,
-how many of them are built at once and the rate of the two requests."""
+how many of them are built at once and the rate of the two requests; the rate of changes (favourites, folders, rigs,
+share links, run names); "run again" and the estimate against their rates; a search or quick request stored when its
+user is blocked; the OSM regions' index, read by the web from the cache and fetched by the worker."""
 
 import ast
 import asyncio
