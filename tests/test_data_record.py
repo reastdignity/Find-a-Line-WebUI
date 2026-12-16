@@ -460,7 +460,7 @@ def _sessions(tmp_path, monkeypatch, names):
 def test_a_resumed_run_names_every_sessions_data(tmp_path, monkeypatch, names):
     """Sessions of a tiled search that read different datasets, each leaving tiles for the next: the kept record
     (search.USED_FILE) holds the entries of every session, and the saved run names the datasets of all of them in
-    run.json's `data` and `attribution`, ATTRIBUTION.txt and the store's head (each once, the earlier sessions'
+    run.json's `data` and `attribution`, ATTRIBUTION.txt and the store's head (each once, the latest session's
     first); it is marked "mixed"; its lines and their profiles (one at a tile edge, which finds the terrain file in
     that record) are those of the same search saved in one go."""
     from test_offline import _StepCount, _store_lines, _head
@@ -468,17 +468,32 @@ def test_a_resumed_run_names_every_sessions_data(tmp_path, monkeypatch, names):
     count = _StepCount(monkeypatch)
     folder, one = _sessions(tmp_path, monkeypatch, names)
     assert count.profiles == len(names) + 1  # every session's (the search of one go's too) at the tile edge
-    layers = [f"Stand-in {name}" for name in names]
+    layers = [f"Stand-in {name}" for name in reversed(names)]
     assert [e["layer"] for e in _kept(folder)["data"]] == ["Terrain file"] + layers
     meta = json.load(open(os.path.join(folder, "run.json"), encoding="utf-8"))
     assert [e["layer"] for e in meta["data"]] == ["Terrain file"] + layers
-    assert [c["data"] for c in meta["attribution"]] == [f"Dataset {name}" for name in names]
+    assert [c["data"] for c in meta["attribution"]] == [f"Dataset {name}" for name in reversed(names)]
     attribution = open(os.path.join(folder, "ATTRIBUTION.txt"), encoding="utf-8").read()
     head = json.dumps(_head(folder), ensure_ascii=False)
     assert all(f"Dataset {name}" in attribution and f"Dataset {name}" in head for name in names)
     assert meta["identity"]["mixed"] is True
     assert clip_runs.export_text(folder) == clip_runs.export_text(one)
     assert _store_lines(folder) == _store_lines(one)
+
+
+def test_a_file_changed_between_sessions_in_the_record(tmp_path, monkeypatch):
+    """The elevation file changed between two sessions, a tile left: the kept record holds the file's entry of each
+    session, this session's first; run.json names the file once, with this session's size and time (a local file's
+    entries of one layer keep the first one's record: search._merged_data), and the run is marked "mixed". (A path
+    of a cache layer read with two different checksums gets none: test_merging_a_layer_prepared_twice.)"""
+    params, folder, copy = _resume(tmp_path, monkeypatch)
+    (first,) = _kept(folder)["data"]
+    os.utime(copy, (os.stat(copy).st_atime, os.stat(copy).st_mtime + 3600))
+    run = _again(params, tmp_path, folder, tile=True, save=True)
+    assert _kept(folder)["data"] == [{**first, "identity": cache.file_identity(str(copy))}, first]
+    meta = json.load(open(os.path.join(run, "run.json"), encoding="utf-8"))
+    assert meta["data"] == [{**first, "identity": cache.file_identity(str(copy))}]
+    assert meta["identity"]["mixed"] is True
 
 
 def test_a_profile_finds_its_terrain_in_two_sessions_record():

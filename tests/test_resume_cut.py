@@ -219,14 +219,18 @@ VARIANTS = {  # the area file of the stopped run -> the area file of the next se
     "grown from the south-east corner": ((W + 0.45 * DX, S, E, S + 0.55 * DY), SQUARE),
     "grown both ways": ((W + 0.3 * DX, S + 0.2 * DY, E, N), SQUARE),
     "a hole where most lines start": ("hole", SQUARE),
+    "unchanged (the control)": (SQUARE, SQUARE),
 }
 
 
 @pytest.mark.parametrize("change", list(VARIANTS))
-def test_a_changed_area_file_gives_the_lines_of_its_own_area(change, tmp_path, offline):
+def test_a_changed_area_file_gives_the_lines_of_its_own_area(change, tmp_path, offline, monkeypatch):
     """The area file changed between a search stopped before its last tile and the next search of the same
     request (the same path, the same options): the next search gives exactly the lines of a search of the new area
-    in an empty data folder, and leaves the stopped run's folder as it was."""
+    in an empty data folder, computes every tile in a run of its own, and leaves the stopped run's folder as it was.
+    The control: with the file unchanged the stopped run is taken up, its finished tiles loaded and only its last
+    tile computed, with the same lines as a search in an empty data folder (so the test cannot pass by never
+    resuming)."""
     before, after = VARIANTS[change]
     path = tmp_path / "area.geojson"
     _write(path, *((SQUARE, _hole(tmp_path)) if before == "hole" else (before,)))
@@ -234,27 +238,19 @@ def test_a_changed_area_file_gives_the_lines_of_its_own_area(change, tmp_path, o
     first = _stopped(_params(str(path)), folder)
     state, tiles = _bytes(first), sorted(os.listdir(os.path.join(first, "tiles")))
     _write(path, after)
-    lines, run = _session(_params(str(path)), folder)
-    assert _anchors(lines) == _fresh(tmp_path, after)
-    assert os.path.normcase(run) != os.path.normcase(first)
-    assert _bytes(first) == state and sorted(os.listdir(os.path.join(first, "tiles"))) == tiles
-
-
-def test_an_unchanged_area_file_resumes_its_run(tmp_path, offline, monkeypatch):
-    """The control of the test above: with the area file unchanged the stopped run is taken up, its finished tiles
-    loaded and only its last tile computed, and its lines are those of a search in an empty data folder."""
-    path = _write(tmp_path / "area.geojson", SQUARE)
-    folder = tmp_path / "data"
-    first = _stopped(_params(path), folder)
-    computed = []
+    computed, said = [], []
     real = search._lines
     monkeypatch.setattr(search, "_lines", lambda *args, **kwargs: computed.append(1) or real(*args, **kwargs))
-    said = []
-    lines, run = _session(_params(path), folder, said)
-    assert run == first and len(computed) == 1
-    assert any(text.startswith(f"Resuming run {os.path.basename(first)}") for text in said)
+    lines, run = _session(_params(str(path)), folder, said)
     monkeypatch.setattr(search, "_lines", real)
-    assert _anchors(lines) == _fresh(tmp_path, SQUARE)
+    assert _anchors(lines) == _fresh(tmp_path, after)
+    resumed = [text for text in said if text.startswith("Resuming run")]
+    if before == after:
+        assert run == first and len(computed) == 1 and resumed
+        return
+    assert os.path.normcase(run) != os.path.normcase(first) and not resumed
+    assert len(computed) == len(glob.glob(os.path.join(run, "tiles", search.TILE_FILE.format("*"))))
+    assert _bytes(first) == state and sorted(os.listdir(os.path.join(first, "tiles"))) == tiles
 
 
 # --- C5: the outline's checksum ---------------------------------------------------------------------------------------

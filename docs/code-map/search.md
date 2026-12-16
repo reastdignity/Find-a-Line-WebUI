@@ -272,8 +272,8 @@ coast, cliffs or name was built from (`area.Inputs`, carried by the area object:
 a run): a path keeps one only when every entry with `identity` that lists it gives that same one (two different
 ones or a null in any: null). A tiled search keeps the record in its run folder between sessions (`USED_FILE`: `data`, `mixed`,
 `area`, `slope_file`, `_session_record`); a resuming session that finds a tile of an earlier one compares its
-record with the kept one (`_record_differs`) and marks the run `mixed`, and keeps its data entries after those of
-the sessions before (`_sessions_data`, each entry once; since 2026-12-16), so run.json's `data` and credits name
+record with the kept one (`_record_differs`) and marks the run `mixed`, and keeps its data entries and then those
+of the sessions before (`_sessions_data`, each entry once; since 2026-12-16), so run.json's `data` and credits name
 every session's datasets; with no tile left it takes the kept record whole. One exit: `runs.without_identity` (`public_meta`, `_listed`, `country._credits`); a country tile's record
 keeps the key, nothing built from the tiles does. Read by `tests/regression.py` (the side file
 `tests/regression-data.json`, the line under an entry that differs), `update.changed_runs` (`cache status`) and

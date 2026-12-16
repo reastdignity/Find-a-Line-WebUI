@@ -3091,8 +3091,8 @@ def _silent_progress():
 
 def _keep_used(path: str, state: Dict):
     """The record of the data used after step 1 of a tiled search into its run folder's USED_FILE: {"data":
-    src.used_data with its `identity` (once a tile of an earlier session exists, the entries of the sessions before
-    and of this one: _sessions_data), "mixed": whether its sessions read different data, "area": the search area's
+    src.used_data with its `identity` (once a tile of an earlier session exists, the entries of this session and of
+    the sessions before: _sessions_data), "mixed": whether its sessions read different data, "area": the search area's
     `identity` as this session built it (None: none), "slope_file": the --slope-file's size and time (None: none)},
     written whole (a .part beside it, then replaced): a search stopped while writing it leaves the file of before."""
     with open(path + ".part", "w", encoding="utf-8") as f:
@@ -3108,11 +3108,13 @@ def _session_record(plan: Plan, mixed: bool) -> Dict:
 
 
 def _sessions_data(before: List, now: List) -> List:
-    """The record's data entries of the sessions before (kept in USED_FILE) and of this one: the entries before
-    first, then this session's that are not among them (an entry the same in both, as an unchanged file, once).
-    _merged_data unites them per layer in run.json; the credits name every session's datasets."""
-    seen = {json.dumps(e, sort_keys=True) for e in before}
-    return list(before) + [e for e in now if json.dumps(e, sort_keys=True) not in seen]
+    """The record's data entries of this session and of the sessions before (kept in USED_FILE): this session's
+    first, then those before that are not among them (an entry the same in both, as an unchanged file, once).
+    _merged_data unites them per layer in run.json, where an entry of one key without paths (a local file, the
+    coastline's edition) keeps the first one's record, this session's as before, and a path read with two different
+    checksums has none; the credits name every session's datasets."""
+    seen = {json.dumps(e, sort_keys=True) for e in now}
+    return list(now) + [e for e in before if json.dumps(e, sort_keys=True) not in seen]
 
 
 def _read_used(path: str) -> Optional[Dict]:
