@@ -3091,7 +3091,8 @@ def _silent_progress():
 
 def _keep_used(path: str, state: Dict):
     """The record of the data used after step 1 of a tiled search into its run folder's USED_FILE: {"data":
-    src.used_data with its `identity`, "mixed": whether its sessions read different data, "area": the search area's
+    src.used_data with its `identity` (once a tile of an earlier session exists, the entries of the sessions before
+    and of this one: _sessions_data), "mixed": whether its sessions read different data, "area": the search area's
     `identity` as this session built it (None: none), "slope_file": the --slope-file's size and time (None: none)},
     written whole (a .part beside it, then replaced): a search stopped while writing it leaves the file of before."""
     with open(path + ".part", "w", encoding="utf-8") as f:
@@ -3104,6 +3105,14 @@ def _session_record(plan: Plan, mixed: bool) -> Dict:
     slope = plan.params.slope_file
     return {"data": src.used_data, "mixed": mixed, "area": getattr(plan.area, "identity", None),
             "slope_file": cache.file_identity(slope) if slope else None}
+
+
+def _sessions_data(before: List, now: List) -> List:
+    """The record's data entries of the sessions before (kept in USED_FILE) and of this one: the entries before
+    first, then this session's that are not among them (an entry the same in both, as an unchanged file, once).
+    _merged_data unites them per layer in run.json; the credits name every session's datasets."""
+    seen = {json.dumps(e, sort_keys=True) for e in before}
+    return list(before) + [e for e in now if json.dumps(e, sort_keys=True) not in seen]
 
 
 def _read_used(path: str) -> Optional[Dict]:
@@ -3242,6 +3251,10 @@ def search_lines(plan: Plan) -> Tuple[Lines, Optional[Dict]]:
             earlier = len(todo) < len(plan.tiles)
             now["mixed"] = run["mixed"] = kept is not None and (kept["mixed"]
                                                                 or (earlier and _record_differs(kept, now)))
+            if earlier and kept is not None and "area" in kept:  # lines of the sessions before: their data too (a
+                # record of before, a list or an object without the area's record, is replaced as it was)
+                now["data"] = _sessions_data(kept["data"], src.used_data)
+                src.used_data[:] = now["data"]  # run.json's data and credits name every session's (_merged_data)
             _keep_used(used_path, now)
         shore_path = os.path.join(run["path"], SHORE_FILE)  # the area's uncertain shore, kept for a resumed search
         if area is not None and area.shore is not None:

@@ -420,6 +420,82 @@ def test_resumed_without_a_tile_of_the_session_before(tmp_path, monkeypatch):
     assert _kept(folder)["mixed"] is False and _kept(folder)["data"][0]["identity"] == cache.file_identity(str(copy))
 
 
+def _reading(monkeypatch):
+    """step 1 (search.prepare_data) also reads a dataset of the session's own, reading[0]: a stand-in entry in the
+    record of the data used, with its credit (as a fallback or a water mask that one session reads and another does
+    not); None: none. Returns the list to set the name in."""
+    real, reading = search.prepare_data, [None]
+
+    def prepare(plan, *args, **kwargs):
+        data = real(plan, *args, **kwargs)
+        if reading[0]:
+            name = reading[0]
+            src.used_data.append({"layer": f"Stand-in {name}", "credit": {
+                "data": f"Dataset {name}", "attribution": f"© {name}", "licence": "CC BY 4.0", "url": "", "notice": ""}})
+        return data
+    monkeypatch.setattr(search, "prepare_data", prepare)
+    return reading
+
+
+def _sessions(tmp_path, monkeypatch, names):
+    """The clip's tiled search in sessions that each read their own stand-in dataset beside the terrain file (one per
+    name), each but the last stopped with its last tile not saved, the last one saved: (the run's folder, the run's
+    folder of the same search saved in one go)."""
+    from test_offline import _resume_scene, _tiled_search
+    params = _resume_scene(tmp_path, monkeypatch, "clip")
+    one = _tiled_search(params, tmp_path / "one")
+    reading = _reading(monkeypatch)
+    for k, name in enumerate(names):
+        reading[0] = name
+        last = k == len(names) - 1
+        folder = _tiled_search(params, tmp_path / "data", save=last)
+        if not last:
+            done = sorted(glob.glob(os.path.join(folder, "tiles", search.TILE_FILE.format("*"))),
+                          key=lambda p: int(os.path.basename(p).split(".")[0]))
+            os.remove(done[-1])
+    return folder, one
+
+
+@pytest.mark.parametrize("names", [("A", "B"), ("A", "B", "C")], ids=["two sessions", "three sessions"])
+def test_a_resumed_run_names_every_sessions_data(tmp_path, monkeypatch, names):
+    """Sessions of a tiled search that read different datasets, each leaving tiles for the next: the kept record
+    (search.USED_FILE) holds the entries of every session, and the saved run names the datasets of all of them in
+    run.json's `data` and `attribution`, ATTRIBUTION.txt and the store's head (each once, the earlier sessions'
+    first); it is marked "mixed"; its lines and their profiles (one at a tile edge, which finds the terrain file in
+    that record) are those of the same search saved in one go."""
+    from test_offline import _StepCount, _store_lines, _head
+    import clip_runs
+    count = _StepCount(monkeypatch)
+    folder, one = _sessions(tmp_path, monkeypatch, names)
+    assert count.profiles == len(names) + 1  # every session's (the search of one go's too) at the tile edge
+    layers = [f"Stand-in {name}" for name in names]
+    assert [e["layer"] for e in _kept(folder)["data"]] == ["Terrain file"] + layers
+    meta = json.load(open(os.path.join(folder, "run.json"), encoding="utf-8"))
+    assert [e["layer"] for e in meta["data"]] == ["Terrain file"] + layers
+    assert [c["data"] for c in meta["attribution"]] == [f"Dataset {name}" for name in names]
+    attribution = open(os.path.join(folder, "ATTRIBUTION.txt"), encoding="utf-8").read()
+    head = json.dumps(_head(folder), ensure_ascii=False)
+    assert all(f"Dataset {name}" in attribution and f"Dataset {name}" in head for name in names)
+    assert meta["identity"]["mixed"] is True
+    assert clip_runs.export_text(folder) == clip_runs.export_text(one)
+    assert _store_lines(folder) == _store_lines(one)
+
+
+def test_a_profile_finds_its_terrain_in_two_sessions_record():
+    """search._run_values (what profile_of_line and patch_of_line plan with) reads the terrain and surface files of
+    the run's `data`: a record that names the entries of two sessions of a search of local files gives the files of
+    that search (the same paths: they are part of the search's hash)."""
+    terrain = {"layer": "Terrain file", "file": "/x/nmt.tif", "identity": {"size": 1, "modified": "t1"}}
+    surface = {"layer": "Surface file", "file": "/x/nmpt.tif", "identity": {"size": 2, "modified": "t1"}}
+    later = [{**terrain, "identity": {"size": 1, "modified": "t2"}}, {"layer": "Stand-in B"}, surface]
+    params = {"resolution": 1.0, "min_length": 10, "max_length": 150, "max_anchor_diff": 10, "max_anchor_diff_m": 5,
+              "slope_threshold": 45, "water": "off", "coastline": "auto", "shore_buffer": 0, "fill_gaps": "off",
+              "model": "formula", "rigging": {}, "nmpt": "mark"}
+    for data in ([terrain, surface], [terrain, surface] + later):
+        values = search._run_values({"params": params, "source": {"id": "files"}, "data": data})
+        assert (values["elevation_file"], values["surface_file"]) == ("/x/nmt.tif", "/x/nmpt.tif")
+
+
 def _cliffs_run(tmp_path, monkeypatch):
     """A tiled search of an area by cliffs within a box (its theme tiles canned, with their index rows), its first
     session stopped with every tile done: (params, the run's folder, the cache, the kept record)."""

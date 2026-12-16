@@ -70,8 +70,8 @@ def _paths(folder):
 
 
 def _planned(params, folder, said=None, **planning):
-    plan = search.plan_search(params, _paths(folder), lambda kind, text: said.append(text) if said is not None else None,
-                              **planning)
+    emit = (lambda kind, text: said.append(text)) if said is not None else (lambda kind, text: None)
+    plan = search.plan_search(params, _paths(folder), emit, **planning)
     assert plan.tiles
     return plan
 
@@ -180,7 +180,7 @@ def test_a_run_keeps_what_its_tiles_were_cut_from(tmp_path, offline):
     assert state["status"] == "done" and {k: state[k] for k in expected} == _stored(expected)
 
 
-# --- C2: a run is taken up only when today's search cuts the same -------------------------------------------------------
+# --- C2: a run is taken up only when today's search cuts the same ---------------------------------------------
 
 def test_a_run_not_taken_up_changes_nothing_of_the_plan(tmp_path, offline, monkeypatch):
     """A run of the same search kept with another tile size and cut from something else (here: another results
