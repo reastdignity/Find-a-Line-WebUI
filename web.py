@@ -522,6 +522,7 @@ RATE_NAMES = {"estimate": "estimates", "profile": "profiles", "patch": "3D views
               # Limits.<kind>_rate
               "report": "problem reports", "time_zone": "time zones sent", "job": "searches started",
               "layer": "requests of the highline layer", "favourites": "requests for favourites",
+              "edit": "changes",
               # a share link's (Limits.link_<kind>_rate; LinkVisitor)
               "link_profile": "profiles on this link", "link_patch": "3D views on this link",
               "link_reach": "reach calculations on this link"}
@@ -1614,6 +1615,13 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             refused(user, "quota", str(e), e.status)
             raise HTTPException(e.status, error_detail(e))
 
+    def edit_user(user: ac.User = Depends(current_user)) -> ac.User:
+        """current_user, counted against the rate of changes (Limits.edit_rate, 429 rate_edit): one budget for the
+        routes that change a user's favourites, folders, rigs, share links and run names. Each of them names it as
+        its first dependency, before run_access or own_run, so a refused request reads nothing of the route."""
+        within_rate("edit", user)
+        return user
+
     def queue(request: Dict, title: str, user: ac.User, again: Optional[str] = None) -> str:
         """Add a job after the quotas and safeguards (Jobs.admission, in the insert's transaction)."""
         try:
@@ -1928,7 +1936,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.post("/api/runs/{run}/share")
-    def share_run(run: str = Depends(own_run), user: ac.User = Depends(current_user)):
+    def share_run(user: ac.User = Depends(edit_user), run: str = Depends(own_run)):
         """A share link of an own run (the map for anyone who has the link); a new one replaces the old.
         Only its sha256 is kept, so the link is shown this once."""
         if not public:
@@ -1955,7 +1963,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.post("/api/runs/{run}")
-    def rename_run(body: Dict, run: str = Depends(own_run), user: ac.User = Depends(current_user)):
+    def rename_run(body: Dict, user: ac.User = Depends(edit_user), run: str = Depends(own_run)):
         """Rename an own run on the public site ({"name"}: runs.run_name's rule): run.json's name, ATTRIBUTION.txt's
         first line and map.html's title (runs.rename_run); its id, folder, store, share link and favourites stay.
         The audit event never holds the name. Answers the name as stored."""
@@ -1974,7 +1982,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True, "name": name}
 
     @app.delete("/api/runs/{run}/share")
-    def unshare_run(run: str = Depends(own_run), user: ac.User = Depends(current_user)):
+    def unshare_run(user: ac.User = Depends(edit_user), run: str = Depends(own_run)):
         """Revoke the share link of an own run."""
         jobs.set_share(run, None)
         record("share_revoke", user, run)
@@ -2094,7 +2102,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return await favourite_lists.run(request, build)
 
     @app.post("/api/runs/{run}/favourites")
-    def set_favourite(body: Dict, run: str = Depends(run_access), user: ac.User = Depends(current_user)):
+    def set_favourite(body: Dict, user: ac.User = Depends(edit_user), run: str = Depends(run_access)):
         """Mark a line of a run as a favourite or unmark it: {"line": "lat1,lon1,lat2,lon2", "favourite":
         true|false, "data": its values (FavouriteLine) when true, "folder": the user's folder (null or none:
         the top level)}; at most jobs.FAVOURITES_MAX per user."""
@@ -2115,7 +2123,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.post("/api/runs/{run}/favourites/folder")
-    def move_favourite(body: Dict, run: str = Depends(run_access), user: ac.User = Depends(current_user)):
+    def move_favourite(body: Dict, user: ac.User = Depends(edit_user), run: str = Depends(run_access)):
         """Move a favourite line of a run into a folder of the user: {"line", "folder": id or null}."""
         try:
             line = checked_line(body.get("line") if isinstance(body, dict) else None)
@@ -2130,7 +2138,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.post("/api/favourites/folders")
-    def add_folder(body: Dict, user: ac.User = Depends(current_user)):
+    def add_folder(body: Dict, user: ac.User = Depends(edit_user)):
         """A new folder of favourites: {"name", "parent": id or null (the top level)}; its id."""
         try:
             name = checked_folder_name(body.get("name") if isinstance(body, dict) else None)
@@ -2147,7 +2155,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"id": folder}
 
     @app.post("/api/favourites/folders/{folder}")
-    def change_folder(folder: int, body: Dict, user: ac.User = Depends(current_user)):
+    def change_folder(folder: int, body: Dict, user: ac.User = Depends(edit_user)):
         """Rename a folder ({"name"}) and/or move it ({"parent": id or null, the top level})."""
         if not isinstance(body, dict) or not ({"name", "parent"} & body.keys()):
             raise HTTPException(400, "name and/or parent")
@@ -2164,7 +2172,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.delete("/api/favourites/folders/{folder}")
-    def delete_folder(folder: int, user: ac.User = Depends(current_user)):
+    def delete_folder(folder: int, user: ac.User = Depends(edit_user)):
         """Delete a folder with the folders and favourite lines in it; how many of each went."""
         try:
             gone = jobs.delete_folder(user.id, folder)
@@ -2181,7 +2189,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"rigs": jobs.rigs(user.id), "max": jb.RIGS_MAX}
 
     @app.post("/api/rigs")
-    def add_rig(body: Dict, user: ac.User = Depends(current_user)):
+    def add_rig(body: Dict, user: ac.User = Depends(edit_user)):
         """A new rig: {"name", "values": the seven of params.RIG_FIELDS, within the user's bounds of the search};
         its id. At most jobs.RIGS_MAX (409 "rigs_max"); a name the user has (compared casefolded) is 400
         "rig_name_taken"."""
@@ -2201,7 +2209,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"id": rig}
 
     @app.post("/api/rigs/{rig}")
-    def change_rig(rig: int, body: Dict, user: ac.User = Depends(current_user)):
+    def change_rig(rig: int, body: Dict, user: ac.User = Depends(edit_user)):
         """Rename an own rig ({"name"}) and/or change its values ({"values": all seven}, within the user's bounds of
         the search); a rig that is not the user's (or gone) is 404 "rig_missing"."""
         if not isinstance(body, dict) or not ({"name", "values"} & body.keys()):
@@ -2220,7 +2228,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.delete("/api/rigs/{rig}")
-    def delete_rig(rig: int, user: ac.User = Depends(current_user)):
+    def delete_rig(rig: int, user: ac.User = Depends(edit_user)):
         """Delete an own rig (404 "rig_missing" for one not the user's, or gone)."""
         try:
             jobs.delete_rig(user.id, rig)

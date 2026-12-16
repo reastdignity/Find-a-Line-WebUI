@@ -90,6 +90,8 @@ PUBLIC = {
     "layer_rate": "240/minute;3000/hour",
     # the two favourites lists together (the user's choice of 2026-12-16)
     "favourites_rate": "60/minute;600/hour",
+    # the changes of favourites, folders, rigs, share links and run names, one budget (the user's choice of 2026-12-16)
+    "edit_rate": "120/minute;1200/hour",
     # a share link's, all its visitors together: a user's values (the user's choice of 2026-11-26)
     "link_profile_rate": "30/minute;500/hour", "link_patch_rate": "10/minute;120/hour",
     "link_reach_rate": "12/minute;200/hour",
@@ -232,6 +234,10 @@ class Limits(BaseSettings):
     favourites_rate: Optional[str] = Field(
         None, description="requests for a user's favourite lines (the list of all of them and a run's) a user may "
                           "send, the same notation")
+    edit_rate: Optional[str] = Field(
+        None, description="changes a user may send: favourites marked, unmarked or moved, folders made, changed or "
+                          "deleted, rigs saved, changed or deleted, share links made or revoked, runs renamed; one "
+                          "budget for all of them, the same notation")
     # A share link's rates: every visitor of the link together, whoever is signed in (web.LinkVisitor)
     link_profile_rate: Optional[str] = Field(
         None, description="profiles (and measured lines) the visitors of one share link may ask for together, the "
@@ -249,8 +255,8 @@ class Limits(BaseSettings):
                                 "checked again before a search downloads and before it computes")
 
     @field_validator("estimate_rate", "profile_rate", "patch_rate", "reach_rate", "place_rate", "export_rate",
-                     "report_rate", "time_zone_rate", "job_rate", "layer_rate", "favourites_rate", "link_profile_rate",
-                     "link_patch_rate", "link_reach_rate")
+                     "report_rate", "time_zone_rate", "job_rate", "layer_rate", "favourites_rate", "edit_rate",
+                     "link_profile_rate", "link_patch_rate", "link_reach_rate")
     @classmethod
     def check_rate(cls, value: Optional[str]) -> Optional[str]:
         if value is not None:

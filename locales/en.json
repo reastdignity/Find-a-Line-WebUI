@@ -492,6 +492,7 @@
   "error.rate_export": "Too many downloads in a short time. Wait a minute and try again.",
   "error.rate_layer": "Too many requests to the highline layer in a short time. Wait a minute and try again.",
   "error.rate_favourites": "Too many requests for your favourites in a short time. Wait a minute and try again.",
+  "error.rate_edit": "Too many changes in a short time. Wait a minute and try again.",
   "error.rate_link_profile": "Too many profiles on this link in a short time. Try again in {{wait}}.",
   "error.rate_link_patch": "Too many 3D views on this link in a short time. Try again in {{wait}}.",
   "error.rate_link_reach": "Too many reach calculations on this link in a short time. Try again in {{wait}}.",

@@ -800,3 +800,145 @@ def test_favourites_rate(site, monkeypatch):
     assert [admin.get("/api/favourites").status_code for _ in range(70)] == [200] * 70
     rows = [e for e in audit.Audit(os.path.dirname(site["runs"])).entries(site["ids"]["a"]) if e["action"] == "refused"]
     assert [e["detail"] for e in rows] == [{"reason": "favourites rate", "status": 429}]
+
+
+# --- The rate of changes: favourites, folders, rigs, share links, run names ---
+
+def edit_routes(folder: int, rig: int) -> dict:
+    """The eleven routes that change a user's favourites, folders, rigs, share links and run names: name -> (method,
+    path, body), each a valid request of user a (on a's run RUN_A, a's folder `folder` and rig `rig`)."""
+    from test_public import FAVOURITE
+    line = key(0)
+    return {"set_favourite": ("post", f"/api/runs/{RUN_A}/favourites", {"line": line, "favourite": True,
+                                                                      "data": FAVOURITE}),
+            "move_favourite": ("post", f"/api/runs/{RUN_A}/favourites/folder", {"line": line, "folder": None}),
+            "add_folder": ("post", "/api/favourites/folders", {"name": "Sokoliki", "parent": None}),
+            "change_folder": ("post", f"/api/favourites/folders/{folder}", {"name": "Tatry Zachodnie"}),
+            "delete_folder": ("delete", f"/api/favourites/folders/{folder}", None),
+            "add_rig": ("post", "/api/rigs", {"name": "long", "values": None}),
+            "change_rig": ("post", f"/api/rigs/{rig}", {"name": "short"}),
+            "delete_rig": ("delete", f"/api/rigs/{rig}", None),
+            "share_run": ("post", f"/api/runs/{RUN_A}/share", None),
+            "unshare_run": ("delete", f"/api/runs/{RUN_A}/share", None),
+            "rename_run": ("post", f"/api/runs/{RUN_A}", {"name": "A's run, renamed"})}
+
+
+def send(client, method: str, path: str, body=None):
+    return getattr(client, method)(path, **({"json": body} if body is not None else {}))
+
+
+def edit_site(tmp_path, settings, account_settings, providers, rate: str) -> dict:
+    """A public app whose rate of changes is `rate`, with a's run RUN_A (a favourite of it), a folder and a rig of a."""
+    from settings import Limits
+    from test_public import RIG
+    limits = Limits.load(public=True).model_copy(update={"edit_rate": rate})
+    app = _public_app(tmp_path, settings, account_settings, providers, limits=limits)
+    people = _clients(app, tmp_path, account_settings, ("a", "b", "unlimited", "admin"))
+    ids = {who: client.user_id for who, client in people.items()}
+    jobs = app.state.jobs
+    add_runs(tmp_path, jobs, ids, [RUN_A])
+    jobs.set_favourite(ids["a"], RUN_A, key(0), VALUES)
+    folder = jobs.add_folder(ids["a"], "Tatry")
+    rig = jobs.add_rig(ids["a"], "basic", RIG)
+    return {"app": app, "people": people, "ids": ids, "jobs": jobs, "routes": edit_routes(folder, rig)}
+
+
+EDIT_ROUTES = list(edit_routes(1, 1))
+
+
+def test_edit_rate_default():
+    """The public site's rate of changes: 120 a minute and 1,200 an hour, the kind `edit` ("changes")."""
+    from settings import Limits
+    assert Limits.load(public=True).edit_rate == "120/minute;1200/hour"
+    assert web.RATE_NAMES["edit"] == "changes"
+    assert messages.text("error.rate_edit") == "Too many changes in a short time. Wait a minute and try again."
+
+
+@pytest.mark.parametrize("name", EDIT_ROUTES)
+def test_each_change_route_counts_against_the_edit_rate(name, tmp_path, settings, account_settings, providers,
+                                                        monkeypatch):
+    """Each of the eleven routes counts against the rate of changes: with a rate of 3 a minute the fourth request of
+    a route is a 429 rate_edit, refused before anything of the route is read (no connection to jobs.sqlite, the run's
+    access check included)."""
+    _hold_rate_clock(monkeypatch)
+    site = edit_site(tmp_path, settings, account_settings, providers, "3/minute")
+    a = site["people"]["a"]
+    method, path, body = site["routes"][name]
+    assert [send(a, method, path, body).status_code != 429 for _ in range(3)] == [True] * 3
+    with counted_connections(monkeypatch) as opened:
+        refused = send(a, method, path, body)
+    assert refused.status_code == 429 and refused.json()["detail"]["code"] == "rate_edit", refused.text
+    assert int(refused.headers["retry-after"]) >= 1
+    assert opened.of("jobs.sqlite") == 0
+
+
+def test_the_change_routes_name_the_rate_first(site):
+    """The rate's dependency (edit_user) is the first of each of the eleven routes, before run_access or own_run,
+    which stay named on the route (the access-rule test of tests/test_public.py reads them there)."""
+    from fastapi.routing import APIRoute
+    endpoints = {r.endpoint.__name__: r for r in site["app"].routes if isinstance(r, APIRoute)}
+    for name in EDIT_ROUTES:
+        names = [getattr(d.call, "__name__", "") for d in endpoints[name].dependant.dependencies]
+        assert names[0] == "edit_user", (name, names)
+        rule = {"set_favourite": "run_access", "move_favourite": "run_access", "share_run": "own_run",
+                "unshare_run": "own_run", "rename_run": "own_run"}.get(name)
+        if rule:
+            assert rule in names, (name, names)
+
+
+def test_edit_rate_at_the_public_value(site, monkeypatch):
+    """With the public site's rate, the 121st change in a minute is a 429 with Retry-After and the code rate_edit,
+    and it writes nothing: no favourite, no audit row of a change; the refusal is one audit row as the other rates
+    write it."""
+    _hold_rate_clock(monkeypatch)
+    a, jobs, ids = site["people"]["a"], site["jobs"], site["ids"]
+    from test_public import FAVOURITE
+    data_dir = os.path.dirname(site["runs"])
+    for i in range(120):
+        body = {"line": key(500 + i // 2), "favourite": i % 2 == 0, **({"data": FAVOURITE} if i % 2 == 0 else {})}
+        assert a.post(f"/api/runs/{RUN_A}/favourites", json=body).status_code == 200
+    before = jobs.favourites(ids["a"])
+    changes = len([e for e in audit.Audit(data_dir).entries(ids["a"]) if e["action"] == "favourite"])
+    refused = a.post(f"/api/runs/{RUN_A}/favourites", json={"line": key(700), "favourite": True, "data": FAVOURITE})
+    assert refused.status_code == 429 and int(refused.headers["retry-after"]) >= 1
+    detail = refused.json()["detail"]
+    assert detail["code"] == "rate_edit" and detail["message"] == messages.text("error.rate_edit")
+    assert jobs.favourites(ids["a"]) == before and key(700) not in {f["line"] for f in before}
+    entries = audit.Audit(data_dir).entries(ids["a"])
+    assert len([e for e in entries if e["action"] == "favourite"]) == changes == 120
+    assert [e["detail"] for e in entries if e["action"] == "refused"] == [{"reason": "edit rate", "status": 429}]
+    assert a.post("/api/favourites/folders", json={"name": "more"}).status_code == 429  # one budget
+
+
+def test_edit_rate_one_budget_per_user(tmp_path, settings, account_settings, providers, monkeypatch):
+    """The eleven routes share one budget of a user: two folders and a rig spend a rate of 3 a minute, then a change
+    of the rig is refused; a request whose body is invalid is still a 429 (the rate first); another user counts
+    alone; an administrator and a user whose limits are lifted are not counted."""
+    _hold_rate_clock(monkeypatch)
+    site = edit_site(tmp_path, settings, account_settings, providers, "3/minute")
+    a, b = site["people"]["a"], site["people"]["b"]
+    routes = site["routes"]
+    assert send(a, *routes["add_folder"]).status_code == 200
+    assert send(a, *routes["change_folder"]).status_code == 200
+    assert send(a, *routes["change_rig"]).status_code == 200
+    refused = send(a, *routes["change_rig"])
+    assert refused.status_code == 429 and refused.json()["detail"]["code"] == "rate_edit"
+    for method, path, body in (("post", "/api/favourites/folders", {"name": ""}), ("post", "/api/rigs", [1, 2]),
+                               ("post", f"/api/runs/{RUN_A}/favourites", {"line": "nowhere"}),
+                               ("post", f"/api/favourites/folders/{2 ** 40}", {})):
+        assert send(a, method, path, body).status_code == 429, path
+    assert send(b, *routes["add_folder"]).status_code == 200  # b's own count
+    for who in ("admin", "unlimited"):
+        assert [send(site["people"][who], "post", "/api/favourites/folders", {"name": f"f{i}"}).status_code
+                for i in range(6)] == [200] * 6, who
+    assert {e["detail"]["reason"] for e in audit.Audit(str(tmp_path)).entries(site["ids"]["a"])
+            if e["action"] == "refused"} == {"edit rate"}
+
+
+def test_edit_rate_not_counted_locally(tmp_path):
+    """The local app counts no changes (no rate there)."""
+    with TestClient(web.create_app(str(tmp_path), token="t", start_scheduler=False),
+                    base_url="http://127.0.0.1:8765") as local:
+        headers = {"x-findaline-token": "t"}
+        assert [local.post("/api/favourites/folders", json={"name": f"f{i}"}, headers=headers).status_code
+                for i in range(130)] == [200] * 130

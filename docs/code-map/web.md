@@ -33,7 +33,10 @@ the Basic form (`/api/rigs`: GET the user's with `max`, POST makes one (`jobs.ri
 `rig_within`: the user's bounds of the search, `at_most`/`at_least` as the search refuses, so a saved rig never blocks
 every Basic search; the local app without limits keeps SearchParams' bounds); POST `/<id>` renames and/or changes it,
 DELETE; another's or a gone rig 404 `rig_missing`, the 11th `rigs_max` (409); audit `rig` with `do` only, no name or
-value), the admin tab's
+value); the eleven routes that change favourites, folders, rigs, share links and run names (POST and its folder move of
+a run's favourites, the folders' three, the rigs' three, the share link's two, the rename) count against one rate,
+`edit_rate` (`edit_user`, each route's first dependency, before `run_access` or `own_run`: a refused request reads
+nothing of the route; 429 `rate_edit`), the admin tab's
 `/api/admin/*` (status, users, runs), `/api/osm` and the demo flag behind `require_admin`; `/api/runs` (the user's runs
 and the demo runs, locally all: `id`, `name`, `created`, `summary`, `has_map`, `description`, `shared`, `own`,
 `demo`, and since line volume's round 7 `bytes`, run.json's `store.bytes` as an integer, else null: Home's size); the Admin page is
@@ -318,7 +321,7 @@ resolution too, on the validated `SearchParams`; `bounds`, `not_allowed`; `Limit
 resolution² (`jobs.plan_mpx`, the page shows it as km² at the search's resolution), `km2_day_max` (off on the public
 site), `download_mb_day_max`, `runs_gb_max`, `nominatim_day_max`) and rates (`estimate_rate`, `profile_rate`,
 `place_rate`, `report_rate`, `time_zone_rate`, `patch_rate`, `reach_rate`, `export_rate`, `job_rate`, `layer_rate`,
-`favourites_rate`: the `limits` library's notation), the
+`favourites_rate`, `edit_rate`: the `limits` library's notation), the
 server's safeguards for everyone (`queue_max`, `free_disk_gb_min`, also checked by the worker before each phase),
 `lines_early_stop` (F7, true unless set: the line search stops as soon as its lines are over `lines_max` or the
 memory; false: refused at the end with their exact number); `PublicSettings` of `--public` (`FINDALINE_PUBLIC_URL`,
