@@ -38,7 +38,10 @@ a run's favourites, the folders' three, the rigs' three, the share link's two, t
 `edit_rate` (`edit_user`, each route's first dependency, before `run_access` or `own_run`: a refused request reads
 nothing of the route; 429 `rate_edit`); `POST /api/jobs/<id>/again` ("run again") in `POST /api/jobs`' order: the
 rate `job_rate` (`starting_user`, before `own_job`; one budget with new searches), the quotas (`admitted`), then the
-stored request validated; `/api/estimate` counts `estimate_rate` before it validates the request; the admin tab's
+stored request validated; after a job is stored (`queue`) or a quick task (`quick`) the user's status is read once
+more (`blocked_now`, the public site, not for an administrator or a link's visitor): a user blocked meanwhile has the
+job cancelled (audit `job_cancel`, `reason` blocked) or the task deleted (audit `refused`), and the request is 403 as
+`current_user` answers one; `/api/estimate` counts `estimate_rate` before it validates the request; the admin tab's
 `/api/admin/*` (status, users, runs), `/api/osm` and the demo flag behind `require_admin`; `/api/runs` (the user's runs
 and the demo runs, locally all: `id`, `name`, `created`, `summary`, `has_map`, `description`, `shared`, `own`,
 `demo`, and since line volume's round 7 `bytes`, run.json's `store.bytes` as an integer, else null: Home's size); the Admin page is

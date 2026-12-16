@@ -1622,8 +1622,20 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         within_rate("edit", user)
         return user
 
+    def blocked_now(user) -> bool:
+        """Whether the user of a request that has just stored a job or a quick task is blocked by now: their status
+        read once more after the insert (the public site; never locally, for an administrator, whom other_user
+        never blocks, or for a share link's visitor). A block commits the status (users.set_status) before
+        admin_set_user reads the jobs to cancel and deletes the waiting quick tasks: a job or task stored before that
+        read is cancelled or deleted there, and one stored after it is followed by this read, which sees the block."""
+        if not public or not isinstance(user, ac.User) or user.admin:
+            return False
+        now = users.user(user.id)
+        return now is not None and now.status == "blocked"
+
     def queue(request: Dict, title: str, user: ac.User, again: Optional[str] = None) -> str:
-        """Add a job after the quotas and safeguards (Jobs.admission, in the insert's transaction)."""
+        """Add a job after the quotas and safeguards (Jobs.admission, in the insert's transaction); a job stored for
+        a user blocked meanwhile is cancelled at once and the request refused as current_user refuses one (403)."""
         try:
             job_id = jobs.add(request, title, user.id, check=jobs.admission(user.id, limits, user.limited),
                               unlimited=unlimited(user))
@@ -1631,6 +1643,10 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             refused(user, "quota", str(e), e.status)
             raise HTTPException(e.status, error_detail(e))
         record("job_add", user, job_id, {"title": title, **({"again": again} if again else {})})
+        if blocked_now(user):
+            jobs.request_cancel(job_id)
+            record("job_cancel", user, job_id, {"reason": "blocked"})
+            raise HTTPException(403, "your account is not approved")
         return job_id
 
     @app.get("/api/schema")
@@ -1689,7 +1705,8 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         public site a user has one waiting task at most (429); a share link's or a demo run's visitor
         (LinkVisitor) none, its task has no user and waits behind users' (jobs.quick_claim). The wait ends
         (504) after the lane's time limit for each task ahead and this one (QUICK_WAIT_MAX at most), or when
-        the client goes away; the task is deleted then, unless the lane works on it already."""
+        the client goes away; the task is deleted then, unless the lane works on it already. A task stored for a user
+        blocked meanwhile (blocked_now) is deleted the same way and the request refused (403)."""
         if not await run_in_threadpool(jobs.worker_alive):
             quick_ended("no_worker", user)
             raise HTTPException(503, no_worker_link if isinstance(user, LinkVisitor) else no_worker)
@@ -1700,6 +1717,9 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
                                 if e.code == "quick_waiting" else None)
         gone = None
         try:
+            if await run_in_threadpool(blocked_now, user):  # blocked meanwhile: refused, the task removed below
+                await run_in_threadpool(record, "refused", user, None, {"reason": "blocked", "status": 403})
+                raise HTTPException(403, "your account is not approved")
             if limits.quick_seconds:
                 ahead = await run_in_threadpool(jobs.quick_ahead, task)
                 wait = min(QUICK_WAIT_MAX, limits.quick_seconds * (ahead + 1) + QUICK_SLACK)

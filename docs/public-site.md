@@ -107,7 +107,7 @@ Administrators find *Admin* in the account menu.
 | Part | What it holds |
 | --- | --- |
 | *Server* | The worker, the free disk and the queue |
-| *Users* | Approve, block and unblock, *Without limits*, *End sessions* |
+| *Users* | Approve, block and unblock, *Without limits*, *End sessions*. Blocking ends the user's sessions, cancels their waiting and running searches and drops their waiting estimates, profiles and other quick requests; a search or quick request the user's own request stores at that moment is cancelled or dropped as it is stored, and that request is refused |
 | *All searches* | Every search with its owner (cancel) |
 | *Runs* | Every run with its owner and a switch *Demo (open to everyone)* |
 | *Problem reports* | The users' problem reports: done or open, delete |

@@ -1026,3 +1026,107 @@ def test_estimate_rate_before_the_request(tmp_path, settings, account_settings, 
     invalid = {"params": {**POINT, "max_length": 10 ** 6}}
     assert [b.post("/api/estimate", json=invalid).status_code for _ in range(2)] == [400, 400]
     assert b.post("/api/estimate", json={"params": POINT}).status_code == 429
+
+
+# --- A block that lands while a search or a quick request is being stored ---
+
+def block_before(site, method: str, who: str = "a"):
+    """Wrap the queue's `method` (add, quick_add) so that its first call is preceded by the administrator blocking
+    `who` through the administrator's route: the block lands after the request's sign-in check, before its insert."""
+    jobs, admin, target = site["jobs"], site["people"]["admin"], site["people"][who]
+    real = getattr(jobs, method)
+    armed = [True]
+
+    def wrapped(*args, **kwargs):
+        if armed:
+            armed.clear()
+            answer = admin.post(f"/api/admin/users/{target.user_id}", json={"status": "blocked"})
+            assert answer.status_code == 200, answer.text
+        return real(*args, **kwargs)
+    setattr(jobs, method, wrapped)
+
+
+def opened_on(monkeypatch, call, name: str) -> int:
+    """How many connections to the database file `name` a call opens."""
+    with counted_connections(monkeypatch) as opened:
+        call()
+    return opened.of(name)
+
+
+def test_search_stored_at_the_block_is_cancelled(tmp_path, settings, account_settings, providers, monkeypatch):
+    """A search stored for a user who was blocked after the request's sign-in check is cancelled at once and never
+    claimed; the request is refused as a blocked user's request is (403), and the cancelling is in the audit log."""
+    from test_public import POINT
+    site = job_site(tmp_path, settings, account_settings, providers, monkeypatch)
+    a, jobs = site["people"]["a"], site["jobs"]
+    block_before(site, "add")
+    answer = a.post("/api/jobs", json={"params": POINT})
+    assert answer.status_code == 403 and answer.json()["detail"] == "your account is not approved", answer.text
+    [job] = jobs.all(a.user_id)
+    assert job["status"] == "cancelled"
+    assert jobs.claim("queued", "downloading", "w1") is None
+    cancelled = [e for e in audit.Audit(str(tmp_path)).entries(a.user_id) if e["action"] == "job_cancel"]
+    assert [(e["target"], e["detail"]) for e in cancelled] == [(job["id"], {"reason": "blocked"})]
+
+
+def test_run_again_stored_at_the_block_is_cancelled(tmp_path, settings, account_settings, providers, monkeypatch):
+    """The same for "run again"."""
+    from test_public import POINT
+    site = job_site(tmp_path, settings, account_settings, providers, monkeypatch)
+    a, jobs = site["people"]["a"], site["jobs"]
+    done = a.post("/api/jobs", json={"params": POINT}).json()["id"]
+    assert a.delete(f"/api/jobs/{done}").status_code == 200
+    block_before(site, "add")
+    answer = a.post(f"/api/jobs/{done}/again")
+    assert answer.status_code == 403, answer.text
+    assert {j["status"] for j in jobs.all(a.user_id)} == {"cancelled"} and len(jobs.all(a.user_id)) == 2
+    assert jobs.claim("queued", "downloading", "w1") is None
+
+
+def test_quick_request_stored_at_the_block_is_removed(tmp_path, settings, account_settings, providers,
+                                                      monkeypatch):
+    """A quick request (an estimate) stored for a user who was blocked after the request's sign-in check is removed
+    before the lane takes it and the request is refused (403), in the audit log."""
+    from test_public import POINT
+    site = job_site(tmp_path, settings, account_settings, providers, monkeypatch)
+    a, jobs = site["people"]["a"], site["jobs"]
+    monkeypatch.setattr(jobs, "worker_alive", lambda: True)
+    monkeypatch.setattr(jobs, "quick_take", lambda task: {"code": 200, "body": {"answered": task}})  # no lane here
+    block_before(site, "quick_add")
+    answer = a.post("/api/estimate", json={"params": POINT})
+    assert answer.status_code == 403 and answer.json()["detail"] == "your account is not approved", answer.text
+    assert read(jobs.path, "SELECT COUNT(*) FROM quick")[0] == 0
+    refused = [e for e in audit.Audit(str(tmp_path)).entries(a.user_id) if e["action"] == "refused"]
+    assert [e["detail"] for e in refused] == [{"reason": "blocked", "status": 403}]
+
+
+def test_not_blocked_user_reads_the_status_once_more(tmp_path, settings, account_settings, providers, monkeypatch):
+    """A user who is not blocked gets what they got before (the search stored and waiting, the estimate's answer),
+    with one more read of the accounts: one connection more than an administrator's request, whose status is not read
+    again (an administrator cannot be blocked)."""
+    from test_public import POINT
+    site = job_site(tmp_path, settings, account_settings, providers, monkeypatch)
+    a, admin, jobs = site["people"]["a"], site["people"]["admin"], site["jobs"]
+    answers = {}
+
+    def start(who):
+        def call():
+            answers[who] = site["people"][who].post("/api/jobs", json={"params": POINT})
+        return call
+    by_user = opened_on(monkeypatch, start("a"), "accounts.sqlite")
+    by_admin = opened_on(monkeypatch, start("admin"), "accounts.sqlite")
+    assert by_user == by_admin + 1
+    assert answers["a"].status_code == 200 and jobs.get(answers["a"].json()["id"])["status"] == "queued"
+    monkeypatch.setattr(jobs, "worker_alive", lambda: True)
+    monkeypatch.setattr(jobs, "quick_take", lambda task: {"code": 200, "body": {"answered": True}})
+
+    def estimate(who):
+        def call():
+            answers[who] = site["people"][who].post("/api/estimate", json={"params": POINT})
+        return call
+    by_user = opened_on(monkeypatch, estimate("a"), "accounts.sqlite")
+    by_admin = opened_on(monkeypatch, estimate("admin"), "accounts.sqlite")
+    assert by_user == by_admin + 1
+    assert answers["a"].json() == answers["admin"].json() == {"answered": True}
+    assert not [e for e in audit.Audit(str(tmp_path)).entries(a.user_id) if e["action"] in ("job_cancel", "refused")]
+    assert admin.get("/api/jobs").status_code == 200
