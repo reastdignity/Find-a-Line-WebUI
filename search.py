@@ -2522,6 +2522,30 @@ def _search_key(plan: Plan) -> Dict:
     return key
 
 
+# The version of the results the code gives: a tiled run keeps it (_cut_of), so an unfinished run is taken up only by
+# code that cuts the same lines. Raised by one with every change of the results the regression set pins, with the
+# digest of those pinned values noted beside it (tests/test_resume_cut.py computes it and fails until both are raised)
+RESULTS_VERSION = 1
+RESULTS_DIGEST = "0000000000000000"
+CUT_KEYS = ("grid", "cores", "outline", "obstacles", "results")  # what _cut_of records, progress.json's keys
+
+
+def _cut_of(plan: Plan, tiles: list) -> Dict:
+    """What the tiles of a tiled search are cut from, as a run's progress.json keeps it beside the search's hash
+    (_progress): the grid (its bounds, width, height, resolution and CRS), the tiles' cores in their order, the
+    checksum of the area's outline on the grid (area.outline_checksum of Grid.area_shape, the shape every tile's area
+    mask is burned from: an edited area file, an OSM area whose data moved its outline), the obstacle rule
+    (Plan.obstacles: None without a surface model) and RESULTS_VERSION. _open_run takes a run up only when today's
+    plan gives the same. The search's hash stays as it was (it seeds the estimate's sample)."""
+    grid = plan.grid
+    shape = getattr(grid, "area_shape", None)
+    return {"grid": {"bounds": list(grid.bounds), "width": grid.width, "height": grid.height, "res": grid.res,
+                     "crs": grid.crs},
+            "cores": [list(core) for core, _ in tiles],
+            "outline": None if shape is None else ar.outline_checksum(shape),
+            "obstacles": plan.obstacles, "results": RESULTS_VERSION}
+
+
 _held_runs: Dict[str, object] = {}  # the tiled runs this process holds: its lock file's path -> the FileLock
 
 
@@ -2582,6 +2606,13 @@ def _open_run(plan: Plan) -> Dict:
     process killed while _progress wrote it before it wrote whole) is skipped: its run never resumes. A folder
     whose name starts with "." or "_" (runs/_locks, a run being removed) is no run.
 
+    A run of the same search is taken up only when it was cut from what today's plan cuts its tiles from (_cut_of,
+    kept in its progress.json): the same grid, the same cores of the tiles the plan gets when it is cut with the
+    run's tile size, the same outline of the area, obstacle rule and results version. A run that differs in any of
+    them, or whose progress.json lacks them (a run begun before they were kept), is left alone (its folder not
+    written, no hold kept) and the search looks on; with none left it opens a run of its own. Only the run taken up
+    sets the plan's tile size and tiles.
+
     The run returned is held by this process (_hold_run: runs/_locks/<run id>.lock) until save_run saved it, its
     save failed, search_lines raised, or the process ends; a search_lines that returned without save_run being called
     leaves the hold with the process. The hold is taken before anything is written: a new run's before its
@@ -2594,14 +2625,30 @@ def _open_run(plan: Plan) -> Dict:
     alone keeps the run from being taken up)."""
     keys = _search_keys(plan)
     key = keys[0]
+    today = json.loads(json.dumps(_cut_of(plan, plan.tiles)))  # as progress.json holds it
 
-    def resumes(state: Optional[Dict]) -> bool:
-        return state is not None and state.get("status") == "running" and state.get("search") in keys \
-            and state.get("access_skipped") == plan.access_skipped  # a mark left out: tiles without it
+    def fitting(state: Optional[Dict]) -> Optional[list]:
+        """The plan's tiles cut with the run's tile size when the run fits this search, None when it does not."""
+        if state is None or state.get("status") != "running" or state.get("search") not in keys \
+                or state.get("access_skipped") != plan.access_skipped:  # a mark left out: tiles without it
+            return None
+        if any(k not in state for k in CUT_KEYS):  # a run begun before they were kept: it starts anew
+            return None
+        if any(state[k] != today[k] for k in CUT_KEYS if k != "cores"):
+            return None
+        core = state.get("tile_core")
+        if core == plan.tile_core:
+            return plan.tiles if state["cores"] == today["cores"] else None
+        if isinstance(core, bool) or not isinstance(core, (int, float)) or not core > 0:
+            return None
+        tiles = _tiles(plan.grid, plan.params, plan.resolution, plan.source.grid_origin, core)
+        if not tiles or state["cores"] != json.loads(json.dumps([list(c) for c, _ in tiles])):
+            return None
+        return tiles
     for path in sorted(glob.glob(os.path.join(glob.escape(plan.paths.runs), "*", "progress.json")), reverse=True):
         folder = os.path.dirname(path)
         run_id = os.path.basename(folder)
-        if run_id.startswith((".", "_")) or not resumes(_read_state(path)):
+        if run_id.startswith((".", "_")) or fitting(_read_state(path)) is None:
             continue
         if not _hold_run(plan.paths.runs, run_id):
             plan.emit("info", f"Run {run_id} is in use by another process: this search leaves it alone")
@@ -2614,17 +2661,17 @@ def _open_run(plan: Plan) -> Dict:
                         _write_state(path, {**state, "status": "done"})
                 _release_run({"id": run_id, "path": folder}, saved=True)
                 continue
-            if not resumes(state):
+            tiles = fitting(state)
+            if tiles is None:
                 _release_run({"id": run_id, "path": folder}, saved=False)
                 continue
-            if state["tile_core"] != plan.tile_core:
-                plan.tile_core = state["tile_core"]
-                plan.tiles = _tiles(plan.grid, plan.params, plan.resolution, plan.source.grid_origin, plan.tile_core)
+            plan.tile_core, plan.tiles = state["tile_core"], tiles  # the run's tile size, so its finished tiles fit
             done = len(glob.glob(os.path.join(glob.escape(folder), "tiles", TILE_FILE.format("*"))))
             plan.emit("info", f"Resuming run {run_id}: {done} of {len(plan.tiles)} tiles done")
             run = {"id": run_id, "path": folder, "name": state["name"],
                    "created": datetime.fromisoformat(state["created"]), "search": key,
-                   "tile_core": state["tile_core"], "access_skipped": plan.access_skipped}
+                   "tile_core": state["tile_core"], "access_skipped": plan.access_skipped,
+                   "cut": {k: state[k] for k in CUT_KEYS}}
             if state["search"] != key:  # found under a key of before: today's from now on
                 _progress(run, "running")
             return run
@@ -2638,7 +2685,7 @@ def _open_run(plan: Plan) -> Dict:
         raise RuntimeError(f"The new run {run['id']} is held by another process")
     try:
         run.update(name=name, created=created, search=key, tile_core=plan.tile_core,
-                   access_skipped=plan.access_skipped)
+                   access_skipped=plan.access_skipped, cut=today)
         _progress(run, "running")
     except BaseException:
         _release_run(run, saved=False)
@@ -2650,11 +2697,14 @@ def _progress(run: Dict, status: str):
     """progress.json of a tiled run: its state while running (run.json is written at the end). Written whole
     (_write_state), so another search's _open_run never reads it half written. A search whose
     access mark was left out (Plan.access_skipped) says so ("access_skipped"): its tiles have no access columns, so
-    only a search of the same choice resumes it (the same request on a larger budget starts a run of its own)."""
+    only a search of the same choice resumes it (the same request on a larger budget starts a run of its own). What
+    the run's tiles are cut from (run["cut"]: _cut_of's keys, set by _open_run) is written every time, the "done"
+    mark's state too; a run dict without it (one made by hand) writes the fields of before."""
     state = {"status": status, "search": run["search"], "tile_core": run["tile_core"], "name": run["name"],
              "created": run["created"].isoformat()}
     if run.get("access_skipped"):
         state["access_skipped"] = run["access_skipped"]
+    state.update(run.get("cut") or {})
     _write_state(os.path.join(run["path"], "progress.json"), state)
 
 

@@ -58,8 +58,9 @@ def _write(path, box, hole=None):
 
 
 def _params(area_path, **values):
-    return SearchParams(elevation_file=os.path.join(DATA, "zabi_kon_nmt.tif"), area=area_path, max_length=150,
-                        tile_size=150, water="off", fill_gaps="off", no_html=True, **values)
+    return SearchParams(**{"elevation_file": os.path.join(DATA, "zabi_kon_nmt.tif"), "area": area_path,
+                           "max_length": 150, "tile_size": 150, "water": "off", "fill_gaps": "off", "no_html": True,
+                           **values})
 
 
 def _paths(folder):
