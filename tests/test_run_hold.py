@@ -15,6 +15,7 @@ import multiprocessing
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -31,6 +32,7 @@ from test_search_findings import _plan, _state, _unfinished, _web  # noqa: E402
 CONTEXT = multiprocessing.get_context("spawn")
 ANSWER_SECONDS = 180  # a child's start (its imports) and answer, on a busy machine
 REQUEST = {"model": "sag", "fall_zone": 4.5}  # any request: its key is what the runs are compared by
+FREED_SECONDS = 30  # how long a killed process's lock may take to be freed by the system
 
 
 # --- the children ---------------------------------------------------------------------------------------------------
@@ -209,7 +211,8 @@ def test_a_held_run_is_left_alone(runs):
         assert read_bytes(os.path.join(first, "progress.json")) == before
         assert sorted(os.listdir(first)) == ["progress.json"]
         assert held_elsewhere(runs, own["id"]) and held_elsewhere(runs, os.path.basename(first))
-        assert any("in use by another process" in text for text in said), said
+        note = f"Run {os.path.basename(first)} is in use by another process: this search leaves it alone"
+        assert note in said, said
         assert len(run_folders(runs)) == 2
         conn.send("end")
         process.join(60)
@@ -217,13 +220,18 @@ def test_a_held_run_is_left_alone(runs):
 
 
 def test_a_run_whose_process_was_killed_is_taken_up_at_once(runs):
-    """The holder killed (not ended in order): the next search of the request resumes its run at once."""
+    """The holder killed (not ended in order): the next search of the request resumes its run once the system has
+    freed the killed process's lock (Windows frees it "depending on available system resources": asked again until
+    it is free, at most FREED_SECONDS)."""
     with children() as start:
         process, conn = start(opens_and_waits, runs, REQUEST)
         first = answer(conn)
         process.kill()
         process.join(60)
-        assert held_elsewhere(runs, os.path.basename(first)) is False
+        deadline = time.monotonic() + FREED_SECONDS
+        while held_elsewhere(runs, os.path.basename(first)):
+            assert time.monotonic() < deadline, "the killed process's lock was not freed"
+            time.sleep(0.05)
         assert search._open_run(_local(runs))["path"] == first
         assert run_folders(runs) == [os.path.basename(first)]
 
@@ -350,6 +358,119 @@ def test_the_clip_tiled_search_holds_its_run_until_it_is_saved(tmp_path, monkeyp
         assert held_elsewhere(runs, run_id) is False  # (its own lock and release leave a file on Linux)
     finally:
         let_go_under(tmp_path)
+
+
+def test_a_done_mark_that_cannot_be_written_stops_nothing(runs, monkeypatch):
+    """The "done" mark of a saved run still "running" is best effort: when its progress.json cannot be replaced
+    (another process has it open on Windows, a full disk), the search goes on with a run of its own, no .part file
+    is left and nothing holds the saved run (its run.json alone keeps it from being taken up)."""
+    plan = _local(runs)
+    folder = _saved_but_running(runs, search._search_hash(plan))
+    target = os.path.join(folder, "progress.json")
+    real = os.replace
+
+    def refused(src, dst, *args, **kwargs):
+        if os.path.normcase(os.path.abspath(dst)) == os.path.normcase(os.path.abspath(target)):
+            raise PermissionError(13, "The process cannot access the file", dst)
+        return real(src, dst, *args, **kwargs)
+    monkeypatch.setattr(os, "replace", refused)
+    run = search._open_run(plan)
+    monkeypatch.setattr(os, "replace", real)
+    assert os.path.normcase(run["path"]) != os.path.normcase(folder)
+    assert sorted(os.listdir(folder)) == ["progress.json", "run.json", "tiles"]
+    assert _state(folder)["status"] == "running"
+    assert held_elsewhere(runs, "saved") is False
+
+
+def test_an_error_after_the_hold_in_open_run_ends_it(runs, monkeypatch):
+    """An error in _open_run after the hold was taken ends the hold: for a found run (its key of before rewritten)
+    and for a new run (its first state written)."""
+    from test_search_findings import BEFORE, _migrated
+
+    def failing(run, status):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(search, "_progress", failing)
+    folder = _unfinished(runs, BEFORE[None])
+    with pytest.raises(OSError):
+        search._open_run(_plan(_migrated(), None, runs))
+    assert held_elsewhere(runs, os.path.basename(folder)) is False
+    empty = os.path.join(os.path.dirname(runs), "empty")
+    os.makedirs(empty)
+    with pytest.raises(OSError):
+        search._open_run(_local(empty))
+    (new,) = run_folders(empty)
+    assert held_elsewhere(empty, new) is False
+
+
+@pytest.fixture(scope="module")
+def scene_lines(tmp_path_factory):
+    """The access scene's search of tests/test_access_search.py (one grid, offline), steps 1-4 once: (plan, lines)."""
+    from test_access_search import _plan as scene_plan, scene
+    from test_offline import OFFLINE_ENV
+    with pytest.MonkeyPatch.context() as patch:
+        for key, value in OFFLINE_ENV.items():
+            patch.setenv(key, value)
+        plan = scene_plan(tmp_path_factory.mktemp("run-hold-scene"), scene(), "s", access=False)
+        lines, _ = search.search_lines(plan)
+    return plan, lines
+
+
+def _held_run(runs, name="tiled"):
+    """A tiled run's folder (tiles, progress.json "running") and its run dict, held by this process."""
+    folder = os.path.join(runs, name)
+    os.makedirs(os.path.join(folder, "tiles"))
+    with open(os.path.join(folder, "progress.json"), "w", encoding="utf-8") as f:
+        json.dump({"status": "running"}, f)
+    assert search._hold_run(runs, name)
+    return {"id": name, "path": folder, "created": datetime(2026, 12, 16, 12), "name": name, "search": "k",
+            "tile_core": 150}
+
+
+def test_a_failed_save_ends_the_hold_after_its_cleanup(scene_lines, runs, monkeypatch):
+    """A save that fails after it wrote the store (run.json's write: a full disk): its cleanup (_not_saved) runs
+    while the run is still held, and the hold ends once save_run raised."""
+    import runs as rn
+    plan, lines = scene_lines
+    run = _held_run(runs)
+    real_save = rn.save_results
+
+    def failing(run_path, lines, groups, meta, *args, **kwargs):
+        if "run.json" in kwargs.get("files", ()):
+            raise OSError(28, "No space left on device")
+        return real_save(run_path, lines, groups, meta, *args, **kwargs)
+    monkeypatch.setattr(rn, "save_results", failing)
+    seen = []
+    real_cleanup = search._not_saved
+
+    def watched(run, own):
+        seen.append(("lines.arrow" in os.listdir(run["path"]), held_elsewhere(runs, run["id"])))
+        real_cleanup(run, own)
+    monkeypatch.setattr(search, "_not_saved", watched)
+    with pytest.raises(search.SearchError) as error:
+        search.save_run(plan, lines, run)
+    assert error.value.code == "run_not_saved"
+    assert seen == [(True, True)]
+    assert held_elsewhere(runs, "tiled") is False
+    assert sorted(os.listdir(run["path"])) == ["progress.json", "tiles"]
+
+
+def test_a_done_mark_of_save_run_that_fails_still_ends_the_hold(scene_lines, runs, monkeypatch):
+    """save_run's own "done" mark failing (after run.json): the error goes on as before, the hold ends and the run's
+    lock file is gone."""
+    plan, lines = scene_lines
+    run = _held_run(runs)
+    real = search._progress
+
+    def failing(run, status):
+        if status == "done":
+            raise OSError(28, "No space left on device")
+        real(run, status)
+    monkeypatch.setattr(search, "_progress", failing)
+    with pytest.raises(OSError):
+        search.save_run(plan, lines, run)
+    assert os.path.isfile(os.path.join(run["path"], "run.json"))
+    assert not os.path.exists(lock_file(runs, "tiled"))
+    assert held_elsewhere(runs, "tiled") is False
 
 
 # --- two jobs of one request ----------------------------------------------------------------------------------------
