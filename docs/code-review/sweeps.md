@@ -65,7 +65,8 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **Not a fault:** a file written once before anything can read it and made again when missing; write, then
   replace, with a reader that tolerates the file's absence.
 - **Runs:** 3. The pilot's sweep: run on 2026-12-14, each run judging the about 150 rows of its part. At gate 1
-  the user decided that those runs are stage 1's ([spec.md](spec.md), section 12, item 30).
+  the user decided that those runs are stage 1's ([spec.md](spec.md), section 12, item 30). Its ten places in
+  code that was new or changed at the moved start: one more run, at high effort (item 50).
 
 ### SW3: a failure kept for months
 - **Question:** is a transient failure or an empty answer ever recorded as "no data"?
@@ -78,7 +79,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **A fault:** the record has a long expiry or none, so later searches do not ask again; the failure of one
   request poisons a whole tile of an index.
 - **Not a fault:** a provider's stated "nothing here", recorded with the index's normal expiry.
-- **Runs:** 2 (indexes with the renewal; readers and layers).
+- **Runs:** 2 (indexes with the renewal; readers and layers). Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### SW4: a cap checked after the read
 - **Question:** is every remote size bounded before the bytes are in memory?
@@ -88,7 +89,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **A fault:** the size is compared after the whole body or member was read; the size is trusted from a header
   the server controls; a remote size has no cap at all; a docstring that promises a cap the code does not keep.
 - **Not a fault:** a cap enforced while streaming.
-- **Runs:** 1.
+- **Runs:** 1. Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### SW5: keys, signed URLs or personal data in texts
 - **Question:** can a secret or a personal datum reach an error message, a job's event, a log, a run's file or a
@@ -104,6 +105,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
   misses a parameter in use; the log outlives its days.
 - **Not a fault:** a masked text.
 - **Runs:** 3. Findings about the public site or the data server are private ([spec.md](spec.md), section 3.11).
+  Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### SW6: error paths
 - **Question:** does a failure take the right path: caught by the handler meant for it, reported as what it is, and
@@ -118,7 +120,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
   outside the kinds a loop catches ends the whole run for one bad item; a failure the user could act on ends in a
   traceback.
 - **Not a fault:** a handler at a process or request boundary that reports and records.
-- **Runs:** 4.
+- **Runs:** 4. Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### SW7: float arithmetic at an exact boundary
 - **Question:** can an exact value land one step off?
@@ -143,7 +145,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **A fault:** no bound on a wait; a retry that cannot succeed or never ends; a leftover that a later run reads
   as data, or that fills the disk.
 - **Not a fault:** a wait bounded by a tested outer limit.
-- **Runs:** 3.
+- **Runs:** 3. Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### SW9: identity and keys
 - **Question:** can two different things get the same id, key or file name?
@@ -153,7 +155,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
   and view links; cache keys and file names built from parameters; the viewer's keys of lines, spots and runs.
 - **A fault:** an id reused for another thing after a delete; a position used as identity; a key or name that
   lacks a parameter which changes the content.
-- **Runs:** 1.
+- **Runs:** 1. Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### SW10: threads and processes sharing state
 - **Question:** is any state changed from two threads or processes without a lock, and can a result depend on the
@@ -165,7 +167,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **A fault:** an unguarded change from two threads or processes; a result that depends on the order or number of
   threads (CLAUDE.md, "Always").
 - **Not a fault:** state set once at a process's start.
-- **Runs:** 2.
+- **Runs:** 2. Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### SW11: region boxes of the catalogue
 - **Question:** does each box choose the right source at its edges?
@@ -180,7 +182,7 @@ area's rule, a test, or a lint rule) and, where one fits, the shared helper that
 - **A fault:** a box that takes a neighbour's land from a better source, or leaves its own land to a worse one;
   an order of boxes that changes the choice; a source held off the public site that a box still offers there.
 - **Not a fault:** an overlap the catalogue states.
-- **Runs:** 2.
+- **Runs:** 2. Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### SW12: a guard that exists and a path that skips it
 New on 2026-12-13, from the tabulation.
@@ -193,7 +195,8 @@ New on 2026-12-13, from the tabulation.
 - **A fault:** a path that reaches the guarded thing without the guard, with an input for which the guard would
   have refused.
 - **Not a fault:** a path whose input cannot hold what the guard refuses, with the reason visible in the code.
-- **Runs:** 2. It hands its bypasses of security guards to the first gate.
+- **Runs:** 2. It hands its bypasses of security guards to the first gate. Effort high ([spec.md](spec.md),
+  section 12, item 50).
 
 ### SW13: Windows
 New on 2026-12-13, from the tabulation. The project's first platform; CI's other is Linux.
@@ -208,7 +211,7 @@ New on 2026-12-13, from the tabulation. The project's first platform; CI's other
 - **A fault:** a held file turns into a lost update, a traceback or a state nothing cleans up; a check of a path
   that case, a junction or a `\\?\` spelling gets past; a bracket in the data folder's path that hides files.
 - **Not a fault:** a refusal that is caught, reported and retried.
-- **Runs:** 2.
+- **Runs:** 2. Effort high ([spec.md](spec.md), section 12, item 50).
 
 ## Flows
 
@@ -222,7 +225,7 @@ New on 2026-12-13, from the tabulation. The project's first platform; CI's other
   two layers (9), 11 caps.
 - **Places:** the request's schema and checks, the forms, the queue's admission, the job's events, the page's
   states.
-- **Runs:** 2.
+- **Runs:** 2. Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### FL2: sign-in, sessions, access
 - **Questions:** for every route: who may call it (anonymous, a visitor by a share link, a visitor of a demo run,
@@ -304,7 +307,7 @@ New on 2026-12-13, from the tabulation. The project's first platform; CI's other
 - **Places:** 20 lines with an HTML sink (`innerHTML` and its kin; 11 before), 9 `fetch` calls and the API layer,
   128 `addEventListener` (80) and 36 timers (25), 53 uses of the browser's storage (44), the state kept in the
   URL. The result view with its spots is new since the first catalogue and the largest part.
-- **Runs:** 3.
+- **Runs:** 3. Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### FL9: the country layer
 - **Questions:** can a cube be served against another configuration than it was counted with; can a build mix
@@ -323,7 +326,7 @@ New on 2026-12-13, from the tabulation. The project's first platform; CI's other
   (from the build's file list), the download loops.
 - **Output:** hypotheses only, each with where the cost is, why, its scale and the measurement that would decide
   it, checked against the digest's `P-` items ([spec.md](spec.md), section 3.7).
-- **Runs:** 1.
+- **Runs:** 1. Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### FL11: the data server, from publishing to the client
 New on 2026-12-13: the project's own server of elevation tiles (docs/mirror-hosting/spec.md).
@@ -334,7 +337,7 @@ New on 2026-12-13: the project's own server of elevation tiles (docs/mirror-host
 - **Evidence:** none from the first tabulation; the area has its own rule (`mirror`) with six pairs.
 - **Places:** the chain `tools/mirror_tiles.py` (a dataset cut into tiles), `tools/mirror_publish.py`, the
   server's layout and lists, `sources/readers/tilebases.py`, `tools/mirror_watch.py`.
-- **Runs:** 1. Its security side is FL7's.
+- **Runs:** 1. Its security side is FL7's. Effort high ([spec.md](spec.md), section 12, item 50).
 
 ### FL12: layout and accessibility of the older pages
 Added on the user's word of 2026-12-13 ("One more sweep"). It lies outside the four lenses of the request.
@@ -351,7 +354,12 @@ Added on the user's word of 2026-12-13 ("One more sweep"). It lies outside the f
   work.
 - **Not a fault:** a look the user chose (the rules and choices of [DESIGN.md](../DESIGN.md)).
 - **Runs:** 3: the measurement, then two agents. Browsers start from PowerShell, under the test lock.
+  Effort high ([spec.md](spec.md), section 12, item 50).
 
 ## Sum
 60 finder runs (estimate): SW 34 (6, 3, 2, 1, 3, 4, 3, 3, 1, 2, 2, 2, 2), FL 26 (2, 3, 3, 2, 2, 2, 3, 3, 1, 1, 1, 3).
 On 2026-11-15 the catalogue without SW12, SW13 and FL11 came to 37; without FL12, 57.
+
+As run: 59 finder runs: SW 33 (7, 4, 2, 1, 2, 3, 4, 2, 1, 2, 1, 2, 2), FL 26 (2, 3, 3, 2, 2, 3, 3, 3, 1, 1, 1, 2).
+SW2's first three are the pilot's, of 2026-12-14 at a435535c and at medium effort; the others ran at 1a5412f3,
+on 2026-12-15 (SW5, FL2, FL3, FL7) and 2026-12-16, all at high effort. FL12's two followed its measurement.

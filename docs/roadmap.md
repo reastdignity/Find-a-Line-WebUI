@@ -2232,6 +2232,40 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
   docs/known-bugs.md.
 - **No shell anywhere**: the worker calls `run_search()` directly.
 
+## Code review, stage 1: what waits (the gates of 2026-12-15 and 2026-12-16)
+Stage 1 of the code review ([code-review/spec.md](code-review/spec.md)) asked the 25 questions of
+[code-review/sweeps.md](code-review/sweeps.md) of the code at `main` 1a5412f3 (one question's first three runs
+at a435535c, in the pilot). What it found stays in the programme's private record (the specification, section
+4.1), apart from the two known-bugs entries the user chose to publish; a finding about the public site or the
+data server stays there until its fix is deployed (section 3.11). No line here names a place. This section
+holds the user's decisions on the groups of findings that have no fix task, neither from the two gates nor
+started since: a later task in one of these areas asks for the group's list before it starts. A group with a
+fix task, decided at a gate or started since, is not listed: each task records itself. Each line gives the
+group's area, the questions its findings come from, their count and the user's answer; grades and verdicts are
+in the private record.
+
+- **Remote data** (the first gate; the question FL3): 13 findings. *Later*, beside the two items already in the
+  roadmap: the allowlist of hosts for download URLs (*Stage 4: public website*, "Deferred") and the streaming
+  byte cap of a download (*New data sources*, batch 2).
+- **The data sources** (the second gate, as all below; the questions SW3 and SW8, one finding of SW6): 13
+  findings. *Later.*
+- **The job queue's worker** (the questions FL5, FL4, SW6 and SW10): 13 findings. *Later.*
+- **The pages when a request to the server fails** (the questions FL1 and FL8): 14 findings. *Later*; a screen
+  changes, so the fix goes through the design reviewer.
+- **The country layer** (the questions FL9, SW10 and FL1): 6 findings. *Later, before a second country is
+  counted or a neighbour is added to a counted one.*
+- **Keyboard and layout of the pages** (the question FL12; measured on the desktop and the iPhone profiles, the
+  Pixel profile left uncovered by the user's choice): 20 findings, most on the older result page. *Later*, with
+  the next UI task of each page; a fix starts by showing the findings read from the code in a browser. Not
+  asked on its own: whether the older result page is meant to stay.
+- **Edges of the search's results** (the questions SW1, SW7 and FL6): 9 findings: 3 stand behind the two new
+  entries in [known-bugs.md](known-bugs.md) (the grid's margin under the obstacle rule's reach; a raster off the
+  grid's columns, found twice), 3 are the older entries those two name, 3 more are in the private record.
+  *Known bugs*: the group is fixed together the next time the regression set is re-baselined for another reason.
+- The other findings without a fix task stay in the programme's private record: most in its register, by the
+  default the user approved (the specification, section 12, item 48), two on the user's own answer. Five
+  hypotheses about speed were not picked for measuring.
+
 ## To check
 - **R17 after the change of `osmextract.py` of 2026-12-16** (`main` 0ad01f20): `.claude/rules/osm.md` asks for R17
   by name after any change of the module; it was not run (it needs Overpass, which that task did not ask). What

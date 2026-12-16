@@ -6,11 +6,12 @@ code. Since 2026-11-14 every build is reviewed as a diff ([agent-workflow.md](..
 no module was ever reviewed as a whole. The bar is that of a specification: complete enough that a later session
 runs it without new decisions; where a decision is still missing, it is listed in section 12, never hidden.
 
-**Status: stage 0 has run to gate 1** (2026-12-14, at `main` a435535c, on the user's word for stage 0 only): the
+**Status (2026-12-16): stages 0 and 1 have run to their gates, and stage 2 has started** (the paragraphs
+below). **Stage 0 ran to gate 1** (2026-12-14, at `main` a435535c, on the user's word for stage 0 only): the
 tool is built, the map drawn, the leads, the measures and the digest made, the pilot run (section 8.2). Gate 1
 was held the same day: the user's decisions are items 30 to 40 of section 12 (41 to 47 followed by
 2026-12-15), and what is still open stands at
-that section's head. No later stage has started: each starts on a word of its own. Until 2026-12-14
+that section's head. No later stage had started then: each starts on a word of its own. Until 2026-12-14
 the programme waited (the
 user, 2026-11-15: "There is a lot of new features developed right now. For now. lets wait in its branch. Do not
 start even stage 0").
@@ -32,6 +33,13 @@ drawn again at that commit and the counts that had moved were made again (sectio
 code had entered `main` before any sweep of stage 1 and before any read of the unit it changed. The map, the
 counts and stage 0's leads were made again for what changed (section 2 lists it). Where this text names the
 start commit without a date, it is 1a5412f3 from here on; a435535c is the commit stage 0 and its pilot ran at.
+
+**Stage 1 ran on 2026-12-15 and 2026-12-16**, in two groups, each on a word of its own and each to its gate (the
+security and deploy group, then the other 21 sweeps). What was found is private (section 4.1), but for two
+known bugs the user chose to publish ([known-bugs.md](../known-bugs.md)). What the user
+decided there for the programme itself is items 48 to 50 of section 12; the groups of findings left for later
+are named, without their places, in [roadmap.md](../roadmap.md) ("Code review, stage 1: what waits"). Stage 2's
+first group started on 2026-12-16, on a word of its own.
 
 ## 1. How to read it
 
@@ -117,6 +125,9 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   task: "Spain session merged into main, update code review programme plan to include it." Shown what that
   commit changes, measured with the tool, and three ways to include it, the user chose "Move the start to
   today's main": the start commit is 1a5412f3. It is not the word for stage 1.
+- On 2026-12-15 and 2026-12-16, at stage 1's two gates and beside them: "Approve the three" (the defaults of
+  section 7); "in the future run 20 agents at once"; "High" for the runs of SW5 and "High for all" for the
+  second group's sweeps that named no effort. What each means: section 12, items 48 to 50.
 
 **Taken as proposed** (the plan's assumptions, shown to the user on 2026-11-15 and not corrected):
 - A review only reads. Every fix is a separate task through [agent-workflow.md](../agent-workflow.md).
@@ -255,7 +266,7 @@ tool, a coverage tool, any review of whole modules.
 |---|---|---|
 | 0 Prepare and measure | the re-check of this specification; the tool; the unit map at the start commit; leads and measures from tools; the digest; the pilot | gate 1: the unit size, the effort per area, which tools stay; a first look at the structural measures (the depth was chosen at the start: tier 3) |
 | 1 Sweeps | the 25 sweeps of [sweeps.md](sweeps.md), then verification | two gates (security and deploy first, then the rest): per family one fix task, later, or not a fault |
-| 2 Unit reads | one unit per agent in the order of [units.json](units.json), waves of up to 5, then verification | one gate per area: each serious finding |
+| 2 Unit reads | one unit per agent in the order of [units.json](units.json), waves of up to 20 (section 5.1), then verification | one gate per area: each serious finding |
 | 3 Unused code | candidates checked against dynamic use, into a register | per group: remove, keep or freeze |
 | 4 Higher-level review | measures and cards give candidates; one proposal and one check of it per candidate | which proposals get a specification, and when |
 | The catch-up (once, after stage 2 and before stage 5; section 3.13) | the code that merged after the start: the units that waited, the late code and late places of the commits the user picks, its new unused-code candidates, then verification | before it: which commits; after it: each serious finding, and the new unused-code groups |
@@ -627,8 +638,9 @@ line, the form of the final message.
 ### 5.1 Who runs what
 - **Agents.** General-purpose agents started by the coordinating session; Opus 5.5 at the unit's `effort` of
   [units.json](units.json): high for every unit that is read (the user at gate 1, item 33; until then medium
-  by default, and high for the search, stored data and the public surface, the standing rule). Up to 5 at once
-  (the user: "5 is fine"; for stage 0's session the user allowed up to 20 on 2026-12-14, said for that session).
+  by default, and high for the search, stored data and the public surface, the standing rule). Up to 20 at once
+  (the user on 2026-12-15, item 49: "in the future run 20 agents at once"; before that 5, "5 is fine", with up
+  to 20 allowed for stage 0's session on 2026-12-14, said for that session).
   A wave of that size can run into the account's usage limit, so a stop is
   expected now and then: an agent stopped by a limit is resumed with `SendMessage` and keeps what it read.
 - **The coordinating session** runs one area (10 to 12 agent runs), writes the ledger and a handoff, and ends. It
@@ -734,7 +746,8 @@ the close, once the instructions have proved themselves (section 12, choice 8): 
   and a proposed outcome, what was not covered, and at most about 15 lines that need the user's letter. Grade C
   findings appear as counts with the file to open. Estimates are marked; every number has its source.
 - **Defaults the user approves once:** grade C goes to the register of findings; a confirmed grade B becomes part
-  of its area's fix task; a grade A is shown the same day, not at the gate.
+  of its area's fix task; a grade A is shown the same day, not at the gate. Approved on 2026-12-15, at stage
+  1's first gate, for the later gates (section 12, item 48).
 - **The ledger's table**, printed by the tool.
 - **A private interactive page** for the triage of the findings that are not about security (the user, 2026-12-13:
   "Page plus an interactive list"): each finding marked fix, later, known bug or not a fault. Security findings are
@@ -890,8 +903,8 @@ large); the close. Each starts from the ledger and the last handoff.
 5. **The repository is public.** Section 3.11, "Security".
 6. **Pinned results.** Result-changing fixes grouped; refactors move-only.
 7. **Fixes, removals and refactors of one module.** The order of section 3.11.
-8. **Usage limits and lost context.** Waves of up to 5, agents resumed after a limit, the ledger, one area per
-   session.
+8. **Usage limits and lost context.** Waves of up to 20 (section 5.1), agents resumed after a limit, the ledger,
+   one area per session.
 9. **An agent skips part of its job silently.** The read account and its closing line, compared with the map.
 10. **Agents touching live things.** The rules of [instructions/common.md](instructions/common.md).
 11. **A false "unused".** The recorded checks of [instructions/unused.md](instructions/unused.md), the search on
@@ -930,7 +943,8 @@ of its own.
 ## 12. Needs the user's word
 
 **Open:** nothing but the word for each later stage. Every numbered item is answered (1, 2 and 11 at the
-start, 30 to 40 at gate 1, 41 to 47 after it: the last two lists of this section).
+start, 30 to 40 at gate 1, 41 to 47 after it, 48 to 50 at stage 1's gates and beside them: the last three
+lists of this section).
 
 **Answered on 2026-12-13** (in four dialogs; the user's choice is quoted by the option's name):
 
@@ -1099,6 +1113,23 @@ three of the coordinating session; the user's choice is quoted by the option's n
 47. **Two things the move of the start had left** (2026-12-15, answered by their numbers in the session's
     list): the place of the programme's own helper in the map, judged in stage 3 only: "ok"; and whether
     the traced full pytest runs again before the catch-up: "run it" (section 2 says what it gave).
+
+**Answered at stage 1's gates and beside them** (2026-12-15, the first: SW5, FL2, FL3 and FL7; 2026-12-16,
+the second: the other 21 sweeps; the user's choice is quoted by the option's name, a typed message whole):
+
+48. **The three defaults of section 7** (put to the user at the first gate as never approved yet): "Approve
+    the three". Grade C goes to the register of findings; a confirmed grade B becomes part of its area's fix
+    task; a grade A is shown the same day. They hold for the later gates. This specification's own, not
+    the user's: the defaults apply where a gate does not answer a group as a whole; a gate may answer a
+    group "later", as both gates did ([roadmap.md](../roadmap.md), "Code review, stage 1: what waits").
+49. **Agents at once** (2026-12-15, a message typed after the first gate, while a verifier ran): "in the future run
+    20 agents at once". Read as a standing word for the programme's later sessions (section 5.1): it replaces
+    "5 is fine" and the 10 and the 20 said for single sessions before.
+50. **The effort of stage 1's sweeps.** Of SW5, whose entry named none (2026-12-15, at the first group's
+    start): "High". Of the fifteen sweeps of the second group whose entries named none (2026-12-16, at its
+    start): "High for all". Every finder run of the two groups ran at high effort, the sixteen sweeps included
+    whose entries had named none ([sweeps.md](sweeps.md) names it for each now, with the runs as they ran). The
+    pilot's three runs of SW2, stage 1's by item 30, had run at medium.
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per

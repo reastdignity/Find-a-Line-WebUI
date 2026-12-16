@@ -25,8 +25,8 @@ Read the section you need, not the whole file (several are over 200 KB).
   publishing, the client, the monitoring.
 - docs/search-limits/spec.md: the search-limits task's six builds, specified 2026-12-03, all built since.
 - docs/gpu-worker/spec.md: a GPU worker for the country count, specified and not built (2026-12-08).
-- docs/code-review/spec.md: a review of the existing code (faults, structure, unused code); its stage 0 ran on
-  2026-12-14 to gate 1, no later stage has started.
+- docs/code-review/spec.md: a review of the existing code (faults, structure, unused code); stages 0 and 1 ran
+  to their gates (2026-12-14 to 2026-12-16), stage 2 started 2026-12-16.
 - docs/code-map/: what each module and tool holds, in detail, one file per area (table below).
 - [docs/PRODUCT.md](docs/PRODUCT.md) (who the interface is for), [docs/DESIGN.md](docs/DESIGN.md) (the look as
   built, the rules the user picked), [docs/design-review.md](docs/design-review.md) (the design reviewer's checks).

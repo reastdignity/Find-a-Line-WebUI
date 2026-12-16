@@ -748,6 +748,46 @@ than the same search on one grid. Not reachable today: such a tiled search crash
 before that crash is fixed: the squares from coordinates rounded to the millimetre, or from whole-lattice pixel
 indices.
 
+## A line at the grid's edge gets another obstacle clearance when the prominence span and the drop radius are at most one pixel
+
+Found 2026-12-16 by the code review's stage 1 (a rule compared with its second place), confirmed by a run on
+made-up terrain. The obstacle surface of a pixel depends on the terrain within `obstacles.reach` pixels of it (2,
+the envelope's radius), and `.claude/rules/line-test.md` holds that this reach stays within the grid's margin
+around the lines. That margin is `search._margin`: `ceil(max(--prominence-span, --drop-radius) / resolution)`
+pixels. With both options at most the resolution it is 1 pixel, and nothing ties it to the reach. For a line that
+passes within 2 pixels of the grid's outer edge the terrain envelope is then cut at the edge (`obstacles.envelope`
+takes -inf outside the grid), so the line's `clearance_nmpt`, and with `--nmpt reject` (by reading: that mode was
+not run) whether it is kept, can differ from what a wider grid gives and from what the line's profile shows
+(`search.profile_of_line` works on a grid of its own around the line). In the run (1 m; span and radius 1 m
+against a span of 6 m, both with the same 45 780 lines): 9 lines with another `clearance_nmpt`, 3 of them over
+trees in one of the two grids only; one of the nine saved -0.70 m where its profile and the wider grid gave -0.55
+m. The defaults are not concerned (at 300 m and 50 m the margin is 300 m; with either option at its default it is
+50 m or more); the two options only have to be above 0. Kept as a known bug by the user's choice of 2026-12-16
+("Known bugs, fix later"). A fix gives the grid's margin a floor of the reach, or the two options a minimum; it
+changes results at those settings; by the user's choice it waits for the next re-baseline of the regression set
+made for another reason, together with the entry below and three above ("The end zone's 25 % cap is one step too
+long on some diagonal lines", "A tiled area on a grid not exact in binary crashes", "The square rule: a tile's
+squares can differ from one grid's on grids not exact in binary (latent)").
+
+## A raster on the grid's rows but off its columns is copied up to half a pixel out of place
+
+Found 2026-12-16 by the code review's stage 1 (two readers, each without the other's report), confirmed by a run
+of the search's own steps (`search.plan_search`, `prepare_data`) with the command line's `--elevation-file` and
+`--surface-file`. `sources.mosaic._place` copies a raster straight into the mosaic when it has the grid's CRS and
+pixel size and lies on the grid, and it checks "lies on the grid" for the rows only (the row offset within a
+hundredth of a pixel). The column offset is rounded and not checked. A raster whose top edge lies on the grid's
+rows and whose left edge lies a fraction of a pixel off its columns is therefore copied with that fraction
+dropped, up to half a pixel east or west of its place, without resampling and without a message; with the rows off
+as well it goes to the warp. In the run (`--elevation-file` with pixel edges on whole metres, a `--surface-file`
+of the same CRS at 1 m with its left edge at +0.3 m, heights rising 1 m a metre east): the surface heights on the
+grid 0.30 m from the right ones along the row compared, the raster 0.3 pixel out of place; with the top edge at
++0.3 m too, by the verifier's report: 0.00 m. Anchors, clearances and obstacle marks are then computed on heights
+that sit beside their place. No pair of a grid and a layer of the catalogue is known to meet it
+(`tools/check_source.py` checks a source's own tiles against its grid origin, not one source's tiles on another's
+grid); own files on the command line can. Kept as a known bug by the user's choice of 2026-12-16 ("Known bugs, fix
+later"). A fix checks the column offset as the row offset is checked, and waits for the same re-baseline as the
+entry above.
+
 ## Réunion's LiDAR HD holds wrong heights at the offshore edge of its data
 
 Seen 2026-11-15 (batch 6): where IGN's LiDAR HD of La Réunion ends offshore, about 1 km out at Cap Méchant, its edge
