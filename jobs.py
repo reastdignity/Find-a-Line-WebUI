@@ -1244,12 +1244,38 @@ class Jobs:
 
     # --- Folders of favourites (nested; deleting one deletes what is in it) ---
 
+    def favourites_stored(self, user_id: Optional[int]) -> Tuple[List[Tuple], Dict[str, Dict], List[Dict]]:
+        """What the list of all of a user's favourites needs (web's GET /api/favourites), read in one connection:
+        the favourites as stored, newest first, as (run_id, line, data, created, folder_id) with `data` the stored
+        JSON text, never parsed (a row whose text is not JSON as a browser reads it, NaN or broken, is left out:
+        SQLite's json_valid); the rows of their runs (run_id -> row of `runs`, one query); the user's folders."""
+        with self._use() as db:
+            rows = db.execute("SELECT run_id, line, data, created, folder_id FROM favourites WHERE user_id IS ? AND "
+                              "json_valid(data) ORDER BY created DESC, rowid DESC", (user_id,)).fetchall()
+            runs = {r["run_id"]: dict(r) for r in db.execute(
+                "SELECT * FROM runs WHERE run_id IN (SELECT run_id FROM favourites WHERE user_id IS ?)", (user_id,))}
+            folders = self._folders(db, user_id)
+        return [tuple(r) for r in rows], runs, folders
+
+    def favourite_lines(self, user_id: Optional[int], run_id: str) -> Tuple[List[Tuple[str, Optional[int]]],
+                                                                             List[Dict]]:
+        """A user's favourite lines of one run, newest first, as (line, folder_id) without their values, and the
+        user's folders, read in one connection (web's GET /api/runs/<run>/favourites)."""
+        with self._use() as db:
+            rows = db.execute("SELECT line, folder_id FROM favourites WHERE user_id IS ? AND run_id = ? "
+                              "ORDER BY created DESC, rowid DESC", (user_id, run_id)).fetchall()
+            folders = self._folders(db, user_id)
+        return [(r[0], r[1]) for r in rows], folders
+
     def folders(self, user_id: Optional[int]) -> List[Dict]:
         """A user's folders of favourites: id, parent_id (None: the top level), name, created; by name."""
         with self._use() as db:
-            rows = db.execute("SELECT id, parent_id, name, created FROM favourite_folders WHERE user_id IS ? "
-                              "ORDER BY name COLLATE NOCASE, id", (user_id,)).fetchall()
-        return [dict(r) for r in rows]
+            return self._folders(db, user_id)
+
+    @staticmethod
+    def _folders(db, user_id: Optional[int]) -> List[Dict]:
+        return [dict(r) for r in db.execute("SELECT id, parent_id, name, created FROM favourite_folders WHERE "
+                                            "user_id IS ? ORDER BY name COLLATE NOCASE, id", (user_id,)).fetchall()]
 
     @staticmethod
     def _tree(db, user_id: Optional[int]) -> Dict[int, Optional[int]]:

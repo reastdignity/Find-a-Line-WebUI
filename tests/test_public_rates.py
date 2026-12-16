@@ -3,10 +3,15 @@ opens one and closes it; the favourites lists (GET /api/favourites, GET /api/run
 how many of them are built at once and the rate of the two requests."""
 
 import ast
+import asyncio
 import contextlib
+import json
 import os
+import shutil
 import sqlite3
 import sys
+import threading
+import time
 
 import pytest
 
@@ -15,31 +20,41 @@ sys.path.insert(0, REPO)
 import accounts as ac  # noqa: E402
 import audit  # noqa: E402
 import jobs as jb  # noqa: E402
-from settings import AccountSettings  # noqa: E402
+import messages  # noqa: E402
+import runs as rn  # noqa: E402
+import web  # noqa: E402
 
 pytest.importorskip("httpx2")
-from test_public import ACCOUNTS  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from test_public import (URL, _clients, _hold_rate_clock, _public_app, account_settings,  # noqa: E402,F401
+                         providers, settings)
 
 MODULES = ("jobs.py", "accounts.py", "audit.py")
 
 
-@pytest.fixture
-def account_settings(monkeypatch):
-    for key, value in ACCOUNTS.items():
-        monkeypatch.setenv(key, value)
-    return AccountSettings.load()
+class Opened(list):
+    """The connections opened, in order, and the database file of each."""
+
+    def __init__(self):
+        super().__init__()
+        self.paths = []
+
+    def of(self, name: str) -> int:
+        """How many were opened on the database file `name` (jobs.sqlite)."""
+        return sum(1 for path in self.paths if os.path.basename(str(path)) == name)
 
 
 @contextlib.contextmanager
 def counted_connections(monkeypatch):
-    """Every connection sqlite3.connect opens while the block runs, in a list (wrapped as a verifier would: the
-    module's own connect, so jobs, accounts and audit open theirs through it)."""
-    opened = []
+    """Every connection sqlite3.connect opens while the block runs, in a list (the sqlite3 module's own connect
+    wrapped, so jobs, accounts and audit open theirs through it)."""
+    opened = Opened()
     real = sqlite3.connect
 
     def connect(*args, **kwargs):
         db = real(*args, **kwargs)
         opened.append(db)
+        opened.paths.append(args[0] if args else kwargs.get("database"))
         return db
     monkeypatch.setattr(sqlite3, "connect", connect)
     try:
@@ -214,3 +229,211 @@ class A:
             db.close()
 '''
     assert unclosed_openings(source) == [7, 10, 12]
+
+
+# --- The favourites lists: a site with runs of two users ---
+
+RUN_A = "2026-10-01_100000_A_00000000000000aa"  # a's
+RUN_N = "2026-10-02_100000_N_00000000000000bb"  # a's, its name in other scripts
+RUN_D = "2026-10-03_100000_D_00000000000000cc"  # b's, a demo run
+RUN_X = "2026-10-04_100000_X_00000000000000dd"  # b's, a demo run no more
+RUN_G = "2026-10-05_100000_G_00000000000000ee"  # a's, its folder gone
+RUN_B = "2026-10-06_100000_B_00000000000000ff"  # b's, private
+NAMES = {RUN_A: "A's run", RUN_N: "Łańcuch nad doliną – szlak ✓ 山", RUN_D: "B's demo", RUN_X: "B's old demo",
+         RUN_G: "Gone", RUN_B: "B's run"}
+OWNERS = {RUN_A: "a", RUN_N: "a", RUN_D: "b", RUN_X: "b", RUN_G: "a", RUN_B: "b"}
+VALUES = {"len": 120.123456, "clr": 25.5, "clrN": None, "e1": 1200.5, "e2": 1210.25, "over": False, "water": 0.0,
+          "filled": 0.0, "hmax": 40.5, "hmean": None, "highPct": 50.0, "angle1": 60.0, "angle2": None, "prom1": 30.0,
+          "prom2": 28.0, "drop1": None, "drop2": 45.0}
+LIFTED = {**VALUES, "lift_needed": 0.75, "lift_no_zone": 3.5, "access1": 2, "access2": 0}
+
+
+def key(i: int) -> str:
+    return f"49.{i:07d},19.1234567,49.{i:07d},19.1244567"
+
+
+def add_runs(data_dir, jobs, ids, runs):
+    for run_id in runs:
+        folder = data_dir / "runs" / run_id
+        folder.mkdir(parents=True)
+        (folder / "run.json").write_text(json.dumps({"id": run_id, "name": NAMES.get(run_id, run_id),
+                                                     "created": "2026-10-01T10:00:00+00:00"}, ensure_ascii=False),
+                                         encoding="utf-8")
+        jobs.add_run(run_id, ids[OWNERS.get(run_id, "a")], 100)
+
+
+@pytest.fixture
+def site(tmp_path, settings, account_settings, providers):
+    """A public app with runs of a and b and favourites of both: in their own runs, in a demo run, in a run that
+    is a demo no more, in a run whose folder is gone, in a folder, with and without the optional values."""
+    app = _public_app(tmp_path, settings, account_settings, providers)
+    people = _clients(app, tmp_path, account_settings, ("a", "b", "admin"))
+    ids = {who: client.user_id for who, client in people.items()}
+    jobs = app.state.jobs
+    add_runs(tmp_path, jobs, ids, list(NAMES))
+    jobs.set_visibility(RUN_D, "demo")
+    jobs.set_visibility(RUN_X, "demo")
+    folder = jobs.add_folder(ids["a"], "Tatry ✓")
+    jobs.add_folder(ids["a"], "Pieniny", folder)
+    n = iter(range(1000))
+    for run_id, data, in_folder in ((RUN_A, VALUES, None), (RUN_A, LIFTED, folder), (RUN_N, VALUES, None),
+                                    (RUN_D, LIFTED, None), (RUN_X, VALUES, folder), (RUN_G, VALUES, None),
+                                    (RUN_N, LIFTED, folder), (RUN_A, VALUES, None)):
+        jobs.set_favourite(ids["a"], run_id, key(next(n)), data, in_folder)
+    for run_id in (RUN_D, RUN_B, RUN_A, RUN_B):  # RUN_A: marked by b while it was a demo
+        jobs.set_favourite(ids["b"], run_id, key(next(n)), VALUES)
+    jobs.set_visibility(RUN_X, "private")
+    shutil.rmtree(tmp_path / "runs" / RUN_G)
+    users = ac.Accounts(str(tmp_path), account_settings)
+    return {"app": app, "people": people, "ids": ids, "jobs": jobs, "users": users, "runs": str(tmp_path / "runs"),
+            "folder": folder}
+
+
+def old_listing(jobs, user, runs_dir) -> dict:
+    """GET /api/favourites as it was built before (the reference): each favourite's run asked on its own, `data`
+    parsed and written again."""
+    def may_open(run_id):
+        if not web.SAFE_PART.fullmatch(run_id) or not os.path.isfile(os.path.join(runs_dir, run_id, "run.json")):
+            return False
+        row = jobs.run(run_id)
+        return row is not None and (row["visibility"] == "demo" or (
+            user is not None and user.approved and (row["user_id"] == user.id or user.admin)))
+    found = [f for f in jobs.favourites(user.id) if may_open(f["run_id"])]
+    meta = {r["id"]: r for r in rn.list_runs(runs_dir, {f["run_id"] for f in found})}
+    return {"favourites": [{**f, "run_name": meta[f["run_id"]].get("name", f["run_id"]),
+                            "run_created": meta[f["run_id"]].get("created", "")}
+                           for f in found if f["run_id"] in meta],
+            "folders": jobs.folders(user.id)}
+
+
+def _signed(client) -> dict:
+    """A person's headers for requests through another client (the cookie as a header)."""
+    return {**client.headers, "cookie": f"{ac.SESSION_COOKIE}={client.cookies.get(ac.SESSION_COOKIE)}"}
+
+
+def strict(body: bytes):
+    """The body as a browser's JSON.parse reads it: NaN and Infinity refused."""
+    def refuse(name):
+        raise ValueError(f"not JSON: {name}")
+    return json.loads(body, parse_constant=refuse)
+
+
+def test_favourites_list_as_before(site):
+    """GET /api/favourites answers what it answered before, parsed: the same favourites with the same values
+    (optional ones present or absent as stored), newest first, without those of runs the user may no longer open
+    (no longer a demo, folder gone, another's), with the run's name and date, and the user's folders."""
+    for who in ("a", "b", "admin"):
+        answer = site["people"][who].get("/api/favourites")
+        assert answer.status_code == 200 and answer.headers["content-type"] == "application/json"
+        assert strict(answer.content) == old_listing(site["jobs"], site["users"].user(site["ids"][who]), site["runs"])
+    listed = strict(site["people"]["a"].get("/api/favourites").content)
+    assert [f["run_id"] for f in listed["favourites"]] == [RUN_A, RUN_N, RUN_D, RUN_N, RUN_A, RUN_A]
+    assert {f["run_name"] for f in listed["favourites"]} == {NAMES[RUN_A], NAMES[RUN_N], NAMES[RUN_D]}
+    assert [sorted(f["data"]) == sorted(LIFTED) for f in listed["favourites"]] == [False, True, True, False, True,
+                                                                                    False]
+    assert [f["folder_id"] for f in listed["favourites"]].count(site["folder"]) == 2
+    assert [f["name"] for f in listed["folders"]] == ["Pieniny", "Tatry ✓"]
+    assert [f["run_id"] for f in strict(site["people"]["b"].get("/api/favourites").content)["favourites"]] == [
+        RUN_B, RUN_B, RUN_D]
+
+
+def test_favourites_lists_open_few_connections(tmp_path, settings, account_settings, providers, monkeypatch):
+    """One request of either list opens the same small number of connections to jobs.sqlite whatever the number
+    of favourites and runs: 30 favourites over 3 runs as many as 3 of 1 run."""
+    app = _public_app(tmp_path, settings, account_settings, providers)
+    people = _clients(app, tmp_path, account_settings, ("a", "b"))
+    ids = {who: client.user_id for who, client in people.items()}
+    jobs = app.state.jobs
+    add_runs(tmp_path, jobs, ids, [RUN_A, RUN_N, RUN_G, RUN_B])
+    for i in range(30):
+        jobs.set_favourite(ids["a"], (RUN_A, RUN_N, RUN_G)[i % 3], key(i), VALUES)
+    for i in range(3):
+        jobs.set_favourite(ids["b"], RUN_B, key(i), VALUES)
+    counts = {}
+    for who, path in (("a", "/api/favourites"), ("b", "/api/favourites"), ("a", f"/api/runs/{RUN_A}/favourites"),
+                      ("b", f"/api/runs/{RUN_B}/favourites")):
+        with counted_connections(monkeypatch) as opened:
+            answer = people[who].get(path)
+        assert answer.status_code == 200
+        counts[(who, path)] = opened.of("jobs.sqlite")
+    assert len(strict(people["a"].get("/api/favourites").content)["favourites"]) == 30
+    assert counts[("a", "/api/favourites")] == counts[("b", "/api/favourites")] <= 3, counts
+    assert counts[("a", f"/api/runs/{RUN_A}/favourites")] == counts[("b", f"/api/runs/{RUN_B}/favourites")] <= 3
+
+
+def test_the_list_and_the_run_agree_on_access(site):
+    """A favourite's run is in the list exactly when its user may open the run (its own route answers 200, not
+    404): the list and `may_open` keep one rule."""
+    for who in ("a", "b", "admin"):
+        client = site["people"][who]
+        listed = {f["run_id"] for f in strict(client.get("/api/favourites").content)["favourites"]}
+        marked = {f["run_id"] for f in site["jobs"].favourites(site["ids"][who])}
+        for run_id in marked:
+            opens = client.get(f"/api/runs/{run_id}/favourites").status_code
+            assert opens in (200, 404)
+            assert (run_id in listed) == (opens == 200), (who, run_id, opens)
+    # the administrator opens every run with a row and a folder, so b's favourites of a's run are listed for none
+    admin = site["people"]["admin"]
+    assert admin.get(f"/api/runs/{RUN_X}/favourites").status_code == 200
+    assert admin.get(f"/api/runs/{RUN_G}/favourites").status_code == 404
+
+
+def test_stored_values_the_page_cannot_read(site, monkeypatch):
+    """A favourite whose stored values are no JSON a browser reads (NaN, Infinity: Python writes and reads them;
+    or a broken text) is left out of GET /api/favourites, which stays JSON for the rest; before, the whole list
+    failed for such a row (its rendering refuses NaN, its reading the broken text). The run's own list reads no
+    values and lists the line."""
+    jobs, a = site["jobs"], site["ids"]["a"]
+    texts = {key(900): json.dumps({**VALUES, "len": float("nan")}), key(901): json.dumps({**VALUES, "clr": float("inf")}),
+             key(902): '{"len": 1.0, "clr"', key(903): ""}
+    db = sqlite3.connect(jobs.path)
+    db.executemany("INSERT INTO favourites (user_id, run_id, line, data, created, folder_id) VALUES (?, ?, ?, ?, ?, "
+                   "NULL)", [(a, RUN_A, line, text, f"2026-12-0{i + 1}T00:00:00+00:00")
+                             for i, (line, text) in enumerate(texts.items())])
+    db.commit()
+    db.close()
+    answer = site["people"]["a"].get("/api/favourites")
+    assert answer.status_code == 200
+    listed = strict(answer.content)["favourites"]
+    assert len(listed) == 6 and not {f["line"] for f in listed} & set(texts)
+    lines = site["people"]["a"].get(f"/api/runs/{RUN_A}/favourites").json()["lines"]
+    assert set(texts) <= set(lines)
+    # what the list did before with such rows: no answer at all
+    with pytest.raises(ValueError):
+        old_listing(jobs, site["users"].user(a), site["runs"])  # the broken text
+    db = sqlite3.connect(jobs.path)
+    db.execute("DELETE FROM favourites WHERE line IN (?, ?)", (key(902), key(903)))
+    db.commit()
+    db.close()
+    with pytest.raises(ValueError):  # NaN: Starlette's JSONResponse renders with allow_nan=False
+        json.dumps(old_listing(jobs, site["users"].user(a), site["runs"]), allow_nan=False)
+
+
+def test_the_list_is_built_in_a_thread(site, monkeypatch):
+    """The lists' reading of the runs (runs.read_meta may sleep) runs in a pool thread, never on the event loop."""
+    seen = []
+    real = rn.read_meta
+
+    def read_meta(path):
+        try:
+            asyncio.get_running_loop()
+            seen.append("loop")
+        except RuntimeError:
+            seen.append("thread")
+        return real(path)
+    monkeypatch.setattr(rn, "read_meta", read_meta)
+    with TestClient(site["app"], base_url=URL) as client:
+        assert client.get("/api/favourites", headers=_signed(site["people"]["a"])).status_code == 200
+    assert seen and set(seen) == {"thread"}
+
+
+def test_run_favourites_as_before(site):
+    """GET /api/runs/<run>/favourites answers what it answered before: the lines newest first, the folder of each,
+    the user's folders and the session's token."""
+    jobs, a = site["jobs"], site["people"]["a"]
+    for run_id in (RUN_A, RUN_N, RUN_D):
+        marked = jobs.favourites(a.user_id, run_id)
+        assert a.get(f"/api/runs/{run_id}/favourites").json() == {
+            "lines": [f["line"] for f in marked], "in": {f["line"]: f["folder_id"] for f in marked},
+            "folders": jobs.folders(a.user_id), "token": a.headers["x-findaline-token"]}
+    assert a.get(f"/api/runs/{RUN_X}/favourites").status_code == 404

@@ -973,6 +973,11 @@ class LayerSlots:
             gone.cancel()
 
 
+def _json(value) -> str:
+    """A value as JSON text, as the app's answers write it (Starlette's JSONResponse: compact, not ASCII-only)."""
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
 def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, start_scheduler: bool = True,
                public: Optional[PublicSettings] = None, limits: Optional[Limits] = None,
                accounts: Optional[AccountSettings] = None, oauth_transport=None, warm_up: bool = False,
@@ -1321,15 +1326,16 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             raise HTTPException(404, "no such job")
         return job
 
-    def may_open(user: Optional[ac.User], run_id: str) -> bool:
+    def may_open(user: Optional[ac.User], run_id: str, rows: Optional[Dict[str, Dict]] = None) -> bool:
         """Whether a user (None: a visitor not signed in, or not approved) may open a run: on the
         public site its owner (an administrator: every run with an owner's row), and anyone a demo
-        run; locally every saved run."""
+        run; locally every saved run. `rows`: the runs' rows read already (run_id -> row of the table
+        `runs`; the favourites list reads them in one query), else the run's row is read here."""
         if not SAFE_PART.fullmatch(run_id) or not os.path.isfile(os.path.join(runs_dir, run_id, "run.json")):
             return False
         if not public:
             return True
-        row = jobs.run(run_id)
+        row = jobs.run(run_id) if rows is None else rows.get(run_id)
         return row is not None and (row["visibility"] == "demo"
                                     or (user is not None and user.approved and (row["user_id"] == user.id or user.admin)))
 
@@ -1944,10 +1950,11 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
     @app.get("/api/runs/{run}/favourites")
     def run_favourites(request: Request, run: str = Depends(run_access), user: ac.User = Depends(current_user)):
         """The user's favourite lines of a run (lat1,lon1,lat2,lon2), and the token the map's changes need:
-        a map is a static page without one (an answer in JSON, which only a page of this site can read)."""
-        marked = jobs.favourites(user.id, run)
-        return {"lines": [f["line"] for f in marked], "in": {f["line"]: f["folder_id"] for f in marked},
-                "folders": jobs.folders(user.id), "token": signed_in(request)[1] if public else token}
+        a map is a static page without one (an answer in JSON, which only a page of this site can read).
+        The lines' values are not read."""
+        marked, folders = jobs.favourite_lines(user.id, run)
+        return {"lines": [line for line, _ in marked], "in": {line: f for line, f in marked},
+                "folders": folders, "token": signed_in(request)[1] if public else token}
 
     @app.post("/api/runs/{run}/favourites")
     def set_favourite(body: Dict, run: str = Depends(run_access), user: ac.User = Depends(current_user)):
@@ -2107,13 +2114,24 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
     @app.get("/api/favourites")
     def all_favourites(user: ac.User = Depends(current_user)):
         """The user's favourite lines in every run they may still open (a run that is no longer a demo
-        drops out), with the run's name and date, newest first, and the user's folders."""
-        found = [f for f in jobs.favourites(user.id) if may_open(user, f["run_id"])]
-        meta = {r["id"]: r for r in rn.list_runs(runs_dir, {f["run_id"] for f in found})}
-        return {"favourites": [{**f, "run_name": meta[f["run_id"]].get("name", f["run_id"]),
-                                "run_created": meta[f["run_id"]].get("created", "")}
-                               for f in found if f["run_id"] in meta],
-                "folders": jobs.folders(user.id)}
+        drops out), with the run's name and date, newest first, and the user's folders. Whether a run may
+        be opened is asked once per run (may_open with the runs' rows of one query); each favourite's stored
+        values go into the answer as their stored text, never parsed (a row whose text is no JSON a browser
+        reads is left out: Jobs.favourites_stored)."""
+        rows, run_rows, folders = jobs.favourites_stored(user.id)
+        ids = dict.fromkeys(r[0] for r in rows)
+        meta = {r["id"]: r for r in rn.list_runs(runs_dir, [i for i in ids if may_open(user, i, run_rows)])}
+        head, tail = {}, {}  # per run: the text of a favourite before its line, after its folder
+        for run_id in ids:
+            if run_id in meta:
+                head[run_id] = '{"run_id":' + _json(run_id) + ',"line":'
+                tail[run_id] = (',"run_name":' + _json(meta[run_id].get("name", run_id)) + ',"run_created":'
+                                + _json(meta[run_id].get("created", "")) + "}")
+        body = ('{"favourites":[' + ",".join(
+            head[run_id] + _json(line) + ',"data":' + data + ',"created":' + _json(created) + ',"folder_id":'
+            + _json(folder_id) + tail[run_id] for run_id, line, data, created, folder_id in rows if run_id in head)
+            + '],"folders":' + _json(folders) + "}")
+        return Response(body.encode("utf-8"), media_type="application/json")
 
     # --- The admin tab (the public site; every route Depends(require_admin)) ---
 
