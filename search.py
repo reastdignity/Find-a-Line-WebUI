@@ -2526,7 +2526,7 @@ def _search_key(plan: Plan) -> Dict:
 # code that cuts the same lines. Raised by one with every change of the results the regression set pins, with the
 # digest of those pinned values noted beside it (tests/test_resume_cut.py computes it and fails until both are raised)
 RESULTS_VERSION = 1
-RESULTS_DIGEST = "0000000000000000"
+RESULTS_DIGEST = "ef61ba6607b8c8af"
 CUT_KEYS = ("grid", "cores", "outline", "obstacles", "results")  # what _cut_of records, progress.json's keys
 
 
