@@ -2218,9 +2218,24 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
 - **The local server is reachable by any website the user visits** (CSRF, DNS rebinding). The server checks the `Host` (`TrustedHostMiddleware`) and, for changes, the `Origin` headers and requires a session token.
 - **Secrets** (OpenTopography key) stay in server environment variables or Docker secrets (the key: the worker's only, since section 7) and never reach results or logs. Errors of requests report their URLs without query strings (`cache.clean_error`).
 - **Public deployment**: HTTPS only, security headers, non-root read-only containers, pinned dependencies checked with `pip-audit`, audit log. Since section 3: `--public` (only the public host, `Origin` required for changes, `X-Forwarded-*` from the proxy only, since section 5 sign-in with GitHub/Google through Authlib, own revocable sessions with a CSRF token each, every route behind a FastAPI dependency (`current_user`, `require_admin`, `run_access`), jobs and runs per user); the headers of `web.SECURITY_HEADERS` in both modes (CSP with `base-uri 'none'` and `form-action 'self'`, COOP and CORP `same-origin`, `Permissions-Policy`, `Referrer-Policy: strict-origin`: the origin only, also to our own pages, so a share link's token never leaves in a Referer, while the tile servers still get the one they ask for). Since sections 4, 5 and 7: non-root read-only containers, the audit log, the site behind SWAG (rate limits per address, a fail2ban jail, HSTS, logs without share tokens) in a network of its own, containers kept from the LAN by `DOCKER-USER` rules (docs/deployment.md); since section 9 behind nginx on the host of a VPS (the same limits, jail and log; TLS settings of its own, other names refused), the web service on the host's loopback only, the containers kept from the host, the provider's private network and its metadata service. Since section 8: the accounts and sessions in a volume only the web service mounts, numba's compiled code in each service's own tmpfs (neither service loads what the other could plant; the worker still writes the runs, `data.js` included: an accepted risk), the host closed to the containers in ufw's `before.rules` too, nginx's error log without share tokens or sign-in codes.
+- **Rates and bounds on the public site's routes (2026-12-16, `main` 0ad01f20, tag `history/public-rates`; the
+  first fix task of the code review programme, docs/code-review/spec.md).** Built on the user's decisions of that
+  day: the queue's, the accounts' and the audit log's database connections close after each use; the two favourites
+  lists read in one connection, pass stored values through, are built a few at a time and have a rate
+  (`FAVOURITES_RATE`); a rate for changes of favourites, folders, rigs, share links and run names (`EDIT_RATE`);
+  "run again" counts against the rate of started searches; the estimate's rate is checked before its request; a
+  search or quick request stored at the moment of a block is cancelled; the web process only reads Geofabrik's
+  index (a worker's job fetches it); the web service runs with two malloc arenas (docs/performance.md, "Two memory
+  arenas for the web process"). What a later change keeps: `.claude/rules/web-rates.md`. Left open, not built: a
+  guard test that every route which changes state names a rate (feasible: it would read `app.routes` for a
+  dependency that calls `within_rate`); what the pages show of a refusal and the wait the rate texts name:
+  docs/known-bugs.md.
 - **No shell anywhere**: the worker calls `run_search()` directly.
 
 ## To check
+- **R17 after the change of `osmextract.py` of 2026-12-16** (`main` 0ad01f20): `.claude/rules/osm.md` asks for R17
+  by name after any change of the module; it was not run (it needs Overpass, which that task did not ask). What
+  tile building reads of the change is `index_path`, the same path as before.
 - **The other 3D page tests under the dump-dom harness** (task ring-stall, 2026-12-06; the user: "Ring only, view3d
   measured after"): done. CI's ring job stalled because its page's wait nearly stopped under headless Edge's
   `--dump-dom` harness on the hosted runners; its three launches go through Playwright in real time
