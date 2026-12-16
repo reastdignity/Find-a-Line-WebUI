@@ -1241,6 +1241,8 @@ def test_osm_routes_without_the_index(tmp_path, settings, account_settings, prov
         assert answer.status_code == 503, answer.text
         detail = answer.json()["detail"]
         assert detail["code"] == "osm_index_missing" and detail["message"] == messages.text("error.osm_index_missing")
+    assert messages.text("error.osm_index_missing") == ("The list of Geofabrik regions is not fetched yet: it is in the "
+                                                        "queue of the search service. Look again here when it is done.")
     assert asked == [] and not os.path.exists(tmp_path / "cache" / "osm" / "geofabrik-index.json")
     [job] = index_jobs(jobs)
     assert job["status"] == "queued" and job["user_id"] == admin.user_id

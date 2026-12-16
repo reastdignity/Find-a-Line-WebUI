@@ -2423,7 +2423,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         if not any(json.loads(j["request"]) == OSM_INDEX_JOB for j in jobs.waiting_or_running()):
             queue(OSM_INDEX_JOB, "OSM index: Geofabrik regions", user)
         raise HTTPException(503, messages.UserError(
-            "the list of Geofabrik regions is not fetched yet: the worker fetches it, look again in a minute",
+            "the list of Geofabrik regions is not fetched yet: it is in the worker's queue, look again when it is done",
             "osm_index_missing").detail())
 
     @app.get("/api/osm")
