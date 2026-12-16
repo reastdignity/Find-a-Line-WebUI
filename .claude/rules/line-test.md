@@ -62,9 +62,10 @@ What each module holds: docs/code-map/search.md (the tools: docs/code-map/tools.
   the same settings (both models, a surface, `first`, `strong`, a wall limit; nesting over zones and lifts; the sink
   mode; the buckets). Its comparisons beyond 1 m and 129 steps (the brute force and `evaluate_lines` with the buckets
   at 0.5 and 2 m, `_line_ok` one-sided on lines of up to 1025 steps, `ring_offsets` against the plain rule) and the
-  brute force on the canyon turned (a tile's first anchor on one column is the larger row's) keep passing through any
-  change of these kernels. The ladder of per-line buckets (`zones`, `helpers.valid_at`) gives "valid at zone j, lift h"
-  exactly from `zone_margins`; `lift_needed`/`lift_no_zone` (`helpers.lift_values`) are the two values a run keeps.
+  brute force on the canyon turned (a tile's first anchor on one column is the larger row's): a change of these
+  kernels must keep them passing. The ladder of per-line buckets (`zones`, `helpers.valid_at`) gives "valid at zone
+  j, lift h" exactly from `zone_margins`; `lift_needed`/`lift_no_zone` (`helpers.lift_values`) are the two values a
+  run keeps.
 - `search._open_directions` (the web worker's estimate before the pairs draws its sample from the anchors pairs
   start from) repeats `find_valid_lines`' set-up of `free_directions` (`gain`, `cap`, `offset`, the rule's `delta`):
   the fourth place of the per-anchor limit above, changed with the three;

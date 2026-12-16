@@ -259,9 +259,10 @@ SQRT2 = 1.4142135623730951
 NEIGHBOURS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 
 
-def scipy_distances(walk, source, res, limit):
-    """The walk's distances by scipy.sparse.csgraph.dijkstra from every walkable source (inf: not reached within
-    limit): 8 neighbours between walkable pixels, steps of res and SQRT2 * res."""
+def scipy_distances(walk, source, res):
+    """The walk's distances by scipy.sparse.csgraph.dijkstra from every walkable source (inf: not reached; no limit,
+    so a distance scipy sums a hair past a limit stays a number the band of walk_differences sees): 8 neighbours
+    between walkable pixels, steps of res and SQRT2 * res."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import dijkstra
     h, w = walk.shape
@@ -280,7 +281,7 @@ def scipy_distances(walk, source, res, limit):
         steps.append(np.full(int(both.sum()), (SQRT2 if dr and dc else 1.0) * res))
     rows, cols, steps = (np.concatenate(x) if x else np.zeros(0) for x in (rows, cols, steps))
     graph = coo_matrix((steps, (rows.astype(np.int64), cols.astype(np.int64))), shape=(h * w, h * w)).tocsr()
-    return dijkstra(graph, directed=True, indices=starts, min_only=True, limit=limit).reshape(walk.shape)
+    return dijkstra(graph, directed=True, indices=starts, min_only=True).reshape(walk.shape)
 
 
 def heapq_distances(walk, source, res):
@@ -382,17 +383,16 @@ def test_walk_equals_dijkstra_of_scipy_and_heapq():
     for name, walk, source in cases:
         walk, source = np.ascontiguousarray(walk), np.ascontiguousarray(source)
         for res in (0.5, 1.0, 2.0, 5.0):
-            plain = heapq_distances(walk, source, res)
+            plain, ref = heapq_distances(walk, source, res), scipy_distances(walk, source, res)
             for limit in (0.0, 3.0, 7.3 * res, 25.0, 61.7, access.REACH_M):
-                size, out = walk_differences(name, walk, source, res, limit, plain,
-                                             scipy_distances(walk, source, res, limit))
+                size, out = walk_differences(name, walk, source, res, limit, plain, ref)
                 pixels += size
                 differences += out
     m = maze(120, rng)  # 241 x 241: its paths from a corner run past REACH_M
     source = np.zeros(m.shape, bool)
     source[1, 1] = True
     for res in (1.0, 2.0):
-        ref = scipy_distances(m, source, res, np.inf)
+        ref = scipy_distances(m, source, res)
         assert ((ref > access.REACH_M) & np.isfinite(ref)).any(), res  # the input reaches the limit
         size, out = walk_differences("maze 241x241", m, source, res, access.REACH_M, heapq_distances(m, source, res),
                                      ref)
@@ -418,25 +418,24 @@ def test_walk_limit_exactly_on_distances_it_reaches():
     source = np.zeros(m.shape, bool)
     source[1, 1] = True
     cases.append(("maze 61x61", m, source))
-    differences, pixels, on_limit = [], 0, 0
+    differences, pixels = [], 0
     for name, walk, source in cases:
         walk, source = np.ascontiguousarray(walk), np.ascontiguousarray(source)
         for res in (0.5, 1.0, 2.0, 5.0):
             plain = heapq_distances(walk, source, res)
-            ref = scipy_distances(walk, source, res, np.inf)
+            ref = scipy_distances(walk, source, res)
             values = np.unique(plain[np.isfinite(plain) & (plain > 0)])
             for limit in values[np.linspace(0, len(values) - 1, 25).round().astype(int)]:
-                on_limit += int((plain == limit).sum())
                 size, out = walk_differences(name, walk, source, res, float(limit), plain, ref)
                 pixels += size
                 differences += out
     assert not differences, (len(differences), pixels, differences[:5])
-    assert on_limit > 0  # pixels exactly on a limit
 
 
 def stands_reference(reached, walk, z, odr, odc, below, above):
     """access._stands_near read with shifted arrays: a pixel stands near when a walkable reached pixel at one of the
-    offsets lies from `below` under to `above` over it (float32 difference)."""
+    offsets lies from `below` under to `above` over it: the float32 difference widened to float64 and compared with
+    the float64 bounds, as the kernels compare it."""
     h, w = z.shape
     out = np.zeros((h, w), bool)
     ok = walk & reached
@@ -444,9 +443,9 @@ def stands_reference(reached, walk, z, odr, odc, below, above):
         r0, r1, c0, c1 = max(0, -dr), h - max(0, dr), max(0, -dc), w - max(0, dc)
         if r0 >= r1 or c0 >= c1:
             continue
-        dz = (z[r0 + dr:r1 + dr, c0 + dc:c1 + dc] - z[r0:r1, c0:c1]).astype(np.float32)
+        dz = (z[r0 + dr:r1 + dr, c0 + dc:c1 + dc] - z[r0:r1, c0:c1]).astype(np.float32).astype(np.float64)
         with np.errstate(invalid="ignore"):
-            out[r0:r1, c0:c1] |= ok[r0 + dr:r1 + dr, c0 + dc:c1 + dc] & (dz >= -below) & (dz <= above)
+            out[r0:r1, c0:c1] |= ok[r0 + dr:r1 + dr, c0 + dc:c1 + dc] & (dz >= -float(below)) & (dz <= float(above))
     return out
 
 
