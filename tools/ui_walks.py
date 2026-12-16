@@ -105,6 +105,7 @@ RESULT_PAGES = {"today": today_page.SCRIPT, "view": today_page.VIEW}
 VISITOR = "visitor"
 # The page's requests that would start work in the worker: refused, and the walk fails
 FORBIDDEN = [("POST", re.compile(r"/api/jobs(/[^/]+/again)?/?$")), ("POST", re.compile(r"/api/osm/?$"))]
+OSM_REGIONS = ("GET", re.compile(r"/api/osm/?$"))  # the OSM tab's regions: refused only without the index (forbidden)
 WELCOME = "__Host-findaline-welcome"  # web.WELCOME_COOKIE: the beta notice after a sign-in
 SESSION = "__Host-findaline"  # accounts.SESSION_COOKIE
 
@@ -987,11 +988,20 @@ def _cookies(cookie: str | None, memory: str) -> list:
     return found
 
 
-def _context(pw, browsers: dict, device: str, memory: str, cookie: str | None, site: str, page: str = "today"):
+def forbidden(data: str) -> list:
+    """The requests a walk may not send on the data folder `data`: FORBIDDEN, and the OSM tab's regions while the
+    folder has no cached index of Geofabrik's regions (the tab's look would queue the job that fetches it)."""
+    import osmextract
+    missing = not os.path.isfile(osmextract.index_path(os.path.join(data, "cache")))
+    return FORBIDDEN + ([OSM_REGIONS] if missing else [])
+
+
+def _context(pw, browsers: dict, device: str, memory: str, cookie: str | None, site: str, page: str = "today",
+             rules: list = FORBIDDEN):
     """A fresh browser context of the device in the light theme, with what the browser remembers (MEMORIES), the
     result page it opens (RESULT_PAGES), the place map's first view pinned to Żabi Koń at zoom 13 whatever the
     memory (tools/start_view.py: the walks press the clip's place, THE_PLACE, on every machine) and a guard that
-    refuses the requests of FORBIDDEN (listed in the second value)."""
+    refuses the requests of `rules` (FORBIDDEN, or forbidden(data); listed in the second value)."""
     engine, profile = ui_shots.DEVICES[device]
     if engine not in browsers:
         browsers[engine] = getattr(pw, engine).launch()
@@ -1010,7 +1020,7 @@ def _context(pw, browsers: dict, device: str, memory: str, cookie: str | None, s
 
     def guard(route):
         request = route.request
-        if any(request.method == m and p.search(request.url.split("?")[0]) for m, p in FORBIDDEN):
+        if any(request.method == m and p.search(request.url.split("?")[0]) for m, p in rules):
             refused.append(f"{request.method} {request.url}")
             route.abort()
         else:
@@ -1019,14 +1029,15 @@ def _context(pw, browsers: dict, device: str, memory: str, cookie: str | None, s
     return context, refused
 
 
-def _walk(pw, browsers: dict, site: str, cookies: dict, values: dict, wid: str, walk: dict, out: str):
-    """One walk in a context of its own: its record (an error before its first step ends it at step 0) and the
-    requests its guard refused."""
+def _walk(pw, browsers: dict, site: str, cookies: dict, values: dict, wid: str, walk: dict, out: str,
+          rules: list = FORBIDDEN):
+    """One walk in a context of its own (its guard refusing `rules`): its record (an error before its first step ends
+    it at step 0) and the requests its guard refused."""
     refused, context = [], None
     touch = walk["device"] != "desktop"
     try:
         context, refused = _context(pw, browsers, walk["device"], walk["memory"], cookies.get(walk["user"]), site,
-                                    walk.get("page", "today"))
+                                    walk.get("page", "today"), rules)
 
         def session(page, user, address, memory=walk["memory"]):
             page.context.clear_cookies()
@@ -1131,7 +1142,7 @@ def main():
             browsers = {}
             if args.command == "probe":
                 context, refused = _context(pw, browsers, args.device, args.memory,
-                                            cookies.get(args.user), site)
+                                            cookies.get(args.user), site, rules=forbidden(data))
                 found = []
                 touch = args.device != "desktop"
                 for k, given in enumerate(args.start):
@@ -1169,7 +1180,7 @@ def main():
                         _write(args.out, records)
                         continue
                     record, refused = _walk(pw, browsers, site, cookies, values, wid, walk,
-                                            os.path.join(args.out, wid))
+                                            os.path.join(args.out, wid), forbidden(data))
                     records.append(record)
                     refused_all += refused
                     _write(args.out, records)  # what was measured so far stays, whatever comes after

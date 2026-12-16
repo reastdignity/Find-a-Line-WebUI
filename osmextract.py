@@ -47,14 +47,15 @@ EXTRACT_THEMES = ("coastline", "cliff")
 DIFF_BATCH_KB = 100 * 1024  # diffs kept in memory at a time while updating
 
 
-def _index_path(cache_dir: str) -> str:
+def index_path(cache_dir: str) -> str:
+    """The cached index of Geofabrik's regions (tools/lan_app.py and tools/ui_walks.py look whether it is there)."""
     return os.path.join(cache_dir, "osm", "geofabrik-index.json")
 
 
 def _index(cache_dir: str, refresh: bool = False) -> Dict[str, Dict]:
     """The Geofabrik regions by id (cached in cache/osm/geofabrik-index.json), fetched when the file is missing (or
     with `refresh`): the command line and the worker. The web process reads it with cached_index only."""
-    path = _index_path(cache_dir)
+    path = index_path(cache_dir)
     if refresh or not os.path.exists(path):
         response = servicecounts.get(INDEX_URL, headers=cache.http_headers(), timeout=120)
         response.raise_for_status()
@@ -70,7 +71,7 @@ def cached_index(cache_dir: str) -> Optional[Dict[str, Dict]]:
     """The Geofabrik regions by id as the cached index holds them, None while it is not fetched: a read only, never
     a request (the web process; the worker fetches it, jobs.run_phase's OSM job "index")."""
     try:
-        with open(_index_path(cache_dir), encoding="utf-8") as f:
+        with open(index_path(cache_dir), encoding="utf-8") as f:
             features = json.load(f)["features"]
     except FileNotFoundError:
         return None
@@ -136,7 +137,7 @@ def _load(path: str):
 
 def _countries(cache_dir: str) -> List[Tuple[str, object]]:
     """(id, outline) of the countries of the Geofabrik index (the regions below a continent)."""
-    path = _index_path(cache_dir)
+    path = index_path(cache_dir)
     if path not in _loaded or _loaded[path][0] != os.path.getmtime(path):
         regions = _index(cache_dir)
         countries = [(rid, shape(f["geometry"])) for rid, f in regions.items()
