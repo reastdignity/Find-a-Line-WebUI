@@ -2,7 +2,8 @@
 runs/_locks/<run id>.lock, an OS lock through filelock, taken before the run's folder is written and kept until the
 run is saved, its save failed, its search raised or its process ended. Another process leaves a held run alone and
 opens a run of its own; a run whose process is gone is taken up at once; a saved run (its run.json) is never taken
-up again; runs/_locks is no run for any reader of the runs folder.
+up again; runs/_locks is no run for any reader of the runs folder; two jobs of one request computing at once (the
+real admission and claim of the queue) keep their own runs. The public site's side: tests/test_run_hold_web.py.
 
 Processes: `spawn` children (the same on every system), at most three per test, each ended in a `finally`; a child
 says what it did through a pipe, never after a fixed sleep. No search but one: the clip's tiled search of
@@ -345,8 +346,69 @@ def test_the_clip_tiled_search_holds_its_run_until_it_is_saved(tmp_path, monkeyp
         assert held_elsewhere(runs, run_id)
         assert _tiled_search(params, data, save=True) == first
         assert not os.path.exists(lock_file(runs, run_id))
-        assert held_elsewhere(runs, run_id) is False
         assert os.listdir(os.path.join(runs, cache.RUN_LOCKS)) == []
+        assert held_elsewhere(runs, run_id) is False  # (its own lock and release leave a file on Linux)
+    finally:
+        let_go_under(tmp_path)
+
+
+# --- two jobs of one request ----------------------------------------------------------------------------------------
+
+SAVED = ("lines.arrow", "profiles.arrow", "map.html", "ATTRIBUTION.txt", "run.json")
+
+
+def test_two_jobs_of_one_request_keep_their_own_runs(tmp_path, monkeypatch):
+    """Two jobs of one user whose requests differ in their names only (one search: the same _search_hash), admitted
+    by Jobs.admission and claimed into "computing" together by Jobs.claim with two compute slots and the shared
+    memory budget (the public site's settings; the disk's free space stood in for). Each job's compute phase is a
+    process that opens its run through search._open_run (no search, no host: the run's name is the request's).
+    The first job's process holds its run; the second's gets a folder of its own. The first saves (a stand-in
+    writing the files save_run writes, run.json last) and its job is done; then the second's save_run fails inside
+    its try (a failure forced in its plan): the first run's files all stay and its job stays done."""
+    import shutil
+    import jobs as jb
+    from settings import PUBLIC, Limits
+    from test_search_findings import AREA
+    limits = Limits(**{**PUBLIC, "compute_slots": 2, "download_slots": 2})
+    jobs = jb.Jobs(str(tmp_path), public=True)
+    real_usage = shutil.disk_usage
+    monkeypatch.setattr(jb.shutil, "disk_usage", lambda path: real_usage(path)._replace(free=int(500e9)))
+    names = {"First": None, "Second": None}
+    for name in names:
+        names[name] = jobs.add({"params": {**AREA, "name": name}}, "Gozo", user_id=7,
+                               check=jobs.admission(7, limits, limited=True))
+    for _ in names:
+        assert jobs.claim("queued", "downloading", "w1")
+    for job in names.values():
+        jobs.set_search(job, "geoportal", 1.0, 100.0)
+        jobs.set(job, "ready")
+    budget = jb.Budget(search.compute_room(limits, total=20 * 1024 ** 3), *limits.reservation())
+    assert all(jobs.claim("ready", "computing", "w1", budget=budget) for _ in names)
+    assert {jobs.get(job)["status"] for job in names.values()} == {"computing"}
+    hashes = {search._search_hash(_plan(jb.search_params(json.loads(jobs.get(job)["request"])), 7))
+              for job in names.values()}
+    assert len(hashes) == 1
+    runs = str(tmp_path / "runs")
+    os.makedirs(runs)
+    try:
+        with children() as start:
+            first, first_conn = start(opens_and_waits, runs, {"name": "First"}, 7)
+            first_run = answer(first_conn)
+            assert held_elsewhere(runs, os.path.basename(first_run))
+            second, second_conn = start(opens_and_waits, runs, {"name": "Second"}, 7)
+            second_run = answer(second_conn)
+            assert os.path.normcase(second_run) != os.path.normcase(first_run)
+            first_conn.send("saved")
+            assert answer(first_conn) == "saved"
+            assert jobs.set(names["First"], "done", when=("computing",), run_id=os.path.basename(first_run))
+            second_conn.send("fail save")
+            assert answer(second_conn) == "run_not_saved"
+            assert sorted(n for n in os.listdir(first_run) if n in SAVED) == sorted(SAVED)
+            assert _state(first_run)["status"] == "done"
+            assert sorted(os.listdir(second_run)) == ["progress.json"]
+            assert jobs.get(names["First"])["status"] == "done"
+            for conn in (first_conn, second_conn):
+                conn.send("end")
     finally:
         let_go_under(tmp_path)
 
