@@ -514,9 +514,26 @@ class Client:
         self.gone.set()
 
 
-def run_slots_test(main):
-    """asyncio.run(main(slots, build)) with fresh slots and a fresh build; every gate opened when main ends, also on a
-    failure, so no thread of the pool stays waiting (and the loop's end never waits for one)."""
+LONG = 600.0  # the deadline of the slots in a test where no request may time out, however slow the PC is
+
+
+class MovedClock:
+    """An event loop's clock that the test moves on: the real monotonic time plus `ahead` seconds (its timers, a
+    request's deadline too, come due when `ahead` passes them, whatever the real time)."""
+
+    def __init__(self):
+        self.ahead = 0.0
+
+    def loop(self):
+        loop = asyncio.new_event_loop()
+        real = loop.time
+        loop.time = lambda: real() + self.ahead
+        return loop
+
+
+def run_slots_test(main, clock=None):
+    """asyncio.run(main(build)) with a fresh build (on the loop of `clock`, if given); every gate opened when main
+    ends, also on a failure, so no thread of the pool stays waiting (and the loop's end never waits for one)."""
     build = Blocked()
 
     async def guarded():
@@ -525,7 +542,7 @@ def run_slots_test(main):
         finally:
             build.open_all()
     try:
-        asyncio.run(guarded())
+        asyncio.run(guarded(), loop_factory=clock.loop if clock else None)
     finally:
         build.open_all()
 
@@ -538,7 +555,7 @@ def test_slots_bound_the_builds():
     assert web.FavouriteListSlots().wait == web.FAVOURITES_WAIT
 
     async def main(build):
-        slots = web.FavouriteListSlots()
+        slots = web.FavouriteListSlots(wait=LONG)
         tasks = [asyncio.ensure_future(slots.run(Client(), build)) for _ in range(3)]
         await until_async(lambda: build.started == 2 and slots.waiting == 1)
         assert slots.running == 2
@@ -582,7 +599,7 @@ def test_slots_held_until_the_build_ends():
     from fastapi import HTTPException
 
     async def main(build):
-        slots = web.FavouriteListSlots()
+        slots = web.FavouriteListSlots(wait=LONG)
         first = asyncio.ensure_future(slots.run(Client(), build))
         second = asyncio.ensure_future(slots.run(Client(), lambda: build("error")))
         await until_async(lambda: build.started == 2)
@@ -627,7 +644,7 @@ def test_slot_handed_to_a_request_gone_goes_to_the_next(monkeypatch):
     monkeypatch.setattr(web, "_wake", held_back.append)
 
     async def main(build):
-        slots = web.FavouriteListSlots()
+        slots = web.FavouriteListSlots(wait=LONG)
         running = [asyncio.ensure_future(slots.run(Client(), build)) for _ in range(2)]
         await until_async(lambda: build.started == 2)
         leaving = Client()
@@ -654,27 +671,28 @@ def test_slot_handed_to_a_request_gone_goes_to_the_next(monkeypatch):
 
 def test_slot_handed_over_at_the_deadline_is_taken(monkeypatch):
     """A slot handed over when the request's deadline has passed too is taken: the request builds, no 503. The
-    hand-over's wake-up is held back (`_wake` recorded, not run) and the loop is held until the deadline has passed,
-    so the deadline is seen first."""
+    hand-over's wake-up is held back (`_wake` recorded, not run); while the loop is held, the hand-over is done and
+    the loop's clock is moved past the deadline, so the deadline is seen first. The deadline is long in real time:
+    a slow PC cannot make it pass before the hand-over."""
     held_back = []
     monkeypatch.setattr(web, "_wake", held_back.append)
+    clock = MovedClock()
 
     async def main(build):
-        slots = web.FavouriteListSlots(wait=0.2)
+        slots = web.FavouriteListSlots(wait=LONG)
         running = [asyncio.ensure_future(slots.run(Client(), build)) for _ in range(2)]
         await until_async(lambda: build.started == 2)
         late = asyncio.ensure_future(slots.run(Client(), build))
         await until_async(lambda: slots.waiting == 1)
-        queued = time.monotonic()
         build.open(0)
         until(lambda: slots.waiting == 0)  # the loop held: the hand-over is done in the thread
-        until(lambda: time.monotonic() - queued > 0.4)  # and the deadline passed meanwhile
+        clock.ahead = 2 * LONG  # and, the loop still held, its deadline passed
         await until_async(lambda: build.started == 3)
         build.open(1)
         build.open(2)
         assert await asyncio.wait_for(asyncio.gather(late, *running), 30) == ["built"] * 3
         assert slots.running == 0 and slots.waiting == 0
-    run_slots_test(main)
+    run_slots_test(main, clock)
 
 
 def test_both_lists_share_the_bound(site):
