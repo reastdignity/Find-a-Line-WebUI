@@ -72,8 +72,8 @@ takes `_hold_run` (`cache.run_lock`: `runs/_locks/<run id>.lock` (`cache.RUN_LOC
 own run up again) before it writes the run's `progress.json` (`_progress`, `_write_state`), reads the state again
 under the hold (`_read_state`), leaves a run another process holds alone (the note "in use by another process",
 a run of its own), never takes up a folder holding `run.json` (one still "running" gets the "done" mark) nor one
-whose name starts with "." or "_"; `_release_run` ends the hold when `search_lines` raises (its tiled part is
-`_search_tiles`), after `save_run`'s "done" mark (the lock file removed: safe because the state is read again under
+whose name starts with "." or "_"; `_release_run` ends the hold when `search_lines` raises (its tiled part under one
+`try`), after `save_run`'s "done" mark (the lock file removed: safe because the state is read again under
 the hold) and after a failed save's cleanup (the file kept on Linux); `tests/test_run_hold.py`,
 `tests/test_run_hold_web.py`), `orthophoto_lines` and `download_orthophoto` (the orthophoto
 for offline use, a step after the run: the lines of the best groups by the detail rules, the tiles not cached yet, the

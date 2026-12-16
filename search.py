@@ -3129,123 +3129,119 @@ def search_lines(plan: Plan) -> Tuple[Lines, Optional[Dict]]:
         return lines, None
     run = _open_run(plan)
     try:
-        return _search_tiles(plan, run)
+        folder = os.path.join(run["path"], "tiles")
+        os.makedirs(folder, exist_ok=True)
+        tables, count = [], 0
+        terrain: Optional[hy.Histogram] = hy.Histogram.empty()  # of the tiles' cores; None once one is not known
+        todo = [k for k in range(len(plan.tiles)) if not os.path.exists(os.path.join(folder, TILE_FILE.format(k)))]
+        # Step 1 once, on the whole grid, while a tile is left. With none left the record of the data used comes from the
+        # run's folder (USED_FILE, as the shore and the terrain's origins), read back before the profiles at tile edges,
+        # which read the run's data from it; a run begun before that file (or with it cut short) runs step 1 once more
+        # for its record, so its run never goes without one
+        used_path = os.path.join(run["path"], USED_FILE)
+        kept = _read_used(used_path)  # the record of the sessions before and their mark (C6), None in the first
+        area = prepare_data(plan, strips=True, threads=strip_threads(plan.params)) if todo or kept is None else None
+        if area is None:  # every line rests on the kept record: run.json names it whole (a state file of before: this
+            # session's area and slope file, as before)
+            src.used_data[:] = kept["data"]  # in place of what plan_search recorded
+            run["mixed"] = kept["mixed"]  # no new mark: no step 1 read anything
+            if "area" in kept:
+                plan.area.identity = kept["area"]  # the area's inputs as the session that cut the lines read them
+            if "slope_file" in kept:
+                run["slope_file"] = kept["slope_file"]  # _run_identity takes it in place of the file's state now
+        else:  # a mark once made stays; a session that read other data than the one before makes it, when lines of an
+            # earlier session exist (a tile done): a session stopped before its first tile leaves no line of its data
+            now = _session_record(plan, False)
+            earlier = len(todo) < len(plan.tiles)
+            now["mixed"] = run["mixed"] = kept is not None and (kept["mixed"]
+                                                                or (earlier and _record_differs(kept, now)))
+            _keep_used(used_path, now)
+        shore_path = os.path.join(run["path"], SHORE_FILE)  # the area's uncertain shore, kept for a resumed search
+        if area is not None and area.shore is not None:
+            with open(shore_path, "w", encoding="utf-8") as f:
+                json.dump(area.shore, f, separators=(",", ":"))
+        origins_path = os.path.join(run["path"], ORIGINS_FILE)  # where the area's terrain came from, as the shore
+        if area is not None and area.terrain_sources is not None:
+            with open(origins_path, "w", encoding="utf-8") as f:
+                json.dump(area.terrain_sources, f, separators=(",", ":"))
+        if area is not None and todo and _samples(plan):  # the size before the pairs, from every tile
+            _estimate_tiles(plan, area)
+        if area is not None and todo and plan.access_on:  # the access grid once, after the estimate: one grid's per tile
+            area.access = _access_grid(plan, area, os.path.join(plan.paths.work, ACCESS_FILE))
+        for k, (core, tile) in enumerate(plan.tiles):
+            path = os.path.join(folder, TILE_FILE.format(k))
+            terrain_path = os.path.join(folder, TERRAIN_FILE.format(k))
+            if not os.path.exists(path):
+                plan.emit("info", f"\n--- Tile {k + 1} of {len(plan.tiles)} ({tile.width} x {tile.height} px) ---")
+                work = os.path.join(plan.paths.work, f"tile{k}")
+                os.makedirs(work, exist_ok=True)
+                tile_plan = dataclasses.replace(plan, grid=tile, paths=Paths(plan.paths.data, work), tiles=None,
+                                                tile_label=f"Tile {k + 1}/{len(plan.tiles)} · ")
+                data = _tile_data(area, plan.grid, tile, work, area.tile_terrain[k] if area.tile_terrain else None)
+                found, _ = _lines(tile_plan, data, core, before=count)
+                histogram = data.terrain
+                del data
+                gc.collect()  # close the memory-mapped grids before deleting them (Windows)
+                shutil.rmtree(work, ignore_errors=True)
+                progress.set_step(f"{tile_plan.tile_label}Step 4/{STEPS}: saving the tile's lines")
+                hy.save(terrain_path, histogram)  # before the tile file, which marks the tile done
+                _save_tile(path, found)
+                table = found.without_pixels()  # what loading the file gives, without the round trip
+                del found
+            else:
+                progress.set_step(f"Step 4/{STEPS}: loading tile {k + 1}/{len(plan.tiles)}")
+                table = _load_tile(path).without_pixels()  # tile files of before, tiles without anchors
+                histogram = hy.load(terrain_path)  # None for a tile saved before the statistics
+            terrain = terrain + histogram if terrain is not None and histogram is not None else None
+            tables.append(table)
+            count += len(tables[-1])
+            _check_lines(plan, count)
+        if area is not None:
+            del area
+            gc.collect()  # close the area's memory-mapped grids before deleting them (Windows)
+            _remove_grids(plan.paths.work)
+        if not count:
+            raise SearchError("No lines found matching elevation requirements.", "no_lines")
+        results = sh.LineTable.join(tables)  # column by column, each tile's column released once joined
+        del tables
+        if plan.square:  # a pair of squares may hold a line of each of two tiles: one of them, standing for both
+            samelines.reduce_table(results, plan.square)
+            if len(results) < count:
+                plan.emit("info", f"Square rule: {len(results)} of the tiles' {count} lines kept (pairs of squares "
+                                  f"with lines of two tiles)")
+        _fixed_order(plan, results)  # with an end zone or A-frames: the order of one grid
+        progress.set_step(f"Step 4/{STEPS}: groups of all tiles")
+        groups = mp.group_lines(results, plan.group_distance, plan.params.group_by)
+        # A line shown for a group is the best of its tile's group too, except near the edge of a
+        # tile, where a group may join lines of two tiles: those get their profile now
+        missing = [k for k in groups.rep.tolist() if k not in results.profiles]
+        if missing:
+            meta = {"params": _run_params(plan), "source": {"id": plan.source.id}, "center": {"crs": plan.crs},
+                    "data": json.loads(json.dumps(src.used_data))}
+            used = list(src.used_data)  # plan_search starts a new record of the data used
+            progress.compute.start("profiles at tile edges", len(missing), unit="line")
+            for k in missing:
+                paths = Paths(plan.paths.data, os.path.join(plan.paths.work, "edge"))
+                os.makedirs(paths.work, exist_ok=True)
+                with _silent_progress():  # its own step 1 (prepare_data) must not move the step or the bar
+                    results.profiles[k] = profile_of_line(meta, paths, tuple(results.columns["anchor1"][k].tolist()),
+                                                          tuple(results.columns["anchor2"][k].tolist()))
+                shutil.rmtree(paths.work, ignore_errors=True)
+                progress.compute.update(1)
+            progress.compute.finish()
+            src.used_data[:] = used
+        progress.set_step("")
+        shore = origins = None
+        if os.path.isfile(shore_path):
+            with open(shore_path, encoding="utf-8") as f:
+                shore = json.load(f)
+        if os.path.isfile(origins_path):
+            with open(origins_path, encoding="utf-8") as f:
+                origins = json.load(f)
+        return Lines(results, groups, hy.statistics(terrain, plan.resolution), shore, origins), run
     except BaseException:
         _release_run(run, saved=False)
         raise
-
-
-def _search_tiles(plan: Plan, run: Dict) -> Tuple[Lines, Dict]:
-    """search_lines of a tiled search, in its run's folder (held by this process: _open_run)."""
-    folder = os.path.join(run["path"], "tiles")
-    os.makedirs(folder, exist_ok=True)
-    tables, count = [], 0
-    terrain: Optional[hy.Histogram] = hy.Histogram.empty()  # of the tiles' cores; None once one is not known
-    todo = [k for k in range(len(plan.tiles)) if not os.path.exists(os.path.join(folder, TILE_FILE.format(k)))]
-    # Step 1 once, on the whole grid, while a tile is left. With none left the record of the data used comes from the
-    # run's folder (USED_FILE, as the shore and the terrain's origins), read back before the profiles at tile edges,
-    # which read the run's data from it; a run begun before that file (or with it cut short) runs step 1 once more
-    # for its record, so its run never goes without one
-    used_path = os.path.join(run["path"], USED_FILE)
-    kept = _read_used(used_path)  # the record of the sessions before and their mark (C6), None in the first
-    area = prepare_data(plan, strips=True, threads=strip_threads(plan.params)) if todo or kept is None else None
-    if area is None:  # every line rests on the kept record: run.json names it whole (a state file of before: this
-        # session's area and slope file, as before)
-        src.used_data[:] = kept["data"]  # in place of what plan_search recorded
-        run["mixed"] = kept["mixed"]  # no new mark: no step 1 read anything
-        if "area" in kept:
-            plan.area.identity = kept["area"]  # the area's inputs as the session that cut the lines read them
-        if "slope_file" in kept:
-            run["slope_file"] = kept["slope_file"]  # _run_identity takes it in place of the file's state now
-    else:  # a mark once made stays; a session that read other data than the one before makes it, when lines of an
-        # earlier session exist (a tile done): a session stopped before its first tile leaves no line of its data
-        now = _session_record(plan, False)
-        earlier = len(todo) < len(plan.tiles)
-        now["mixed"] = run["mixed"] = kept is not None and (kept["mixed"] or (earlier and _record_differs(kept, now)))
-        _keep_used(used_path, now)
-    shore_path = os.path.join(run["path"], SHORE_FILE)  # the area's uncertain shore, kept for a resumed search
-    if area is not None and area.shore is not None:
-        with open(shore_path, "w", encoding="utf-8") as f:
-            json.dump(area.shore, f, separators=(",", ":"))
-    origins_path = os.path.join(run["path"], ORIGINS_FILE)  # where the area's terrain came from, as the shore
-    if area is not None and area.terrain_sources is not None:
-        with open(origins_path, "w", encoding="utf-8") as f:
-            json.dump(area.terrain_sources, f, separators=(",", ":"))
-    if area is not None and todo and _samples(plan):  # the size before the pairs, from every tile
-        _estimate_tiles(plan, area)
-    if area is not None and todo and plan.access_on:  # the access grid once, after the estimate: one grid's per tile
-        area.access = _access_grid(plan, area, os.path.join(plan.paths.work, ACCESS_FILE))
-    for k, (core, tile) in enumerate(plan.tiles):
-        path = os.path.join(folder, TILE_FILE.format(k))
-        terrain_path = os.path.join(folder, TERRAIN_FILE.format(k))
-        if not os.path.exists(path):
-            plan.emit("info", f"\n--- Tile {k + 1} of {len(plan.tiles)} ({tile.width} x {tile.height} px) ---")
-            work = os.path.join(plan.paths.work, f"tile{k}")
-            os.makedirs(work, exist_ok=True)
-            tile_plan = dataclasses.replace(plan, grid=tile, paths=Paths(plan.paths.data, work), tiles=None,
-                                            tile_label=f"Tile {k + 1}/{len(plan.tiles)} · ")
-            data = _tile_data(area, plan.grid, tile, work, area.tile_terrain[k] if area.tile_terrain else None)
-            found, _ = _lines(tile_plan, data, core, before=count)
-            histogram = data.terrain
-            del data
-            gc.collect()  # close the memory-mapped grids before deleting them (Windows)
-            shutil.rmtree(work, ignore_errors=True)
-            progress.set_step(f"{tile_plan.tile_label}Step 4/{STEPS}: saving the tile's lines")
-            hy.save(terrain_path, histogram)  # before the tile file, which marks the tile done
-            _save_tile(path, found)
-            table = found.without_pixels()  # what loading the file gives, without the round trip
-            del found
-        else:
-            progress.set_step(f"Step 4/{STEPS}: loading tile {k + 1}/{len(plan.tiles)}")
-            table = _load_tile(path).without_pixels()  # tile files of before, tiles without anchors
-            histogram = hy.load(terrain_path)  # None for a tile saved before the statistics
-        terrain = terrain + histogram if terrain is not None and histogram is not None else None
-        tables.append(table)
-        count += len(tables[-1])
-        _check_lines(plan, count)
-    if area is not None:
-        del area
-        gc.collect()  # close the area's memory-mapped grids before deleting them (Windows)
-        _remove_grids(plan.paths.work)
-    if not count:
-        raise SearchError("No lines found matching elevation requirements.", "no_lines")
-    results = sh.LineTable.join(tables)  # column by column, each tile's column released once joined
-    del tables
-    if plan.square:  # a pair of squares may hold a line of each of two tiles: one of them, standing for both
-        samelines.reduce_table(results, plan.square)
-        if len(results) < count:
-            plan.emit("info", f"Square rule: {len(results)} of the tiles' {count} lines kept (pairs of squares "
-                              f"with lines of two tiles)")
-    _fixed_order(plan, results)  # with an end zone or A-frames: the order of one grid
-    progress.set_step(f"Step 4/{STEPS}: groups of all tiles")
-    groups = mp.group_lines(results, plan.group_distance, plan.params.group_by)
-    # A line shown for a group is the best of its tile's group too, except near the edge of a
-    # tile, where a group may join lines of two tiles: those get their profile now
-    missing = [k for k in groups.rep.tolist() if k not in results.profiles]
-    if missing:
-        meta = {"params": _run_params(plan), "source": {"id": plan.source.id}, "center": {"crs": plan.crs},
-                "data": json.loads(json.dumps(src.used_data))}
-        used = list(src.used_data)  # plan_search starts a new record of the data used
-        progress.compute.start("profiles at tile edges", len(missing), unit="line")
-        for k in missing:
-            paths = Paths(plan.paths.data, os.path.join(plan.paths.work, "edge"))
-            os.makedirs(paths.work, exist_ok=True)
-            with _silent_progress():  # its own step 1 (prepare_data) must not move the step or the bar
-                results.profiles[k] = profile_of_line(meta, paths, tuple(results.columns["anchor1"][k].tolist()),
-                                                      tuple(results.columns["anchor2"][k].tolist()))
-            shutil.rmtree(paths.work, ignore_errors=True)
-            progress.compute.update(1)
-        progress.compute.finish()
-        src.used_data[:] = used
-    progress.set_step("")
-    shore = origins = None
-    if os.path.isfile(shore_path):
-        with open(shore_path, encoding="utf-8") as f:
-            shore = json.load(f)
-    if os.path.isfile(origins_path):
-        with open(origins_path, encoding="utf-8") as f:
-            origins = json.load(f)
-    return Lines(results, groups, hy.statistics(terrain, plan.resolution), shore, origins), run
 
 
 def _seen_checksums(seen: Dict[str, set], entry: Dict):
