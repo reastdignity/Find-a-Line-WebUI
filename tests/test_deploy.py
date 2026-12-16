@@ -169,6 +169,14 @@ def test_compose_huge_pages():
     assert "GLIBC_TUNABLES" not in services["web"]["environment"]
 
 
+def test_compose_web_memory_arenas():
+    """The web service's glibc keeps two memory arenas (docs/performance.md, "Two memory arenas for the web
+    process"; docs/deployment.md, "Cores and memory"); the worker keeps glibc's default."""
+    services = _services()
+    assert services["web"]["environment"]["MALLOC_ARENA_MAX"] == '"2"'
+    assert "MALLOC_ARENA_MAX" not in services["worker"]["environment"]
+
+
 def test_compose_ports():
     """Only the web service publishes ports, on the host's loopback: the site's (nginx on the host
     proxies to it, deploy/nginx/findaline-http.conf) and its metrics' (Telegraf on the host reads

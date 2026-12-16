@@ -56,6 +56,10 @@ services:
       HOME: /tmp/home
       NUMBA_CACHE_DIR: /tmp/numba
       MPLCONFIGDIR: /tmp/matplotlib
+      # glibc keeps freed memory in an arena per thread (up to 8 per core), so the web process's
+      # memory climbs with the threads that answer; two arenas keep it level. The web service only:
+      # docs/performance.md, "Two memory arenas for the web process"
+      MALLOC_ARENA_MAX: "2"
     volumes:
       - data:/data
       - accounts:/accounts         # accounts.sqlite: users and sessions, the web service's only

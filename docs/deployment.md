@@ -81,7 +81,9 @@ daily, section 15).
   it), not the memory limit, and warns at start (`docker compose logs worker`): a search could then
   plan for the whole machine's memory and be killed at the memory limit.
 - Cores and memory for the searches: the worker takes `WORKER_CPUS` cores (all but one) and
-  `WORKER_MEMORY` (8 GB by default), the web service 1 core and 1 GB; nginx needs little. By
+  `WORKER_MEMORY` (8 GB by default), the web service 1 core and 1 GB (`WEB_CPUS`, `WEB_MEMORY`;
+  its environment in compose.yaml holds `MALLOC_ARENA_MAX: "2"`, which keeps its memory level:
+  docs/performance.md, "Two memory arenas for the web process"); nginx needs little. By
   default the worker computes one search at a time and downloads the data of the next one
   meanwhile. One computing search keeps only about 1.5 cores busy (docs/performance.md), so a
   larger machine runs several: `WORKER_COMPUTE_SLOTS` and `WORKER_DOWNLOAD_SLOTS` in `.env`.

@@ -6189,6 +6189,18 @@ counts when it is larger than the range of the runs without the line.
   seven): the coast 5 184 and 5 182 MB, the steep square 3 916 and 3 934 MB (+0.5 %).
 - Results equal in all 28 searches (799 408 lines, 64bd6a05…; 150 986 lines, d117b1ad…).
 
+## Two memory arenas for the web process (2026-12-16)
+
+The user's choice of 2026-12-16: the web service's environment in compose.yaml holds `MALLOC_ARENA_MAX: "2"`
+(docs/deployment.md, "Cores and memory"); the worker's is unchanged.
+
+The web process's memory with glibc's default arenas and with two (`MALLOC_ARENA_MAX=2`, compose.yaml), measured
+2026-12-16 in a container at 1 GB and 1 CPU under 15 minutes of requests answered in the pool's threads, the largest
+answers the app makes, one run each: default, it climbed in steps to about 730 MB and levelled there (peak 819 MB);
+with two arenas it stayed near 315 MB (peak 449 MB); with one, 3 minutes, near 250 MB. The answers were the same.
+glibc gives each thread an arena of its own (up to 8 per core) and memory a thread freed stays with its arena. Only
+the web service has the setting: the worker's kernels were not measured with it.
+
 ## The pair search's own schedule and the reducer's thread (2026-12-04 to 12-06, the search limits task)
 
 The third build of docs/search-limits/spec.md (section 5.3, C5; the user's choice "Own schedule"). Two changes of
