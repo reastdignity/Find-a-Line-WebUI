@@ -45,6 +45,9 @@ loads with `deploy/monitoring/` too.
   go per server, never into `conf.d/`). Anything written at run time must go to the data folder or `/tmp` (`HOME`,
   `NUMBA_CACHE_DIR`, `MPLCONFIGDIR` point into `/data/home`); a file the image needs at run time must not be excluded
   by `.dockerignore` (it keeps only the scripts and `viewer/dist`).
+- `MALLOC_ARENA_MAX: "2"` belongs to the web service only (compose.yaml; docs/performance.md, "Two memory arenas
+  for the web process"; `tests/test_deploy.py::test_compose_web_memory_arenas`): the worker's kernels were not
+  measured with it.
 - `usa_renewal` of `vps.sh` (`findaline-usa-renewal.service`/`.timer`, docs/deployment.md section 13): `cache update
   usa` through `compose exec -T worker` under the container's `timeout` (a killed exec client leaves its process), the
   interval only in `USA_RENEWAL_CALENDAR` (weekly: the 28 days of `cache.TTL_DAYS` decide), installed before
