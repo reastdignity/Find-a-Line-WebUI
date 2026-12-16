@@ -1085,6 +1085,39 @@ def test_run_again_stored_at_the_block_is_cancelled(tmp_path, settings, account_
     assert jobs.claim("queued", "downloading", "w1") is None
 
 
+def test_search_cancelled_by_the_block_itself_is_recorded_once(tmp_path, settings, account_settings, providers,
+                                                               monkeypatch):
+    """A search stored before the administrator's route read the user's jobs is cancelled by that route (its
+    user_status row lists it); the request's second look then cancels nothing and writes no job_cancel row of its own:
+    one cancel recorded for the job, and the request is still refused (403)."""
+    from test_public import POINT
+    site = job_site(tmp_path, settings, account_settings, providers, monkeypatch)
+    a, admin, jobs = site["people"]["a"], site["people"]["admin"], site["jobs"]
+    real = jobs.add
+
+    def add_then_block(*args, **kwargs):
+        job_id = real(*args, **kwargs)
+        assert admin.post(f"/api/admin/users/{a.user_id}", json={"status": "blocked"}).status_code == 200
+        return job_id
+    monkeypatch.setattr(jobs, "add", add_then_block)
+    answer = a.post("/api/jobs", json={"params": POINT})
+    assert answer.status_code == 403 and answer.json()["detail"] == "your account is not approved", answer.text
+    [job] = jobs.all(a.user_id)
+    assert job["status"] == "cancelled"
+    entries = audit.Audit(str(tmp_path)).entries()
+    assert [e["detail"]["cancelled"] for e in entries if e["action"] == "user_status"] == [[job["id"]]]
+    assert [e for e in entries if e["action"] == "job_cancel"] == []
+
+
+def test_run_again_names_the_rate_first(site):
+    """"Run again" depends on the rate of started searches (starting_user) before own_job, which stays named on the
+    route: the rate is counted before the job is read."""
+    from fastapi.routing import APIRoute
+    route = next(r for r in site["app"].routes if isinstance(r, APIRoute) and r.path == "/api/jobs/{job_id}/again")
+    names = [getattr(d.call, "__name__", "") for d in route.dependant.dependencies]
+    assert names[0] == "starting_user" and "own_job" in names, names
+
+
 def test_quick_request_stored_at_the_block_is_removed(tmp_path, settings, account_settings, providers,
                                                       monkeypatch):
     """A quick request (an estimate) stored for a user who was blocked after the request's sign-in check is removed

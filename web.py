@@ -1645,8 +1645,8 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             raise HTTPException(e.status, error_detail(e))
         record("job_add", user, job_id, {"title": title, **({"again": again} if again else {})})
         if blocked_now(user):
-            jobs.request_cancel(job_id)
-            record("job_cancel", user, job_id, {"reason": "blocked"})
+            if jobs.request_cancel(job_id):  # else the block's own route cancelled it (its user_status row)
+                record("job_cancel", user, job_id, {"reason": "blocked"})
             raise HTTPException(403, "your account is not approved")
         return job_id
 
