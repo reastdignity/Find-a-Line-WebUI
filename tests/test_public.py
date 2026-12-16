@@ -1534,7 +1534,8 @@ def test_tiers_and_quotas(tmp_path, settings, account_settings, providers, monke
     # Rates of estimates: refused before the (missing) worker
     assert [b.post("/api/estimate", json=request).status_code for _ in range(3)] == [503, 503, 429]
     assert {unlimited.post("/api/estimate", json=request).status_code for _ in range(3)} == {503}
-    assert b.post("/api/estimate", json={"params": {**point, "threads": 2}}).status_code == 400
+    # a's estimate (b's rate is spent, and the rate is checked before the request)
+    assert a.post("/api/estimate", json={"params": {**point, "threads": 2}}).status_code == 400
 
     # The server's safeguards: everyone
     small = limits.model_copy(update={"queue_max": 1})
@@ -3497,7 +3498,7 @@ def test_web_process_keeps_off_the_workers_files(tmp_path, settings, account_set
     """FINDALINE_ACCOUNTS_DIR moves accounts.sqlite off the data folder (default: the data folder);
     the public site serves the viewer from the code, not from runs/_viewer (which the worker
     writes); the web process never imports numba (no compiling, no numba cache), also when it serves the metrics
-    (the shared memory budget's reservations counted through jobs.reserved_bytes)."""
+    (the shared memory budget's reservations counted through jobs.reserved_bytes) and the OSM tab's regions."""
     import subprocess
     anonymous = run_people["anonymous"]
     viewer = tmp_path / "runs" / "_viewer"
@@ -3530,6 +3531,9 @@ def test_web_process_keeps_off_the_workers_files(tmp_path, settings, account_set
             "[[[19, 50], [19.01, 50], [19.01, 50.01], [19, 50]]]}}, headers=h).json()['id']\n"
             "assert c.delete(f'/api/jobs/{j}', headers=h).status_code == 200\n"  # cancelled, then removed
             "assert c.post(f'/api/jobs/{j}/remove', headers=h).status_code == 200\n"
+            # the OSM tab without the cached index of Geofabrik's regions: no request, a job queued for the worker
+            "o = c.get('/api/osm?lat=50&lon=19')\n"
+            "assert o.status_code == 503 and o.json()['detail']['code'] == 'osm_index_missing', o.text\n"
             # the metrics too (the web process serves them), with a budget the worker published
             "import metrics; from prometheus_client import generate_latest\n"
             f"assert b'findaline_compute_reserved_bytes' in generate_latest(metrics.registry({str(tmp_path / 'local')!r}))\n"

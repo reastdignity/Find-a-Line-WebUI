@@ -932,4 +932,8 @@ the themes of `EXTRACT_THEMES` (`coastline`, `cliff`): Poland's land cover made 
 before), 6.2 GB of memory to load in every process building a tile and 199 s to take instead of about 10 s (measured
 2026-11-03); `build_tile` False for another theme and for a theme an old `themes.json` lacks; `update` takes the
 features again from an extract up to date that lacks an extract theme (`_missing_themes`);
-`_take_features(theme_names=)`
+`_take_features(theme_names=)`; Geofabrik's index of regions in `cache/osm/geofabrik-index.json` (`index_path`):
+`_index` fetches it while it is missing (the command line and the worker: `jobs.run_phase`'s OSM job `index`, which
+the web's OSM tab queues), `cached_index` only reads it (None without the file: the web process, which never
+requests it; `regions_at(regions=)` takes its regions); `tools/lan_app.py` and `tools/ui_walks.py` refuse the tab's
+look while the file is missing

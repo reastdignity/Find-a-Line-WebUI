@@ -18,14 +18,35 @@ and accounts not approved; who may open a run: `may_open` (owner, administrators
 `run_access` and `RunFiles`; favourite lines (`/api/runs/<run>/favourites`: GET the user's lines of a run with the
 token a map's changes need, a map being a static page; POST marks or unmarks one (into a folder), its values checked
 by `FavouriteLine` (`lift_needed`/`lift_no_zone` optional, `OPTIONAL`: null dropped), `/favourites/folder` moves one;
-`/api/favourites`: all of them in runs the user may open, with the user's folders; `/api/favourites/folders`: make,
+`/api/favourites`: all of them in runs the user may open, with the user's folders, `may_open` asked once per run with
+the runs' rows of one query (`Jobs.favourites_stored`) and each favourite's stored values put into the answer as
+stored text, never parsed (`jobs.readable_text` tells whether a browser reads it, the list leaves out those it does
+not), only for the runs `may_open` admits; the run's GET reads only the lines
+and their folders (`Jobs.favourite_lines`); both GETs count against `favourites_rate` (`favourites_user`, before
+anything of the list is read; the run's GET names it before `run_access`) and share `FavouriteListSlots` (at most
+`FAVOURITES_AT_ONCE` answers built at once in the process, built in a pool thread and given back by that thread when
+its build ends; a further request waits without a thread, first come first served, until its deadline (`wait`,
+`FAVOURITES_WAIT` unless given; 503
+`favourites_busy`, `Retry-After` `FAVOURITES_RETRY`) or until its client goes away (`_disconnect`)); `/api/favourites/folders`: make,
 rename/move (POST `/<id>`), delete with what is in it; audit `favourite`, `favourite_folder`), the saved rigs of
 the Basic form (`/api/rigs`: GET the user's with `max`, POST makes one (`jobs.rig_name`, `params.check_rig`, and
 `rig_within`: the user's bounds of the search, `at_most`/`at_least` as the search refuses, so a saved rig never blocks
 every Basic search; the local app without limits keeps SearchParams' bounds); POST `/<id>` renames and/or changes it,
 DELETE; another's or a gone rig 404 `rig_missing`, the 11th `rigs_max` (409); audit `rig` with `do` only, no name or
-value), the admin tab's
-`/api/admin/*` (status, users, runs), `/api/osm` and the demo flag behind `require_admin`; `/api/runs` (the user's runs
+value); the eleven routes that change favourites, folders, rigs, share links and run names (POST and its folder move of
+a run's favourites, the folders' three, the rigs' three, the share link's two, the rename) count against one rate,
+`edit_rate` (`edit_user`, each route's first dependency, before `run_access` or `own_run`: a refused request reads
+nothing of the route; 429 `rate_edit`); `POST /api/jobs/<id>/again` ("run again") in `POST /api/jobs`' order: the
+rate `job_rate` (`starting_user`, before `own_job`; one budget with new searches), the quotas (`admitted`), then the
+stored request validated; after a job is stored (`queue`) or a quick task (`quick`) the user's status is read once
+more (`blocked_now`, the public site, not for an administrator or a link's visitor): a user blocked meanwhile has the
+job cancelled (audit `job_cancel`, `reason` blocked, when this request's own cancel took effect; a job the
+administrator's route cancelled already is in its `user_status` row only) or the task deleted (audit `refused`), and the request is 403 as
+`current_user` answers one; `/api/estimate` counts `estimate_rate` before it validates the request; the admin tab's
+`/api/admin/*` (status, users, runs), `/api/osm` and the demo flag behind `require_admin` (`/api/osm`'s GET and a
+download's POST read Geofabrik's index from the cache only, `osm_index` with `osmextract.cached_index`; without the
+file 503 `osm_index_missing` and one job `OSM_INDEX_JOB` queued unless one waits or runs, which the worker's
+`run_phase` runs (`osmextract._index`); the worker refuses a continent's download too); `/api/runs` (the user's runs
 and the demo runs, locally all: `id`, `name`, `created`, `summary`, `has_map`, `description`, `shared`, `own`,
 `demo`, and since line volume's round 7 `bytes`, run.json's `store.bytes` as an integer, else null: Home's size); the Admin page is
 `viewer/src/app/c/AdminC.tsx` (public site only), the OSM extracts `app/c/OsmC.tsx` (locally and for administrators)),
@@ -174,6 +195,12 @@ pending/approved/blocked, no e-mail, `country` of the browser's time zone (`set_
 `first_admin`), `User.limited` (the tier: users without limits and administrators are not), `LOCAL` (the local app's
 one user, an administrator), Authlib's OAuth clients (`oauth_clients`, `identity`), `local_path` (`next`)
 
+Its connections, `audit.py`'s and `jobs.py`'s: each use opens one with `_use()` (committed at the end of the block,
+rolled back on an error, then closed; `jobs.Jobs._write` for a BEGIN IMMEDIATE transaction), or `_db()` followed at
+once by `try: ... finally: db.close()`, or `with contextlib.closing(self._db()) as db:` (a read without a
+transaction: `Jobs.quick_take`'s look, `quick_waiting`, `run_quick`'s reader); never `with self._db() as db:`, which commits and leaves the connection open
+(`tests/test_public_rates.py` reads the three modules for it)
+
 ## `audit.py`
 
 The audit log of the public site: `audit.sqlite` (its own database: the web server and the worker write it, the worker
@@ -196,7 +223,8 @@ per `STAGE_KEYS`, the stages of steps 2 and 3) and table `job_funnel` (`FUNNEL_S
 downloaded (table `layer_downloads`: `add_layer_downloads`, the writer of `servicecounts.tiles`, F18), the runs'
 owners, visibility, share-link hash and size (table `runs`: `add_run`, `adopt_runs`, `runs_of`, `set_share`,
 `shared_run`, `set_visibility`/`demo_runs`: private or demo), the events and the workers' leases; the favourite lines
-(table `favourites`: `favourites`, `set_favourite`, `move_favourite`, at most `FAVOURITES_MAX` per user, deleted with
+(table `favourites`: `favourites`, `favourites_stored`, `favourite_lines`, `set_favourite`, `move_favourite`, at most
+`FAVOURITES_MAX` per user, deleted with
 their run, the local user's (NULL) given to the first administrator by `adopt_runs`), the saved rigs (table `rigs`,
 migration 18: `rigs`, `add_rig`, `change_rig`, `delete_rig`; `RIGS_MAX`, `RIG_NAME_MAX`, `rig_name` stores a name
 composed (NFC), `rig_key` compares it once per user casefolded; the local user's given by `adopt_runs` while the administrator holds fewer than `RIGS_MAX` and none of
@@ -302,7 +330,8 @@ resolution too, on the validated `SearchParams`; `bounds`, `not_allowed`; `Limit
 `area_km2_max` also for circles, ...), a user's quotas (`jobs_active_max`, `jobs_day_max`, `mpx_day_max`: km² /
 resolution² (`jobs.plan_mpx`, the page shows it as km² at the search's resolution), `km2_day_max` (off on the public
 site), `download_mb_day_max`, `runs_gb_max`, `nominatim_day_max`) and rates (`estimate_rate`, `profile_rate`,
-`place_rate`, `report_rate`, `time_zone_rate`, `patch_rate`, `reach_rate`, `export_rate`, `job_rate`, `layer_rate`: the `limits` library's notation), the
+`place_rate`, `report_rate`, `time_zone_rate`, `patch_rate`, `reach_rate`, `export_rate`, `job_rate`, `layer_rate`,
+`favourites_rate`, `edit_rate`: the `limits` library's notation), the
 server's safeguards for everyone (`queue_max`, `free_disk_gb_min`, also checked by the worker before each phase),
 `lines_early_stop` (F7, true unless set: the line search stops as soon as its lines are over `lines_max` or the
 memory; false: refused at the end with their exact number); `PublicSettings` of `--public` (`FINDALINE_PUBLIC_URL`,

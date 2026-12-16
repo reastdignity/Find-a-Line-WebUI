@@ -107,7 +107,7 @@ Administrators find *Admin* in the account menu.
 | Part | What it holds |
 | --- | --- |
 | *Server* | The worker, the free disk and the queue |
-| *Users* | Approve, block and unblock, *Without limits*, *End sessions* |
+| *Users* | Approve, block and unblock, *Without limits*, *End sessions*. Blocking ends the user's sessions, cancels their waiting and running searches and drops their estimates, profiles and other requests waiting for the search service; one the user sends at the moment of the block is refused, and what it stored is cancelled or, unless the search service works on it already, dropped |
 | *All searches* | Every search with its owner (cancel) |
 | *Runs* | Every run with its owner and a switch *Demo (open to everyone)* |
 | *Problem reports* | The users' problem reports: done or open, delete |
@@ -157,7 +157,7 @@ Each limit is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limit
 | `RUNS_GB_MAX` | 5 | GB of a user's saved runs; no new search above it (*Delete…* in a search's ⋯ menu frees it) |
 | `DOWNLOAD_MB_DAY_MAX` | 50000 | MB a user's searches may download in 24 hours: the estimate of each (the tiles not cached yet), counted when its download starts |
 | `NOMINATIM_DAY_MAX` | 200 | Requests to Nominatim not answered from its cache (`osm:` areas, run names, countries, place lookups) of a user's searches, estimates, profiles and lookups in 24 hours |
-| `ESTIMATE_RATE` / `PROFILE_RATE` | `20/minute;300/hour` / `30/minute;500/hour` | Estimates / profiles a user may ask for (the notation of the `limits` library); one estimate or profile of a user waits at a time |
+| `ESTIMATE_RATE` / `PROFILE_RATE` | `20/minute;300/hour` / `30/minute;500/hour` | Estimates / profiles a user may ask for (the notation of the `limits` library), estimates refused for their values too; one estimate or profile of a user waits at a time |
 | `PATCH_RATE` | `10/minute;120/hour` | Terrain of the 3D view of a line a user may ask for; it waits in the same queue as estimates and profiles, one of a user at a time |
 | `REACH_RATE` | `12/minute;200/hour` | Reaches of an anchor in the 3D view (where the other anchor of a line may stand: *Only valid lines*, *Lines from a point*) a user may ask for; they wait in the same queue, one of a user at a time |
 | `LINK_PROFILE_RATE` / `LINK_PATCH_RATE` / `LINK_REACH_RATE` | `30/minute;500/hour` / `10/minute;120/hour` / `12/minute;200/hour` | Profiles (*Measure* too) / terrain of the 3D view (its trees too) / reaches the visitors of one share link may ask for, all of them together and whoever is signed in (the link's limit, not theirs; a new link of the run keeps it), and of the run while it is an example (its visitors without an approved account: one budget per run); they wait in the same queue behind the signed-in users' tasks, without the rule of one at a time |
@@ -165,8 +165,10 @@ Each limit is an environment variable `FINDALINE_LIMIT_<NAME>`; nothing is limit
 | `PLACE_RATE` | `10/minute;100/hour` | Place lookups (the place box and the two area pickers of a new search) a user may ask for; their uncached Nominatim requests count toward `NOMINATIM_DAY_MAX` |
 | `REPORT_RATE` | `3/minute;20/day` | Problem reports a user may send, refused ones too |
 | `TIME_ZONE_RATE` | `5/minute;20/day` | Time zones a user's app may send (the country of the account), refused ones too |
-| `JOB_RATE` | `10/minute;60/hour` | Requests to start a search a user may send, refused ones too |
+| `JOB_RATE` | `10/minute;60/hour` | Requests to start a search a user may send, *run again* too (one budget), refused ones too; both are refused by a spent quota before their request is checked |
 | `LAYER_RATE` | `240/minute;3000/hour` | Requests of the [*Highline layer*](highline-layer.md) a user may send (its cells, charts and outlines, and the search of a cell); the page sends one or two after each move or click once the map stands still (measured: 38 to 57 a minute while browsing, at most 182 when panning or clicking the charts briskly) |
+| `FAVOURITES_RATE` | `60/minute;600/hour` | Requests for a user's favourite lines a user may send: the list of all of them (the *Favourites* page, Home's side panel) and a run's (each map or 3D view opened, *Compare*) together, refused ones too |
+| `EDIT_RATE` | `120/minute;1200/hour` | Changes a user may send, all kinds together, refused ones too: a favourite line marked, unmarked or moved to a folder, a folder of favourites made, renamed, moved or deleted, a rig saved, changed or deleted, a share link made, renewed or revoked, a run renamed |
 | `QUEUE_MAX` | 50 | Searches waiting or running on the site at once (everyone) |
 | `FREE_DISK_GB_MIN` | 30 | No new searches while the data folder's disk has less free space, GB (everyone); a search fails when it is short before its download or its computing. 30 holds the largest work folder a box of `BOX_MPX_MAX` can need by the search's own estimate (at most 29.4 GB, under 30 for every source; it would hold boxes up to about 561 Mpx, so little is left to spare); the check looks at the free space, not at the folder a search will write. The same margin gates the exports of a run's lines (CSV or GeoJSON, `jobs.quick_export`): one is refused when the free space less the file would be under it |
 
@@ -176,6 +178,7 @@ Other rules of the public site:
 | --- | --- |
 | A profile computed on a map | Must lie in the run's area (with a margin of its `--max-length`) and be at most `--max-length` long. On runs from `nasadem` (example runs) and `usa_opr` only administrators compute profiles. |
 | The access mark | With a compute slot's 4.95 GB, the mark is left out where the box around the area is larger than about 34 by 34 km at 1 m data, about 69 km at 2 m (computed) |
+| The favourites lists | The favourites lists are built a few at a time; a request that waits too long for its turn is refused (503) with a note to try again in a few seconds (`web.FAVOURITES_AT_ONCE`, `FAVOURITES_WAIT`; not settings). A favourite whose stored values are not readable JSON is left out of the list of all of them; its run's map still shows it. |
 
 ## What the site stores
 

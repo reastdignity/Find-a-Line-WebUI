@@ -69,6 +69,18 @@ def test_the_guard_refuses_only_the_starts_of_work():
     assert not refused("POST", "https://localhost:1/api/jobs/20261116-1-abc/cancel")
 
 
+def test_the_guard_refuses_the_osm_regions_without_the_index(tmp_path):
+    """forbidden(data): FORBIDDEN, and the OSM tab's regions (GET /api/osm, whose look queues the job that fetches the
+    index) while the data folder has no cached index of Geofabrik's regions; with the file the tab opens."""
+    def refused(method, path):
+        return any(method == m and p.search(path) for m, p in uw.forbidden(str(tmp_path)))
+    assert refused("GET", "https://localhost:1/api/osm") and refused("POST", "https://localhost:1/api/osm")
+    assert refused("POST", "https://localhost:1/api/jobs") and not refused("GET", "https://localhost:1/api/jobs")
+    (tmp_path / "cache" / "osm").mkdir(parents=True)
+    (tmp_path / "cache" / "osm" / "geofabrik-index.json").write_text('{"features": []}')
+    assert not refused("GET", "https://localhost:1/api/osm") and refused("POST", "https://localhost:1/api/osm")
+
+
 @browser_test
 def test_the_guard_is_installed_in_every_context(page):
     """_context: a page of the site that posts a new job gets it refused (and listed); an estimate goes on."""

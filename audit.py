@@ -21,6 +21,7 @@ There is no viewer in the app; administrators read it with sqlite3, e.g.
 `sqlite3 audit.sqlite "SELECT * FROM audit ORDER BY id DESC LIMIT 50"`.
 """
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -64,30 +65,38 @@ class Audit:
         db.row_factory = sqlite3.Row
         return db
 
+    @contextlib.contextmanager
+    def _use(self):
+        """A connection for one use: committed at the end of the block, rolled back on an error (as `with db:`),
+        then closed, also when the block raises."""
+        db = self._db()
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
     def log(self, action: str, user_id: Optional[int] = None, target: Optional[str] = None,
             detail: Optional[Dict] = None):
         """Record an event (one of ACTIONS)."""
         if action not in ACTIONS:
             raise ValueError(action)
-        with self._db() as db:
+        with self._use() as db:
             db.execute("INSERT INTO audit (at, action, user_id, target, detail) VALUES (?, ?, ?, ?, ?)",
                        (_now(), action, user_id, target, json.dumps(detail, ensure_ascii=False) if detail else None))
-        db.close()
 
     def entries(self, user_id: Optional[int] = None) -> List[Dict]:
         """The events, oldest first (of one user with user_id); for tests and scripts."""
-        with self._db() as db:
+        with self._use() as db:
             rows = db.execute("SELECT * FROM audit" + (" WHERE user_id = ?" if user_id is not None else "")
                               + " ORDER BY id", () if user_id is None else (user_id,)).fetchall()
-        db.close()
         return [{**dict(r), "detail": json.loads(r["detail"]) if r["detail"] else None} for r in rows]
 
     def purge(self, days: float = KEEP_DAYS) -> int:
         """Delete the events older than `days`."""
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
-        with self._db() as db:
+        with self._use() as db:
             count = db.execute("DELETE FROM audit WHERE at < ?", (cutoff,)).rowcount
-        db.close()
         return count
 
 

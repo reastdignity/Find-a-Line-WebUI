@@ -36,6 +36,7 @@ run's visitors (not signed in, or not approved) compute on it as a share link's 
 """
 
 import asyncio
+import collections
 import contextlib
 import html
 import json
@@ -516,11 +517,13 @@ SESSION_CHECK = 30  # seconds between checks of the session inside an open event
 # the others are counted, and the next row says how many there were ("repeated")
 REFUSAL_WINDOW = 600
 PLACE_CHARS_MAX = 200  # of a name the place box looks up
+OSM_INDEX_JOB = {"osm": {"action": "index"}}  # the worker's job that fetches Geofabrik's index (web.osm_index)
 RATE_NAMES = {"estimate": "estimates", "profile": "profiles", "patch": "3D views", "reach": "reach calculations",
               "place": "place lookups", "export": "downloads",
               # Limits.<kind>_rate
               "report": "problem reports", "time_zone": "time zones sent", "job": "searches started",
-              "layer": "requests of the highline layer",
+              "layer": "requests of the highline layer", "favourites": "requests for favourites",
+              "edit": "changes",
               # a share link's (Limits.link_<kind>_rate; LinkVisitor)
               "link_profile": "profiles on this link", "link_patch": "3D views on this link",
               "link_reach": "reach calculations on this link"}
@@ -973,6 +976,135 @@ class LayerSlots:
             gone.cancel()
 
 
+# The favourites lists (GET /api/favourites, GET /api/runs/<run>/favourites): at most this many answers are built at
+# once in the web process, both routes together; a further request waits its turn (first come, first served) at most
+# FAVOURITES_WAIT seconds, then 503 with Retry-After FAVOURITES_RETRY
+FAVOURITES_AT_ONCE = 2
+FAVOURITES_WAIT = 10.0
+FAVOURITES_RETRY = 5
+FAVOURITES_BUSY = messages.UserError.web("favourites_busy")
+
+
+class _GivenUp(Exception):
+    """A build whose request gave up before its thread started it: nothing is built."""
+
+
+class FavouriteListSlots:
+    """The bound on the favourites lists built at once in the web process (FAVOURITES_AT_ONCE, the two routes share
+    it). A request takes a slot, or waits for one on the event loop without a thread (in order of arrival) until
+    its deadline (`wait`, FAVOURITES_WAIT unless given; then 503 favourites_busy, Retry-After) or until its client goes away (a task awaiting
+    http.disconnect, as the quick lane's wait: Request.is_disconnected never sees it behind the guard middleware).
+    Its build runs in a pool thread; the slot is given back when that build has ended, by the thread itself, also when
+    the request was given up meanwhile (the thread works on), so the bound counts every build that runs; a request
+    given up before its thread started gives it back at once and its build does not run. A freed slot goes straight
+    to the first waiting request. The counts are guarded by a lock, and a waiter is woken on its own event loop
+    (call_soon_threadsafe), so a slot may be given back from any thread."""
+
+    def __init__(self, slots: Optional[int] = None, wait: Optional[float] = None):
+        self.slots = FAVOURITES_AT_ONCE if slots is None else slots
+        self.wait = FAVOURITES_WAIT if wait is None else wait  # a request's deadline, read when it starts to wait
+        self.lock = threading.Lock()
+        self.busy = 0
+        self.queue: "collections.deque[list]" = collections.deque()  # [future, its loop, granted]
+
+    @property
+    def running(self) -> int:
+        """Slots taken (builds running, or handed to a request that starts its build)."""
+        return self.busy
+
+    @property
+    def waiting(self) -> int:
+        """Requests waiting for a slot."""
+        return len(self.queue)
+
+    def _give_back(self):
+        """A slot is free: to the first waiting request, else back to the pool (any thread)."""
+        with self.lock:
+            while self.queue:
+                waiter = self.queue.popleft()
+                waiter[2] = True
+                try:
+                    waiter[1].call_soon_threadsafe(_wake, waiter[0])
+                    return
+                except RuntimeError:  # its event loop closed: no one waits there any more
+                    waiter[2] = False
+            self.busy -= 1
+
+    async def _take(self, client):
+        """A slot for this request: at once if one is free and nobody waits, else after waiting its turn."""
+        from fastapi import HTTPException
+        loop = asyncio.get_running_loop()
+        deadline = self.wait
+        with self.lock:
+            if self.busy < self.slots and not self.queue:
+                self.busy += 1
+                return
+            waiter = [loop.create_future(), loop, False]
+            self.queue.append(waiter)
+        gone = asyncio.ensure_future(_disconnect(client.receive))
+        outcome = "cancelled"
+        try:
+            done, _ = await asyncio.wait({waiter[0], gone}, timeout=deadline,
+                                         return_when=asyncio.FIRST_COMPLETED)
+            outcome = "slot" if waiter[0] in done else "gone" if gone in done else "time"
+        finally:
+            gone.cancel()
+            with self.lock:
+                granted = waiter[2]
+                if not granted:
+                    self.queue.remove(waiter)
+            if granted and outcome != "slot":
+                if outcome == "time":  # handed over at the deadline: taken all the same
+                    outcome = "slot"
+                else:
+                    self._give_back()  # given up or gone after the hand-over: passed on
+        if outcome == "gone":
+            raise HTTPException(503, "the client went away")  # nobody reads it
+        if outcome == "time":
+            raise HTTPException(503, FAVOURITES_BUSY.detail(), headers={"Retry-After": str(FAVOURITES_RETRY)})
+
+    async def run(self, client, build: Callable):
+        """build() in a pool thread within the bound; its answer."""
+        import anyio
+        await self._take(client)
+        gate = threading.Lock()
+        state = {"started": False, "returned": False}
+
+        def give_back_once():
+            with gate:
+                if state["returned"]:
+                    return
+                state["returned"] = True
+            self._give_back()
+
+        def work():
+            with gate:
+                if state["returned"]:
+                    raise _GivenUp()
+                state["started"] = True
+            try:
+                return build()
+            finally:
+                give_back_once()
+        try:
+            return await anyio.to_thread.run_sync(work)
+        finally:
+            with gate:
+                started = state["started"]
+            if not started:
+                give_back_once()
+
+
+def _wake(future):
+    if not future.done():
+        future.set_result(None)
+
+
+def _json(value) -> str:
+    """A value as JSON text, as the app's answers write it (Starlette's JSONResponse: compact, not ASCII-only)."""
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
 def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, start_scheduler: bool = True,
                public: Optional[PublicSettings] = None, limits: Optional[Limits] = None,
                accounts: Optional[AccountSettings] = None, oauth_transport=None, warm_up: bool = False,
@@ -1321,15 +1453,16 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             raise HTTPException(404, "no such job")
         return job
 
-    def may_open(user: Optional[ac.User], run_id: str) -> bool:
+    def may_open(user: Optional[ac.User], run_id: str, rows: Optional[Dict[str, Dict]] = None) -> bool:
         """Whether a user (None: a visitor not signed in, or not approved) may open a run: on the
         public site its owner (an administrator: every run with an owner's row), and anyone a demo
-        run; locally every saved run."""
+        run; locally every saved run. `rows`: the runs' rows read already (run_id -> row of the table
+        `runs`; the favourites list reads them in one query), else the run's row is read here."""
         if not SAFE_PART.fullmatch(run_id) or not os.path.isfile(os.path.join(runs_dir, run_id, "run.json")):
             return False
         if not public:
             return True
-        row = jobs.run(run_id)
+        row = jobs.run(run_id) if rows is None else rows.get(run_id)
         return row is not None and (row["visibility"] == "demo"
                                     or (user is not None and user.approved and (row["user_id"] == user.id or user.admin)))
 
@@ -1483,8 +1616,27 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             refused(user, "quota", str(e), e.status)
             raise HTTPException(e.status, error_detail(e))
 
+    def edit_user(user: ac.User = Depends(current_user)) -> ac.User:
+        """current_user, counted against the rate of changes (Limits.edit_rate, 429 rate_edit): one budget for the
+        routes that change a user's favourites, folders, rigs, share links and run names. Each of them names it as
+        its first dependency, before run_access or own_run, so a refused request reads nothing of the route."""
+        within_rate("edit", user)
+        return user
+
+    def blocked_now(user) -> bool:
+        """Whether the user of a request that has just stored a job or a quick task is blocked by now: their status
+        read once more after the insert (the public site; never locally, for an administrator, whom other_user
+        never blocks, or for a share link's visitor). A block commits the status (users.set_status) before
+        admin_set_user reads the jobs to cancel and deletes the waiting quick tasks: a job or task stored before that
+        read is cancelled or deleted there, and one stored after it is followed by this read, which sees the block."""
+        if not public or not isinstance(user, ac.User) or user.admin:
+            return False
+        now = users.user(user.id)
+        return now is not None and now.status == "blocked"
+
     def queue(request: Dict, title: str, user: ac.User, again: Optional[str] = None) -> str:
-        """Add a job after the quotas and safeguards (Jobs.admission, in the insert's transaction)."""
+        """Add a job after the quotas and safeguards (Jobs.admission, in the insert's transaction); a job stored for
+        a user blocked meanwhile is cancelled at once and the request refused as current_user refuses one (403)."""
         try:
             job_id = jobs.add(request, title, user.id, check=jobs.admission(user.id, limits, user.limited),
                               unlimited=unlimited(user))
@@ -1492,6 +1644,10 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
             refused(user, "quota", str(e), e.status)
             raise HTTPException(e.status, error_detail(e))
         record("job_add", user, job_id, {"title": title, **({"again": again} if again else {})})
+        if blocked_now(user):
+            if jobs.request_cancel(job_id):  # else the block's own route cancelled it (its user_status row)
+                record("job_cancel", user, job_id, {"reason": "blocked"})
+            raise HTTPException(403, "your account is not approved")
         return job_id
 
     @app.get("/api/schema")
@@ -1550,7 +1706,8 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         public site a user has one waiting task at most (429); a share link's or a demo run's visitor
         (LinkVisitor) none, its task has no user and waits behind users' (jobs.quick_claim). The wait ends
         (504) after the lane's time limit for each task ahead and this one (QUICK_WAIT_MAX at most), or when
-        the client goes away; the task is deleted then, unless the lane works on it already."""
+        the client goes away; the task is deleted then, unless the lane works on it already. A task stored for a user
+        blocked meanwhile (blocked_now) is deleted the same way and the request refused (403)."""
         if not await run_in_threadpool(jobs.worker_alive):
             quick_ended("no_worker", user)
             raise HTTPException(503, no_worker_link if isinstance(user, LinkVisitor) else no_worker)
@@ -1561,6 +1718,9 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
                                 if e.code == "quick_waiting" else None)
         gone = None
         try:
+            if await run_in_threadpool(blocked_now, user):  # blocked meanwhile: refused, the task removed below
+                await run_in_threadpool(record, "refused", user, None, {"reason": "blocked", "status": 403})
+                raise HTTPException(403, "your account is not approved")
             if limits.quick_seconds:
                 ahead = await run_in_threadpool(jobs.quick_ahead, task)
                 wait = min(QUICK_WAIT_MAX, limits.quick_seconds * (ahead + 1) + QUICK_SLACK)
@@ -1598,8 +1758,9 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
 
     @app.post("/api/estimate")
     async def estimate(body: Dict, client: Request, user: ac.User = Depends(current_user)):
-        request, _ = await run_in_threadpool(parse, body, user)
+        """The estimate of a search request: the rate first (an invalid request counts too), then the request."""
         await run_in_threadpool(within_rate, "estimate", user)
+        request, _ = await run_in_threadpool(parse, body, user)
         return await quick("estimate", request, user, client)
 
     @app.post("/api/place")
@@ -1646,13 +1807,21 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
                 "error_info": json.loads(job["error_info"]) if job.get("error_info") else None,
                 "request": json.loads(job["request"])}
 
+    def starting_user(user: ac.User = Depends(current_user)) -> ac.User:
+        """current_user, counted against the rate of started searches (Limits.job_rate, 429 rate_job), as a new
+        search (add_job) counts: "run again" names it first, before own_job reads the job."""
+        within_rate("job", user)
+        return user
+
     @app.post("/api/jobs/{job_id}/again")
-    def run_again(job: Dict = Depends(own_job), user: ac.User = Depends(current_user)):
+    def run_again(user: ac.User = Depends(starting_user), job: Dict = Depends(own_job)):
         """Queue a finished job again with the same request (a tiled area resumes where it stopped; one on a grid of
         30 m or coarser stored before 2026-12-03 without a slope threshold runs at the new default, 35°, and, tiled,
-        starts anew: the user's choice of 2026-12-03, no migration)."""
+        starts anew: the user's choice of 2026-12-03, no migration). In add_job's order: the rate of started searches
+        (starting_user), the quotas and safeguards (admitted), then the stored request is validated."""
         if job["status"] not in ("done", "failed", "cancelled"):
             raise HTTPException(409, "the job is still waiting or running")
+        admitted(user)
         title = re.sub(r"( \(again\))+$", "", job["title"]) + " (again)"
         request = json.loads(job["request"])
         if "osm" not in request:
@@ -1797,7 +1966,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.post("/api/runs/{run}/share")
-    def share_run(run: str = Depends(own_run), user: ac.User = Depends(current_user)):
+    def share_run(user: ac.User = Depends(edit_user), run: str = Depends(own_run)):
         """A share link of an own run (the map for anyone who has the link); a new one replaces the old.
         Only its sha256 is kept, so the link is shown this once."""
         if not public:
@@ -1824,7 +1993,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.post("/api/runs/{run}")
-    def rename_run(body: Dict, run: str = Depends(own_run), user: ac.User = Depends(current_user)):
+    def rename_run(body: Dict, user: ac.User = Depends(edit_user), run: str = Depends(own_run)):
         """Rename an own run on the public site ({"name"}: runs.run_name's rule): run.json's name, ATTRIBUTION.txt's
         first line and map.html's title (runs.rename_run); its id, folder, store, share link and favourites stay.
         The audit event never holds the name. Answers the name as stored."""
@@ -1843,7 +2012,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True, "name": name}
 
     @app.delete("/api/runs/{run}/share")
-    def unshare_run(run: str = Depends(own_run), user: ac.User = Depends(current_user)):
+    def unshare_run(user: ac.User = Depends(edit_user), run: str = Depends(own_run)):
         """Revoke the share link of an own run."""
         jobs.set_share(run, None)
         record("share_revoke", user, run)
@@ -1941,16 +2110,29 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
 
     # --- Favourite lines: marked on a run's map, listed in the app ---
 
+    # The two lists share one rate (Limits.favourites_rate), checked before anything of them is read, and one bound
+    # on the answers built at once (FavouriteListSlots: their wait holds no thread)
+    favourite_lists = app.state.favourite_lists = FavouriteListSlots()
+
+    def favourites_user(user: ac.User = Depends(current_user)) -> ac.User:
+        """current_user, counted against the rate of the favourites lists (429 rate_favourites)."""
+        within_rate("favourites", user)
+        return user
+
     @app.get("/api/runs/{run}/favourites")
-    def run_favourites(request: Request, run: str = Depends(run_access), user: ac.User = Depends(current_user)):
+    async def run_favourites(request: Request, user: ac.User = Depends(favourites_user),
+                             run: str = Depends(run_access)):  # in this order: the rate before run_access reads
         """The user's favourite lines of a run (lat1,lon1,lat2,lon2), and the token the map's changes need:
-        a map is a static page without one (an answer in JSON, which only a page of this site can read)."""
-        marked = jobs.favourites(user.id, run)
-        return {"lines": [f["line"] for f in marked], "in": {f["line"]: f["folder_id"] for f in marked},
-                "folders": jobs.folders(user.id), "token": signed_in(request)[1] if public else token}
+        a map is a static page without one (an answer in JSON, which only a page of this site can read).
+        The lines' values are not read."""
+        def build() -> JSONResponse:
+            marked, folders = jobs.favourite_lines(user.id, run)
+            return JSONResponse({"lines": [line for line, _ in marked], "in": {line: f for line, f in marked},
+                                 "folders": folders, "token": signed_in(request)[1] if public else token})
+        return await favourite_lists.run(request, build)
 
     @app.post("/api/runs/{run}/favourites")
-    def set_favourite(body: Dict, run: str = Depends(run_access), user: ac.User = Depends(current_user)):
+    def set_favourite(body: Dict, user: ac.User = Depends(edit_user), run: str = Depends(run_access)):
         """Mark a line of a run as a favourite or unmark it: {"line": "lat1,lon1,lat2,lon2", "favourite":
         true|false, "data": its values (FavouriteLine) when true, "folder": the user's folder (null or none:
         the top level)}; at most jobs.FAVOURITES_MAX per user."""
@@ -1971,7 +2153,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.post("/api/runs/{run}/favourites/folder")
-    def move_favourite(body: Dict, run: str = Depends(run_access), user: ac.User = Depends(current_user)):
+    def move_favourite(body: Dict, user: ac.User = Depends(edit_user), run: str = Depends(run_access)):
         """Move a favourite line of a run into a folder of the user: {"line", "folder": id or null}."""
         try:
             line = checked_line(body.get("line") if isinstance(body, dict) else None)
@@ -1986,7 +2168,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.post("/api/favourites/folders")
-    def add_folder(body: Dict, user: ac.User = Depends(current_user)):
+    def add_folder(body: Dict, user: ac.User = Depends(edit_user)):
         """A new folder of favourites: {"name", "parent": id or null (the top level)}; its id."""
         try:
             name = checked_folder_name(body.get("name") if isinstance(body, dict) else None)
@@ -2003,7 +2185,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"id": folder}
 
     @app.post("/api/favourites/folders/{folder}")
-    def change_folder(folder: int, body: Dict, user: ac.User = Depends(current_user)):
+    def change_folder(folder: int, body: Dict, user: ac.User = Depends(edit_user)):
         """Rename a folder ({"name"}) and/or move it ({"parent": id or null, the top level})."""
         if not isinstance(body, dict) or not ({"name", "parent"} & body.keys()):
             raise HTTPException(400, "name and/or parent")
@@ -2020,7 +2202,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.delete("/api/favourites/folders/{folder}")
-    def delete_folder(folder: int, user: ac.User = Depends(current_user)):
+    def delete_folder(folder: int, user: ac.User = Depends(edit_user)):
         """Delete a folder with the folders and favourite lines in it; how many of each went."""
         try:
             gone = jobs.delete_folder(user.id, folder)
@@ -2037,7 +2219,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"rigs": jobs.rigs(user.id), "max": jb.RIGS_MAX}
 
     @app.post("/api/rigs")
-    def add_rig(body: Dict, user: ac.User = Depends(current_user)):
+    def add_rig(body: Dict, user: ac.User = Depends(edit_user)):
         """A new rig: {"name", "values": the seven of params.RIG_FIELDS, within the user's bounds of the search};
         its id. At most jobs.RIGS_MAX (409 "rigs_max"); a name the user has (compared casefolded) is 400
         "rig_name_taken"."""
@@ -2057,7 +2239,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"id": rig}
 
     @app.post("/api/rigs/{rig}")
-    def change_rig(rig: int, body: Dict, user: ac.User = Depends(current_user)):
+    def change_rig(rig: int, body: Dict, user: ac.User = Depends(edit_user)):
         """Rename an own rig ({"name"}) and/or change its values ({"values": all seven}, within the user's bounds of
         the search); a rig that is not the user's (or gone) is 404 "rig_missing"."""
         if not isinstance(body, dict) or not ({"name", "values"} & body.keys()):
@@ -2076,7 +2258,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"ok": True}
 
     @app.delete("/api/rigs/{rig}")
-    def delete_rig(rig: int, user: ac.User = Depends(current_user)):
+    def delete_rig(rig: int, user: ac.User = Depends(edit_user)):
         """Delete an own rig (404 "rig_missing" for one not the user's, or gone)."""
         try:
             jobs.delete_rig(user.id, rig)
@@ -2105,15 +2287,29 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         return {"id": report}
 
     @app.get("/api/favourites")
-    def all_favourites(user: ac.User = Depends(current_user)):
+    async def all_favourites(request: Request, user: ac.User = Depends(favourites_user)):
         """The user's favourite lines in every run they may still open (a run that is no longer a demo
-        drops out), with the run's name and date, newest first, and the user's folders."""
-        found = [f for f in jobs.favourites(user.id) if may_open(user, f["run_id"])]
-        meta = {r["id"]: r for r in rn.list_runs(runs_dir, {f["run_id"] for f in found})}
-        return {"favourites": [{**f, "run_name": meta[f["run_id"]].get("name", f["run_id"]),
-                                "run_created": meta[f["run_id"]].get("created", "")}
-                               for f in found if f["run_id"] in meta],
-                "folders": jobs.folders(user.id)}
+        drops out), with the run's name and date, newest first, and the user's folders. Whether a run may
+        be opened is asked once per run (may_open with the runs' rows of one query); each favourite's stored
+        values go into the answer as their stored text, never parsed (a row whose text is no JSON a browser
+        reads is left out: jobs.readable_text tells which)."""
+        def build() -> Response:
+            rows, run_rows, folders = jobs.favourites_stored(user.id)
+            allowed = [i for i in dict.fromkeys(r[0] for r in rows) if may_open(user, i, run_rows)]
+            meta = {r["id"]: r for r in rn.list_runs(runs_dir, allowed)}  # keyed by the id inside each run.json
+            head, tail = {}, {}  # per run may_open admits: the text of a favourite before its line, after its folder
+            for run_id in allowed:
+                if run_id in meta:
+                    head[run_id] = '{"run_id":' + _json(run_id) + ',"line":'
+                    tail[run_id] = (',"run_name":' + _json(meta[run_id].get("name", run_id)) + ',"run_created":'
+                                    + _json(meta[run_id].get("created", "")) + "}")
+            body = ('{"favourites":[' + ",".join(
+                head[run_id] + _json(line) + ',"data":' + data + ',"created":' + _json(created) + ',"folder_id":'
+                + _json(folder_id) + tail[run_id] for run_id, line, data, created, folder_id, readable in rows
+                if run_id in head and readable)  # a text the page cannot read: left out
+                + '],"folders":' + _json(folders) + "}")
+            return Response(body.encode("utf-8"), media_type="application/json")
+        return await favourite_lists.run(request, build)
 
     # --- The admin tab (the public site; every route Depends(require_admin)) ---
 
@@ -2215,26 +2411,44 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         record("report", user, report, {"do": "delete"})
         return {"ok": True}
 
+    def osm_index(user: ac.User) -> Dict[str, Dict]:
+        """The Geofabrik regions of the cached index (osmextract.cached_index: this process never requests it). While
+        it is not there: one job of the worker fetches it (OSM_INDEX_JOB, queued unless one waits or runs: a failed
+        fetch is queued again at the next look) and the answer is 503 osm_index_missing (the OSM tab shows its text;
+        the administrator looks again)."""
+        import osmextract
+        regions = osmextract.cached_index(cache_dir)
+        if regions is not None:
+            return regions
+        if not any(json.loads(j["request"]) == OSM_INDEX_JOB for j in jobs.waiting_or_running()):
+            queue(OSM_INDEX_JOB, "OSM index: Geofabrik regions", user)
+        raise HTTPException(503, messages.UserError(
+            "the list of Geofabrik regions is not fetched yet: it is in the worker's queue, look again when it is done",
+            "osm_index_missing").detail())
+
     @app.get("/api/osm")
     async def osm_regions(lat: float, lon: float, user: ac.User = Depends(require_admin)):
-        """The Geofabrik regions at a point and the downloaded extracts."""
+        """The Geofabrik regions at a point (of the cached index: osm_index) and the downloaded extracts."""
         import osmextract
 
         def work():
-            return {"regions": osmextract.regions_at(cache_dir, lat, lon),
+            return {"regions": osmextract.regions_at(cache_dir, lat, lon, osm_index(user)),
                     "extracts": osmextract.downloaded(cache_dir)}
         try:
             return await run_in_threadpool(work)
-        except Exception as e:  # the Geofabrik index could not be fetched
+        except HTTPException:
+            raise
+        except Exception as e:  # the cached index could not be read
             raise HTTPException(502, f"Geofabrik index: {cache.clean_error(e)}")
 
     @app.post("/api/osm")
     async def osm_job(body: Dict, user: ac.User = Depends(require_admin)):
-        """Queue the download or the update of an extract: {"action": "download"|"update", "region": id}."""
+        """Queue the download or the update of an extract: {"action": "download"|"update", "region": id}; a download
+        needs the cached index (osm_index); the worker refuses a continent too (jobs.run_phase)."""
         import osmextract
         action, region = body.get("action"), str(body.get("region", ""))
         if action == "download":
-            regions = await run_in_threadpool(osmextract._index, cache_dir)
+            regions = await run_in_threadpool(osm_index, user)
             if region not in regions:
                 raise HTTPException(400, "unknown Geofabrik region")
             if not osmextract.offered(regions[region]):

@@ -27,7 +27,7 @@ import glob
 import json
 import os
 from datetime import datetime, timezone
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import requests
 from shapely.geometry import LineString, MultiLineString, Point, box, shape
@@ -47,9 +47,15 @@ EXTRACT_THEMES = ("coastline", "cliff")
 DIFF_BATCH_KB = 100 * 1024  # diffs kept in memory at a time while updating
 
 
+def index_path(cache_dir: str) -> str:
+    """The cached index of Geofabrik's regions (tools/lan_app.py and tools/ui_walks.py look whether it is there)."""
+    return os.path.join(cache_dir, "osm", "geofabrik-index.json")
+
+
 def _index(cache_dir: str, refresh: bool = False) -> Dict[str, Dict]:
-    """The Geofabrik regions by id (cached in cache/osm/geofabrik-index.json)."""
-    path = os.path.join(cache_dir, "osm", "geofabrik-index.json")
+    """The Geofabrik regions by id (cached in cache/osm/geofabrik-index.json), fetched when the file is missing (or
+    with `refresh`): the command line and the worker. The web process reads it with cached_index only."""
+    path = index_path(cache_dir)
     if refresh or not os.path.exists(path):
         response = servicecounts.get(INDEX_URL, headers=cache.http_headers(), timeout=120)
         response.raise_for_status()
@@ -59,6 +65,17 @@ def _index(cache_dir: str, refresh: bool = False) -> Dict[str, Dict]:
         cache.record(cache_dir, path, url=INDEX_URL, last_modified=response.headers.get("Last-Modified"))
     with open(path, encoding="utf-8") as f:
         return {feature["properties"]["id"]: feature for feature in json.load(f)["features"]}
+
+
+def cached_index(cache_dir: str) -> Optional[Dict[str, Dict]]:
+    """The Geofabrik regions by id as the cached index holds them, None while it is not fetched: a read only, never
+    a request (the web process; the worker fetches it, jobs.run_phase's OSM job "index")."""
+    try:
+        with open(index_path(cache_dir), encoding="utf-8") as f:
+            features = json.load(f)["features"]
+    except FileNotFoundError:
+        return None
+    return {feature["properties"]["id"]: feature for feature in features}
 
 
 def region(cache_dir: str, name: str) -> Dict:
@@ -120,7 +137,7 @@ def _load(path: str):
 
 def _countries(cache_dir: str) -> List[Tuple[str, object]]:
     """(id, outline) of the countries of the Geofabrik index (the regions below a continent)."""
-    path = os.path.join(cache_dir, "osm", "geofabrik-index.json")
+    path = index_path(cache_dir)
     if path not in _loaded or _loaded[path][0] != os.path.getmtime(path):
         regions = _index(cache_dir)
         countries = [(rid, shape(f["geometry"])) for rid, f in regions.items()
@@ -246,11 +263,12 @@ def offered(feature: Dict) -> bool:
     return "parent" in feature["properties"] and bool(feature["geometry"])
 
 
-def regions_at(cache_dir: str, lat: float, lon: float) -> List[Dict]:
-    """The Geofabrik regions containing a point (a country, then its smaller regions)."""
+def regions_at(cache_dir: str, lat: float, lon: float, regions: Optional[Dict[str, Dict]] = None) -> List[Dict]:
+    """The Geofabrik regions containing a point (a country, then its smaller regions); of `regions` (cached_index's)
+    when given, else of _index."""
     import re
     from shapely.geometry import Point
-    regions = _index(cache_dir)
+    regions = _index(cache_dir) if regions is None else regions
     downloaded = {rid for rid, _ in extracts(cache_dir)}
     point, found = Point(lon, lat), []
     for rid, feature in regions.items():

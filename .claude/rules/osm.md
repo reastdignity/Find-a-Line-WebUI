@@ -53,6 +53,11 @@ What each module holds: docs/code-map/sources.md (`osm.py`, `coast.py`, `osmextr
   read), an area by coast, cliffs, name or object the tiles and Nominatim answers it read (`area.Inputs`:
   `osm.theme_files`, `osm.stored_answer`); a new read of a theme or of Nominatim for the sea or an area notes it there
   too.
+- The Geofabrik index (`cache/osm/geofabrik-index.json`, `index_path`) is fetched by `_index` only: the command
+  line and the worker's OSM job `{"osm": {"action": "index"}}`, which the web's OSM tab queues while the file is
+  missing; the web process reads it with `cached_index`. A reader of a job's `osm` request must not assume a
+  `region` (the index job has none). `tools/lan_app.py` and `tools/ui_walks.py` refuse `GET /api/osm` while the
+  file is missing, so that they start no work.
 
 ## Pitfalls
 

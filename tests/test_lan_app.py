@@ -97,7 +97,8 @@ def fake_build(tmp_path):
 
 
 def test_the_tools_app(tmp_path, fake_build, monkeypatch):
-    """The tool's app: the search, "Edit & run again" and an OSM download refused (403 with the reason), a favourite's
+    """The tool's app: the search, "Edit & run again", an OSM download and the OSM tab's regions without the cached
+    index refused (403 with the reason), a favourite's
     folder and Download's export not refused; /app/ and the runs' _viewer/ from the scratch build; the Esri key left
     out; the app's own port refused."""
     monkeypatch.setenv("ESRI_API_KEY", "lan-test-key")
@@ -116,6 +117,14 @@ def test_the_tools_app(tmp_path, fake_build, monkeypatch):
         export = client.post("/api/runs/no-such-run/export", json={"format": "csv"}, headers=headers)
         assert export.status_code != 403 and export.json() != {"detail": lan_app.REFUSED_TEXT}
         assert client.get("/api/jobs").status_code == 200  # the list of searches is no search
+        # The OSM tab's regions: refused while the data folder has no cached index (the look would queue the job
+        # that fetches it), answered once the file is there; no job either way
+        regions = client.get("/api/osm?lat=50&lon=19")
+        assert regions.status_code == 403 and regions.json() == {"detail": lan_app.REFUSED_TEXT}
+        (data / "cache" / "osm").mkdir(parents=True, exist_ok=True)
+        (data / "cache" / "osm" / "geofabrik-index.json").write_text('{"features": []}')
+        assert client.get("/api/osm?lat=50&lon=19").json() == {"regions": [], "extracts": []}
+        assert inner.state.jobs.all(None) == []
         assert client.get("/app/app.js").text == "window.LAN_BUILD = 'app';"
         assert client.get("/runs/_viewer/viewer.js").text == "window.LAN_BUILD = 'viewer';"
         page = client.get("/").text

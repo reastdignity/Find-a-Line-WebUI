@@ -29,6 +29,7 @@ accounts: its one user is LOCAL, an administrator.
   zone.tab; only the country code is kept.
 """
 
+import contextlib
 import functools
 import hashlib
 import os
@@ -172,24 +173,35 @@ class Accounts:
         db.row_factory = sqlite3.Row
         return db
 
+    @contextlib.contextmanager
+    def _use(self):
+        """A connection for one use: committed at the end of the block, rolled back on an error (as `with db:`),
+        then closed."""
+        db = self._db()
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
     def _user(self, row) -> User:
         admin = (row["provider"], row["subject"]) in self.admins
         return User(row["id"], row["provider"], row["subject"], clean_name(row["name"]) or f"{row['provider']}:{row['subject']}",
                     "approved" if admin else row["status"], admin, bool(row["unlimited"]))
 
     def user(self, user_id: int) -> Optional[User]:
-        with self._db() as db:
+        with self._use() as db:
             row = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         return self._user(row) if row else None
 
     def users(self) -> List[User]:
-        with self._db() as db:
+        with self._use() as db:
             return [self._user(r) for r in db.execute("SELECT * FROM users ORDER BY id").fetchall()]
 
     def listing(self) -> List[Dict]:
         """The users for the admin tab: User.public() with id, subject, when made and last signed in,
         and the number of open sessions."""
-        with self._db() as db:
+        with self._use() as db:
             rows = db.execute("SELECT u.*, (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id) AS sessions "
                               "FROM users u ORDER BY u.id").fetchall()
         return [{**self._user(r).public(), "id": r["id"], "subject": r["subject"], "created": r["created"],
@@ -197,13 +209,13 @@ class Accounts:
 
     def known(self, provider: str, subject: str) -> bool:
         """Whether an identity has an account (a sign-in, not a sign-up)."""
-        with self._db() as db:
+        with self._use() as db:
             return db.execute("SELECT 1 FROM users WHERE provider = ? AND subject = ?",
                               (provider, subject)).fetchone() is not None
 
     def ensure_user(self, provider: str, subject: str) -> int:
         """The id of a user, made (approved, without a name) if it has never signed in."""
-        with self._db() as db:
+        with self._use() as db:
             db.execute("INSERT OR IGNORE INTO users (provider, subject, status, created) VALUES (?, ?, 'approved', ?)",
                        (provider, subject, cache.now_iso()))
             return db.execute("SELECT id FROM users WHERE provider = ? AND subject = ?",
@@ -223,7 +235,7 @@ class Accounts:
         now = cache.now_iso()
         admin = (provider, subject) in self.admins
         name = clean_name(name)
-        with self._db() as db:
+        with self._use() as db:
             row = db.execute("SELECT * FROM users WHERE provider = ? AND subject = ?", (provider, subject)).fetchone()
             if row is None:
                 if self.settings.signup == "closed" and not admin:
@@ -241,25 +253,25 @@ class Accounts:
         """Approve or block a user (the admin tab); blocking ends all its sessions."""
         if status not in STATUSES:
             raise ValueError(status)
-        with self._db() as db:
+        with self._use() as db:
             db.execute("UPDATE users SET status = ? WHERE id = ?", (status, user_id))
         if status == "blocked":
             self.revoke(user_id)
 
     def set_unlimited(self, user_id: int, unlimited: bool):
         """Lift the limits of the site for a user, or set them again (the admin tab)."""
-        with self._db() as db:
+        with self._use() as db:
             db.execute("UPDATE users SET unlimited = ? WHERE id = ?", (int(bool(unlimited)), user_id))
 
     def country(self, user_id: int) -> Optional[str]:
         """The country of a user's time zone (lower-case alpha-2), None when not known."""
-        with self._db() as db:
+        with self._use() as db:
             row = db.execute("SELECT country FROM users WHERE id = ?", (user_id,)).fetchone()
         return row["country"] if row else None
 
     def set_country(self, user_id: int, country: str) -> bool:
         """Store the country of a user's time zone; whether it changed."""
-        with self._db() as db:
+        with self._use() as db:
             return bool(db.execute("UPDATE users SET country = ? WHERE id = ? AND country IS NOT ?",
                                    (country, user_id, country)).rowcount)
 
@@ -268,7 +280,7 @@ class Accounts:
     def new_session(self, user_id: int) -> Tuple[str, str]:
         """A new session of a user: (its token for the cookie, its CSRF token)."""
         token, csrf, now = secrets.token_urlsafe(SESSION_BYTES), secrets.token_urlsafe(24), time.time()
-        with self._db() as db:
+        with self._use() as db:
             db.execute("INSERT INTO sessions (hash, user_id, csrf, created, seen) VALUES (?, ?, ?, ?, ?)",
                        (digest(token), user_id, csrf, now, now))
         return token, csrf
@@ -278,7 +290,7 @@ class Accounts:
         if not token or len(token) > 100:
             return None
         now = time.time()
-        with self._db() as db:
+        with self._use() as db:
             row = db.execute("SELECT s.csrf, s.created AS s_created, s.seen AS s_seen, s.hash, u.* FROM sessions s JOIN users u ON "
                              "u.id = s.user_id WHERE s.hash = ?", (digest(token),)).fetchone()
             if row is None:
@@ -292,18 +304,18 @@ class Accounts:
 
     def end_session(self, token: Optional[str]):
         if token:
-            with self._db() as db:
+            with self._use() as db:
                 db.execute("DELETE FROM sessions WHERE hash = ?", (digest(token),))
 
     def revoke(self, user_id: int):
         """End every session of a user."""
-        with self._db() as db:
+        with self._use() as db:
             db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 
     def forget_sessions(self) -> int:
         """Delete expired and idle sessions."""
         now = time.time()
-        with self._db() as db:
+        with self._use() as db:
             return db.execute("DELETE FROM sessions WHERE created < ? OR seen < ?",
                               (now - SESSION_DAYS * 86400, now - IDLE_DAYS * 86400)).rowcount
 

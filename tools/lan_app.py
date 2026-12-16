@@ -24,8 +24,9 @@ every address of the PC (0.0.0.0) at `--port` (default 8443; never the app's own
 with tools/device_page.py's self-signed certificate (localhost, 127.0.0.1 and the PC's LAN addresses; kept in
 `<data>/lan-cert` while it runs and removed at its stop, Ctrl+C or Ctrl+Break), and prints the addresses to open on
 the phone once the port listens. **No token and no sign-in**: anyone on the network reaches the app while it runs.
-So it refuses what would start work on this PC (REFUSED: a search, "Edit & run again", an OSM download: 403 with a
-plain reason); Measure, computed profiles, Download's export and favourites stay, and so does the rest of the local
+So it refuses what would start work on this PC (REFUSED: a search, "Edit & run again", an OSM download, and the OSM
+tab's regions while the data folder has no cached index of Geofabrik's regions, whose look would queue the job that
+fetches it: 403 with a plain reason); Measure, computed profiles, Download's export and favourites stay, and so does the rest of the local
 app: an estimate and a place's lookup (work of the quick lane, Nominatim), deleting a search or a run (of the scratch
 data folder only), the saved rigs. The page is a scratch build of the
 viewer with VIEW_DEFAULT true (build_viewer: viewer/build.mjs into `<data>/lan-build`, then app.js and viewer.js
@@ -70,6 +71,7 @@ CACHE_PARTS = ("LAYOUT", "poland/index.sqlite", "poland/sheet-index", "poland/or
                "fabdem/v1-2/N49E020.tif", "geoid", "osm")
 REFUSED = (("POST", re.compile(r"/api/jobs")), ("POST", re.compile(r"/api/jobs/[^/]+/again")),
            ("POST", re.compile(r"/api/osm")))
+OSM_REGIONS = re.compile(r"/api/osm")  # GET: refused only while the cached index is missing (refusing)
 REFUSED_TEXT = "This test server starts no searches on this PC (tools/lan_app.py): open a saved run instead."
 # The scratch build's app.js and viewer.js: viewer/build.mjs's options, the constant's one line set by a plugin (the
 # count of the files it changed is printed; a source without the line exactly once fails the build)
@@ -304,15 +306,22 @@ def origins(port: int, addresses: Sequence[str]) -> Tuple[str, ...]:
     return tuple(origin(host, port) for host in dict.fromkeys(["localhost", "127.0.0.1", *addresses]))
 
 
-def refusing(app):
-    """The ASGI app that answers REFUSED's requests itself (403, REFUSED_TEXT), the rest by `app`."""
+def refusing(app, data: str):
+    """The ASGI app that answers REFUSED's requests itself (403, REFUSED_TEXT), and the OSM tab's regions (GET
+    /api/osm) while the data folder has no cached index of Geofabrik's regions (the look would queue the job that
+    fetches it); the rest by `app`."""
     from starlette.responses import JSONResponse
 
+    import osmextract
     import web
+    index = osmextract.index_path(os.path.join(data, "cache"))
+
+    def refused(method: str, path: str) -> bool:
+        return any(method == m and pattern.fullmatch(path) for m, pattern in REFUSED) or (
+            method == "GET" and OSM_REGIONS.fullmatch(path) is not None and not os.path.isfile(index))
 
     async def guarded(scope, receive, send):
-        if scope["type"] == "http" and any(scope["method"] == method and pattern.fullmatch(scope["path"])
-                                           for method, pattern in REFUSED):
+        if scope["type"] == "http" and refused(scope["method"], scope["path"]):
             answer = JSONResponse({"detail": REFUSED_TEXT}, status_code=403,
                                   headers={**web.SECURITY_HEADERS, "Cache-Control": "no-store"})
             return await answer(scope, receive, send)
@@ -372,7 +381,7 @@ def make_app(data: str, port: int, addresses: Sequence[str], build: str, start_s
     with keys, mock.patch.object(web, "APP_DIST", build):
         app = web.create_app(data, port=port, start_scheduler=start_scheduler, warm_up=warm_up_wanted(),
                              lan_origins=origins(port, addresses))
-    return refusing(compressing(app, data)), app
+    return refusing(compressing(app, data), data), app
 
 
 def _break_as_interrupt(*_):
