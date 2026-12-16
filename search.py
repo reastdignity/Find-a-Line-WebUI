@@ -308,6 +308,9 @@ class Plan:
     # The memory the search may use (_check_lines): its compute slot's budget, or the memory free
     # when a search with limits was planned; None: not checked
     memory: Optional[int] = None
+    # The compute slot's budget as plan_search was given it (its `memory`; None: none given, the command line and a
+    # worker with one compute slot): a kept tile size of a tiled run over what it allows is not taken up (_open_run)
+    budget: Optional[int] = None
     # Stop checking the pairs found at the limit of lines or of the memory (_early_check):
     # Limits.lines_early_stop of the server, also for a user without limits (the web worker sets it)
     early_stop: bool = True
@@ -609,7 +612,7 @@ def plan_search(params: SearchParams, paths: Paths, on_event: Optional[OnEvent] 
         emit("warning", reason.warning)
     plan = Plan(params, paths, area, source, grid, resolution, group_distance, nmpt, rigging, layers,
                 emit, crs, (x, y), limits, tiles, core,
-                memory=memory if memory is not None else available_memory() if limits else None,
+                memory=memory if memory is not None else available_memory() if limits else None, budget=memory,
                 early_stop=limits.lines_early_stop if limits else True,
                 obstacles=dict(obstacles.RULE) if nmpt and source.obstacles and obstacles.RULE else None)
     # stored with the run (save_run); a later phase of a job is given them (jobs.run_phase)
@@ -2546,6 +2549,27 @@ def _cut_of(plan: Plan, tiles: list) -> Dict:
             "obstacles": plan.obstacles, "results": RESULTS_VERSION}
 
 
+def _kept_size_allowed(plan: Plan, core: float) -> bool:
+    """Whether a tiled run's kept tile size, larger than the plan's own, is one this search may compute, checked as
+    the plan's own size is: with limits (Plan.limits), one _check_tiles does not refuse on today's grid; on a compute
+    slot's budget (Plan.budget), at most what tile_core_size allows for that budget (the tile size given left out:
+    the compute phase is given its download phase's). Never against the memory free now: it moves between sessions,
+    and the tiles are meant to stay the same then. With neither (the command line) every size is allowed."""
+    limits = getattr(plan, "limits", None)
+    if limits:
+        try:
+            _check_tiles(plan.grid, plan.params, plan.resolution, core, limits)
+        except SearchError:
+            return False
+    budget = getattr(plan, "budget", None)
+    if budget is not None:
+        max_px = limits.grid_mpx_max * 1e6 if limits and limits.grid_mpx_max else None
+        sized = plan.params.model_copy(update={"tile_size": None})
+        if core > tile_core_size(sized, plan.resolution, max_px, budget):
+            return False
+    return True
+
+
 _held_runs: Dict[str, object] = {}  # the tiled runs this process holds: its lock file's path -> the FileLock
 
 
@@ -2608,7 +2632,8 @@ def _open_run(plan: Plan) -> Dict:
 
     A run of the same search is taken up only when it was cut from what today's plan cuts its tiles from (_cut_of,
     kept in its progress.json): the same grid, the same cores of the tiles the plan gets when it is cut with the
-    run's tile size, the same outline of the area, obstacle rule and results version. A run that differs in any of
+    run's tile size, the same outline of the area, obstacle rule and results version; a kept tile size larger than
+    the plan's own only when this search's limits and budget allow it (_kept_size_allowed). A run that differs in any of
     them, or whose progress.json lacks them (a run begun before they were kept), is left alone (its folder not
     written, no hold kept) and the search looks on; with none left it opens a run of its own. Only the run taken up
     sets the plan's tile size and tiles.
@@ -2640,6 +2665,8 @@ def _open_run(plan: Plan) -> Dict:
         if core == plan.tile_core:
             return plan.tiles if state["cores"] == today["cores"] else None
         if isinstance(core, bool) or not isinstance(core, (int, float)) or not core > 0:
+            return None
+        if core > plan.tile_core and not _kept_size_allowed(plan, core):
             return None
         tiles = _tiles(plan.grid, plan.params, plan.resolution, plan.source.grid_origin, core)
         if not tiles or state["cores"] != json.loads(json.dumps([list(c) for c, _ in tiles])):

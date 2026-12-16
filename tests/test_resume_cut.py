@@ -384,3 +384,78 @@ def test_the_digest_reads_only_the_pinned_results(tmp_path):
         changed[first]["expected"][name] = value
         assert digest(changed) != results_digest()
     assert digest({**tests, "R9999": {"expected": {"lines": 1}}}) != results_digest()
+
+
+# --- F5: a kept tile size larger than the plan's own ----------------------------------------------------------------
+
+BIG = (W - 2 * DX, S - 2 * DY, E + 2 * DX, N + 2 * DY)  # five squares a side: tiles of 500 m and more (no step 1 runs)
+
+
+def _kept_run(path, folder, tile_size):
+    """A run of the search opened with this tile size (no limits, no budget) and let go: its folder."""
+    run = search._open_run(_planned(_params(path, tile_size=tile_size), folder))
+    search._release_run(run, saved=False)
+    return run["path"]
+
+
+def _left_alone(plan, kept, state):
+    """_open_run of the plan opens a run of its own, leaves the kept run as it was and keeps the plan's tile size; the
+    new run is let go and removed."""
+    size, tiles = plan.tile_core, plan.tiles
+    run = search._open_run(plan)
+    assert os.path.normcase(run["path"]) != os.path.normcase(kept) and _bytes(kept) == state
+    assert plan.tile_core == size and plan.tiles is tiles
+    search._release_run(run, saved=False)
+    shutil.rmtree(run["path"])
+
+
+def test_a_kept_tile_size_over_the_limits_is_not_taken_up(tmp_path, offline, monkeypatch):
+    """With limits, a kept tile size larger than the plan's own that _check_tiles refuses for today's grid (a tile
+    over grid_mpx_max with its overlap) is not taken up: the search opens a run of its own. A larger kept size within
+    the limits is taken up, also when little memory is free now (the memory free is not what decides)."""
+    from settings import Limits
+    path = _write(tmp_path / "area.geojson", BIG)
+    folder = tmp_path / "data"
+    plan = _planned(_params(path, tile_size=500), folder)
+    side = lambda core: (core + 2 * search._overlap(plan.params, plan.resolution)) / plan.resolution  # noqa: E731
+    limits = Limits(grid_mpx_max=(side(1000) ** 2 + side(1500) ** 2) / 2 / 1e6)  # tiles of 1000 m fit, 1500 m not
+    wide = _kept_run(path, folder, 1500)
+    _left_alone(_planned(_params(path, tile_size=500), folder, limits=limits), wide, _bytes(wide))
+    shutil.rmtree(wide)
+    fitting = _kept_run(path, folder, 1000)
+    monkeypatch.setattr(search, "available_memory", lambda: 10 ** 6)
+    plan = _planned(_params(path, tile_size=500), folder, limits=limits)
+    assert search._open_run(plan)["path"] == fitting and plan.tile_core == 1000
+
+
+def test_a_kept_tile_size_over_the_slots_budget_is_not_taken_up(tmp_path, offline, monkeypatch):
+    """A search on a compute slot's budget (plan_search's `memory`, as the worker's compute phase gets it, with the
+    tile size of its download phase): a kept tile size over what tile_core_size allows for that budget is not taken
+    up, whatever the memory free now; one within it is."""
+    path = _write(tmp_path / "area.geojson", BIG)
+    folder = tmp_path / "data"
+    plan = _planned(_params(path, tile_size=500), folder)
+    res, overlap = plan.resolution, search._overlap(plan.params, plan.resolution)
+    side_px = (1250 + 2 * overlap) / res  # a budget whose tiles are 1000 m (tile_core_size: steps of 500 m)
+    budget = int(side_px ** 2 * search.memory_needed(1, 0) / search.TILE_MEMORY_SHARE) + 1
+    sized = plan.params.model_copy(update={"tile_size": None})
+    assert search.tile_core_size(sized, res, None, budget) == 1000
+    wide = _kept_run(path, folder, 1500)
+    monkeypatch.setattr(search, "available_memory", lambda: 10 ** 13)
+    _left_alone(_planned(_params(path, tile_size=500), folder, memory=budget), wide, _bytes(wide))
+    shutil.rmtree(wide)
+    fitting = _kept_run(path, folder, 1000)
+    monkeypatch.setattr(search, "available_memory", lambda: 10 ** 6)
+    plan = _planned(_params(path, tile_size=500), folder, memory=budget)
+    assert search._open_run(plan)["path"] == fitting and plan.tile_core == 1000
+
+
+def test_a_kept_tile_size_without_limits_or_budget_is_taken_up(tmp_path, offline, monkeypatch):
+    """Without limits and without a budget (the command line) a larger kept tile size is taken up as before, with
+    little memory free too."""
+    path = _write(tmp_path / "area.geojson", BIG)
+    folder = tmp_path / "data"
+    wide = _kept_run(path, folder, 1500)
+    monkeypatch.setattr(search, "available_memory", lambda: 10 ** 6)
+    plan = _planned(_params(path, tile_size=500), folder)
+    assert search._open_run(plan)["path"] == wide and plan.tile_core == 1500
