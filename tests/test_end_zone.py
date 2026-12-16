@@ -537,42 +537,48 @@ def test_line_ok_passes_every_long_line_evaluate_line_passes():
     assert zone_in_loop >= 100, (zone_in_loop, decided)
 
 
-CHAIN_CASES = [(0.5, 320, 0.2, 0.75, 45.0, 20.0, 150.0), (2.0, 210, 0.15, 0.85, 80.0, 60.0, 400.0)]
+# res, pixels a side, rims at (of the width), depth, min and max length, rims rounded over (m), what the input bites:
+# "long": lines of over 129 steps valid only with a zone and lift; "short": steep rims, lines valid at 0 / 0 and lines
+# of at most 129 steps at every rule
+CHAIN_CASES = [(0.5, 320, 0.2, 0.75, 45.0, 20.0, 150.0, (8.0, 6.0), "long"),
+               (2.0, 210, 0.15, 0.85, 80.0, 60.0, 400.0, (8.0, 6.0), "long"),
+               (0.5, 240, 0.3, 0.7, 25.0, 20.0, 80.0, (1.5, 1.0), "short")]
 
 
-def canyon_at(res, n, w1, w2, depth, seed=7):
+def canyon_at(res, n, w1, w2, depth, rims=(8.0, 6.0), seed=7):
     """A canyon across the columns of n x n pixels at res (in metres: rims at w1 and w2 of the width, rounded over
-    8 and 6 m), gentle ramps, noise, a few NaNs; anchors on steep pixels, anywhere, and on the grid's edge and
+    rims metres), gentle ramps, noise, a few NaNs; anchors on steep pixels, anywhere, and on the grid's edge and
     corners."""
     rng = np.random.default_rng(seed)
     rows, cols = np.mgrid[0:n, 0:n].astype(np.float64)
     x, y = cols * res, rows * res
     width = n * res
     edge = lambda v, v0, w: 0.5 - 0.5 * np.cos(np.pi * np.clip((v - v0) / w, 0, 1))  # noqa: E731
-    z = 300 - depth * edge(x, w1 * width, 8.0) + (depth + 5) * edge(x, w2 * width, 6.0)
+    z = 300 - depth * edge(x, w1 * width, rims[0]) + (depth + 5) * edge(x, w2 * width, rims[1])
     z += 0.04 * y + 0.02 * np.abs(x - width / 2) + rng.random(z.shape) * 0.6
     z[rng.random(z.shape) < 0.001] = np.nan
     z = z.astype(np.float32)
     steep = sh.find_significant_slopes(z, res, 20, np.ones(z.shape, dtype=bool), threads=1)
     steep = steep[np.isfinite(z[steep[:, 0], steep[:, 1]])]
     pick = steep[rng.choice(len(steep), min(150, len(steep)), replace=False)]
-    rim1 = int(np.argmin(np.abs(np.arange(n) * res - (w1 * width + 4))))
-    rim2 = int(np.argmin(np.abs(np.arange(n) * res - (w2 * width + 3))))
+    rim1 = int(np.argmin(np.abs(np.arange(n) * res - (w1 * width + rims[0] / 2))))
+    rim2 = int(np.argmin(np.abs(np.arange(n) * res - (w2 * width + rims[1] / 2))))
     edges = [(0, rim1), (n - 1, rim1), (0, rim2), (n - 1, rim2), (0, 0), (0, n - 1), (n - 1, 0), (n - 1, n - 1),
              (n // 2, 0), (n // 2, n - 1), (1, rim1 - 1), (n - 2, rim2 + 1)]
     anchors = np.unique(np.vstack([pick, rng.integers(0, n, (20, 2)), np.array(edges)]).astype(np.int64), axis=0)
     return z, anchors[np.isfinite(z[anchors[:, 0], anchors[:, 1]])]
 
 
-@pytest.mark.parametrize("case", CHAIN_CASES, ids=["0.5m", "2m"])
+@pytest.mark.parametrize("case", CHAIN_CASES, ids=["0.5m", "2m", "0.5m-short"])
 def test_search_equals_brute_force_at_half_and_two_metres(case):
     """find_valid_lines (the rings with their offsets up to RINGS, the pairs, _line_ok, the evaluation) at 0.5 m
     and 2 m gives exactly the pairs and clearances of a brute force over every anchor pair with
     helpers.evaluate_line, both models, at four zones and lifts, anchors on the grid's edge too; the rings reach
-    RINGS, and at each zone and lift some line of over 129 steps is valid that is not at 0 / 0."""
-    res, n, w1, w2, depth, min_length, max_length = case
+    RINGS. On the "long" inputs some line of over 129 steps is valid at each zone and lift that is not at 0 / 0; on
+    the "short" one (steep rims at 0.5 m) lines are valid at 0 / 0 and lines of at most 129 steps at every rule."""
+    res, n, w1, w2, depth, min_length, max_length, rims, bites = case
     ratio = 0.4
-    z, anchors = canyon_at(res, n, w1, w2, depth)
+    z, anchors = canyon_at(res, n, w1, w2, depth, rims)
     assert ls.largest_need(min_length, max_length, res) == ls.RINGS
     elev = z[anchors[:, 0], anchors[:, 1]]
     differences = []
@@ -607,11 +613,13 @@ def test_search_equals_brute_force_at_half_and_two_metres(case):
             if differ:
                 differences.append((setting, "clearances differ", len(differ),
                                     [(p, got[p], want[p]) for p in differ[:3]]))
-            long_with_rule = sum(1 for a, b in want if max(abs(a[0] - b[0]), abs(a[1] - b[1])) > 129
-                                 and plain is not None and (a, b) not in plain)
-            if plain is None:
+            steps = {p: max(abs(p[0][0] - p[1][0]), abs(p[0][1] - p[1][1])) for p in want}
+            if bites == "short":  # the input reaches the rule of 0 / 0 and lines of at most 129 steps
+                if not want or not any(s <= 129 for s in steps.values()):
+                    differences.append((setting, "no valid line of at most 129 steps"))
+            elif plain is None:
                 plain = set(want)
-            elif not long_with_rule:  # the input reaches the rule on long lines
+            elif not any(s > 129 and p not in plain for p, s in steps.items()):  # the rule on long lines
                 differences.append((setting, "no line over 129 steps valid only with the zone and lift"))
     assert not differences, differences
 
