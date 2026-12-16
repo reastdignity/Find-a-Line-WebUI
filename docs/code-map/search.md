@@ -70,8 +70,9 @@ folder (a tiled run keeps its tiles), view columns that fail leave a store witho
 takes `_hold_run` (`cache.run_lock`: `runs/_locks/<run id>.lock` (`cache.RUN_LOCKS`), filelock without waiting,
 `thread_local=False`, `fallback_to_soft=False`; the lock objects in `_held_runs`, one per run, so the holder takes its
 own run up again) before it writes the run's `progress.json` (`_progress`, `_write_state`), reads the state again
-under the hold (`_read_state`), leaves a run another process holds alone (the note "in use by another process",
-a run of its own), never takes up a folder holding `run.json` (one still "running" gets the "done" mark) nor one
+under the hold (`_read_state`), leaves a run another process holds alone (the note "in use by another process:
+this search leaves it alone") and looks on, never takes up a folder holding `run.json` (one still "running" gets
+the "done" mark when it can be written: best effort) nor one
 whose name starts with "." or "_"; `_release_run` ends the hold when `search_lines` raises (its tiled part under one
 `try`), after `save_run`'s "done" mark (the lock file removed: safe because the state is read again under
 the hold) and after a failed save's cleanup (the file kept on Linux); `tests/test_run_hold.py`,

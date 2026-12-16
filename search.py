@@ -2554,7 +2554,8 @@ def _release_run(run: Dict, saved: bool):
     removal and locks it after holds a file nobody else finds, and one that comes later makes a new file, but both
     read the run's state again under the hold (_open_run) and find run.json: neither takes the run up. A run that
     was not saved keeps its file on Linux, so a run that may be taken up again has one lock file at a time; such a
-    file (a run whose save failed, or whose process was killed) stays until its next search saves the run."""
+    file (a run whose save failed, or whose process was killed) stays until its next search saves the run. On
+    Windows a saved run's lock file (an empty file) may stay too, when another process has it open at that instant."""
     lock = _held_runs.pop(_lock_key(os.path.dirname(run["path"]), run["id"]), None)
     if lock is None:
         return
@@ -2588,7 +2589,9 @@ def _open_run(plan: Plan) -> Dict:
     alone: this search looks on, and starts a run of its own when none is left. Once the hold is taken the state is
     read again: a run saved meanwhile is not taken up, which is what makes removing a saved run's lock file safe
     (_release_run). A saved run (its run.json) is never taken up, whatever progress.json says: one still "running"
-    (its "done" mark not written) gets the mark, its other fields as they were."""
+    (its "done" mark not written) gets the mark, its other fields as they were, when it can be written (a mark
+    refused, as by another process that has the file open on Windows or by a full disk, stops nothing: run.json
+    alone keeps the run from being taken up)."""
     keys = _search_keys(plan)
     key = keys[0]
 
@@ -2601,13 +2604,14 @@ def _open_run(plan: Plan) -> Dict:
         if run_id.startswith((".", "_")) or not resumes(_read_state(path)):
             continue
         if not _hold_run(plan.paths.runs, run_id):
-            plan.emit("info", f"Run {run_id} is in use by another process: this search starts a run of its own")
+            plan.emit("info", f"Run {run_id} is in use by another process: this search leaves it alone")
             continue
         try:
             state = _read_state(path)  # again, under the hold: its holder may have saved it since the first look
             if os.path.exists(os.path.join(folder, "run.json")):  # saved: never taken up
                 if state is not None and state.get("status") == "running":
-                    _write_state(path, {**state, "status": "done"})
+                    with contextlib.suppress(OSError):  # best effort: run.json alone keeps it from being taken up
+                        _write_state(path, {**state, "status": "done"})
                 _release_run({"id": run_id, "path": folder}, saved=True)
                 continue
             if not resumes(state):
@@ -2655,10 +2659,16 @@ def _progress(run: Dict, status: str):
 
 
 def _write_state(path: str, state: Dict):
-    """A run's progress.json written whole: a .part beside it, then replaced (only the run's holder writes it)."""
-    with open(path + ".part", "w", encoding="utf-8") as f:
-        json.dump(state, f)
-    os.replace(path + ".part", path)
+    """A run's progress.json written whole: a .part beside it, then replaced (only the run's holder writes it); a
+    write that fails removes its .part and raises."""
+    try:
+        with open(path + ".part", "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        os.replace(path + ".part", path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(path + ".part")
+        raise
 
 
 TILE_FILE = "{}.table.pkl.gz"  # a finished tile's lines; "<k>.pkl.gz" of before held a dict per line
