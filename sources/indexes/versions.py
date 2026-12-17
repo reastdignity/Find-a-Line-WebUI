@@ -9,6 +9,8 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
+from functools import partial
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -94,6 +96,60 @@ def _sheet_order(sheet: Sheet) -> tuple:
     return (sheet.year, *numbers, *[-1] * (2 - len(numbers)), sheet.name)
 
 
+def _listing_order(sheet: Sheet) -> tuple:
+    """The order of listings of one cached file (equal _sheet_order, one godło) asked on one day, the first used:
+    the URL (plain string order), then the checksum (none first), the CRS and the resolution. With the year, the name
+    and the godło these are every field of a Sheet, so the order is total: never the index answer's."""
+    return (sheet.url, sheet.sha256 is not None, sheet.sha256 or "", sheet.crs, sheet.res)
+
+
+def _replaces(sheet: Sheet, old: Sheet, days: Optional[Callable[[], Tuple[str, str]]] = None) -> bool:
+    """Whether a listed sheet takes the place of the one chosen so far for its godło: the newer by _sheet_order; of
+    two listings of one cached file (equal _sheet_order, unequal sheets) the one of the answer asked on the later day
+    (days(): (the UTC day this one's answer was asked, the chosen one's), "" for an answer without a time: before any
+    day; None: both from one answer), then, on one day, the first by _listing_order. days is called only for such a
+    pair."""
+    mine, theirs = _sheet_order(sheet), _sheet_order(old)
+    if mine != theirs:
+        return mine > theirs
+    if sheet == old:
+        return False
+    if days is not None:
+        d_mine, d_theirs = days()
+        if d_mine != d_theirs:
+            return d_mine > d_theirs
+    return _listing_order(sheet) < _listing_order(old)
+
+
+def _two_days(asked_on: Callable[[int], str], k: int, where: set) -> Tuple[str, str]:
+    """_replaces' days: the day the answer of tile k was asked, and the latest day of the answers of the tiles where
+    (those listing the sheet chosen so far)."""
+    return asked_on(k), max(asked_on(j) for j in where)
+
+
+def _asked_day(row: Optional[Dict]) -> str:
+    """The UTC day (YYYY-MM-DD) an index answer was asked: its row's checked_at; "" without a row or a readable time
+    (before any day)."""
+    try:
+        value = cache.utc_iso(row.get("checked_at")) if row else None
+        return datetime.fromisoformat(value).date().isoformat() if value else ""
+    except (TypeError, ValueError):
+        return ""
+
+
+def usable_name(name: str) -> bool:
+    """Whether a listed sheet's file name (Sheet.name) can name its cached file: not empty, no slash, backslash or
+    colon, no control character (a code below 32, or 127). The same rule on every system."""
+    return bool(name) and not any(c in "/\\:" or ord(c) < 32 or ord(c) == 127 for c in name)
+
+
+def _left_out_line(description: str, count: int) -> str:
+    """The line printed for the listed sheets left out of a query or an update (usable_name)."""
+    if count == 1:
+        return f"{description}: 1 listed sheet left out (its file name cannot be used in the cache)"
+    return f"{description}: {count} listed sheets left out (their file names cannot be used in the cache)"
+
+
 def _answers(index: CachedIndex, cache_dir: str, tiles: List[Tuple[float, float]],
              update: Optional[str]) -> List[List[Dict]]:
     """The listed versions of each 0.25° tile (south-west corners), in the order of the tiles.
@@ -122,6 +178,10 @@ class NewestPerSheet(Versions):
     godło is a tile at one resolution, so the newest survey and pruning work per resolution;
     a grid uses the coarsest resolution not coarser than itself (res_for), cached in
     <folder>/<res>m/. A listed sha256 is kept with its sheet.
+
+    A listed sheet whose name (the file name of its URL, or with sizes its godło) cannot name a cached file
+    (usable_name) is left out of query and update_tile: nothing is downloaded or deleted for it, and another
+    survey of its godło, or the fallback, covers its place.
     """
 
     def __init__(self, folder: str, index_crs: str, native_res: float, sizes: Optional[Dict[float, float]] = None):
@@ -146,7 +206,13 @@ class NewestPerSheet(Versions):
         return sheet.res == self.res_for(grid) if self.sizes else True
 
     def query(self, index: CachedIndex, grid: Grid, cache_dir: str, update: Optional[str]) -> list:
-        """The newest sheet per godło over the grid, newest first."""
+        """The newest sheet per godło over the grid, newest first (_replaces). Of listings of one cached file in the
+        answers of several tiles, the one listed in the answer asked on the latest day (UTC; a listing in several
+        answers takes the latest of their days); answers of one day count as asked together, and the first by
+        _listing_order is used. So the choice is never the order of the tiles or of an answer, and the search that
+        asks the answers and every later one choose alike. The days are the checked_at of the answers' rows in the
+        cache's index, read only for such a pair and once per answer. A listed sheet whose name the cache cannot take
+        (usable_name) is left out, with one printed line."""
         g_left, g_bottom, g_right, g_top = transform_bounds(grid.crs, self.index_crs, *grid.bounds)
         shape = None
         if grid.area_shape is not None:
@@ -156,8 +222,17 @@ class NewestPerSheet(Versions):
             shape = project(grid.area_shape, grid.crs, self.index_crs).intersection(
                 box(g_left, g_bottom, g_right, g_top))
             shapely.prepare(shape)  # tested against every sheet listed, a country's outline has many vertices
-        newest: Dict[str, Sheet] = {}
-        for items in _answers(index, cache_dir, index_tiles(grid), update):
+        tiles = index_tiles(grid)
+        days: Dict[int, str] = {}
+
+        def asked_on(k: int) -> str:
+            """The UTC day the answer of tiles[k] was asked (_asked_day), read once."""
+            if k not in days:
+                days[k] = _asked_day(cache.info(cache_dir, index.index_path(cache_dir, *tiles[k])))
+            return days[k]
+        newest: Dict[str, Tuple[Sheet, set]] = {}  # per godło the sheet chosen and the tiles whose answers list it
+        left_out = set()
+        for k, items in enumerate(_answers(index, cache_dir, tiles, update)):
             for item in items:
                 left, bottom, right, top = item["extent"]
                 if not (left < g_right and right > g_left and bottom < g_top and top > g_bottom):
@@ -167,11 +242,19 @@ class NewestPerSheet(Versions):
                 sheet = self.sheet(item)
                 if not self._wanted(sheet, grid):
                     continue
+                if not usable_name(sheet.name):
+                    left_out.add(sheet)
+                    continue
                 self._versions.setdefault(sheet.godlo, set()).add(sheet)
-                old = newest.get(sheet.godlo)
-                if old is None or _sheet_order(sheet) > _sheet_order(old):
-                    newest[sheet.godlo] = sheet
-        return sorted(newest.values(), key=_sheet_order, reverse=True)
+                chosen, where = newest.get(sheet.godlo, (None, set()))
+                if sheet == chosen:
+                    where.add(k)
+                elif chosen is None or _replaces(sheet, chosen,
+                                                 None if where == {k} else partial(_two_days, asked_on, k, where)):
+                    newest[sheet.godlo] = (sheet, {k})
+        if left_out:
+            print(_left_out_line(index.description, len(left_out)))
+        return sorted((sheet for sheet, _ in newest.values()), key=_sheet_order, reverse=True)
 
     def path(self, cache_dir: str, tile) -> str:
         if self.sizes:
@@ -180,23 +263,49 @@ class NewestPerSheet(Versions):
 
     def prune(self, cache_dir: str, tiles: List[Sheet]) -> int:
         """Delete the other surveys of the sheets whose file is cached (their files and rows); returns how
-        many. The files asked about through existing(): one listing of a folder for both questions instead of a
-        question per file (the country layer's prefetch asks about every sheet of a country)."""
+        many. The files are compared by path as the system compares them (os.path.normcase): a file that is the path
+        of a given sheet is never deleted, however many listings name it, and each other file is deleted and counted
+        once; every listed spelling of a deleted file's path (names that differ in case only, where the system ignores
+        case) goes to cache.forget, in their string order, so no row of it stays. The files asked about through
+        existing(): one listing of a folder for both questions instead of a question per file (the country layer's
+        prefetch asks about every sheet of a country)."""
         listings: Dict[str, Optional[Dict]] = {}
-        cached = [sheet for sheet, there in zip(tiles, existing([self.path(cache_dir, s) for s in tiles],
-                                                                listings=listings)) if there]
-        others = [self.path(cache_dir, v) for sheet in cached for v in self._versions.get(sheet.godlo, ()) if v != sheet]
+        paths = [self.path(cache_dir, s) for s in tiles]
+        cached = [sheet for sheet, there in zip(tiles, existing(paths, listings=listings)) if there]
+        kept = {os.path.normcase(p) for p in paths}
+        spellings: Dict[str, set] = {}  # per other file (its normcased path) every listed path of it
+        others = []
+        for sheet in cached:
+            for v in self._versions.get(sheet.godlo, ()):
+                path = self.path(cache_dir, v)
+                key = os.path.normcase(path)
+                if key in kept:
+                    continue
+                if key not in spellings:
+                    spellings[key] = set()
+                    others.append(path)
+                spellings[key].add(path)
         older = [p for p, there in zip(others, existing(others, listings=listings)) if there]
-        cache.forget(cache_dir, older)
+        cache.forget(cache_dir, [s for p in older for s in sorted(spellings[os.path.normcase(p)])])
         return len(older)
 
     def update_tile(self, index: CachedIndex, cache_dir: str, lat: float, lon: float) -> Tuple[list, list]:
-        """The newer surveys of the cached sheets of one tile, and the newest of every sheet."""
-        listed = [self.sheet(item) for item in _answers(index, cache_dir, [(lat, lon)], "all")[0]]
+        """The newer surveys of the cached sheets of one tile, and the newest of every sheet (_replaces: of listings
+        of one cached file, the first by _listing_order). A listed sheet whose name the cache cannot take
+        (usable_name) is left out, with one printed line."""
+        listed, left_out = [], set()
+        for item in _answers(index, cache_dir, [(lat, lon)], "all")[0]:
+            sheet = self.sheet(item)
+            if usable_name(sheet.name):
+                listed.append(sheet)
+            else:
+                left_out.add(sheet)
+        if left_out:
+            print(_left_out_line(index.description, len(left_out)))
         newest: Dict[str, Sheet] = {}
         for sheet in listed:
             self._versions.setdefault(sheet.godlo, set()).add(sheet)
-            if sheet.godlo not in newest or _sheet_order(sheet) > _sheet_order(newest[sheet.godlo]):
+            if sheet.godlo not in newest or _replaces(sheet, newest[sheet.godlo]):
                 newest[sheet.godlo] = sheet
         cached = {s.godlo for s in listed if os.path.exists(self.path(cache_dir, s))}
         todo = [s for g, s in newest.items() if g in cached and not os.path.exists(self.path(cache_dir, s))]
