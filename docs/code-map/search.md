@@ -560,7 +560,9 @@ the first failure cancels the rest; a worker's walks take `_stands_near_one` (`_
 numba kernels (`_walk`, an indexed Dijkstra, and `_sift_up`, both nogil; `_stands_near`, parallel, each pixel its own
 answer: the answers never depend on the threads; `_stands_near_one`, its one-thread nogil twin), compiled by `warmup`; never imported
 by the web process (`tests/test_access_search.py`). Tests: `tests/test_access.py` (made-up terrain),
-`tests/test_access_search.py` (through the search, the files, tiles)
+`tests/test_access_search.py` (through the search, the files, tiles). `tests/test_access.py` also compares `_walk`
+with scipy's Dijkstra and with a heapq walk that sums as the kernel does (exactly, limits on distances the walk attains
+too), and `_stands_near` and `_stands_near_one` with a numpy reading: a change of these kernels must keep them passing.
 
 ## `progress.py`
 

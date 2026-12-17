@@ -748,6 +748,46 @@ than the same search on one grid. Not reachable today: such a tiled search crash
 before that crash is fixed: the squares from coordinates rounded to the millimetre, or from whole-lattice pixel
 indices.
 
+## A line at the grid's edge gets another obstacle clearance when the prominence span and the drop radius are at most one pixel
+
+Found 2026-12-16 by the code review's stage 1 (a rule compared with its second place), confirmed by a run on
+made-up terrain. The obstacle surface of a pixel depends on the terrain within `obstacles.reach` pixels of it (2,
+the envelope's radius), and `.claude/rules/line-test.md` holds that this reach stays within the grid's margin
+around the lines. That margin is `search._margin`: `ceil(max(--prominence-span, --drop-radius) / resolution)`
+pixels. With both options at most the resolution it is 1 pixel, and nothing ties it to the reach. For a line that
+passes within 2 pixels of the grid's outer edge the terrain envelope is then cut at the edge (`obstacles.envelope`
+takes -inf outside the grid), so the line's `clearance_nmpt`, and with `--nmpt reject` (by reading: that mode was
+not run) whether it is kept, can differ from what a wider grid gives and from what the line's profile shows
+(`search.profile_of_line` works on a grid of its own around the line). In the run (1 m; span and radius 1 m
+against a span of 6 m, both with the same 45 780 lines): 9 lines with another `clearance_nmpt`, 3 of them over
+trees in one of the two grids only; one of the nine saved -0.70 m where its profile and the wider grid gave -0.55
+m. The defaults are not concerned (at 300 m and 50 m the margin is 300 m; with either option at its default it is
+50 m or more); the two options only have to be above 0. Kept as a known bug by the user's choice of 2026-12-16
+("Known bugs, fix later"). A fix gives the grid's margin a floor of the reach, or the two options a minimum; it
+changes results at those settings; by the user's choice it waits for the next re-baseline of the regression set
+made for another reason, together with the entry below and three above ("The end zone's 25 % cap is one step too
+long on some diagonal lines", "A tiled area on a grid not exact in binary crashes", "The square rule: a tile's
+squares can differ from one grid's on grids not exact in binary (latent)").
+
+## A raster on the grid's rows but off its columns is copied up to half a pixel out of place
+
+Found 2026-12-16 by the code review's stage 1 (two readers, each without the other's report), confirmed by a run
+of the search's own steps (`search.plan_search`, `prepare_data`) with the command line's `--elevation-file` and
+`--surface-file`. `sources.mosaic._place` copies a raster straight into the mosaic when it has the grid's CRS and
+pixel size and lies on the grid, and it checks "lies on the grid" for the rows only (the row offset within a
+hundredth of a pixel). The column offset is rounded and not checked. A raster whose top edge lies on the grid's
+rows and whose left edge lies a fraction of a pixel off its columns is therefore copied with that fraction
+dropped, up to half a pixel east or west of its place, without resampling and without a message; with the rows off
+as well it goes to the warp. In the run (`--elevation-file` with pixel edges on whole metres, a `--surface-file`
+of the same CRS at 1 m with its left edge at +0.3 m, heights rising 1 m a metre east): the surface heights on the
+grid 0.30 m from the right ones along the row compared, the raster 0.3 pixel out of place; with the top edge at
++0.3 m too, by the verifier's report: 0.00 m. Anchors, clearances and obstacle marks are then computed on heights
+that sit beside their place. No pair of a grid and a layer of the catalogue is known to meet it
+(`tools/check_source.py` checks a source's own tiles against its grid origin, not one source's tiles on another's
+grid); own files on the command line can. Kept as a known bug by the user's choice of 2026-12-16 ("Known bugs, fix
+later"). A fix checks the column offset as the row offset is checked, and waits for the same re-baseline as the
+entry above.
+
 ## Réunion's LiDAR HD holds wrong heights at the offshore edge of its data
 
 Seen 2026-11-15 (batch 6): where IGN's LiDAR HD of La Réunion ends offshore, about 1 km out at Cap Méchant, its edge
@@ -2176,3 +2216,45 @@ that specification closes one, it says so there.
   left running: "A search whose download fails leaves its name lookup running" above). Which earlier test left
   it is not known (the printed stack, 14 frames, ends inside requests). Ended in the tests on 2026-12-04:
   Nominatim's two addresses are off for the whole session (tests/conftest.py's `no_real_nominatim`).
+
+## A refused request for a run's favourite lines shows as a map without stars
+
+Since 2026-12-16 (`main` 0ad01f20) the requests for favourite lines have a rate (`FAVOURITES_RATE`) and the lists
+are built a few at a time (docs/public-site.md, "Limits of the web app" and "Other rules of the public site"). When
+the request of a run's map is refused (429 `rate_favourites`, 503 `favourites_busy`), the page shows nothing of it:
+- `viewer/src/favourites.ts` `loadRunFavourites` throws the status text only and every caller drops it. The result
+  view then has no stars, no favourite picker and no legend line, and "favourites only" does nothing (`model.ts`);
+  *Compare* does the same for the added run; the 3D view removes its save button (`save.ts`).
+- The token the map's changes need comes with that answer, so a favourite cannot be marked there until the page is
+  loaded again.
+- The *Favourites* page and Home's *Favourite lines* panel show the refusal's text in place of the list, but have
+  no control to load the list again: the page is opened again or reloaded.
+
+The drop is older than the rate (any failed request of the list ended so). A person meets it only past the rate
+(a page asks once when it opens or adds a run; the rate is 60 a minute) or while the site is busy. Not built: the
+user's choice of 2026-12-16 was to leave the pages unchanged in that task.
+
+## The rate refusals say "Wait a minute" when the wait is longer
+
+All twelve texts `error.rate_*` of `locales/en.json` end "Wait a minute and try again." The answer's `Retry-After`
+(`web.within_rate`, `retry_after`) is at most 60 s while the minute's part of a rate is spent, but up to an hour
+when the hour's part is (a day for problem reports and time zones): a refused request counts against every part
+of its rate, so a page that keeps asking spends the hour's part too. The share links' texts carry the wait ("Try
+again in {{wait}}."); the same could be done for the twelve, with the tests that pin them. Found by the design
+review of the new texts of 2026-12-16; not built.
+
+## The OpenStreetMap extracts page lists no downloaded extracts while the regions' list is not fetched
+
+Since 2026-12-16 the web process only reads Geofabrik's index (`cache/osm/geofabrik-index.json`). While the file is
+missing, `GET /api/osm` queues the worker's job that fetches it and answers 503 `osm_index_missing`: the page shows
+its note and neither the regions nor the *Downloaded* list with its *Update* buttons, until the job is done and
+*Look again here* is pressed. With the queue full or the disk short the page shows that refusal instead. It
+matters on a fresh data folder only: the file is fetched once.
+
+## `test_boxes_help_size[view-phone]` timed out once in a full pytest (2026-12-16)
+
+`tests/test_view_frame.py::test_boxes_help_size[view-phone]` failed once with `Page.wait_for_function: Timeout
+30000ms exceeded` in a parallel full pytest (six workers, under the test lock) of a tree that touches nothing of
+the result view (92e86370, tag `history/public-rates`), while a Linux container's pytest, a search in a Docker image
+and another session's tests ran on the PC. The file alone right after: 84 passed; the next full run of the same
+tree: clean (6670 passed). Run it alone before calling a failure of it a regression.

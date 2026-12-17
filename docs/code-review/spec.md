@@ -6,11 +6,12 @@ code. Since 2026-11-14 every build is reviewed as a diff ([agent-workflow.md](..
 no module was ever reviewed as a whole. The bar is that of a specification: complete enough that a later session
 runs it without new decisions; where a decision is still missing, it is listed in section 12, never hidden.
 
-**Status: stage 0 has run to gate 1** (2026-12-14, at `main` a435535c, on the user's word for stage 0 only): the
+**Status (2026-12-17): stages 0 and 1 have run to their gates, and so has stage 2's first group** (the
+paragraphs below). **Stage 0 ran to gate 1** (2026-12-14, at `main` a435535c, on the user's word for stage 0 only): the
 tool is built, the map drawn, the leads, the measures and the digest made, the pilot run (section 8.2). Gate 1
 was held the same day: the user's decisions are items 30 to 40 of section 12 (41 to 47 followed by
 2026-12-15), and what is still open stands at
-that section's head. No later stage has started: each starts on a word of its own. Until 2026-12-14
+that section's head. No later stage had started then: each starts on a word of its own. Until 2026-12-14
 the programme waited (the
 user, 2026-11-15: "There is a lot of new features developed right now. For now. lets wait in its branch. Do not
 start even stage 0").
@@ -32,6 +33,22 @@ drawn again at that commit and the counts that had moved were made again (sectio
 code had entered `main` before any sweep of stage 1 and before any read of the unit it changed. The map, the
 counts and stage 0's leads were made again for what changed (section 2 lists it). Where this text names the
 start commit without a date, it is 1a5412f3 from here on; a435535c is the commit stage 0 and its pilot ran at.
+
+**Stage 1 ran on 2026-12-15 and 2026-12-16**, in two groups, each on a word of its own and each to its gate (the
+security and deploy group, then the other 21 sweeps). What was found is private (section 4.1), but for two
+known bugs the user chose to publish ([known-bugs.md](../known-bugs.md)). What the user
+decided there for the programme itself is items 48 to 50 of section 12; the groups of findings left for later
+are named, without their places, in [roadmap.md](../roadmap.md) ("Code review, stage 1: what waits").
+
+**Stage 2's first group ran on 2026-12-16**, on a word of its own, to its gate. The order's first three units
+(W1 to W3) and S4 waited for live branches that were changing their files (section 3.12), so the group read nine
+units of the sources' area, each twice: D10, D2, D3, D11, D4, D12 and D15 at the start commit; D1 with the
+pilot's high read at a435535c as its first (its files equal the start's) and its second read at the start
+commit; D9 at `main` 0ad01f20, after the branch that was changing it had merged (item 53). What was found is
+private (section 4.1). S4 still waited on 2026-12-17. What the user decided there for the programme itself is
+items 51 to 54 of section 12; the
+findings left for later are counted, without their places, in [roadmap.md](../roadmap.md) ("Code review, stage
+2, first group: what waits"). The second group (W1 to W3) started on 2026-12-17, on a word of its own.
 
 ## 1. How to read it
 
@@ -117,6 +134,13 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   task: "Spain session merged into main, update code review programme plan to include it." Shown what that
   commit changes, measured with the tool, and three ways to include it, the user chose "Move the start to
   today's main": the start commit is 1a5412f3. It is not the word for stage 1.
+- On 2026-12-15 and 2026-12-16, at stage 1's two gates and beside them: "Approve the three" (the defaults of
+  section 7); "in the future run 20 agents at once"; "High" for the runs of SW5 and "High for all" for the
+  second group's sweeps that named no effort. What each means: section 12, items 48 to 50.
+- On 2026-12-16 and 2026-12-17, at the start and the gate of stage 2's first group and after it: "One wave, to
+  the gate"; "2,500 in all, call lists"; "wait for merge of public-rates branch", then "Read D9 now, at
+  0ad01f20"; "3,500 lines, 350,000 tokens"; "Go on as now"; "Both". What each means: section 12, items 51 to
+  54.
 
 **Taken as proposed** (the plan's assumptions, shown to the user on 2026-11-15 and not corrected):
 - A review only reads. Every fix is a separate task through [agent-workflow.md](../agent-workflow.md).
@@ -255,7 +279,7 @@ tool, a coverage tool, any review of whole modules.
 |---|---|---|
 | 0 Prepare and measure | the re-check of this specification; the tool; the unit map at the start commit; leads and measures from tools; the digest; the pilot | gate 1: the unit size, the effort per area, which tools stay; a first look at the structural measures (the depth was chosen at the start: tier 3) |
 | 1 Sweeps | the 25 sweeps of [sweeps.md](sweeps.md), then verification | two gates (security and deploy first, then the rest): per family one fix task, later, or not a fault |
-| 2 Unit reads | one unit per agent in the order of [units.json](units.json), waves of up to 5, then verification | one gate per area: each serious finding |
+| 2 Unit reads | one unit per agent in the order of [units.json](units.json), waves of up to 20 (section 5.1), then verification | one gate per area: each serious finding |
 | 3 Unused code | candidates checked against dynamic use, into a register | per group: remove, keep or freeze |
 | 4 Higher-level review | measures and cards give candidates; one proposal and one check of it per candidate | which proposals get a specification, and when |
 | The catch-up (once, after stage 2 and before stage 5; section 3.13) | the code that merged after the start: the units that waited, the late code and late places of the commits the user picks, its new unused-code candidates, then verification | before it: which commits; after it: each serious finding, and the new unused-code groups |
@@ -319,13 +343,14 @@ area's rule, a test, or a lint rule. The agent's instructions: [instructions/swe
   unit's files; the
   signatures of what the unit calls outside itself and the places that call it; the tests that run it; its
   partners in "must stay in step" pairs.
-- **The budget:** a run under 300,000 tokens (the user at gate 1, item 34). The estimate had been 150,000
+- **The budget:** a run under 350,000 tokens (the user at stage 2's first gate, item 51; 300,000 from gate 1,
+  item 34, until then). The estimate had been 150,000
   (30,000 to 45,000 tokens of code, 15,000 of packet and rule, the rest for following calls); the pilot's reads
   of today's code with their packets reached 214,000 to 291,000 (section 8.2). The ledger records each run's
   tokens as the harness reports them: the largest context the run reached. A run far above the budget is
   suspect. At stage 2's first gate the unit's bound is put to the user again, with the tokens and
   the cut reads of the first five unit reads, for the units still to read (the user, 2026-12-14: "Ask again after
-  5 reads").
+  5 reads"; asked on 2026-12-16: item 51).
 - **The read account.** The agent lists per file the functions it read, one line "what could fail here" for each
   function over 40 lines, and a closing line with the counts ([instructions/common.md](instructions/common.md)).
   The tool compares the account with the map. A report without the closing line was cut. A unit not read in full
@@ -347,7 +372,8 @@ area's rule, a test, or a lint rule. The agent's instructions: [instructions/swe
   hands back findings, claims and the read account only, not the ten riskiest functions and not a card;
   second reads run at high effort; and the one unit in ten above is not read a third time in tier 2: that
   reader stays for tier 3. This specification's own: a second read's finding in a neighbour's file goes to
-  that file's unit, and a second reader is given none of the first reader's findings and not its card.
+  that file's unit, and a second reader is given none of the first reader's findings and not its card. Since
+  2026-12-17 W1 to W3 get a wide read too, beside the stock skill (the user, item 54).
 - The agent's instructions: [instructions/unit-read.md](instructions/unit-read.md).
 
 ### 3.6 Verification
@@ -627,8 +653,9 @@ line, the form of the final message.
 ### 5.1 Who runs what
 - **Agents.** General-purpose agents started by the coordinating session; Opus 5.5 at the unit's `effort` of
   [units.json](units.json): high for every unit that is read (the user at gate 1, item 33; until then medium
-  by default, and high for the search, stored data and the public surface, the standing rule). Up to 5 at once
-  (the user: "5 is fine"; for stage 0's session the user allowed up to 20 on 2026-12-14, said for that session).
+  by default, and high for the search, stored data and the public surface, the standing rule). Up to 20 at once
+  (the user on 2026-12-15, item 49: "in the future run 20 agents at once"; before that 5, "5 is fine", with up
+  to 20 allowed for stage 0's session on 2026-12-14, said for that session).
   A wave of that size can run into the account's usage limit, so a stop is
   expected now and then: an agent stopped by a limit is resumed with `SendMessage` and keeps what it read.
 - **The coordinating session** runs one area (10 to 12 agent runs), writes the ledger and a handoff, and ends. It
@@ -734,7 +761,8 @@ the close, once the instructions have proved themselves (section 12, choice 8): 
   and a proposed outcome, what was not covered, and at most about 15 lines that need the user's letter. Grade C
   findings appear as counts with the file to open. Estimates are marked; every number has its source.
 - **Defaults the user approves once:** grade C goes to the register of findings; a confirmed grade B becomes part
-  of its area's fix task; a grade A is shown the same day, not at the gate.
+  of its area's fix task; a grade A is shown the same day, not at the gate. Approved on 2026-12-15, at stage
+  1's first gate, for the later gates (section 12, item 48).
 - **The ledger's table**, printed by the tool.
 - **A private interactive page** for the triage of the findings that are not about security (the user, 2026-12-13:
   "Page plus an interactive list"): each finding marked fix, later, known bug or not a fault. Security findings are
@@ -816,7 +844,8 @@ full pytest on the final tree, the regression set where results could move.
   confirms at least half of the grade A and B findings, else read-only findings are verified before the user sees
   any; every read account is complete; a run stays under 150,000 tokens. At gate 1: the first bar was not met
   over the 20 known faults (section 8.2), and the user's change of the method is the second reader of another
-  kind on tier 2 (section 3.5); the run's bar is 300,000 tokens; the other two stand.
+  kind on tier 2 (section 3.5); the run's bar is 300,000 tokens (350,000 since stage 2's first gate, item 51);
+  the other two stand.
 - **A unit counts as reviewed** only with a complete read account and its closing line.
 - **A finding reaches a gate** as grade A or B only with the verifier's verdict.
 - **The catch-up:** `check` passes at the catch-up commit; every unit that waited, of a tier that is read, has
@@ -890,8 +919,8 @@ large); the close. Each starts from the ledger and the last handoff.
 5. **The repository is public.** Section 3.11, "Security".
 6. **Pinned results.** Result-changing fixes grouped; refactors move-only.
 7. **Fixes, removals and refactors of one module.** The order of section 3.11.
-8. **Usage limits and lost context.** Waves of up to 5, agents resumed after a limit, the ledger, one area per
-   session.
+8. **Usage limits and lost context.** Waves of up to 20 (section 5.1), agents resumed after a limit, the ledger,
+   one area per session.
 9. **An agent skips part of its job silently.** The read account and its closing line, compared with the map.
 10. **Agents touching live things.** The rules of [instructions/common.md](instructions/common.md).
 11. **A false "unused".** The recorded checks of [instructions/unused.md](instructions/unused.md), the search on
@@ -930,7 +959,8 @@ of its own.
 ## 12. Needs the user's word
 
 **Open:** nothing but the word for each later stage. Every numbered item is answered (1, 2 and 11 at the
-start, 30 to 40 at gate 1, 41 to 47 after it: the last two lists of this section).
+start, 30 to 40 at gate 1, 41 to 47 after it, 48 to 50 at stage 1's gates and beside them, 51 to 54 at stage
+2's first gate and beside it: the last four lists of this section).
 
 **Answered on 2026-12-13** (in four dialogs; the user's choice is quoted by the option's name):
 
@@ -1010,7 +1040,7 @@ three of the coordinating session; the user's choice is quoted by the option's n
 27. **The unit's bound after gate 1:** "Ask again after 5 reads". At stage 2's first gate the bound is put to the
     user again, with the tokens and the cut reads of the first five unit reads, for the units still to read. Not
     chosen: the numbers recorded only; two units of different size read first. Answered before the pilot was
-    chosen, and kept.
+    chosen, and kept. Asked at that gate: item 51.
 28. **Three code-review reports that the tabulation of 2026-12-13 had missed:** "One line in appendix A". Not
     chosen: the tables made again with them; the private folder only.
 29. **The pilot's size:** "As planned, 22 runs" (section 8.2, "As it ran"). Not chosen: "Trimmed, about 17 runs";
@@ -1030,13 +1060,13 @@ three of the coordinating session; the user's choice is quoted by the option's n
 32. **The kind of second reader:** "Stock on web, wide elsewhere". The stock `/code-review` skill for W1 to W3,
     its runs allowed on the snapshot only and each transcript scanned afterwards; a wide read by the
     programme's own reader for every other unit of tier 2 (section 3.5; its rules: item 45). Not chosen:
-    "Stock skill everywhere"; "Wide read everywhere".
+    "Stock skill everywhere"; "Wide read everywhere". W1 to W3 since 2026-12-17: item 54.
 33. **The effort of the unit reads:** "High for every read", of tiers 2 and 3: the map's `effort` is high for
     all 49 units that are read (40 had medium; the option as shown said 38, the session's miscount). Not
     chosen: "The map's efforts"; "Medium for every read".
 34. **The unit size:** "Keep 3,500, budget 300,000". A unit above 3,500 lines is split; a run's budget is
     300,000 tokens; the bound is put to the user again after the first five unit reads (item 27). Not chosen:
-    "Keep 3,500 as written"; "Split at 2,500 lines".
+    "Keep 3,500 as written"; "Split at 2,500 lines". The budget since stage 2's first gate: item 51.
 35. **The bounds of item 14:** "Keep, with three changes". All stay, except: the run's budget of item 34;
     section 3.13's bound joins them, at 75 late places (half of the 150 rows a sweep's run judged in the
     pilot); and the rule for skipping the rest of an area. The option's wording of that rule was the
@@ -1099,6 +1129,52 @@ three of the coordinating session; the user's choice is quoted by the option's n
 47. **Two things the move of the start had left** (2026-12-15, answered by their numbers in the session's
     list): the place of the programme's own helper in the map, judged in stage 3 only: "ok"; and whether
     the traced full pytest runs again before the catch-up: "run it" (section 2 says what it gave).
+
+**Answered at stage 1's gates and beside them** (2026-12-15, the first: SW5, FL2, FL3 and FL7; 2026-12-16,
+the second: the other 21 sweeps; the user's choice is quoted by the option's name, a typed message whole):
+
+48. **The three defaults of section 7** (put to the user at the first gate as never approved yet): "Approve
+    the three". Grade C goes to the register of findings; a confirmed grade B becomes part of its area's fix
+    task; a grade A is shown the same day. They hold for the later gates. This specification's own, not
+    the user's: the defaults apply where a gate does not answer a group as a whole; a gate may answer a
+    group "later", as both gates did ([roadmap.md](../roadmap.md), "Code review, stage 1: what waits").
+49. **Agents at once** (2026-12-15, a message typed after the first gate, while a verifier ran): "in the future run
+    20 agents at once". Read as a standing word for the programme's later sessions (section 5.1): it replaces
+    "5 is fine" and the 10 and the 20 said for single sessions before.
+50. **The effort of stage 1's sweeps.** Of SW5, whose entry named none (2026-12-15, at the first group's
+    start): "High". Of the fifteen sweeps of the second group whose entries named none (2026-12-16, at its
+    start): "High for all". Every finder run of the two groups ran at high effort, the sixteen sweeps included
+    whose entries had named none ([sweeps.md](sweeps.md) names it for each now, with the runs as they ran). The
+    pilot's three runs of SW2, stage 1's by item 30, had run at medium.
+
+**Answered at stage 2's first gate and beside it** (2026-12-16, the gate of the nine units of the sources' area,
+and 2026-12-17; the user's choice is quoted by the option's name, a typed message whole):
+
+51. **The unit's bound, asked again** (item 27): "3,500 lines, 350,000 tokens". A unit above 3,500 lines is
+    still split; a read's budget is 350,000 tokens for the reads to come. Shown with the question: ten first
+    reads (the group's eight and the pilot's two high reads: nine units and one part of a unit, of 1,672 to
+    2,753 lines) had taken 230,881 to 291,489 tokens, none was cut and none passed 300,000; one verifier's run
+    had reached 357,603 without a cut. The group ran as one wave on the user's word at its start ("One wave, to
+    the gate"), so the question came at the gate and not after five reads. Not chosen: "Keep 3,500 and
+    300,000"; "Split above 2,800 lines".
+52. **The wide reads after the first group** (items 32 and 45): "Go on as now". A second reader who saw none of
+    the first reader's work reads the unit with its neighbours. How the neighbours were taken in that group,
+    the user's answer at its start: "2,500 in all, call lists"; the form was the session's, shown with the
+    question: single functions, by their place in the packet's call lists, until the unit and its neighbours
+    hold 2,500 lines together. Not chosen at the gate: "Units alone"; "Ask again with the search's units".
+53. **D9, read after its branch had merged** (2026-12-16). At the group's start a live branch was changing one
+    of D9's files. Asked whether to read it now or let it wait ("Read it now"; "D9 waits"), the user typed:
+    "wait for merge of public-rates branch". The branch merged that evening, and the user chose "Read D9 now,
+    at 0ad01f20": both reads at `main`'s commit of that moment, on a snapshot of its own, and D9 came to the
+    group's gate, the sweeps' verdicts on the functions changed since the start left out of its packet (shown
+    with the option). Not chosen: "Gate first, D9 later"; "D9 after the gate, here" (in the same session). This
+    specification's own, not the user's: for the catch-up D9 is a unit read at that commit (section 3.13).
+54. **The second readers of W1 to W3** (2026-12-17, after the gate). Item 52's question had been put for "the
+    tier-2 units still to read", which W1 to W3 are, without naming their stock skill (item 32); the overlap
+    was put to the user: "Both". W1 to W3 get the stock skill of item 32 and a wide read by the programme's own
+    reader. All three are above 2,500 lines whole: how their wide reads are cut is the second group's question
+    to the user, and section 10's count of runs does not hold them. Not chosen: "Stock skill, as at gate 1";
+    "Wide reads, as in this group".
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per

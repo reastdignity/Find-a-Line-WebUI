@@ -1,7 +1,8 @@
 """The access measure (access.py): can a person walk to an anchor? Made-up terrain only: a meadow and a wall, a
 ledge in the face, a pillar, ground of 35, 45 and 60 degrees, whole-metre heights, the end of the data, water and
 lakes held as data, the alpine variant; threads; a window with the measure's margin against the whole grid and the
-study's noted exception; the speed, logged (offline, seconds)."""
+study's noted exception; the walk against scipy's Dijkstra and a heapq walk, the standing kernels against numpy; the
+speed, logged (offline, seconds)."""
 
 import os
 import time
@@ -252,6 +253,232 @@ def test_walk_metric_and_limit():
         reached = access._walk(diagonal, source, res, 500.0)
         k = int(500 / (res * np.sqrt(2)))  # 353 steps of 1.414 m: 499.2 m
         assert reached[k, k] and not reached[k + 1, k + 1]
+
+
+SQRT2 = 1.4142135623730951
+NEIGHBOURS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+
+def scipy_distances(walk, source, res):
+    """The walk's distances by scipy.sparse.csgraph.dijkstra from every walkable source (inf: not reached; no limit,
+    so a distance scipy sums a hair past a limit stays a number the band of walk_differences sees): 8 neighbours
+    between walkable pixels, steps of res and SQRT2 * res."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+    h, w = walk.shape
+    starts = np.flatnonzero((walk & source).ravel())
+    if not len(starts):
+        return np.full(walk.shape, np.inf)
+    index = np.arange(h * w).reshape(h, w)
+    rows, cols, steps = [], [], []
+    for dr, dc in NEIGHBOURS:
+        r0, r1, c0, c1 = max(0, -dr), h - max(0, dr), max(0, -dc), w - max(0, dc)
+        if r0 >= r1 or c0 >= c1:
+            continue
+        both = walk[r0:r1, c0:c1] & walk[r0 + dr:r1 + dr, c0 + dc:c1 + dc]
+        rows.append(index[r0:r1, c0:c1][both])
+        cols.append(index[r0 + dr:r1 + dr, c0 + dc:c1 + dc][both])
+        steps.append(np.full(int(both.sum()), (SQRT2 if dr and dc else 1.0) * res))
+    rows, cols, steps = (np.concatenate(x) if x else np.zeros(0) for x in (rows, cols, steps))
+    graph = coo_matrix((steps, (rows.astype(np.int64), cols.astype(np.int64))), shape=(h * w, h * w)).tocsr()
+    return dijkstra(graph, directed=True, indices=starts, min_only=True).reshape(walk.shape)
+
+
+def heapq_distances(walk, source, res):
+    """The walk's distances by a plain Dijkstra with heapq, each summed from the source one step after another as
+    access._walk sums them (no limit)."""
+    import heapq
+    h, w = walk.shape
+    dist = np.full((h, w), np.inf)
+    queue = []
+    for r, c in zip(*np.nonzero(walk & source)):
+        dist[r, c] = 0.0
+        queue.append((0.0, int(r), int(c)))
+    heapq.heapify(queue)
+    while queue:
+        d, r, c = heapq.heappop(queue)
+        if d > dist[r, c]:
+            continue
+        for dr, dc in NEIGHBOURS:
+            rr, cc = r + dr, c + dc
+            if 0 <= rr < h and 0 <= cc < w and walk[rr, cc]:
+                nd = d + (SQRT2 if dr and dc else 1.0) * res
+                if nd < dist[rr, cc]:
+                    dist[rr, cc] = nd
+                    heapq.heappush(queue, (nd, rr, cc))
+    return dist
+
+
+def maze(cells, rng):
+    """A perfect maze of cells x cells (corridors 1 pixel wide, (2 cells + 1) pixels a side): long winding paths."""
+    n = 2 * cells + 1
+    m = np.zeros((n, n), bool)
+    seen = np.zeros((cells, cells), bool)
+    stack = [(0, 0)]
+    seen[0, 0] = True
+    m[1, 1] = True
+    while stack:
+        r, c = stack[-1]
+        nxt = [(r + dr, c + dc) for dr, dc in ((0, 1), (1, 0), (0, -1), (-1, 0))
+               if 0 <= r + dr < cells and 0 <= c + dc < cells and not seen[r + dr, c + dc]]
+        if not nxt:
+            stack.pop()
+            continue
+        rr, cc = nxt[int(rng.integers(len(nxt)))]
+        seen[rr, cc] = True
+        m[2 * rr + 1, 2 * cc + 1] = True
+        m[r + rr + 1, c + cc + 1] = True
+        stack.append((rr, cc))
+    return m
+
+
+def walk_differences(name, walk, source, res, limit, plain, ref):
+    """access._walk at a limit against the heapq walk's distances (exactly) and scipy's (pixels within 1e-9 m of
+    the limit left out: scipy sums in an order of its own)."""
+    got = access._walk(walk, source, res, float(limit))
+    out = []
+    bad = got != (plain <= limit)
+    if bad.any():
+        r, c = map(int, np.argwhere(bad)[0])
+        out.append((name, res, limit, "heapq", int(bad.sum()), (r, c), bool(got[r, c]), float(plain[r, c])))
+    bad = (got != (ref <= limit)) & ~(np.abs(ref - limit) < 1e-9)
+    if bad.any():
+        r, c = map(int, np.argwhere(bad)[0])
+        out.append((name, res, limit, "scipy", int(bad.sum()), (r, c), bool(got[r, c]), float(ref[r, c])))
+    return got.size, out
+
+
+def test_walk_equals_dijkstra_of_scipy_and_heapq():
+    """access._walk (with _sift_up) against scipy's Dijkstra and a plain heapq walk at 0.5, 1, 2 and 5 m and limits
+    that cut: random masks of 1 x 1 to 64 x 64 (1 x N and N x 1 too), no source, a block of sources whose inner
+    pixels never enter the heap, sources on the rim, a source that is not walkable, a maze from one and from two
+    sources, and REACH_M on a maze longer than it."""
+    rng = np.random.default_rng(41)
+    cases = []
+    for h, w in ((1, 1), (1, 40), (40, 1), (2, 2), (9, 13), (40, 33), (64, 64)):
+        for p in (0.25, 0.45):
+            cases.append((f"random {h}x{w} p={p}", rng.random((h, w)) > p, rng.random((h, w)) < 0.03))
+        cases.append((f"no source {h}x{w}", rng.random((h, w)) > 0.3, np.zeros((h, w), bool)))
+    walk = rng.random((50, 50)) > 0.3
+    walk[10:30, 10:30] = True
+    source = np.zeros((50, 50), bool)
+    source[10:30, 10:30] = True
+    cases.append(("block of sources", walk, source))
+    source = np.zeros((50, 50), bool)
+    source[[0, 0, 49, 49, 0, 25], [0, 49, 0, 49, 25, 0]] = True
+    cases.append(("sources on the rim", rng.random((50, 50)) > 0.25, source))
+    walk = np.ones((30, 30), bool)
+    walk[15, 15] = False
+    source = np.zeros((30, 30), bool)
+    source[15, 15] = True
+    cases.append(("source not walkable", walk, source))
+    m = maze(30, rng)
+    source = np.zeros(m.shape, bool)
+    source[1, 1] = True
+    cases.append(("maze 61x61", m, source))
+    source = source.copy()
+    source[59, 59] = True
+    cases.append(("maze 61x61, two sources", m, source))
+    differences, pixels = [], 0
+    for name, walk, source in cases:
+        walk, source = np.ascontiguousarray(walk), np.ascontiguousarray(source)
+        for res in (0.5, 1.0, 2.0, 5.0):
+            plain, ref = heapq_distances(walk, source, res), scipy_distances(walk, source, res)
+            for limit in (0.0, 3.0, 7.3 * res, 25.0, 61.7, access.REACH_M):
+                size, out = walk_differences(name, walk, source, res, limit, plain, ref)
+                pixels += size
+                differences += out
+    m = maze(120, rng)  # 241 x 241: its paths from a corner run past REACH_M
+    source = np.zeros(m.shape, bool)
+    source[1, 1] = True
+    for res in (1.0, 2.0):
+        ref = scipy_distances(m, source, res)
+        assert ((ref > access.REACH_M) & np.isfinite(ref)).any(), res  # the input reaches the limit
+        size, out = walk_differences("maze 241x241", m, source, res, access.REACH_M, heapq_distances(m, source, res),
+                                     ref)
+        pixels += size
+        differences += out
+    assert not differences, (len(differences), pixels, differences[:5])
+
+
+def test_walk_limit_exactly_on_distances_it_reaches():
+    """access._walk with limits placed exactly on distances the walk attains (25 a grid and resolution): a pixel
+    whose distance equals the limit is reached, one beyond it is not, as the heapq walk's distances say exactly
+    (and scipy's, pixels within 1e-9 m of the limit left out)."""
+    rng = np.random.default_rng(5)
+    cases = []
+    for h, w, p in ((40, 33, 0.25), (64, 64, 0.25), (64, 64, 0.45)):
+        cases.append((f"random {h}x{w} p={p}", rng.random((h, w)) > p, rng.random((h, w)) < 0.03))
+    walk = rng.random((50, 50)) > 0.3
+    walk[10:30, 10:30] = True
+    source = np.zeros((50, 50), bool)
+    source[10:30, 10:30] = True
+    cases.append(("block of sources", walk, source))
+    m = maze(30, rng)
+    source = np.zeros(m.shape, bool)
+    source[1, 1] = True
+    cases.append(("maze 61x61", m, source))
+    differences, pixels = [], 0
+    for name, walk, source in cases:
+        walk, source = np.ascontiguousarray(walk), np.ascontiguousarray(source)
+        for res in (0.5, 1.0, 2.0, 5.0):
+            plain = heapq_distances(walk, source, res)
+            ref = scipy_distances(walk, source, res)
+            values = np.unique(plain[np.isfinite(plain) & (plain > 0)])
+            for limit in values[np.linspace(0, len(values) - 1, 25).round().astype(int)]:
+                size, out = walk_differences(name, walk, source, res, float(limit), plain, ref)
+                pixels += size
+                differences += out
+    assert not differences, (len(differences), pixels, differences[:5])
+
+
+def stands_reference(reached, walk, z, odr, odc, below, above):
+    """access._stands_near read with shifted arrays: a pixel stands near when a walkable reached pixel at one of the
+    offsets lies from `below` under to `above` over it: the float32 difference widened to float64 and compared with
+    the float64 bounds, as the kernels compare it."""
+    h, w = z.shape
+    out = np.zeros((h, w), bool)
+    ok = walk & reached
+    for dr, dc in zip(odr.tolist(), odc.tolist()):
+        r0, r1, c0, c1 = max(0, -dr), h - max(0, dr), max(0, -dc), w - max(0, dc)
+        if r0 >= r1 or c0 >= c1:
+            continue
+        dz = (z[r0 + dr:r1 + dr, c0 + dc:c1 + dc] - z[r0:r1, c0:c1]).astype(np.float32).astype(np.float64)
+        with np.errstate(invalid="ignore"):
+            out[r0:r1, c0:c1] |= ok[r0 + dr:r1 + dr, c0 + dc:c1 + dc] & (dz >= -float(below)) & (dz <= float(above))
+    return out
+
+
+def test_standing_kernels_equal_a_numpy_reading():
+    """access._stands_near and _stands_near_one against a reading with shifted numpy arrays at 0.5 to 5 m: whole-metre
+    heights (differences exactly on the band's bounds), float heights, NaNs, reached pixels on the grid's rim only,
+    grids of 1 x 1 to 97 x 64."""
+    rng = np.random.default_rng(43)
+    below, above = access.STAND_BELOW_M, access.STAND_ABOVE_M
+    cases = []
+    for h, w in ((1, 1), (1, 17), (17, 1), (7, 13), (40, 33), (97, 64)):
+        whole = rng.integers(-6, 7, (h, w)).astype(np.float32)
+        floats = (rng.random((h, w)) * 10 - 5).astype(np.float32)
+        nans = floats.copy()
+        nans[rng.random((h, w)) < 0.1] = np.nan
+        for kind, z in (("whole", whole), ("float", floats), ("nan", nans)):
+            cases.append((f"{kind} {h}x{w}", rng.random((h, w)) > 0.4, rng.random((h, w)) > 0.3, z))
+        rim = np.zeros((h, w), bool)
+        rim[0, :] = rim[-1, :] = rim[:, 0] = rim[:, -1] = True
+        cases.append((f"rim {h}x{w}", rim, rim.copy(), whole))
+    differences, pixels = [], 0
+    for res in (0.5, 0.75, 1.0, 2.0, 3.0, 5.0):
+        odr, odc = access._offsets(res)
+        for name, walk, reached, z in cases:
+            walk, reached, z = (np.ascontiguousarray(a) for a in (walk, reached, z))
+            want = stands_reference(reached, walk, z, odr, odc, below, above)
+            for kernel in (access._stands_near, access._stands_near_one):
+                got = kernel(reached, walk, z, odr, odc, below, above)
+                pixels += got.size
+                if not np.array_equal(got, want):
+                    r, c = map(int, np.argwhere(got != want)[0])
+                    differences.append((kernel.__name__, name, res, int((got != want).sum()), (r, c), bool(got[r, c])))
+    assert not differences, (len(differences), pixels, differences[:5])
 
 
 def corridor():

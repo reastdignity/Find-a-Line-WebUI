@@ -2218,9 +2218,70 @@ These apply from stage 3 on, the local version included. *Not yet* marks what st
 - **The local server is reachable by any website the user visits** (CSRF, DNS rebinding). The server checks the `Host` (`TrustedHostMiddleware`) and, for changes, the `Origin` headers and requires a session token.
 - **Secrets** (OpenTopography key) stay in server environment variables or Docker secrets (the key: the worker's only, since section 7) and never reach results or logs. Errors of requests report their URLs without query strings (`cache.clean_error`).
 - **Public deployment**: HTTPS only, security headers, non-root read-only containers, pinned dependencies checked with `pip-audit`, audit log. Since section 3: `--public` (only the public host, `Origin` required for changes, `X-Forwarded-*` from the proxy only, since section 5 sign-in with GitHub/Google through Authlib, own revocable sessions with a CSRF token each, every route behind a FastAPI dependency (`current_user`, `require_admin`, `run_access`), jobs and runs per user); the headers of `web.SECURITY_HEADERS` in both modes (CSP with `base-uri 'none'` and `form-action 'self'`, COOP and CORP `same-origin`, `Permissions-Policy`, `Referrer-Policy: strict-origin`: the origin only, also to our own pages, so a share link's token never leaves in a Referer, while the tile servers still get the one they ask for). Since sections 4, 5 and 7: non-root read-only containers, the audit log, the site behind SWAG (rate limits per address, a fail2ban jail, HSTS, logs without share tokens) in a network of its own, containers kept from the LAN by `DOCKER-USER` rules (docs/deployment.md); since section 9 behind nginx on the host of a VPS (the same limits, jail and log; TLS settings of its own, other names refused), the web service on the host's loopback only, the containers kept from the host, the provider's private network and its metadata service. Since section 8: the accounts and sessions in a volume only the web service mounts, numba's compiled code in each service's own tmpfs (neither service loads what the other could plant; the worker still writes the runs, `data.js` included: an accepted risk), the host closed to the containers in ufw's `before.rules` too, nginx's error log without share tokens or sign-in codes.
+- **Rates and bounds on the public site's routes (2026-12-16, `main` 0ad01f20, tag `history/public-rates`; the
+  first fix task of the code review programme, docs/code-review/spec.md).** Built on the user's decisions of that
+  day: the queue's, the accounts' and the audit log's database connections close after each use; the two favourites
+  lists read in one connection, pass stored values through, are built a few at a time and have a rate
+  (`FAVOURITES_RATE`); a rate for changes of favourites, folders, rigs, share links and run names (`EDIT_RATE`);
+  "run again" counts against the rate of started searches; the estimate's rate is checked before its request; a
+  search or quick request stored at the moment of a block is cancelled; the web process only reads Geofabrik's
+  index (a worker's job fetches it); the web service runs with two malloc arenas (docs/performance.md, "Two memory
+  arenas for the web process"). What a later change keeps: `.claude/rules/web-rates.md`. Left open, not built: a
+  guard test that every route which changes state names a rate (feasible: it would read `app.routes` for a
+  dependency that calls `within_rate`); what the pages show of a refusal and the wait the rate texts name:
+  docs/known-bugs.md.
 - **No shell anywhere**: the worker calls `run_search()` directly.
 
+## Code review, stage 1: what waits (the gates of 2026-12-15 and 2026-12-16)
+Stage 1 of the code review ([code-review/spec.md](code-review/spec.md)) asked the 25 questions of
+[code-review/sweeps.md](code-review/sweeps.md) of the code at `main` 1a5412f3 (one question's first three runs
+at a435535c, in the pilot). What it found stays in the programme's private record (the specification, section
+4.1), apart from the two known-bugs entries the user chose to publish; a finding about the public site or the
+data server stays there until its fix is deployed (section 3.11). No line here names a place. This section
+holds the user's decisions on the groups of findings that have no fix task, neither from the two gates nor
+started since: a later task in one of these areas asks for the group's list before it starts. A group with a
+fix task, decided at a gate or started since, is not listed: each task records itself. Each line gives the
+group's area, the questions its findings come from, their count and the user's answer; grades and verdicts are
+in the private record.
+
+- **Remote data** (the first gate; the question FL3): 13 findings. *Later*, beside the two items already in the
+  roadmap: the allowlist of hosts for download URLs (*Stage 4: public website*, "Deferred") and the streaming
+  byte cap of a download (*New data sources*, batch 2).
+- **The data sources** (the second gate, as all below; the questions SW3 and SW8, one finding of SW6): 13
+  findings. *Later.*
+- **The job queue's worker** (the questions FL5, FL4, SW6 and SW10): 13 findings. *Later.*
+- **The pages when a request to the server fails** (the questions FL1 and FL8): 14 findings. *Later*; a screen
+  changes, so the fix goes through the design reviewer.
+- **The country layer** (the questions FL9, SW10 and FL1): 6 findings. *Later, before a second country is
+  counted or a neighbour is added to a counted one.*
+- **Keyboard and layout of the pages** (the question FL12; measured on the desktop and the iPhone profiles, the
+  Pixel profile left uncovered by the user's choice): 20 findings, most on the older result page. *Later*, with
+  the next UI task of each page; a fix starts by showing the findings read from the code in a browser. Not
+  asked on its own: whether the older result page is meant to stay.
+- **Edges of the search's results** (the questions SW1, SW7 and FL6): 9 findings: 3 stand behind the two new
+  entries in [known-bugs.md](known-bugs.md) (the grid's margin under the obstacle rule's reach; a raster off the
+  grid's columns, found twice), 3 are the older entries those two name, 3 more are in the private record.
+  *Known bugs*: the group is fixed together the next time the regression set is re-baselined for another reason.
+- The other findings without a fix task stay in the programme's private record: most in its register, by the
+  default the user approved (the specification, section 12, item 48), two on the user's own answer. Five
+  hypotheses about speed were not picked for measuring.
+
+## Code review, stage 2, first group: what waits (the gate of 2026-12-16)
+Stage 2's first group read nine units of the sources' area, each twice (D1, D10, D2, D3, D11, D4, D12, D15 and
+D9 of [code-review/units.json](code-review/units.json); the commits: the specification's status). As for stage
+1, what it found stays in the programme's private record, and no line here names a place. This section holds
+the user's decisions of 2026-12-16 and 2026-12-17 on the findings that have no fix task: a later task in this
+area asks for the list before it starts. Findings with a fix task, started or decided, are not counted here.
+
+- **The data sources**: 22 findings. *Later.* 12 of them are of the kind of stage 1's group of that name,
+  above, and join it.
+- The other findings without a fix task stay in the programme's private record, in its register, by the
+  default the user approved (the specification, section 12, item 48).
+
 ## To check
+- **R17 after the change of `osmextract.py` of 2026-12-16** (`main` 0ad01f20): `.claude/rules/osm.md` asks for R17
+  by name after any change of the module; it was not run (it needs Overpass, which that task did not ask). What
+  tile building reads of the change is `index_path`, the same path as before.
 - **The other 3D page tests under the dump-dom harness** (task ring-stall, 2026-12-06; the user: "Ring only, view3d
   measured after"): done. CI's ring job stalled because its page's wait nearly stopped under headless Edge's
   `--dump-dom` harness on the hosted runners; its three launches go through Playwright in real time
