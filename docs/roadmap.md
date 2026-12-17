@@ -14,7 +14,7 @@ Planned features and the decisions already made for them. Nothing here is implem
 | Telling runs apart on the map | Only the search areas (circles/polygons) get a colour per run; lines look the same as today. |
 | Area sources | Band along the sea coast, band around OSM cliffs, GeoJSON/KML/GPX file, OSM object by name (Nominatim), polygon drawn on the map. |
 | What the area limits | Anchors only: both anchors must be inside the area, the webbing may pass outside it (e.g. over a bay wider than the band). |
-| Large areas | One run and one map per area, computed tile by tile inside; an interrupted run resumes from the last finished tile. |
+| Large areas | One run and one map per area, computed tile by tile inside; an interrupted run resumes from the last finished tile while its area's outline, the obstacle rule and the program's results version are as they were (docs/command-line.md, the `progress.json` row). |
 | Web application | FastAPI + job queue + separate worker (option A below). |
 | Result viewer | A static viewer (JS/CSS + per-run JSON data) replaces the folium-generated `map.html` in stage 3. |
 | Public hosting (stage 4, 2026-10-27; changed 2026-10-29) | A VPS with Ubuntu 26.04 LTS that runs nothing else on the web; nginx, certbot and fail2ban from Ubuntu's packages on the host (not in compose: the reviewed nginx configuration carries over, nginx sees the visitors' own addresses, fail2ban bans on the host, the packages get Ubuntu's security updates), the web service on `127.0.0.1:8765` only. IPv4 only at first (no AAAA record). Replaces the home server behind SWAG (decided 2026-10-27) and the Caddyfile planned for deployments without it (Caddy would need a plugin build for rate limits and has no connection limit). The local mode (`start.bat`, no sign-in, 127.0.0.1) stays as it is. |
@@ -2265,6 +2265,20 @@ in the private record.
 - The other findings without a fix task stay in the programme's private record: most in its register, by the
   default the user approved (the specification, section 12, item 48), two on the user's own answer. Five
   hypotheses about speed were not picked for measuring.
+- **The run folder of a tiled search (2026-12-17, `main` 7ddcd9bf, tag `history/tiled-resume`; a fix task of this
+  stage, recorded here by the task itself; on the public site since that day).** Built on the user's decisions of
+  2026-12-16 and 2026-12-17: a tiled run is held by the process that computes it (an OS lock in `runs/_locks/`),
+  and a search that meets a run in use leaves it alone; a saved run is never taken up; an unfinished run is taken
+  up only when it was cut from the same (the grid, the tiles' cores, the area's outline, the obstacle rule, the
+  results version with its digest: `search.RESULTS_DIGESTS`, one row per re-baseline); a kept tile size is checked
+  against the site's limits and a compute slot's budget; the kept record of a tiled search holds every session's
+  data; the queue refuses a search equal to one of the same user's that still waits or runs (409 `same_search`).
+  What it closed and what stays known: docs/known-bugs.md, "Tiled area searches: what a resume could take up
+  before 2026-12-17". What a later change keeps: `.claude/rules/run-resume.md` and the queue's bullet in
+  `job-queue.md`. Left open, not built: a way to remove unfinished folders that are no longer taken up (with the
+  item "a way to remove a tiled search stopped part-way" of *Line volume*, above); a way from the refusal's line
+  to the search it names; the second key of `search._search_keys`, which matches no run that is taken up any more
+  (for the programme's stage on unused code).
 
 ## Code review, stage 2, first group: what waits (the gate of 2026-12-16)
 Stage 2's first group read nine units of the sources' area, each twice (D1, D10, D2, D3, D11, D4, D12, D15 and

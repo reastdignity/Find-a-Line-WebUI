@@ -933,7 +933,12 @@ Found in the reviews of the line-volume task's round 3 (store waves 1-2 and the 
   (`tests/test_compare_causes_page.py`).
 - **Nothing cleans an orphan "running" tiled folder**: a tiled run interrupted and never resumed keeps its work
   folder, for example a run interrupted under one choice of the access mark (marked or left out) whose search then
-  runs under the other. As for any interrupted tiled run whose hash never returns.
+  runs under the other. As for any interrupted tiled run whose hash never returns. Since 2026-12-17 (`main`
+  7ddcd9bf) more runs end so, by the user's decisions: an unfinished run is taken up only when it was cut from what
+  the search cuts today (docs/command-line.md, the `progress.json` row), so a run begun before that day, before an
+  update with a new results version, or under an area whose outline changed since, stays as a folder.
+  `runs remove-old` skips them (their state says "running"), and on the public site nothing counts their size but
+  the free-disk safeguard.
 - **Whether a wide search is marked depends on the memory free when it starts** (the command line and the local
   app): the same search may carry the access mark on one day and not on another. R83, the regression entry with
   `--access`, would fail its `access_ends` on a PC too short of memory for its grid (not seen).
@@ -2258,3 +2263,52 @@ matters on a fresh data folder only: the file is fetched once.
 the result view (92e86370, tag `history/public-rates`), while a Linux container's pytest, a search in a Docker image
 and another session's tests ran on the PC. The file alone right after: 84 passed; the next full run of the same
 tree: clean (6670 passed). Run it alone before calling a failure of it a regression.
+
+## Tiled area searches: what a resume could take up before 2026-12-17 (fixed), and what stays
+
+Found by stage 1 of the code review (docs/code-review/spec.md) and fixed on 2026-12-17 (`main` 7ddcd9bf, tag
+`history/tiled-resume`; the public site runs it since that day). Written here after the fix reached the server
+(the specification, section 3.11). It concerns only a search of an area computed in tiles.
+
+**Before the fix:**
+- **Two equal searches at once shared one run folder.** The second took up the first's unfinished run while the
+  first still computed it: two jobs of one request in the public site's two compute slots, or the same command in
+  two terminals. Both computed every tile. Where their saves overlapped, the save that failed removed the store
+  the other had just saved: a finished run with `run.json` and no lines (shown with the two saves forced to that
+  instant; whether it ever happened on the site was not looked for).
+- **A changed area resumed the old tiles.** An unfinished run was found by a key that holds `--area` as its text.
+  After the area file was edited, the finished tiles of the old outline were loaded by their position in the new
+  one. Measured on the tests' clip: an area enlarged from a corner saved 364 lines where a fresh search gives 650;
+  an area with a hole cut into it, its box unchanged, 32 of 650. An OpenStreetMap area whose outline moved
+  between two sessions had the same path.
+- **A resume after an update of the program mixed two versions.** Tiles computed before and after a change of the
+  results were saved as one run, with no mark.
+- A kept tile size was not checked against the site's limits of the day of the resume, and a resumed session
+  with tiles left replaced the record of the data its earlier tiles had read (their datasets missing from the
+  credits).
+
+**Since the fix:** a run is held by the process that computes it and no other search takes it up; a saved run is
+never taken up; an unfinished run is taken up only when it was cut from the same grid, tiles and outline under the
+same obstacle rule and results version (docs/command-line.md, the `progress.json` row); the record names every
+session's data; the queue refuses a search equal to one of the same user's that still waits or runs
+(docs/public-site.md, "A search started twice"). `tests/test_run_hold.py`, `tests/test_resume_cut.py`,
+`tests/test_same_search.py`.
+
+**Runs saved before the fix are not repaired and carry no mark of it.** A tiled run whose area file was edited
+between an interruption and its resume, or that was resumed across an update, may hold lines of both. Search
+again to be sure.
+
+**What stays, known and not built** (the user's decisions of 2026-12-16 and 2026-12-17):
+- An unfinished run begun before the fix is never taken up: its search starts from the beginning, and the folder
+  stays ("Nothing cleans an orphan "running" tiled folder", above). The text of an interrupted search still says
+  that a tiled area resumes where it stopped.
+- A run saved whose "done" mark was not written (its process killed in that instant) is not used again: the next
+  equal search writes the mark and computes a run of its own. On the public site such a saved run has no owner
+  until the web service's next start gives it to the first administrator.
+- "Equal" for the queue is every validated setting but the name, with the area as it was sent. Two requests that
+  are one search written two ways (an OpenStreetMap area by name and by id, a default written out and left out)
+  both start, and so does one that differs in a setting that changes no line (the grouping, the orthophoto): it
+  computes the whole search in a run of its own while the first runs.
+- With one compute slot (the default, and the local app) a kept tile size is checked against the site's limits
+  only, not against memory.
+- The refusal's line on the search form has no way to the search it names.
