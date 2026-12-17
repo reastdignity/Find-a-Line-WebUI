@@ -2488,7 +2488,9 @@ def _search_keys(plan: Plan) -> List[str]:
     """The hashes an unfinished tiled run of this search may hold: _search_hash, and for a sag search at 3 m
     also its hash of before migration 17 of jobs.sqlite. A web request that left the fall zone out was hashed
     with the default's int 3 until 2026-11-14; the migration wrote 3 into it, which validates as the float 3.0,
-    so its hash moved. The same search, the same results: it resumes from the tiles of before."""
+    so its hash moved. The second key is still made, and a run under it is recognised as this search's (a saved one
+    gets its "done" mark), but it is not taken up: such a run was begun before a run kept what its tiles were cut
+    from (_cut_of), so it starts anew (_open_run)."""
     key = _search_key(plan)
     hashes = [_hash_of(key)]
     p = key["params"]
@@ -2499,7 +2501,9 @@ def _search_keys(plan: Plan) -> List[str]:
 
 
 def _search_key(plan: Plan) -> Dict:
-    """The parameters _search_hash hashes."""
+    """The parameters _search_hash hashes. Where a field keeps the hash of before (the comments below), a run under
+    that hash is recognised as this search's; an unfinished one is taken up only when it also kept what its tiles
+    were cut from (_cut_of, _open_run), which no run begun before that did: those start anew."""
     p = plan.params.model_dump(exclude={"name", "update", "no_html", "ortho", "ortho_detail", "threads",
                                         "opentopo_key", "tile_size", "group_distance", "group_by"})
     for name in ("min_elevation", "max_elevation"):  # unset: the hash of before (its tiles resume)
@@ -2525,11 +2529,12 @@ def _search_key(plan: Plan) -> Dict:
     return key
 
 
-# The version of the results the code gives: a tiled run keeps it (_cut_of), so an unfinished run is taken up only by
-# code that cuts the same lines. Raised by one with every change of the results the regression set pins, with the
-# digest of those pinned values noted beside it (tests/test_resume_cut.py computes it and fails until both are raised)
-RESULTS_VERSION = 1
-RESULTS_DIGEST = "ef61ba6607b8c8af"
+# The versions of the results the code gives, each with the digest of the regression set's pinned results it was
+# noted for; a tiled run keeps the newest (RESULTS_VERSION, _cut_of), so an unfinished run is taken up only by code
+# that cuts the same lines. Every change of the pinned results adds a row (never a changed one):
+# tests/test_resume_cut.py fails until the row of the new digest is there.
+RESULTS_DIGESTS = {1: "ef61ba6607b8c8af"}
+RESULTS_VERSION = max(RESULTS_DIGESTS)
 CUT_KEYS = ("grid", "cores", "outline", "obstacles", "results")  # what _cut_of records, progress.json's keys
 
 
@@ -2550,11 +2555,12 @@ def _cut_of(plan: Plan, tiles: list) -> Dict:
 
 
 def _kept_size_allowed(plan: Plan, core: float) -> bool:
-    """Whether a tiled run's kept tile size, larger than the plan's own, is one this search may compute, checked as
-    the plan's own size is: with limits (Plan.limits), one _check_tiles does not refuse on today's grid; on a compute
-    slot's budget (Plan.budget), at most what tile_core_size allows for that budget (the tile size given left out:
-    the compute phase is given its download phase's). Never against the memory free now: it moves between sessions,
-    and the tiles are meant to stay the same then. With neither (the command line) every size is allowed."""
+    """Whether a tiled run's kept tile size, other than the plan's own, is one this search may compute, checked as
+    the plan's own size is: with limits (Plan.limits), one _check_tiles does not refuse on today's grid (a smaller
+    size gives more tiles); a larger size on a compute slot's budget (Plan.budget), at most what tile_core_size
+    allows for that budget (the tile size given left out: the compute phase is given its download phase's). Never
+    against the memory free now: it moves between sessions, and the tiles are meant to stay the same then. With
+    neither (the command line) every size is allowed."""
     limits = getattr(plan, "limits", None)
     if limits:
         try:
@@ -2562,7 +2568,7 @@ def _kept_size_allowed(plan: Plan, core: float) -> bool:
         except SearchError:
             return False
     budget = getattr(plan, "budget", None)
-    if budget is not None:
+    if budget is not None and core > plan.tile_core:
         max_px = limits.grid_mpx_max * 1e6 if limits and limits.grid_mpx_max else None
         sized = plan.params.model_copy(update={"tile_size": None})
         if core > tile_core_size(sized, plan.resolution, max_px, budget):
@@ -2632,11 +2638,12 @@ def _open_run(plan: Plan) -> Dict:
 
     A run of the same search is taken up only when it was cut from what today's plan cuts its tiles from (_cut_of,
     kept in its progress.json): the same grid, the same cores of the tiles the plan gets when it is cut with the
-    run's tile size, the same outline of the area, obstacle rule and results version; a kept tile size larger than
-    the plan's own only when this search's limits and budget allow it (_kept_size_allowed). A run that differs in any of
-    them, or whose progress.json lacks them (a run begun before they were kept), is left alone (its folder not
-    written, no hold kept) and the search looks on; with none left it opens a run of its own. Only the run taken up
-    sets the plan's tile size and tiles.
+    run's tile size, the same outline of the area, obstacle rule and results version; a kept tile size other than
+    the plan's own only when this search's limits and budget allow it (_kept_size_allowed). A run that differs in
+    any of them, or whose progress.json lacks them (a run begun before they were kept), is never held: its folder
+    is not written, no lock file is made, no line names it, and the search looks on (a saved run of this search
+    goes to the hold whatever it was cut from, for its "done" mark); with none left it opens a run of its own. Only
+    the run taken up sets the plan's tile size and tiles.
 
     The run returned is held by this process (_hold_run: runs/_locks/<run id>.lock) until save_run saved it, its
     save failed, search_lines raised, or the process ends; a search_lines that returned without save_run being called
@@ -2652,10 +2659,14 @@ def _open_run(plan: Plan) -> Dict:
     key = keys[0]
     today = json.loads(json.dumps(_cut_of(plan, plan.tiles)))  # as progress.json holds it
 
+    def this_search(state: Optional[Dict]) -> bool:
+        """Whether a state is of an unfinished run of this search (its saved run too, when its mark is missing)."""
+        return state is not None and state.get("status") == "running" and state.get("search") in keys \
+            and state.get("access_skipped") == plan.access_skipped  # a mark left out: tiles without it
+
     def fitting(state: Optional[Dict]) -> Optional[list]:
         """The plan's tiles cut with the run's tile size when the run fits this search, None when it does not."""
-        if state is None or state.get("status") != "running" or state.get("search") not in keys \
-                or state.get("access_skipped") != plan.access_skipped:  # a mark left out: tiles without it
+        if not this_search(state):
             return None
         if any(k not in state for k in CUT_KEYS):  # a run begun before they were kept: it starts anew
             return None
@@ -2666,7 +2677,7 @@ def _open_run(plan: Plan) -> Dict:
             return plan.tiles if state["cores"] == today["cores"] else None
         if isinstance(core, bool) or not isinstance(core, (int, float)) or not core > 0:
             return None
-        if core > plan.tile_core and not _kept_size_allowed(plan, core):
+        if not _kept_size_allowed(plan, core):
             return None
         tiles = _tiles(plan.grid, plan.params, plan.resolution, plan.source.grid_origin, core)
         if not tiles or state["cores"] != json.loads(json.dumps([list(c) for c, _ in tiles])):
@@ -2675,7 +2686,13 @@ def _open_run(plan: Plan) -> Dict:
     for path in sorted(glob.glob(os.path.join(glob.escape(plan.paths.runs), "*", "progress.json")), reverse=True):
         folder = os.path.dirname(path)
         run_id = os.path.basename(folder)
-        if run_id.startswith((".", "_")) or fitting(_read_state(path)) is None:
+        if run_id.startswith((".", "_")):
+            continue
+        state = _read_state(path)
+        # a saved run of this search goes to the hold whatever it was cut from (for its "done" mark); an unsaved one
+        # only when it fits: a run that does not is never held, written or named
+        if not this_search(state) or (not os.path.exists(os.path.join(folder, "run.json"))
+                                      and fitting(state) is None):
             continue
         if not _hold_run(plan.paths.runs, run_id):
             plan.emit("info", f"Run {run_id} is in use by another process: this search leaves it alone")

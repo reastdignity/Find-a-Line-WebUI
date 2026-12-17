@@ -81,11 +81,13 @@ the hold) and after a failed save's cleanup (the file kept on Linux); `tests/tes
 resolution and CRS, the tiles' cores in their order, `area.outline_checksum` of `Grid.area_shape` (the WKB, 2D,
 little-endian), `Plan.obstacles`, `RESULTS_VERSION`), written by `_progress` from `run["cut"]`; `_open_run`'s
 `fitting` compares them with today's plan (the cores of the tiles cut with the run's tile size, before and again
-under the hold) and leaves a run that differs, or lacks them (a run of before: it starts anew), alone; a kept tile
-size larger than the plan's own also passes `_kept_size_allowed` (`_check_tiles` with limits, `tile_core_size` of
-`Plan.budget`, plan_search's `memory` as given); only the run taken up sets `plan.tile_core` and `plan.tiles`.
-`RESULTS_DIGEST` beside the version is the digest of the regression set's pinned checksums and counts
-(`tests/test_resume_cut.py`, which fails until a re-baseline raises both)), `orthophoto_lines` and `download_orthophoto` (the orthophoto
+under the hold) and never holds a run that differs, or lacks them (a run of before: it starts anew), while a saved
+run of the search goes to the hold whatever its cut (`this_search`, for its "done" mark); a kept tile size other
+than the plan's own also passes `_kept_size_allowed` (`_check_tiles` with limits for any other size,
+`tile_core_size` of `Plan.budget`, plan_search's `memory` as given, for a larger one); only the run taken up sets
+`plan.tile_core` and `plan.tiles`. `RESULTS_DIGESTS` notes per results version the digest of the regression set's
+pinned checksums and counts, `RESULTS_VERSION` its newest row (`tests/test_resume_cut.py`, which fails until a
+re-baseline adds a row)), `orthophoto_lines` and `download_orthophoto` (the orthophoto
 for offline use, a step after the run: the lines of the best groups by the detail rules, the tiles not cached yet, the
 question over `CONFIRM_MINUTES`; `run_search` and the CLI call it right after `save_run`, the web worker after "done";
 the map names the cache folder either way and loads a tile online until it is there), `run_search`; `patch_of_line`
