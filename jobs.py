@@ -56,6 +56,8 @@ import uuid
 from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
+from pydantic import field_validator
+
 import cache
 import messages
 import params as pm
@@ -714,12 +716,13 @@ class Jobs:
                                   (user_id, *live)):
                 try:
                     stored = json.loads(row["request"])
-                except ValueError:
+                except (ValueError, TypeError):  # TypeError: no text (NULL)
                     continue
-                # Another area is another search: a stored geometry is validated only when it is the same
+                # Another area is another search. The same area is not validated again: it is the new request's,
+                # which has passed (_SameArea: every other check of the stored parameters as SearchParams makes it)
                 if not isinstance(stored, dict) or stored.get("geometry") != geometry:
                     continue
-                if compared(stored) == mine:
+                if compared(stored, model=_SameArea) == mine:
                     raise QuotaExceeded("this search is already waiting or running: wait until it ends, or change a "
                                         "setting to start another", 409, "same_search")
         return check
@@ -1687,24 +1690,37 @@ class _EventWriter:
         pass
 
 
-def search_params(request: Dict) -> pm.SearchParams:
-    """The parameters of a request, a drawn or uploaded area as their geometry (validated, no file)."""
+def search_params(request: Dict, model=pm.SearchParams) -> pm.SearchParams:
+    """The parameters of a request, a drawn or uploaded area as their geometry (validated, no file); `model`:
+    SearchParams or _SameArea."""
     values = dict(request["params"])
     if request.get("geometry") is not None:
         values["geometry"] = request["geometry"]
-    return pm.SearchParams(**values)
+    return model(**values)
 
 
-def compared(request: Dict, params: Optional[pm.SearchParams] = None) -> Optional[Dict]:
+class _SameArea(pm.SearchParams):
+    """SearchParams of a stored request whose drawn or uploaded area is, as written, the area of a request validated
+    already (Jobs.same_search): every check of SearchParams but the area's own (area.check_geometry, which depends
+    only on the area and has passed), so a large area is not checked again for each stored search of it."""
+
+    @field_validator("geometry")
+    @classmethod
+    def check_geometry(cls, value):  # the name of SearchParams' validator: this one takes its place
+        return value
+
+
+def compared(request: Dict, params: Optional[pm.SearchParams] = None, model=pm.SearchParams) -> Optional[Dict]:
     """A search request as the queue compares two (Jobs.same_search): every field of its validated parameters
     (SearchParams, so two spellings of one number and a default left out or given are one value) with its drawn or
-    uploaded geometry, the run's name left out. `params`: the request's, validated already. None, never equal to
+    uploaded geometry, the run's name left out. `params`: the request's, validated already; `model`: what validates
+    them otherwise (_SameArea for a stored request whose area is a validated request's). None, never equal to
     anything: an OpenStreetMap job ("osm"), a request that cannot be validated today."""
     if not isinstance(request, dict) or "osm" in request:
         return None
     if params is None:
         try:
-            params = search_params(request)
+            params = search_params(request, model)
         except (ValueError, TypeError, KeyError):  # pydantic's ValidationError is a ValueError
             return None
     return params.model_dump(exclude={"name"})

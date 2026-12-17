@@ -240,7 +240,8 @@ moves allowed); `add(..., check=)` runs a quota check in the job's insert transa
 and the server's safeguards, `QuotaExceeded` with its HTTP status; `same_search`: a search equal to one of the same
 user, NULL the local app's, that waits, downloads or computes is refused for everyone, 409 `same_search`, equal by
 `compared`: every field of the validated `SearchParams` with the geometry, the name left out, an OSM job or a stored
-request that cannot be validated today never; web's `queue` runs both), `use` counts Mpx, km² and uncached Nominatim
+request that cannot be validated today never; a stored row of the same area as written is validated by `_SameArea`,
+without the area's own check, which the new request passed; web's `queue` runs both), `use` counts Mpx, km² and uncached Nominatim
 requests in the table `usage` (`charge_area`, `nominatim_quota` in the worker), `delete_run`; its schema steps in
 `MIGRATIONS`) and the worker (`Scheduler`: in the `web` process or `findaline.py worker`; one process per job and
 phase, `run_phase`: download, then compute (`save_run` → `add_run` → `_write_statistics` → "done" → the lines released
