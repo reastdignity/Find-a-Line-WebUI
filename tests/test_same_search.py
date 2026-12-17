@@ -240,7 +240,7 @@ def test_openstreetmap_jobs_are_not_compared(tmp_path):
     request = {"osm": {"action": "extract", "region": "europe/malta"}}
     for _ in range(2):
         jobs.add(request, "OSM", 7, check=jobs.same_search(7, request))
-    jobs.add(jb.OSM_INDEX_JOB, "OSM index", 7, check=jobs.same_search(7, jb.OSM_INDEX_JOB))
+    jobs.add(web.OSM_INDEX_JOB, "OSM index", 7, check=jobs.same_search(7, web.OSM_INDEX_JOB))
     search = {"params": dict(POINT), "geometry": None}
     jobs.add(search, "search", 7, check=jobs.same_search(7, search))
     assert len(jobs.all(7)) == 4

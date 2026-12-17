@@ -3138,7 +3138,8 @@ def test_new_jobs_rate_and_quota_before_validation(tmp_path, settings, account_s
     answer = a.post("/api/jobs", json={"params": POINT})
     assert answer.status_code == 429 and answer.json()["detail"]["code"] == "rate_job"
     assert b.post("/api/jobs", json={"params": POINT}).status_code == 200  # their own rate
-    assert {people["unlimited"].post("/api/jobs", json={"params": POINT}).status_code for _ in range(4)} == {200}
+    assert {people["unlimited"].post("/api/jobs", json={"params": {**POINT, "radius": 100 + i}}).status_code
+            for i in range(4)} == {200}  # four searches, not one sent four times
     for client in people.values():
         client.close()
 

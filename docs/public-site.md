@@ -178,6 +178,7 @@ Other rules of the public site:
 | --- | --- |
 | A profile computed on a map | Must lie in the run's area (with a margin of its `--max-length`) and be at most `--max-length` long. On runs from `nasadem` (example runs) and `usa_opr` only administrators compute profiles. |
 | The access mark | With a compute slot's 4.95 GB, the mark is left out where the box around the area is larger than about 34 by 34 km at 1 m data, about 69 km at 2 m (computed) |
+| A search started twice | A search equal to one of your own that still waits or runs is refused (409): every setting and the drawn or uploaded area compared as the search reads them, the run's name left out. For everyone, the administrators and the local app too, whatever the limits; *run again* likewise. Once the first has ended, the same search can start again. Not a setting. |
 | The favourites lists | The favourites lists are built a few at a time; a request that waits too long for its turn is refused (503) with a note to try again in a few seconds (`web.FAVOURITES_AT_ONCE`, `FAVOURITES_WAIT`; not settings). A favourite whose stored values are not readable JSON is left out of the list of all of them; its run's map still shows it. |
 
 ## What the site stores
@@ -206,7 +207,7 @@ The site keeps an audit log (`audit.sqlite` in the data folder), with the user i
 - rigs saved, changed and deleted (not their names or values);
 - problem reports (not their text);
 - changes of an account's country;
-- administrators' actions and refusals by a limit (a share link's with its run, not the link).
+- administrators' actions and refusals by a limit or of a search started twice (a share link's with its run, not the link).
 
 There is no viewer in the app: `sqlite3 audit.sqlite "SELECT * FROM audit ORDER BY id DESC LIMIT 50"`.
 
