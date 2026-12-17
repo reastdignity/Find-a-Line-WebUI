@@ -360,7 +360,8 @@ def test_wfs_capabilities_on_disk(http_server, tmp_path, capsys):
 def test_index_tiles_at_once(tmp_path):
     """The 0.25° tiles of a grid are asked several at once when the listing says so
     (NewestPerSheet.query: tiles_at_once), the first tiles answering last, and merged in the
-    order of the tiles as one after another: of equal surveys, the first tile's is used."""
+    order of the tiles as one after another: of equal surveys asked on one day, the listing whose URL sorts first is
+    used."""
     import osm
     from rasterio.warp import transform_bounds
     from sources.indexes.cached import CachedIndex, Listing
@@ -386,7 +387,7 @@ def test_index_tiles_at_once(tmp_path):
     index.use(str(tmp_path / "cache"), None)
     sheets = index.tiles(grid)
     assert len(order) > 6 and sorted(asked) == sorted(order) and peak[0] == 3
-    assert [s.url for s in sheets] == [f"https://x.example/{order[0][0]}_{order[0][1]}/A.asc"]
+    assert [s.url for s in sheets] == [min(f"https://x.example/{lat}_{lon}/A.asc" for lat, lon in order)]
 
 
 def test_tied_sheets_in_one_order(tmp_path):

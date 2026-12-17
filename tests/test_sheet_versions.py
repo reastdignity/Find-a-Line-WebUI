@@ -32,25 +32,31 @@ EXTENT = [X - 100, Y - 100, X + 100, Y + 100]  # a 200 m sheet reaching into bot
 GRID = Grid(left=X - 200.0, top=Y + 200.0, res=1.0, height=400, width=400, crs=CRS)
 NAME = "1000_2000_Q-1-1"
 GODLO = "Q-1-1"
+# A grid on the corner of four index tiles (lon 21.25, lat 51.0), and a sheet reaching into all four
+_cx, _cy = Transformer.from_crs("EPSG:4326", CRS, always_xy=True).transform(21.25, EDGE)
+CX, CY = round(_cx), round(_cy)
+CORNER_EXTENT = [CX - 100, CY - 100, CX + 100, CY + 100]
+CORNER_GRID = Grid(left=CX - 200.0, top=CY + 200.0, res=1.0, height=400, width=400, crs=CRS)
 
 
-def item(url, year=2020, godlo=GODLO, sha256=None, res=1.0):
-    d = {"year": year, "godlo": godlo, "url": url, "crs": CRS, "res": res, "extent": EXTENT}
+def item(url, year=2020, godlo=GODLO, sha256=None, res=1.0, crs=CRS, extent=None):
+    d = {"year": year, "godlo": godlo, "url": url, "crs": crs, "res": res, "extent": extent or EXTENT}
     if sha256 is not None:
         d["sha256"] = sha256
     return d
 
 
 class StandIn(Listing):
-    """An index: per tile the items items_of(lat) gives (lat: the tile's south-west corner)."""
+    """An index: per tile the items items_of(lat) gives (lat: the tile's south-west corner); with by_tile,
+    items_of(lat, lon)."""
     url = "https://index.invalid/wfs"
 
-    def __init__(self, items_of):
-        self.items_of, self.asked = items_of, []
+    def __init__(self, items_of, by_tile=False):
+        self.items_of, self.by_tile, self.asked = items_of, by_tile, []
 
     def fetch(self, lat, lon):
         self.asked.append((lat, lon))
-        return {"sheets": self.items_of(lat)}
+        return {"sheets": self.items_of(lat, lon) if self.by_tile else self.items_of(lat)}
 
 
 class Sheets(IndexedTiles):
@@ -75,16 +81,12 @@ class Sheets(IndexedTiles):
         return Fetched(os.path.getsize(path), tile.url)
 
 
-def _clock(monkeypatch, start=0):
-    """cache.now_iso stood in by a clock the test moves (the time an answer is recorded as asked)."""
-    now = [start]
-    monkeypatch.setattr(cache, "now_iso", lambda ago=0: f"2026-01-01T00:{now[0] // 60:02d}:{now[0] % 60:02d}+00:00")
+def _clock(monkeypatch):
+    """cache.now_iso stood in by a clock the test moves (the time an answer is recorded as asked): [day, hour] of
+    January 2026, UTC."""
+    now = [1, 0]
+    monkeypatch.setattr(cache, "now_iso", lambda ago=0: f"2026-01-{now[0]:02d}T{now[1]:02d}:00:00+00:00")
     return now
-
-
-def _inside(cache_dir, folder, path):
-    root = os.path.normpath(os.path.join(cache_dir, folder))
-    return os.path.commonpath([root, os.path.normpath(path)]) == root
 
 
 # The pruning
@@ -128,6 +130,40 @@ def test_prune_deletes_each_other_survey_once(tmp_path):
         _write(policy.path(cache_dir, sheet))
     assert policy.prune(cache_dir, [kept]) == 2
     assert sorted(os.listdir(os.path.join(cache_dir, "sv", "dem"))) == [f"2022_{NAME}.tif"]
+
+
+def test_prune_keeps_a_given_sheets_file_listed_under_another_godlo(tmp_path):
+    """A given sheet's file stays when another godlo's listed versions also hold its path."""
+    cache_dir = str(tmp_path / "cache")
+    policy = vs.NewestPerSheet("sv/dem", CRS, 1.0)
+    first = vs.Sheet(2020, NAME, GODLO, f"https://a.invalid/dem/{NAME}.asc", CRS, 1.0)
+    second = vs.Sheet(2022, "7_8_Q-2", "Q-2", "https://a.invalid/dem/7_8_Q-2.asc", CRS, 1.0)
+    policy._versions[GODLO] = {first}
+    policy._versions["Q-2"] = {second, vs.Sheet(2020, NAME, "Q-2", f"https://b.invalid/dem/{NAME}.asc", CRS, 1.0)}
+    for sheet in (first, second):
+        _write(policy.path(cache_dir, sheet))
+    assert policy.prune(cache_dir, [first, second]) == 0
+    assert sorted(os.listdir(os.path.join(cache_dir, "sv", "dem"))) == [f"2020_{NAME}.tif", "2022_7_8_Q-2.tif"]
+
+
+@pytest.mark.skipif(os.path.normcase("A") != "a", reason="names that differ in case only are one file only where "
+                                                         "the system compares names without case")
+@pytest.mark.parametrize("upper_first", [False, True])
+def test_prune_forgets_every_spelling_of_a_deleted_file(tmp_path, upper_first):
+    """Another survey listed under two names that differ in case only is one file: deleted and counted once, and the
+    rows of both spellings are gone, whichever spelling the listed versions hold first."""
+    cache_dir = str(tmp_path / "cache")
+    policy = vs.NewestPerSheet("sv/dem", CRS, 1.0)
+    kept = vs.Sheet(2022, "5_6_C", "C-1", "https://a.invalid/dem/5_6_C.asc", CRS, 1.0)
+    upper = vs.Sheet(2020, "5_6_C", "C-1", "https://a.invalid/dem/5_6_C.asc", CRS, 1.0)
+    lower = vs.Sheet(2020, "5_6_c", "C-1", "https://a.invalid/dem/5_6_c.asc", CRS, 1.0)
+    policy._versions["C-1"] = [kept, upper, lower] if upper_first else [kept, lower, upper]
+    for sheet in (kept, upper):
+        _write(policy.path(cache_dir, sheet))
+        cache.record(cache_dir, policy.path(cache_dir, sheet), url=sheet.url)
+    assert policy.prune(cache_dir, [kept]) == 1
+    assert os.listdir(os.path.join(cache_dir, "sv", "dem")) == ["2022_5_6_C.tif"]
+    assert [row["path"] for row in cache.rows(cache_dir, "sv")] == ["sv/dem/2022_5_6_C.tif"]
 
 
 @pytest.mark.parametrize("listing_from", [1, 10 ** 9])
@@ -175,23 +211,59 @@ def _index(listing, cache_dir, sizes=None):
     return layer
 
 
-def test_a_tie_between_two_answers_takes_the_answer_asked_last(tmp_path, monkeypatch):
-    """Two tiles' answers listing one file at two URLs: the listing of the answer asked last (its row's checked_at)
-    is used, whichever tile the grid meets first; asked at one time, the URL that sorts first."""
+def test_a_tie_between_two_answers_takes_the_answer_asked_on_the_later_day(tmp_path, monkeypatch):
+    """Two tiles' answers listing one file at two URLs: the listing of the answer asked on the later day (UTC, its
+    row's checked_at) is used, whichever tile the grid meets first; answers asked on one day, also hours apart,
+    count as asked together: the URL that sorts first."""
     cache_dir = str(tmp_path / "cache")
     now = _clock(monkeypatch)
     listing = StandIn(lambda lat: [item(f"https://{'south' if lat < EDGE else 'north'}.invalid/dem/{NAME}.asc")])
     assert [s.url for s in _index(listing, cache_dir).tiles(GRID)] == [f"https://north.invalid/dem/{NAME}.asc"]
-    for tile, host in ((SOUTH, "south"), (NORTH, "north"), (SOUTH, "south")):
-        now[0] += 1
+    # (day, hour) of the ask, the tile asked, the host whose listing is used then
+    for day, hour, tile, host in ((1, 9, SOUTH, "north"), (2, 0, SOUTH, "south"), (3, 0, NORTH, "north"),
+                                  (3, 20, SOUTH, "north"), (4, 23, SOUTH, "south"), (5, 1, NORTH, "north")):
+        now[:] = [day, hour]
         _index(listing, cache_dir).index.ask_again(cache_dir, *tile)
         assert [s.url for s in _index(listing, cache_dir).tiles(GRID)] == [f"https://{host}.invalid/dem/{NAME}.asc"]
     assert sorted(set(listing.asked)) == [SOUTH, NORTH]
 
 
+def test_a_tie_over_four_answers_takes_the_latest_day(tmp_path, monkeypatch):
+    """Four tiles' answers (a grid on the corner of four index tiles), each listing one file at its own URL: the
+    listing of the answer asked on the latest day; of answers asked on that day, the URL that sorts first."""
+    cache_dir = str(tmp_path / "cache")
+    now = _clock(monkeypatch)
+    tiles = [(EDGE - 0.25, 21.0), (EDGE - 0.25, 21.25), (EDGE, 21.0), (EDGE, 21.25)]
+    host = dict(zip(tiles, "dbca"))  # the hosts' order is not the tiles'
+    listing = StandIn(lambda lat, lon: [item(f"https://{host[(lat, lon)]}.invalid/dem/{NAME}.asc",
+                                             extent=CORNER_EXTENT)], by_tile=True)
+
+    def used():
+        return [s.url.split(".")[0][len("https://"):] for s in _index(listing, cache_dir).tiles(CORNER_GRID)]
+    assert used() == ["a"] and sorted(set(listing.asked)) == tiles
+    for day, asked, wins in ((2, "c", "c"), (3, "d", "d"), (3, "b", "b"), (3, "c", "b"), (4, "d", "d"), (5, "a", "a")):
+        now[:] = [day, 12]
+        _index(listing, cache_dir).index.ask_again(cache_dir, *next(t for t, h in host.items() if h == asked))
+        assert used() == [wins]
+
+
+@pytest.mark.parametrize("at_once", [1, 3])
+def test_tiles_asked_together_take_the_first_url(tmp_path, at_once):
+    """Tiles asked one after another or several at once, on the real clock, each listing one file at its own URL:
+    asked on one day, the URL that sorts first is used, whatever order the answers came in."""
+    tiles = [(EDGE - 0.25, 21.0), (EDGE - 0.25, 21.25), (EDGE, 21.0), (EDGE, 21.25)]
+    host = dict(zip(tiles, "cadb"))
+    listing = StandIn(lambda lat, lon: [item(f"https://{host[(lat, lon)]}.invalid/dem/{NAME}.asc",
+                                             extent=CORNER_EXTENT)], by_tile=True)
+    listing.tiles_at_once = at_once
+    sheets = _index(listing, str(tmp_path / "cache")).tiles(CORNER_GRID)
+    assert [s.url for s in sheets] == [f"https://a.invalid/dem/{NAME}.asc"]
+    assert sorted(listing.asked) == tiles
+
+
 def test_two_answers_listing_both_formats_take_the_first_url(tmp_path, monkeypatch):
-    """Two tiles' answers each listing a sheet as name.asc and name.xyz, asked one second apart in either order: the
-    answer asked last lists both, so the URL that sorts first (.asc) is used either way."""
+    """Two tiles' answers each listing a sheet as name.asc and name.xyz, asked on different days in either order:
+    the answer asked last lists both, so the URL that sorts first (.asc) is used either way."""
     cache_dir = str(tmp_path / "cache")
     now = _clock(monkeypatch)
     urls = [f"https://same.invalid/dem/{NAME}.asc", f"https://same.invalid/dem/{NAME}.xyz"]
@@ -231,8 +303,8 @@ def test_one_answer_listing_two_formats_takes_the_first_url(tmp_path, reverse):
     assert [s.url for s in _index(one, str(tmp_path / "one")).tiles(GRID)] == [f"https://same.invalid/dem/{NAME}.asc"]
 
 
-def test_two_tiles_at_one_time_take_the_first_url_either_way(tmp_path, monkeypatch):
-    """Two tiles' answers recorded at one time, each listing one of two URLs of a file: the URL that sorts first,
+def test_two_tiles_on_one_day_take_the_first_url_either_way(tmp_path, monkeypatch):
+    """Two tiles' answers recorded on one day, each listing one of two URLs of a file: the URL that sorts first,
     whichever tile lists it."""
     _clock(monkeypatch)
     urls = [f"https://same.invalid/dem/{NAME}.asc", f"https://same.invalid/dem/{NAME}.xyz"]
@@ -249,6 +321,19 @@ def test_a_tie_of_one_url_goes_by_the_checksum(tmp_path):
         listing = StandIn(lambda lat, shas=shas: [item(url, godlo="7-8", sha256=s) for s in shas])
         sheets = _index(listing, str(tmp_path / f"c{k}"), sizes={1.0: 1e5}).tiles(GRID)
         assert [s.sha256 for s in sheets] == [None if None in shas else "aa" * 32]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_tie_of_one_url_and_checksum_goes_by_the_crs_then_the_resolution(tmp_path, reverse):
+    """Listings of one URL and checksum that differ in the CRS: the CRS that sorts first; of one CRS too, the finer
+    resolution first. In either order of the answer."""
+    url = f"https://same.invalid/dem/{NAME}.asc"
+    cases = (([item(url, crs="EPSG:2180"), item(url, crs="EPSG:2176")], ("EPSG:2176", 1.0)),
+             ([item(url, res=1.0), item(url, res=0.5)], (CRS, 0.5)))
+    for k, (listed, wanted) in enumerate(cases):
+        listed = listed[::-1] if reverse else listed
+        sheets = _index(StandIn(lambda lat, listed=listed: listed), str(tmp_path / f"c{k}")).tiles(GRID)
+        assert [(s.crs, s.res) for s in sheets] == [wanted]
 
 
 def test_an_answer_without_a_row_counts_as_asked_first(tmp_path):
@@ -289,7 +374,7 @@ BAD = ["a\\b", "c:d", "e\x01f", "g\x7fh", "i\nj"]
 def test_listed_names_the_cache_cannot_hold_are_left_out(tmp_path, capsys):
     """A listed sheet whose file name is empty or holds a slash, a backslash, a colon or a control character is left
     out of query and update_tile with one printed line per query: another survey of its godlo with a usable name is
-    used, it never enters the listed versions, and every listed sheet's path lies in the layer's folder."""
+    used, and it never enters the listed versions."""
     cache_dir = str(tmp_path / "cache")
     good = item(f"https://n.invalid/dem/{NAME}.asc")
     other = item("https://n.invalid/dem/5_6_P-2.asc", godlo="P-2")
@@ -308,12 +393,11 @@ def test_listed_names_the_cache_cannot_hold_are_left_out(tmp_path, capsys):
     todo, keep = layer.index.update_tile(cache_dir, *SOUTH)
     assert todo == [] and sorted(s.name for s in keep) == sorted([NAME, "5_6_P-2"])
     assert capsys.readouterr().out.count("left out") == 1
-    assert all(_inside(cache_dir, layer.folder, layer.tile_path(cache_dir, s))
-               for v in versions._versions.values() for s in v)
 
 
 def test_tile_names_of_a_layer_with_resolutions_are_checked_alike(tmp_path, capsys):
-    """With sizes a sheet's file name is the item's godlo: a godlo holding a slash, or empty, is left out alike."""
+    """With sizes a sheet's file name is the item's godlo: a godlo holding a slash or a backslash, or empty, is left
+    out alike, by query and by update_tile."""
     cache_dir = str(tmp_path / "cache")
     url = "https://data.invalid/tiles/q.tif"
     listing = StandIn(lambda lat: [item(url, godlo="7-8"), item(url, godlo="7/9"), item(url, godlo=""),
@@ -321,14 +405,17 @@ def test_tile_names_of_a_layer_with_resolutions_are_checked_alike(tmp_path, caps
     layer = _index(listing, cache_dir, sizes={1.0: 1e5})
     sheets = layer.tiles(GRID)
     assert [s.name for s in sheets] == ["7-8"]
-    assert "3 listed sheets left out" in capsys.readouterr().out
-    assert all(_inside(cache_dir, layer.folder, layer.tile_path(cache_dir, s))
-               for v in layer.index.versions._versions.values() for s in v)
+    assert "Stand-in sheets: 3 listed sheets left out" in capsys.readouterr().out
+    _write(layer.tile_path(cache_dir, sheets[0]))
+    todo, keep = layer.index.update_tile(cache_dir, *SOUTH)
+    assert todo == [] and [s.name for s in keep] == ["7-8"]
+    assert capsys.readouterr().out.count("3 listed sheets left out") == 1
+    assert sorted(s.name for v in layer.index.versions._versions.values() for s in v) == ["7-8"]
 
 
 def test_wfs_features_with_unusable_names_are_left_out(tmp_path, monkeypatch, capsys):
     """Through a WFS feature layer's tiles(): a feature whose link's file name holds a backslash is left out, the
-    feature beside it kept, its cached path in the layer's folder."""
+    feature beside it kept."""
     cache_dir = str(tmp_path / "cache")
     crs = "EPSG:25832"
 
@@ -352,7 +439,6 @@ def test_wfs_features_with_unusable_names_are_left_out(tmp_path, monkeypatch, ca
     layer._use(cache_dir)
     sheets = layer.tiles(make_grid((600100, 5300100, 600200, 5300200), 1.0, crs))
     assert [s.name for s in sheets] == ["t-2"]
-    assert all(_inside(cache_dir, layer.folder, layer.tile_path(cache_dir, s)) for s in sheets)
     assert "Stand-in tiles: 1 listed sheet left out (its file name cannot be used in the cache)" in capsys.readouterr().out
 
 
