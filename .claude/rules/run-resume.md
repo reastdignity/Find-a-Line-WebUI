@@ -21,8 +21,8 @@ What the functions hold: docs/code-map/search.md. The user's decisions of 2026-1
   migration; its search starts anew and the folder stays).
 - `search.RESULTS_DIGESTS`: every change of a pinned checksum or count of `tests/regression.json` (a re-baseline,
   one of new data too, and a new entry) adds a row, the next version with the digest that
-  `tests/test_resume_cut.py::test_the_results_version_follows_the_pinned_results` names. A row is never changed:
-  the test cannot tell a changed row from a right one.
+  `tests/test_resume_cut.py::test_the_results_version_follows_the_pinned_results` names. A row is never changed. A
+  run keeps the version with its digest (`_cut_of`'s `results`): a row changed all the same takes up no run of before.
 - `data_used.json`'s `data` holds the entries of every session once a tile of an earlier session exists
   (`search._sessions_data`, this session's first); its `area` and `slope_file` are this session's.
 
