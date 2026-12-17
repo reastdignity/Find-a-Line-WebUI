@@ -22,7 +22,7 @@ reasons behind both.
 
 | Reason | How it showed before | How it shows now | What to do |
 | --- | --- | --- | --- |
-| The code changed a result | `DIFFERENT` | `DIFFERENT`, and under it `same data, other result` | A regression, or an intended change: look at lines on the map, then `--update --write-doc` in the same commit |
+| The code changed a result | `DIFFERENT` | `DIFFERENT`, and under it `same data, other result` | A regression, or an intended change: look at lines on the map, then `--update --write-doc` in the same commit, with the new row of `search.RESULTS_DIGESTS` (docs/regression-tests.md, "When a number differs") |
 | The data changed (a provider replaced a survey, a `cache update`, OSM was edited) | `DIFFERENT`, read as a code fault (R48, a week) | `DIFFERENT`, and under it `data differs: <folder> N of M files, K new ...`, `coastline (...)` or `the search area's inputs (...)` | Compare old and new lines, re-baseline in the same step (`--update`); after `cache migrate`: `--update-data` |
 | Another coastline source (a cache without the OSM world water polygons asks Overpass, then falls back to the Copernicus mask) | `DIFFERENT` (R56, R87, ten more) | Never on the real cache; on a scratch cache without the world file `unverified (coastline: ...)` | Run on the real cache; a scratch cache is seeded with the world file by `--cold` |
 | A provider or an OSM service did not answer, or blocks | A failed search, or a wait of 15 minutes | `unverified (a data provider did not answer: ...)` within half a minute | Try again later, at most once a day; a block is a matter for the provider (R70) |

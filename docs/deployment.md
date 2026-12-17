@@ -938,7 +938,8 @@ site running) and warns when the examples of the settings changed. By hand:
    docker image prune -f
    ```
    A search running at that moment is stopped by the restart of the worker and marked
-   interrupted (a large area resumes when it is run again). The monitoring (section 15):
+   interrupted (a large area resumes when it is run again, unless the update brought a new results
+   version, `search.RESULTS_DIGESTS`: then it starts from the beginning). The monitoring (section 15):
    ```sh
    docker compose -f deploy/monitoring/compose.yaml pull
    docker compose -f deploy/monitoring/compose.yaml up -d --wait

@@ -133,11 +133,11 @@ Every run is saved in its own folder, `runs/<date>_<time>_<place>_<random>/`. Ru
 | `map.html` | The interactive map's page (not with `--no-html`). Opened from disk with a double-click it does not load the run: it says to run `findaline.py view`. |
 | `run.json` | The parameters and the summary, written last |
 | `ATTRIBUTION.txt` | The licences and notices of the data used |
-| `progress.json` | An area searched in tiles: its state, `running` until the run is saved, then `done`, with what its tiles were cut from (the grid, the tiles, the area's outline, the obstacle rule, the results version of the program). The same command resumes a run that is still `running` when all of these are as they were; otherwise (the area file edited, an OpenStreetMap area whose outline moved, a program whose results changed, or a run begun before these were kept) it leaves that run as it is and starts a run of its own. |
+| `progress.json` | An area searched in tiles: its state, `running` until the run is saved, then `done`, with what its tiles were cut from (the grid, the tiles, the area's outline, the obstacle rule, the results version of the program). The same command resumes a run that is still `running` when all of these are as they were; otherwise (the area file edited, an OpenStreetMap area whose outline moved, a program whose results changed, or a run begun before these were kept) it leaves that run as it is and starts a run of its own. It does the same with a run that another process is computing at that moment, and with a run that was saved already. |
 | `tiles/` | An area searched in tiles: each finished tile's lines (`<k>.table.pkl.gz`), which a resumed search skips |
-| `data_used.json`, `shore.json`, `terrain_sources.json` | An area searched in tiles: what saving the run needs of step 1 (the record of the data used, the shore, where the terrain came from), so a resumed search with no tile left skips step 1 |
+| `data_used.json`, `shore.json`, `terrain_sources.json` | An area searched in tiles: what saving the run needs of step 1 (the record of the data used, of every session of a resumed search; the shore; where the terrain came from), so a resumed search with no tile left skips step 1 |
 
-The viewer of the maps is shared by all runs, in `runs/_viewer/`.
+The viewer of the maps is shared by all runs, in `runs/_viewer/`. `runs/_locks/` holds a small lock file for each area that is being searched in tiles: it marks the run as in use by a running search.
 
 The store holds every line, and so do the CSV and GeoJSON exports. In an area, and in a circle whose profiles would take more than 500 MB (about 26 000 lines at 1 m), only the line shown for each group has its terrain profile saved.
 

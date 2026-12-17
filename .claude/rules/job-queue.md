@@ -20,3 +20,11 @@ events, the tiers, the waiting loops); `search-pipeline.md` holds a compute slot
   `held_at` only when `_HELD_HEAD` reads true (no write transaction otherwise); the page's note is
   `error.memory_wait` (`viewer/src/app/useJobs.ts` `waitingLine`). `metrics.py` counts the reserved bytes through
   `reserved_bytes` (the same `_RESERVED`) in `Metrics._compute_budget`, a part of its own, from `BUDGET_FILE`.
+- A search equal to one of the same user's that waits, downloads or computes is refused (`Jobs.same_search`, 409
+  `same_search`; the user's decisions of 2026-12-16): for every user whatever the limits, so it never sits behind
+  `admission`'s early returns; whatever stores a search goes through `web.queue` with its validated parameters, which
+  hands the check to `add(check=)` (the insert's transaction: `tests/test_same_search.py`). Equal is `jobs.compared`:
+  the validated `SearchParams` without `name`, the drawn or uploaded geometry as it was sent. A new request field
+  that must not make another search goes into `compared`'s `exclude`. A stored row of the same geometry is validated
+  by `_SameArea` (no second check of the area inside the write transaction). `error.same_search` is the user's
+  sentence, word for word.
