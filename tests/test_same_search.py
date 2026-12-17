@@ -262,8 +262,7 @@ def test_a_stored_request_that_cannot_be_read_today_is_no_match(site):
 # --- The refusal ---
 
 def test_the_refusal_is_in_the_audit_log_as_a_quotas(site, tmp_path):
-    """The refusal is one audit row "refused" as a quota's: its reason and status only, no field of the request; the
-    job rate counts the refused start (the rate is checked before the queue is reached)."""
+    """The refusal is one audit row "refused" as a quota's: its reason and status only, no field of the request."""
     a = site["people"]["a"]
     assert a.post("/api/jobs", json={"params": {**POINT, "name": "My place"}}).status_code == 200
     assert is_refusal(a.post("/api/jobs", json={"params": {**POINT, "name": "My place"}}))
@@ -272,3 +271,21 @@ def test_the_refusal_is_in_the_audit_log_as_a_quotas(site, tmp_path):
     assert row["target"] is None
     text = json.dumps(row["detail"])
     assert "My place" not in text and "50.1" not in text and "19.7" not in text
+
+
+def test_a_refused_start_counts_against_the_start_rate(tmp_path, settings, account_settings, providers,  # noqa: F811
+                                                        monkeypatch):
+    """The rate of started searches is counted before the queue is reached, so an equal start that is refused counts
+    as one start (as a start refused by a quota does)."""
+    site = job_site(tmp_path, settings, account_settings, providers, monkeypatch, jobs_active_max=10,
+                    job_rate="3/minute")
+    a = site["people"]["a"]
+    try:
+        assert a.post("/api/jobs", json={"params": POINT}).status_code == 200
+        assert is_refusal(a.post("/api/jobs", json={"params": POINT}))
+        assert a.post("/api/jobs", json={"params": {**POINT, "radius": 101}}).status_code == 200
+        answer = a.post("/api/jobs", json={"params": {**POINT, "radius": 102}})
+        assert answer.status_code == 429 and answer.json()["detail"]["code"] == "rate_job", answer.text
+    finally:
+        for client in site["people"].values():
+            client.close()
