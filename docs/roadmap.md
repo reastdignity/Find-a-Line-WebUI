@@ -2266,6 +2266,18 @@ in the private record.
   default the user approved (the specification, section 12, item 48), two on the user's own answer. Five
   hypotheses about speed were not picked for measuring.
 
+## Code review, stage 2, first group: what waits (the gate of 2026-12-16)
+Stage 2's first group read nine units of the sources' area, each twice (D1, D10, D2, D3, D11, D4, D12, D15 and
+D9 of [code-review/units.json](code-review/units.json); the commits: the specification's status). As for stage
+1, what it found stays in the programme's private record, and no line here names a place. This section holds
+the user's decisions of 2026-12-16 and 2026-12-17 on the findings that have no fix task: a later task in this
+area asks for the list before it starts. Findings with a fix task, started or decided, are not counted here.
+
+- **The data sources**: 22 findings. *Later.* 12 of them are of the kind of stage 1's group of that name,
+  above, and join it.
+- The other findings without a fix task stay in the programme's private record, in its register, by the
+  default the user approved (the specification, section 12, item 48).
+
 ## To check
 - **R17 after the change of `osmextract.py` of 2026-12-16** (`main` 0ad01f20): `.claude/rules/osm.md` asks for R17
   by name after any change of the module; it was not run (it needs Overpass, which that task did not ask). What
