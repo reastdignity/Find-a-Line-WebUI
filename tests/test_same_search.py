@@ -125,6 +125,29 @@ def test_a_drawn_area_is_compared_too(site):
     assert a.post("/api/jobs", json={"params": {"buffer": 50}, "geometry": SQUARE}).status_code == 200
 
 
+def test_a_stored_search_of_the_same_area_is_not_checked_as_an_area_again(site, monkeypatch):
+    """A drawn area's validation (area.check_geometry) runs no more often for a start while several searches of the
+    same area wait than for a start with none: the stored rows' geometry equals the new request's, validated already.
+    An equal start is refused, one with another setting queued."""
+    import area
+    a, b = site["people"]["a"], site["people"]["b"]
+    calls = []
+    real = area.check_geometry
+    monkeypatch.setattr(area, "check_geometry", lambda value: calls.append(1) or real(value))
+    assert b.post("/api/jobs", json={"params": {"buffer": 50}, "geometry": SQUARE}).status_code == 200
+    alone = len(calls)  # a start with no live search of its user
+    assert alone >= 1
+    for buffer in (60, 70, 80):
+        assert a.post("/api/jobs", json={"params": {"buffer": buffer}, "geometry": SQUARE}).status_code == 200
+    calls.clear()
+    answer = a.post("/api/jobs", json={"params": {"buffer": 70}, "geometry": SQUARE})
+    assert is_refusal(answer), answer.text
+    assert len(calls) <= alone, calls
+    calls.clear()
+    assert a.post("/api/jobs", json={"params": {"buffer": 90}, "geometry": SQUARE}).status_code == 200
+    assert len(calls) <= alone, calls
+
+
 def test_equal_requests_at_once_queue_one(tmp_path):
     """The check runs in the insert's write transaction: eight equal requests at once of one user queue exactly
     one, with no limits at all; the local app's jobs (no user) likewise."""
@@ -257,6 +280,52 @@ def test_a_stored_request_that_cannot_be_read_today_is_no_match(site):
     answer = a.post("/api/jobs", json={"params": POINT})
     assert answer.status_code == 200, answer.text
     assert is_refusal(a.post("/api/jobs", json={"params": POINT}))
+
+
+def test_a_stored_search_without_a_request_is_no_match(site):
+    """A waiting job of the user whose stored request is no text (SQL NULL) is no match: a start is queued, not
+    answered with an error."""
+    import sqlite3
+    a, jobs = site["people"]["a"], site["jobs"]
+    db = sqlite3.connect(jobs.path)
+    try:
+        with db:
+            db.execute("INSERT INTO jobs (id, created, status, request, title, user_id, unlimited) "
+                       "VALUES ('20261201-000000-000001', '2026-12-01T00:00:00', 'queued', NULL, 'no request', ?, 0)",
+                       (a.user_id,))
+    finally:
+        db.close()
+    answer = a.post("/api/jobs", json={"params": POINT})
+    assert answer.status_code == 200, answer.text
+
+
+# --- Where the check runs ---
+
+def test_the_start_checks_in_the_inserts_own_transaction(site, monkeypatch):
+    """The web's start hands the check to Jobs.add, which runs it in the insert's write transaction. Forced: a stand-in
+    around Jobs.add stores an equal waiting search of the same user inside that transaction, just before the check
+    given to add runs. Had the start checked on a connection of its own before the insert, that check would have
+    found nothing and the start would be stored; it is refused, and the transaction (the stand-in's row too) rolled
+    back. A second start without the stand-in is stored: exactly one of the two."""
+    import cache
+    a, jobs = site["people"]["a"], site["jobs"]
+    real = jobs.add
+
+    def add(request, title, user_id=None, check=None, unlimited=False):
+        def an_equal_search_first(db):
+            db.execute("INSERT INTO jobs (id, created, status, request, title, user_id, unlimited) "
+                       "VALUES ('20261201-000000-000002', ?, 'queued', ?, 'stored meanwhile', ?, 0)",
+                       (cache.now_iso(), json.dumps(request), user_id))
+            if check is not None:
+                check(db)
+        return real(request, title, user_id, check=an_equal_search_first, unlimited=unlimited)
+    monkeypatch.setattr(jobs, "add", add)
+    answer = a.post("/api/jobs", json={"params": POINT})
+    assert is_refusal(answer), answer.text
+    assert counts(jobs)[0] == 0
+    monkeypatch.setattr(jobs, "add", real)
+    assert a.post("/api/jobs", json={"params": POINT}).status_code == 200
+    assert counts(jobs)[0] == 1
 
 
 # --- The refusal ---
