@@ -43,10 +43,10 @@ it: read `.claude/rules/line-test.md` before changing what the kernels are given
   `tests/test_country.py::test_tile_in_strips_as_plain`); the cross-CRS caveat applies to them as well: a tile whose
   gaps FABDEM fills, or whose water mask flips a pixel, may count a few lines differently from a count before the
   strips. A new search field leaves `_search_hash` as before when
-  unset (`min_elevation`/`max_elevation` are dropped when None), so unfinished tiled searches of before resume.
-  `_open_run` also takes a second key (`_search_keys`): a sag search at 3 m resumes a run hashed before migration 17
-  of jobs.sqlite (the default's int 3, a float 3.0 since) and rewrites its `progress.json` with today's key;
-  `_search_hash` itself stays for every request (it seeds the 2 % sample), pinned by `tests/test_search_findings.py`.
+  unset (`min_elevation`/`max_elevation` are dropped when None); `_search_keys` also makes a sag search's hash of
+  before migration 17 of jobs.sqlite (the default's int 3, a float 3.0 since). `_search_hash` itself stays for every
+  request (it seeds the 2 % sample), pinned by `tests/test_search_findings.py`. Which unfinished run a tiled search
+  takes up: `run-resume.md`.
 - Step 1's strips run side by side only through `sources.filling.imap_strips` (the obstacles' blocks: their own
   pool, `obstacles.BLOCK_THREAD`) and only in the area's own step 1: `prepare_data(threads=)` with strips and a plan
   with tiles (`search.strip_threads`, feeding the strip passes, `_share_rows` and the obstacle blocks: at most

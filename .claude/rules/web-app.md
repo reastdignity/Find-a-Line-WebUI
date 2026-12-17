@@ -134,7 +134,7 @@ tests that start Edge).
   page showed the job ready while it computed. The web process does no search work: estimates and profiles are rows of
   the table `quick`, which one process of the worker answers one after another (so `search`/`sources` state is never
   shared between threads); the endpoint waits with `asyncio.sleep`, and answers 503 without a worker. A tiled area
-  stopped by cancelling or closing the app resumes on the next start of the same search. On the public site every text
+  stopped by a cancel or a restart may resume on its next start (`run-resume.md`). On the public site every text
   that reaches the page goes through `Jobs(public=True)` (`event`, `set(error=...)`, `quick_answer`): write new
   messages through these, never around them. The page is drawn again on every queue event: form fields must not take
   their value from state that changes only on `change` (text fields: `onInput`; number fields: `defaultValue`), or

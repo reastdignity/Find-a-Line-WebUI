@@ -1496,15 +1496,17 @@ def test_tiers_and_quotas(tmp_path, settings, account_settings, providers, monke
     assert unlimited.get(f"/api/jobs/{first}/events").status_code == 404
     assert unlimited.delete(f"/api/jobs/{first}").status_code == 404
 
-    # Two jobs at once, four a day
-    assert a.post("/api/jobs", json=request).status_code == 200
-    third = a.post("/api/jobs", json=request)
+    # Two jobs at once, four a day (each another search: an equal one is refused while the first waits)
+    def search(radius: int) -> dict:
+        return {"params": {**point, "radius": radius}, "geometry": None}
+    assert a.post("/api/jobs", json=search(101)).status_code == 200
+    third = a.post("/api/jobs", json=search(102))
     assert third.status_code == 429 and "at most 2" in third.text
-    for _ in range(2):
-        assert unlimited.post("/api/jobs", json=request).status_code == 200  # three at once
+    for radius in (101, 102):
+        assert unlimited.post("/api/jobs", json=search(radius)).status_code == 200  # three at once
     for job in jobs.all(a.user_id):
         a.delete(f"/api/jobs/{job['id']}")
-    assert a.post("/api/jobs", json=request).status_code == 200
+    assert a.post("/api/jobs", json=search(103)).status_code == 200
     again = a.post(f"/api/jobs/{first}/again")  # run again counts as well
     assert again.status_code == 200
     for job in jobs.all(a.user_id):
@@ -2201,7 +2203,7 @@ def test_audit_log(run_people, tmp_path, providers):
     assert sign_in(visitor, providers, {"id": 77, "login": "newcomer"}).status_code == 303
     assert sign_in(visitor, providers, {"id": 77, "login": "newcomer"}).status_code == 303
     job = a.post("/api/jobs", json=request).json()["id"]
-    a.post("/api/jobs", json=request)
+    a.post("/api/jobs", json={**request, "params": {**request["params"], "radius": 101}})  # another search
     assert a.post("/api/jobs", json=request).status_code == 429  # at most two at once
     assert admin.delete(f"/api/jobs/{job}").status_code == 200
     a.post(f"/api/runs/{RUN_A}/share")
@@ -3138,7 +3140,8 @@ def test_new_jobs_rate_and_quota_before_validation(tmp_path, settings, account_s
     answer = a.post("/api/jobs", json={"params": POINT})
     assert answer.status_code == 429 and answer.json()["detail"]["code"] == "rate_job"
     assert b.post("/api/jobs", json={"params": POINT}).status_code == 200  # their own rate
-    assert {people["unlimited"].post("/api/jobs", json={"params": POINT}).status_code for _ in range(4)} == {200}
+    assert {people["unlimited"].post("/api/jobs", json={"params": {**POINT, "radius": 100 + i}}).status_code
+            for i in range(4)} == {200}  # four searches, not one sent four times
     for client in people.values():
         client.close()
 
@@ -3382,7 +3385,8 @@ def test_blocking_cancels_the_jobs(tmp_path, settings, account_settings, provide
     people = _clients(app, tmp_path, account_settings, ("a", "b", "admin"))
     a, b, admin = people["a"], people["b"], people["admin"]
     jobs = app.state.jobs
-    first, second = (a.post("/api/jobs", json={"params": POINT}).json()["id"] for _ in range(2))
+    first, second = (a.post("/api/jobs", json={"params": {**POINT, "radius": radius}}).json()["id"]
+                     for radius in (100, 101))  # two searches
     other = b.post("/api/jobs", json={"params": POINT}).json()["id"]
     jobs.quick_add("estimate", {}, a.user_id)
     kept = jobs.quick_add("estimate", {}, b.user_id)

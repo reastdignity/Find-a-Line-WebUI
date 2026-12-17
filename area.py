@@ -13,6 +13,7 @@ object picked by its type and id (osm:<type>/<id>:<label>, osm.area_spec): such 
 lookup (Polygon.names), never from the label the request carried.
 """
 
+import hashlib
 import math
 import os
 from typing import Dict, Optional, Tuple
@@ -41,6 +42,14 @@ def project(geometry, src: str, dst: str):
     """A shapely geometry from one CRS to another (x, y order)."""
     to = Transformer.from_crs(src, dst, always_xy=True).transform
     return shapely.transform(geometry, lambda xy: np.column_stack(to(xy[:, 0], xy[:, 1])))
+
+
+def outline_checksum(shape) -> str:
+    """The sha256 (hex) of an outline as a grid's area mask is burned from it (a shapely geometry in the grid's CRS:
+    Grid.area_shape): its WKB in x and y, little-endian, so the same outline gives the same checksum in every process
+    and on every system, and any change of it (a vertex moved, a hole) another one. A tiled run keeps it
+    (search._cut_of)."""
+    return hashlib.sha256(shapely.to_wkb(shape, output_dimension=2, byte_order=1, include_srid=False)).hexdigest()
 
 
 class Area:

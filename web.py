@@ -1634,12 +1634,20 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         now = users.user(user.id)
         return now is not None and now.status == "blocked"
 
-    def queue(request: Dict, title: str, user: ac.User, again: Optional[str] = None) -> str:
-        """Add a job after the quotas and safeguards (Jobs.admission, in the insert's transaction); a job stored for
-        a user blocked meanwhile is cancelled at once and the request refused as current_user refuses one (403)."""
+    def queue(request: Dict, title: str, user: ac.User, again: Optional[str] = None,
+              params: Optional[pm.SearchParams] = None) -> str:
+        """Add a job after the quotas and safeguards (Jobs.admission) and the check that refuses a search equal to
+        one of the user's that still waits or runs (Jobs.same_search, for every user; `params`: the request's
+        validated parameters), both in the insert's transaction; a job stored for a user blocked meanwhile is
+        cancelled at once and the request refused as current_user refuses one (403)."""
+        admission = jobs.admission(user.id, limits, user.limited)
+        same = jobs.same_search(user.id, request, params)
+
+        def check(db):
+            admission(db)
+            same(db)
         try:
-            job_id = jobs.add(request, title, user.id, check=jobs.admission(user.id, limits, user.limited),
-                              unlimited=unlimited(user))
+            job_id = jobs.add(request, title, user.id, check=check, unlimited=unlimited(user))
         except QuotaExceeded as e:
             refused(user, "quota", str(e), e.status)
             raise HTTPException(e.status, error_detail(e))
@@ -1784,7 +1792,7 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         await run_in_threadpool(within_rate, "job", user)
         await run_in_threadpool(admitted, user)
         request, params = await run_in_threadpool(parse, body, user)
-        return {"id": await run_in_threadpool(queue, request, title(params), user)}
+        return {"id": await run_in_threadpool(queue, request, title(params), user, None, params)}
 
     def seen_by(user: ac.User) -> Optional[int]:
         """The user whose jobs a user sees (None: everyone's, for an administrator)."""
@@ -1824,9 +1832,10 @@ def create_app(data_dir: str, token: Optional[str] = None, port: int = PORT, sta
         admitted(user)
         title = re.sub(r"( \(again\))+$", "", job["title"]) + " (again)"
         request = json.loads(job["request"])
+        params = None
         if "osm" not in request:
-            parse(request, user)  # the limits (or the user's) may have changed since
-        return {"id": queue(request, title, user, again=job["id"])}
+            _, params = parse(request, user)  # the limits (or the user's) may have changed since
+        return {"id": queue(request, title, user, again=job["id"], params=params)}
 
     @app.get("/api/jobs/{job_id}/events")
     def job_events(job: Dict = Depends(visible_job)):

@@ -308,6 +308,9 @@ class Plan:
     # The memory the search may use (_check_lines): its compute slot's budget, or the memory free
     # when a search with limits was planned; None: not checked
     memory: Optional[int] = None
+    # The compute slot's budget as plan_search was given it (its `memory`; None: none given, the command line and a
+    # worker with one compute slot): a kept tile size of a tiled run over what it allows is not taken up (_open_run)
+    budget: Optional[int] = None
     # Stop checking the pairs found at the limit of lines or of the memory (_early_check):
     # Limits.lines_early_stop of the server, also for a user without limits (the web worker sets it)
     early_stop: bool = True
@@ -609,7 +612,7 @@ def plan_search(params: SearchParams, paths: Paths, on_event: Optional[OnEvent] 
         emit("warning", reason.warning)
     plan = Plan(params, paths, area, source, grid, resolution, group_distance, nmpt, rigging, layers,
                 emit, crs, (x, y), limits, tiles, core,
-                memory=memory if memory is not None else available_memory() if limits else None,
+                memory=memory if memory is not None else available_memory() if limits else None, budget=memory,
                 early_stop=limits.lines_early_stop if limits else True,
                 obstacles=dict(obstacles.RULE) if nmpt and source.obstacles and obstacles.RULE else None)
     # stored with the run (save_run); a later phase of a job is given them (jobs.run_phase)
@@ -2485,7 +2488,9 @@ def _search_keys(plan: Plan) -> List[str]:
     """The hashes an unfinished tiled run of this search may hold: _search_hash, and for a sag search at 3 m
     also its hash of before migration 17 of jobs.sqlite. A web request that left the fall zone out was hashed
     with the default's int 3 until 2026-11-14; the migration wrote 3 into it, which validates as the float 3.0,
-    so its hash moved. The same search, the same results: it resumes from the tiles of before."""
+    so its hash moved. The second key is still made, and a run under it is recognised as this search's (a saved one
+    gets its "done" mark), but it is not taken up: such a run was begun before a run kept what its tiles were cut
+    from (_cut_of), so it starts anew (_open_run)."""
     key = _search_key(plan)
     hashes = [_hash_of(key)]
     p = key["params"]
@@ -2496,10 +2501,12 @@ def _search_keys(plan: Plan) -> List[str]:
 
 
 def _search_key(plan: Plan) -> Dict:
-    """The parameters _search_hash hashes."""
+    """The parameters _search_hash hashes. Where a field keeps the hash of before (the comments below), a run under
+    that hash is recognised as this search's; an unfinished one is taken up only when it also kept what its tiles
+    were cut from (_cut_of, _open_run), which no run begun before that did: those start anew."""
     p = plan.params.model_dump(exclude={"name", "update", "no_html", "ortho", "ortho_detail", "threads",
                                         "opentopo_key", "tile_size", "group_distance", "group_by"})
-    for name in ("min_elevation", "max_elevation"):  # unset: the hash of before (its tiles resume)
+    for name in ("min_elevation", "max_elevation"):  # unset: the hash of before (its run is this search's)
         if p[name] is None:
             del p[name]
     for name in ("end_zone", "anchor_lift", "same_line_square"):  # 0: the hash of before
@@ -2522,56 +2529,244 @@ def _search_key(plan: Plan) -> Dict:
     return key
 
 
+# The versions of the results the code gives, each with the digest of the regression set's pinned results it was
+# noted for; a tiled run keeps the newest version with its digest (_cut_of), so an unfinished run is taken up only by
+# code of the same version and the same digest, which cuts the same lines. Every change of the pinned results adds a
+# row (never a changed one; a row changed all the same gives another digest, so no run of before is taken up):
+# tests/test_resume_cut.py fails until the row of the new digest is there.
+RESULTS_DIGESTS = {1: "ef61ba6607b8c8af"}
+RESULTS_VERSION = max(RESULTS_DIGESTS)
+CUT_KEYS = ("grid", "cores", "outline", "obstacles", "results")  # what _cut_of records, progress.json's keys
+
+
+def _cut_of(plan: Plan, tiles: list) -> Dict:
+    """What the tiles of a tiled search are cut from, as a run's progress.json keeps it beside the search's hash
+    (_progress): the grid (its bounds, width, height, resolution and CRS), the tiles' cores in their order, the
+    checksum of the area's outline on the grid (area.outline_checksum of Grid.area_shape, the shape every tile's area
+    mask is burned from: an edited area file, an OSM area whose data moved its outline), the obstacle rule
+    (Plan.obstacles: None without a surface model) and the results: [RESULTS_VERSION, its digest in RESULTS_DIGESTS].
+    _open_run takes a run up only when today's plan gives the same (a run that kept the results of another form, as
+    the bare version, is unequal). The search's hash stays as it was (it seeds the estimate's sample)."""
+    grid = plan.grid
+    shape = getattr(grid, "area_shape", None)
+    return {"grid": {"bounds": list(grid.bounds), "width": grid.width, "height": grid.height, "res": grid.res,
+                     "crs": grid.crs},
+            "cores": [list(core) for core, _ in tiles],
+            "outline": None if shape is None else ar.outline_checksum(shape),
+            "obstacles": plan.obstacles, "results": [RESULTS_VERSION, RESULTS_DIGESTS.get(RESULTS_VERSION)]}
+
+
+def _kept_size_allowed(plan: Plan, core: float) -> bool:
+    """Whether a tiled run's kept tile size, other than the plan's own, is one this search may compute, checked as
+    the plan's own size is: with limits (Plan.limits), one _check_tiles does not refuse on today's grid (a smaller
+    size gives more tiles); a larger size on a compute slot's budget (Plan.budget), at most what tile_core_size
+    allows for that budget (the tile size given left out: the compute phase is given its download phase's). Never
+    against the memory free now: it moves between sessions, and the tiles are meant to stay the same then. With
+    neither (the command line) every size is allowed."""
+    limits = getattr(plan, "limits", None)
+    if limits:
+        try:
+            _check_tiles(plan.grid, plan.params, plan.resolution, core, limits)
+        except SearchError:
+            return False
+    budget = getattr(plan, "budget", None)
+    if budget is not None and core > plan.tile_core:
+        max_px = limits.grid_mpx_max * 1e6 if limits and limits.grid_mpx_max else None
+        sized = plan.params.model_copy(update={"tile_size": None})
+        if core > tile_core_size(sized, plan.resolution, max_px, budget):
+            return False
+    return True
+
+
+_held_runs: Dict[str, object] = {}  # the tiled runs this process holds: its lock file's path -> the FileLock
+
+
+def _lock_key(runs_dir: str, run_id: str) -> str:
+    return os.path.normcase(os.path.abspath(os.path.join(runs_dir, cache.RUN_LOCKS, f"{run_id}.lock")))
+
+
+def _hold_run(runs_dir: str, run_id: str) -> bool:
+    """Take the hold of a tiled run for this process (cache.run_lock, without waiting): True when this process holds
+    it now, also when it held it already (one hold per run, never nested: a search tried again in the process takes
+    its own run up again), False when another process holds it. The lock object is kept in _held_runs: dropping
+    its last reference would release it."""
+    from filelock import Timeout
+    key = _lock_key(runs_dir, run_id)
+    if key in _held_runs:
+        return True
+    lock = cache.run_lock(runs_dir, run_id)
+    try:
+        lock.acquire(blocking=False)
+    except Timeout:
+        return False
+    _held_runs[key] = lock
+    return True
+
+
+def _release_run(run: Dict, saved: bool):
+    """End this process's hold of a tiled run (nothing for a run it does not hold: no file and no folder is made).
+    `saved`: the run is saved (its run.json written), so its lock file is removed too; filelock removes it on
+    release on Windows, keeps it on Linux. Removing it then is safe: a process that opened the old file before the
+    removal and locks it after holds a file nobody else finds, and one that comes later makes a new file, but both
+    read the run's state again under the hold (_open_run) and find run.json: neither takes the run up. A run that
+    was not saved keeps its file on Linux, so a run that may be taken up again has one lock file at a time; such a
+    file (a run whose save failed, or whose process was killed) stays until its next search saves the run. On
+    Windows a saved run's lock file (an empty file) may stay too, when another process has it open at that instant."""
+    lock = _held_runs.pop(_lock_key(os.path.dirname(run["path"]), run["id"]), None)
+    if lock is None:
+        return
+    lock.release()
+    if saved:
+        with contextlib.suppress(OSError):
+            os.remove(lock.lock_file)
+
+
+def _read_state(path: str) -> Optional[Dict]:
+    """A run's progress.json, None when it cannot be read or is no object."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return state if isinstance(state, dict) else None
+
+
 def _open_run(plan: Plan) -> Dict:
     """The run folder of a tiled search: an unfinished one of the same search (whose tile
-    size is then used again, so its finished tiles fit), or a new one. A run found under a key of before
-    (_search_keys) goes on under today's key. A progress.json that cannot be read (an empty one, left by a
-    process killed while _progress wrote it before it wrote whole) is skipped: its run never resumes."""
+    size is then used again, so its finished tiles fit), or a new one. A run under a key of before (_search_keys)
+    is recognised as this search's but kept nothing of what its tiles were cut from, so it is not taken up (a saved
+    one gets its "done" mark); only a run under such a key that also holds today's values would be taken up, and its
+    progress.json then rewritten under today's key. A progress.json that cannot be read (an empty one, left by a
+    process killed while _progress wrote it before it wrote whole) is skipped: its run never resumes. A folder
+    whose name starts with "." or "_" (runs/_locks, a run being removed) is no run.
+
+    A run of the same search is taken up only when it was cut from what today's plan cuts its tiles from (_cut_of,
+    kept in its progress.json): the same grid, the same cores of the tiles the plan gets when it is cut with the
+    run's tile size, the same outline of the area, obstacle rule and results version with its digest; a kept tile
+    size other than the plan's own only when this search's limits and budget allow it (_kept_size_allowed). A run
+    that differs in any of them, or whose progress.json lacks them (a run begun before they were kept), is never
+    held: its folder is not written, no lock file is made, no line names it, and the search looks on (a saved run of
+    this search goes to the hold whatever it was cut from, for its "done" mark); with none left it opens a run of its
+    own. Only the run taken up sets the plan's tile size and tiles.
+
+    The run returned is held by this process (_hold_run: runs/_locks/<run id>.lock) until save_run saved it, its
+    save failed, search_lines raised, or the process ends; a search_lines that returned without save_run being called
+    leaves the hold with the process. The hold is taken before anything is written: a new run's before its
+    progress.json says "running", a found run's before its folder is touched. A run another process holds is left
+    alone: this search looks on, and starts a run of its own when none is left. Once the hold is taken the state is
+    read again: a run saved meanwhile is not taken up, which is what makes removing a saved run's lock file safe
+    (_release_run). A saved run (its run.json) is never taken up, whatever progress.json says: one still "running"
+    (its "done" mark not written) gets the mark, its other fields as they were, when it can be written (a mark
+    refused, as by another process that has the file open on Windows or by a full disk, stops nothing: run.json
+    alone keeps the run from being taken up)."""
     keys = _search_keys(plan)
     key = keys[0]
+    today = json.loads(json.dumps(_cut_of(plan, plan.tiles)))  # as progress.json holds it
+
+    def this_search(state: Optional[Dict]) -> bool:
+        """Whether a state is of an unfinished run of this search (its saved run too, when its mark is missing)."""
+        return state is not None and state.get("status") == "running" and state.get("search") in keys \
+            and state.get("access_skipped") == plan.access_skipped  # a mark left out: tiles without it
+
+    def fitting(state: Optional[Dict]) -> Optional[list]:
+        """The plan's tiles cut with the run's tile size when the run fits this search, None when it does not."""
+        if not this_search(state):
+            return None
+        if any(k not in state for k in CUT_KEYS):  # a run begun before they were kept: it starts anew
+            return None
+        if any(state[k] != today[k] for k in CUT_KEYS if k != "cores"):
+            return None
+        core = state.get("tile_core")
+        if core == plan.tile_core:
+            return plan.tiles if state["cores"] == today["cores"] else None
+        if isinstance(core, bool) or not isinstance(core, (int, float)) or not core > 0:
+            return None
+        if not _kept_size_allowed(plan, core):
+            return None
+        tiles = _tiles(plan.grid, plan.params, plan.resolution, plan.source.grid_origin, core)
+        if not tiles or state["cores"] != json.loads(json.dumps([list(c) for c, _ in tiles])):
+            return None
+        return tiles
     for path in sorted(glob.glob(os.path.join(glob.escape(plan.paths.runs), "*", "progress.json")), reverse=True):
+        folder = os.path.dirname(path)
+        run_id = os.path.basename(folder)
+        if run_id.startswith((".", "_")):
+            continue
+        state = _read_state(path)
+        # a saved run of this search goes to the hold whatever it was cut from (for its "done" mark); an unsaved one
+        # only when it fits: a run that does not is never held, written or named
+        if not this_search(state) or (not os.path.exists(os.path.join(folder, "run.json"))
+                                      and fitting(state) is None):
+            continue
+        if not _hold_run(plan.paths.runs, run_id):
+            plan.emit("info", f"Run {run_id} is in use by another process: this search leaves it alone")
+            continue
         try:
-            with open(path, encoding="utf-8") as f:
-                state = json.load(f)
-        except (OSError, ValueError):
-            continue
-        if not isinstance(state, dict):
-            continue
-        if state.get("status") == "running" and state.get("search") in keys \
-                and state.get("access_skipped") == plan.access_skipped:  # a mark left out: tiles without it
-            folder = os.path.dirname(path)
-            if state["tile_core"] != plan.tile_core:
-                plan.tile_core = state["tile_core"]
-                plan.tiles = _tiles(plan.grid, plan.params, plan.resolution, plan.source.grid_origin, plan.tile_core)
+            state = _read_state(path)  # again, under the hold: its holder may have saved it since the first look
+            if os.path.exists(os.path.join(folder, "run.json")):  # saved: never taken up
+                if state is not None and state.get("status") == "running":
+                    with contextlib.suppress(OSError):  # best effort: run.json alone keeps it from being taken up
+                        _write_state(path, {**state, "status": "done"})
+                _release_run({"id": run_id, "path": folder}, saved=True)
+                continue
+            tiles = fitting(state)
+            if tiles is None:
+                _release_run({"id": run_id, "path": folder}, saved=False)
+                continue
+            plan.tile_core, plan.tiles = state["tile_core"], tiles  # the run's tile size, so its finished tiles fit
             done = len(glob.glob(os.path.join(glob.escape(folder), "tiles", TILE_FILE.format("*"))))
-            plan.emit("info", f"Resuming run {os.path.basename(folder)}: {done} of {len(plan.tiles)} tiles done")
-            run = {"id": os.path.basename(folder), "path": folder, "name": state["name"],
+            plan.emit("info", f"Resuming run {run_id}: {done} of {len(plan.tiles)} tiles done")
+            run = {"id": run_id, "path": folder, "name": state["name"],
                    "created": datetime.fromisoformat(state["created"]), "search": key,
-                   "tile_core": state["tile_core"], "access_skipped": plan.access_skipped}
+                   "tile_core": state["tile_core"], "access_skipped": plan.access_skipped,
+                   "cut": {k: state[k] for k in CUT_KEYS}}
             if state["search"] != key:  # found under a key of before: today's from now on
                 _progress(run, "running")
             return run
+        except BaseException:
+            _release_run({"id": run_id, "path": folder}, saved=False)
+            raise
     created = datetime.now()
     name = _run_name(plan)
     run = rn.new_run(plan.paths.runs, name, created)
-    run.update(name=name, created=created, search=key, tile_core=plan.tile_core, access_skipped=plan.access_skipped)
-    _progress(run, "running")
+    if not _hold_run(plan.paths.runs, run["id"]):  # a new id (new_run's random part): no other process has it
+        raise RuntimeError(f"The new run {run['id']} is held by another process")
+    try:
+        run.update(name=name, created=created, search=key, tile_core=plan.tile_core,
+                   access_skipped=plan.access_skipped, cut=today)
+        _progress(run, "running")
+    except BaseException:
+        _release_run(run, saved=False)
+        raise
     return run
 
 
 def _progress(run: Dict, status: str):
     """progress.json of a tiled run: its state while running (run.json is written at the end). Written whole
-    (a .part beside it, then replaced), so another search's _open_run never reads it half written. A search whose
+    (_write_state), so another search's _open_run never reads it half written. A search whose
     access mark was left out (Plan.access_skipped) says so ("access_skipped"): its tiles have no access columns, so
-    only a search of the same choice resumes it (the same request on a larger budget starts a run of its own)."""
-    path = os.path.join(run["path"], "progress.json")
+    only a search of the same choice resumes it (the same request on a larger budget starts a run of its own). What
+    the run's tiles are cut from (run["cut"]: _cut_of's keys, set by _open_run) is written every time, the "done"
+    mark's state too; a run dict without it (one made by hand) writes the fields of before."""
     state = {"status": status, "search": run["search"], "tile_core": run["tile_core"], "name": run["name"],
              "created": run["created"].isoformat()}
     if run.get("access_skipped"):
         state["access_skipped"] = run["access_skipped"]
-    with open(path + ".part", "w", encoding="utf-8") as f:
-        json.dump(state, f)
-    os.replace(path + ".part", path)
+    state.update(run.get("cut") or {})
+    _write_state(os.path.join(run["path"], "progress.json"), state)
+
+
+def _write_state(path: str, state: Dict):
+    """A run's progress.json written whole: a .part beside it, then replaced (only the run's holder writes it); a
+    write that fails removes its .part and raises."""
+    try:
+        with open(path + ".part", "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        os.replace(path + ".part", path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(path + ".part")
+        raise
 
 
 TILE_FILE = "{}.table.pkl.gz"  # a finished tile's lines; "<k>.pkl.gz" of before held a dict per line
@@ -2917,7 +3112,8 @@ def _silent_progress():
 
 def _keep_used(path: str, state: Dict):
     """The record of the data used after step 1 of a tiled search into its run folder's USED_FILE: {"data":
-    src.used_data with its `identity`, "mixed": whether its sessions read different data, "area": the search area's
+    src.used_data with its `identity` (once a tile of an earlier session exists, the entries of this session and of
+    the sessions before: _sessions_data), "mixed": whether its sessions read different data, "area": the search area's
     `identity` as this session built it (None: none), "slope_file": the --slope-file's size and time (None: none)},
     written whole (a .part beside it, then replaced): a search stopped while writing it leaves the file of before."""
     with open(path + ".part", "w", encoding="utf-8") as f:
@@ -2930,6 +3126,16 @@ def _session_record(plan: Plan, mixed: bool) -> Dict:
     slope = plan.params.slope_file
     return {"data": src.used_data, "mixed": mixed, "area": getattr(plan.area, "identity", None),
             "slope_file": cache.file_identity(slope) if slope else None}
+
+
+def _sessions_data(before: List, now: List) -> List:
+    """The record's data entries of this session and of the sessions before (kept in USED_FILE): this session's
+    first, then those before that are not among them (an entry the same in both, as an unchanged file, once).
+    _merged_data unites them per layer in run.json, where an entry of one key without paths (a local file, the
+    coastline's edition) keeps the first one's record, this session's as before, and a path read with two different
+    checksums has none; the credits name every session's datasets."""
+    seen = {json.dumps(e, sort_keys=True) for e in now}
+    return list(now) + [e for e in before if json.dumps(e, sort_keys=True) not in seen]
 
 
 def _read_used(path: str) -> Optional[Dict]:
@@ -3030,7 +3236,10 @@ def search_lines(plan: Plan) -> Tuple[Lines, Optional[Dict]]:
     once the last tile is done. What save_run needs of step 1 is kept in the run's folder (USED_FILE,
     SHORE_FILE, ORIGINS_FILE), so a search resumed with no tile left (stopped before its run was saved,
     or its save failed) skips step 1 and saves the run of one go.
-    Returns the lines and, for a tiled search, its run (to be completed by save_run).
+    Returns the lines and, for a tiled search, its run (to be completed by save_run). The run is held by this
+    process (_open_run): a search that raises (any exception, an interrupt too) ends the hold, so another process
+    may take the run up at once; one that returns keeps it for save_run, which ends it, and keeps it until the
+    process ends when save_run is never called.
     """
     if not plan.tiles:
         # with --access its grid in memory, or in the work folder where the rule takes blocks in files (find_lines)
@@ -3038,115 +3247,124 @@ def search_lines(plan: Plan) -> Tuple[Lines, Optional[Dict]]:
         progress.set_step("")
         return lines, None
     run = _open_run(plan)
-    folder = os.path.join(run["path"], "tiles")
-    os.makedirs(folder, exist_ok=True)
-    tables, count = [], 0
-    terrain: Optional[hy.Histogram] = hy.Histogram.empty()  # of the tiles' cores; None once one is not known
-    todo = [k for k in range(len(plan.tiles)) if not os.path.exists(os.path.join(folder, TILE_FILE.format(k)))]
-    # Step 1 once, on the whole grid, while a tile is left. With none left the record of the data used comes from the
-    # run's folder (USED_FILE, as the shore and the terrain's origins), read back before the profiles at tile edges,
-    # which read the run's data from it; a run begun before that file (or with it cut short) runs step 1 once more
-    # for its record, so its run never goes without one
-    used_path = os.path.join(run["path"], USED_FILE)
-    kept = _read_used(used_path)  # the record of the sessions before and their mark (C6), None in the first
-    area = prepare_data(plan, strips=True, threads=strip_threads(plan.params)) if todo or kept is None else None
-    if area is None:  # every line rests on the kept record: run.json names it whole (a state file of before: this
-        # session's area and slope file, as before)
-        src.used_data[:] = kept["data"]  # in place of what plan_search recorded
-        run["mixed"] = kept["mixed"]  # no new mark: no step 1 read anything
-        if "area" in kept:
-            plan.area.identity = kept["area"]  # the area's inputs as the session that cut the lines read them
-        if "slope_file" in kept:
-            run["slope_file"] = kept["slope_file"]  # _run_identity takes it in place of the file's state now
-    else:  # a mark once made stays; a session that read other data than the one before makes it, when lines of an
-        # earlier session exist (a tile done): a session stopped before its first tile leaves no line of its data
-        now = _session_record(plan, False)
-        earlier = len(todo) < len(plan.tiles)
-        now["mixed"] = run["mixed"] = kept is not None and (kept["mixed"] or (earlier and _record_differs(kept, now)))
-        _keep_used(used_path, now)
-    shore_path = os.path.join(run["path"], SHORE_FILE)  # the area's uncertain shore, kept for a resumed search
-    if area is not None and area.shore is not None:
-        with open(shore_path, "w", encoding="utf-8") as f:
-            json.dump(area.shore, f, separators=(",", ":"))
-    origins_path = os.path.join(run["path"], ORIGINS_FILE)  # where the area's terrain came from, as the shore
-    if area is not None and area.terrain_sources is not None:
-        with open(origins_path, "w", encoding="utf-8") as f:
-            json.dump(area.terrain_sources, f, separators=(",", ":"))
-    if area is not None and todo and _samples(plan):  # the size before the pairs, from every tile
-        _estimate_tiles(plan, area)
-    if area is not None and todo and plan.access_on:  # the access grid once, after the estimate: one grid's per tile
-        area.access = _access_grid(plan, area, os.path.join(plan.paths.work, ACCESS_FILE))
-    for k, (core, tile) in enumerate(plan.tiles):
-        path = os.path.join(folder, TILE_FILE.format(k))
-        terrain_path = os.path.join(folder, TERRAIN_FILE.format(k))
-        if not os.path.exists(path):
-            plan.emit("info", f"\n--- Tile {k + 1} of {len(plan.tiles)} ({tile.width} x {tile.height} px) ---")
-            work = os.path.join(plan.paths.work, f"tile{k}")
-            os.makedirs(work, exist_ok=True)
-            tile_plan = dataclasses.replace(plan, grid=tile, paths=Paths(plan.paths.data, work), tiles=None,
-                                            tile_label=f"Tile {k + 1}/{len(plan.tiles)} · ")
-            data = _tile_data(area, plan.grid, tile, work, area.tile_terrain[k] if area.tile_terrain else None)
-            found, _ = _lines(tile_plan, data, core, before=count)
-            histogram = data.terrain
-            del data
-            gc.collect()  # close the memory-mapped grids before deleting them (Windows)
-            shutil.rmtree(work, ignore_errors=True)
-            progress.set_step(f"{tile_plan.tile_label}Step 4/{STEPS}: saving the tile's lines")
-            hy.save(terrain_path, histogram)  # before the tile file, which marks the tile done
-            _save_tile(path, found)
-            table = found.without_pixels()  # what loading the file gives, without the round trip
-            del found
-        else:
-            progress.set_step(f"Step 4/{STEPS}: loading tile {k + 1}/{len(plan.tiles)}")
-            table = _load_tile(path).without_pixels()  # tile files of before, tiles without anchors
-            histogram = hy.load(terrain_path)  # None for a tile saved before the statistics
-        terrain = terrain + histogram if terrain is not None and histogram is not None else None
-        tables.append(table)
-        count += len(tables[-1])
-        _check_lines(plan, count)
-    if area is not None:
-        del area
-        gc.collect()  # close the area's memory-mapped grids before deleting them (Windows)
-        _remove_grids(plan.paths.work)
-    if not count:
-        raise SearchError("No lines found matching elevation requirements.", "no_lines")
-    results = sh.LineTable.join(tables)  # column by column, each tile's column released once joined
-    del tables
-    if plan.square:  # a pair of squares may hold a line of each of two tiles: one of them, standing for both
-        samelines.reduce_table(results, plan.square)
-        if len(results) < count:
-            plan.emit("info", f"Square rule: {len(results)} of the tiles' {count} lines kept (pairs of squares "
-                              f"with lines of two tiles)")
-    _fixed_order(plan, results)  # with an end zone or A-frames: the order of one grid
-    progress.set_step(f"Step 4/{STEPS}: groups of all tiles")
-    groups = mp.group_lines(results, plan.group_distance, plan.params.group_by)
-    # A line shown for a group is the best of its tile's group too, except near the edge of a
-    # tile, where a group may join lines of two tiles: those get their profile now
-    missing = [k for k in groups.rep.tolist() if k not in results.profiles]
-    if missing:
-        meta = {"params": _run_params(plan), "source": {"id": plan.source.id}, "center": {"crs": plan.crs},
-                "data": json.loads(json.dumps(src.used_data))}
-        used = list(src.used_data)  # plan_search starts a new record of the data used
-        progress.compute.start("profiles at tile edges", len(missing), unit="line")
-        for k in missing:
-            paths = Paths(plan.paths.data, os.path.join(plan.paths.work, "edge"))
-            os.makedirs(paths.work, exist_ok=True)
-            with _silent_progress():  # its own step 1 (prepare_data) must not move the step or the bar
-                results.profiles[k] = profile_of_line(meta, paths, tuple(results.columns["anchor1"][k].tolist()),
-                                                      tuple(results.columns["anchor2"][k].tolist()))
-            shutil.rmtree(paths.work, ignore_errors=True)
-            progress.compute.update(1)
-        progress.compute.finish()
-        src.used_data[:] = used
-    progress.set_step("")
-    shore = origins = None
-    if os.path.isfile(shore_path):
-        with open(shore_path, encoding="utf-8") as f:
-            shore = json.load(f)
-    if os.path.isfile(origins_path):
-        with open(origins_path, encoding="utf-8") as f:
-            origins = json.load(f)
-    return Lines(results, groups, hy.statistics(terrain, plan.resolution), shore, origins), run
+    try:
+        folder = os.path.join(run["path"], "tiles")
+        os.makedirs(folder, exist_ok=True)
+        tables, count = [], 0
+        terrain: Optional[hy.Histogram] = hy.Histogram.empty()  # of the tiles' cores; None once one is not known
+        todo = [k for k in range(len(plan.tiles)) if not os.path.exists(os.path.join(folder, TILE_FILE.format(k)))]
+        # Step 1 once, on the whole grid, while a tile is left. With none left the record of the data used comes from the
+        # run's folder (USED_FILE, as the shore and the terrain's origins), read back before the profiles at tile edges,
+        # which read the run's data from it; a run begun before that file (or with it cut short) runs step 1 once more
+        # for its record, so its run never goes without one
+        used_path = os.path.join(run["path"], USED_FILE)
+        kept = _read_used(used_path)  # the record of the sessions before and their mark (C6), None in the first
+        area = prepare_data(plan, strips=True, threads=strip_threads(plan.params)) if todo or kept is None else None
+        if area is None:  # every line rests on the kept record: run.json names it whole (a state file of before: this
+            # session's area and slope file, as before)
+            src.used_data[:] = kept["data"]  # in place of what plan_search recorded
+            run["mixed"] = kept["mixed"]  # no new mark: no step 1 read anything
+            if "area" in kept:
+                plan.area.identity = kept["area"]  # the area's inputs as the session that cut the lines read them
+            if "slope_file" in kept:
+                run["slope_file"] = kept["slope_file"]  # _run_identity takes it in place of the file's state now
+        else:  # a mark once made stays; a session that read other data than the one before makes it, when lines of an
+            # earlier session exist (a tile done): a session stopped before its first tile leaves no line of its data
+            now = _session_record(plan, False)
+            earlier = len(todo) < len(plan.tiles)
+            now["mixed"] = run["mixed"] = kept is not None and (kept["mixed"]
+                                                                or (earlier and _record_differs(kept, now)))
+            if earlier and kept is not None and "area" in kept:  # lines of the sessions before: their data too (a
+                # record of before, a list or an object without the area's record, is replaced as it was)
+                now["data"] = _sessions_data(kept["data"], src.used_data)
+                src.used_data[:] = now["data"]  # run.json's data and credits name every session's (_merged_data)
+            _keep_used(used_path, now)
+        shore_path = os.path.join(run["path"], SHORE_FILE)  # the area's uncertain shore, kept for a resumed search
+        if area is not None and area.shore is not None:
+            with open(shore_path, "w", encoding="utf-8") as f:
+                json.dump(area.shore, f, separators=(",", ":"))
+        origins_path = os.path.join(run["path"], ORIGINS_FILE)  # where the area's terrain came from, as the shore
+        if area is not None and area.terrain_sources is not None:
+            with open(origins_path, "w", encoding="utf-8") as f:
+                json.dump(area.terrain_sources, f, separators=(",", ":"))
+        if area is not None and todo and _samples(plan):  # the size before the pairs, from every tile
+            _estimate_tiles(plan, area)
+        if area is not None and todo and plan.access_on:  # the access grid once, after the estimate: one grid's per tile
+            area.access = _access_grid(plan, area, os.path.join(plan.paths.work, ACCESS_FILE))
+        for k, (core, tile) in enumerate(plan.tiles):
+            path = os.path.join(folder, TILE_FILE.format(k))
+            terrain_path = os.path.join(folder, TERRAIN_FILE.format(k))
+            if not os.path.exists(path):
+                plan.emit("info", f"\n--- Tile {k + 1} of {len(plan.tiles)} ({tile.width} x {tile.height} px) ---")
+                work = os.path.join(plan.paths.work, f"tile{k}")
+                os.makedirs(work, exist_ok=True)
+                tile_plan = dataclasses.replace(plan, grid=tile, paths=Paths(plan.paths.data, work), tiles=None,
+                                                tile_label=f"Tile {k + 1}/{len(plan.tiles)} · ")
+                data = _tile_data(area, plan.grid, tile, work, area.tile_terrain[k] if area.tile_terrain else None)
+                found, _ = _lines(tile_plan, data, core, before=count)
+                histogram = data.terrain
+                del data
+                gc.collect()  # close the memory-mapped grids before deleting them (Windows)
+                shutil.rmtree(work, ignore_errors=True)
+                progress.set_step(f"{tile_plan.tile_label}Step 4/{STEPS}: saving the tile's lines")
+                hy.save(terrain_path, histogram)  # before the tile file, which marks the tile done
+                _save_tile(path, found)
+                table = found.without_pixels()  # what loading the file gives, without the round trip
+                del found
+            else:
+                progress.set_step(f"Step 4/{STEPS}: loading tile {k + 1}/{len(plan.tiles)}")
+                table = _load_tile(path).without_pixels()  # tile files of before, tiles without anchors
+                histogram = hy.load(terrain_path)  # None for a tile saved before the statistics
+            terrain = terrain + histogram if terrain is not None and histogram is not None else None
+            tables.append(table)
+            count += len(tables[-1])
+            _check_lines(plan, count)
+        if area is not None:
+            del area
+            gc.collect()  # close the area's memory-mapped grids before deleting them (Windows)
+            _remove_grids(plan.paths.work)
+        if not count:
+            raise SearchError("No lines found matching elevation requirements.", "no_lines")
+        results = sh.LineTable.join(tables)  # column by column, each tile's column released once joined
+        del tables
+        if plan.square:  # a pair of squares may hold a line of each of two tiles: one of them, standing for both
+            samelines.reduce_table(results, plan.square)
+            if len(results) < count:
+                plan.emit("info", f"Square rule: {len(results)} of the tiles' {count} lines kept (pairs of squares "
+                                  f"with lines of two tiles)")
+        _fixed_order(plan, results)  # with an end zone or A-frames: the order of one grid
+        progress.set_step(f"Step 4/{STEPS}: groups of all tiles")
+        groups = mp.group_lines(results, plan.group_distance, plan.params.group_by)
+        # A line shown for a group is the best of its tile's group too, except near the edge of a
+        # tile, where a group may join lines of two tiles: those get their profile now
+        missing = [k for k in groups.rep.tolist() if k not in results.profiles]
+        if missing:
+            meta = {"params": _run_params(plan), "source": {"id": plan.source.id}, "center": {"crs": plan.crs},
+                    "data": json.loads(json.dumps(src.used_data))}
+            used = list(src.used_data)  # plan_search starts a new record of the data used
+            progress.compute.start("profiles at tile edges", len(missing), unit="line")
+            for k in missing:
+                paths = Paths(plan.paths.data, os.path.join(plan.paths.work, "edge"))
+                os.makedirs(paths.work, exist_ok=True)
+                with _silent_progress():  # its own step 1 (prepare_data) must not move the step or the bar
+                    results.profiles[k] = profile_of_line(meta, paths, tuple(results.columns["anchor1"][k].tolist()),
+                                                          tuple(results.columns["anchor2"][k].tolist()))
+                shutil.rmtree(paths.work, ignore_errors=True)
+                progress.compute.update(1)
+            progress.compute.finish()
+            src.used_data[:] = used
+        progress.set_step("")
+        shore = origins = None
+        if os.path.isfile(shore_path):
+            with open(shore_path, encoding="utf-8") as f:
+                shore = json.load(f)
+        if os.path.isfile(origins_path):
+            with open(origins_path, encoding="utf-8") as f:
+                origins = json.load(f)
+        return Lines(results, groups, hy.statistics(terrain, plan.resolution), shore, origins), run
+    except BaseException:
+        _release_run(run, saved=False)
+        raise
 
 
 def _seen_checksums(seen: Dict[str, set], entry: Dict):
@@ -3274,7 +3492,9 @@ def save_run(plan: Plan, lines: Lines, run: Optional[Dict] = None) -> Result:
     and keeps no run (_not_saved); the view's columns that cannot be computed leave a store without them,
     run.json's runs.VIEW_FAILED and a warning ("view_columns_failed"): a run of today all the same.
 
-    run: the run folder of a tiled search (search_lines); otherwise a new one is made.
+    run: the run folder of a tiled search (search_lines); otherwise a new one is made. A tiled run's hold
+    (_open_run) ends here: once its progress.json says "done" (its lock file removed: _release_run), or after the
+    cleanup of a save that failed. A run dict made by hand (no hold) is saved the same way.
     """
     p, emit = plan.params, plan.emit
     results, spot_groups = lines.results, lines.spot_groups
@@ -3368,12 +3588,20 @@ def save_run(plan: Plan, lines: Lines, run: Optional[Dict] = None) -> Result:
             map_path = mp.save_map(run["path"], plan.paths.runs, meta)  # and the viewer installed
         rn.save_results(run["path"], results, spot_groups, meta, files=("ATTRIBUTION.txt", "run.json"))
     except Exception as error:
-        _not_saved(run, own)
+        try:
+            _not_saved(run, own)
+        finally:
+            if not own:  # a tiled run: its hold ends after the cleanup (another process may take it up at once)
+                _release_run(run, saved=False)
         if isinstance(error, SearchError):
             raise
         raise SearchError(f"The run could not be saved ({type(error).__name__}: {error})", "run_not_saved") from error
-    if "search" in run:  # a tiled run is done: not resumed again
-        _progress(run, "done")
+    if not own:  # a tiled run is done: not resumed again, and no more held (also when the mark cannot be written:
+        # its run.json keeps it from being taken up)
+        try:
+            _progress(run, "done")
+        finally:
+            _release_run(run, saved=True)
     emit("info", f"Run \"{name}\" saved to {os.path.abspath(run['path'])}")
     if plan.index_runs:
         rn.write_index(plan.paths.runs)

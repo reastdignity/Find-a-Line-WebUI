@@ -66,7 +66,29 @@ the map, nothing downloaded: the view's columns and the store (`linestore.write`
 results", then `map.html` (not with --no-html), `ATTRIBUTION.txt` and `run.json` last with its block `store`; no text
 file since store wave 4; anything that fails between the folder and run.json raises `SearchError` `run_not_saved` (`_not_saved` removes the run's
 folder (a tiled run keeps its tiles), view columns that fail leave a store without them and the note
-`view_columns_failed`), `orthophoto_lines` and `download_orthophoto` (the orthophoto
+`view_columns_failed`); a tiled run in use is held by the process that computes it (since 2026-12-16): `_open_run`
+takes `_hold_run` (`cache.run_lock`: `runs/_locks/<run id>.lock` (`cache.RUN_LOCKS`), filelock without waiting,
+`thread_local=False`, `fallback_to_soft=False`; the lock objects in `_held_runs`, one per run, so the holder takes its
+own run up again) before it writes the run's `progress.json` (`_progress`, `_write_state`), reads the state again
+under the hold (`_read_state`), leaves a run another process holds alone (the note "in use by another process:
+this search leaves it alone") and looks on, never takes up a folder holding `run.json` (one still "running" gets
+the "done" mark when it can be written: best effort) nor one
+whose name starts with "." or "_"; `_release_run` ends the hold when `search_lines` raises (its tiled part under one
+`try`), after `save_run`'s "done" mark (the lock file removed: safe because the state is read again under
+the hold) and after a failed save's cleanup (the file kept on Linux); `tests/test_run_hold.py`,
+`tests/test_run_hold_web.py`); a run is taken up only by a search that cuts the same tiles (since 2026-12-16):
+`progress.json` keeps beside the hash what `_cut_of` records (`CUT_KEYS`: the grid's bounds, width, height,
+resolution and CRS, the tiles' cores in their order, `area.outline_checksum` of `Grid.area_shape` (the WKB, 2D,
+little-endian), `Plan.obstacles`, `results`: `[RESULTS_VERSION, its digest]`, so a run is taken up only by code
+of the same version and digest), written by `_progress` from `run["cut"]`; `_open_run`'s
+`fitting` compares them with today's plan (the cores of the tiles cut with the run's tile size, before and again
+under the hold) and never holds a run that differs, or lacks them (a run of before: it starts anew), while a saved
+run of the search goes to the hold whatever its cut (`this_search`, for its "done" mark); a kept tile size other
+than the plan's own also passes `_kept_size_allowed` (`_check_tiles` with limits for any other size,
+`tile_core_size` of `Plan.budget`, plan_search's `memory` as given, for a larger one); only the run taken up sets
+`plan.tile_core` and `plan.tiles`. `RESULTS_DIGESTS` notes per results version the digest of the regression set's
+pinned checksums and counts, `RESULTS_VERSION` its newest row (`tests/test_resume_cut.py`, which fails until a
+re-baseline adds a row)), `orthophoto_lines` and `download_orthophoto` (the orthophoto
 for offline use, a step after the run: the lines of the best groups by the detail rules, the tiles not cached yet, the
 question over `CONFIRM_MINUTES`; `run_search` and the CLI call it right after `save_run`, the web worker after "done";
 the map names the cache folder either way and loads a tile online until it is there), `run_search`; `patch_of_line`
@@ -253,8 +275,9 @@ coast, cliffs or name was built from (`area.Inputs`, carried by the area object:
 a run): a path keeps one only when every entry with `identity` that lists it gives that same one (two different
 ones or a null in any: null). A tiled search keeps the record in its run folder between sessions (`USED_FILE`: `data`, `mixed`,
 `area`, `slope_file`, `_session_record`); a resuming session that finds a tile of an earlier one compares its
-record with the kept one (`_record_differs`) and marks the run `mixed`; with no tile left it takes the kept record
-whole. One exit: `runs.without_identity` (`public_meta`, `_listed`, `country._credits`); a country tile's record
+record with the kept one (`_record_differs`) and marks the run `mixed`, and keeps its data entries and then those
+of the sessions before (`_sessions_data`, each entry once; since 2026-12-16), so run.json's `data` and credits name
+every session's datasets; with no tile left it takes the kept record whole. One exit: `runs.without_identity` (`public_meta`, `_listed`, `country._credits`); a country tile's record
 keeps the key, nothing built from the tiles does. Read by `tests/regression.py` (the side file
 `tests/regression-data.json`, the line under an entry that differs), `update.changed_runs` (`cache status`) and
 `tools/record_check.py` (the completeness check); its limits: docs/known-bugs.md, "The data record".

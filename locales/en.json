@@ -503,6 +503,7 @@
   "error.export_failed": "The file could not be made. Try again in a moment.",
   "error.queue_full": "The queue is full ({{n}} searches). Try again later.",
   "error.quota_active": "Searches waiting or running at the same time: at most {{max}}. Wait until one ends.",
+  "error.same_search": "This search is already waiting or running. Wait until it ends, or change a setting to start another.",
   "error.quota_jobs_day": "Searches in 24 hours: at most {{max}}. Try again later.",
   "error.quota_runs_gb": "Your results use {{gb}} GB of {{max}} GB. Delete old searches.",
   "error.quota_km2": "You used {{used}} of {{max}} km² in the last 24 hours. Try again later.",

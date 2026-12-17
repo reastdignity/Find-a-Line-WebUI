@@ -56,6 +56,8 @@ import uuid
 from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
+from pydantic import field_validator
+
 import cache
 import messages
 import params as pm
@@ -429,7 +431,8 @@ class Redact:
 
 class QuotaExceeded(UserError):
     """A quota or a safeguard refuses a job or a request (`status`: the HTTP status, 429 for a user's
-    quota, 503 for the server's safeguards; `code`, `params`: its web text, messages.UserError). A
+    quota, 503 for the server's safeguards, 409 for a search equal to one of the user's that still waits or
+    runs; `code`, `params`: its web text, messages.UserError). A
     ValueError, so code that goes on without an optional lookup (a run's place name, the country of
     --source auto) goes on without it."""
 
@@ -693,6 +696,35 @@ class Jobs:
                     raise QuotaExceeded(f"your searches covered {used:.0f} km² in 24 hours, at most "
                                         f"{limits.km2_day_max:g} km²: try again later", code="quota_km2",
                                         used=round(used), max=limits.km2_day_max)
+        return check
+
+    def same_search(self, user_id: Optional[int], request: Dict,
+                    params: Optional[pm.SearchParams] = None) -> Callable:
+        """The check (for add(check=...), so it runs in the insert's transaction and of two equal requests at once
+        one is queued) that refuses a search equal to one of the same user (None: the local app's jobs, those
+        without an owner) that waits, downloads or computes: QuotaExceeded 409 "same_search". For every user,
+        whatever the limits: a safeguard, as the queue's length. Equal: compared() of both requests; `params`, the
+        request's validated parameters if the caller has them. An OpenStreetMap job is never compared."""
+        mine = compared(request, params)
+
+        def check(db: sqlite3.Connection):
+            if mine is None:
+                return
+            live = WAITING + ACTIVE
+            geometry = request.get("geometry")
+            for row in db.execute(f"SELECT request FROM jobs WHERE user_id IS ? AND status IN {_in(live)}",
+                                  (user_id, *live)):
+                try:
+                    stored = json.loads(row["request"])
+                except (ValueError, TypeError):  # TypeError: no text (NULL)
+                    continue
+                # Another area is another search. The same area is not validated again: it is the new request's,
+                # which has passed (_SameArea: every other check of the stored parameters as SearchParams makes it)
+                if not isinstance(stored, dict) or stored.get("geometry") != geometry:
+                    continue
+                if compared(stored, model=_SameArea) == mine:
+                    raise QuotaExceeded("this search is already waiting or running: wait until it ends, or change a "
+                                        "setting to start another", 409, "same_search")
         return check
 
     def precheck(self, check: Callable[[sqlite3.Connection], None]):
@@ -1658,12 +1690,40 @@ class _EventWriter:
         pass
 
 
-def search_params(request: Dict) -> pm.SearchParams:
-    """The parameters of a request, a drawn or uploaded area as their geometry (validated, no file)."""
+def search_params(request: Dict, model=pm.SearchParams) -> pm.SearchParams:
+    """The parameters of a request, a drawn or uploaded area as their geometry (validated, no file); `model`:
+    SearchParams or _SameArea."""
     values = dict(request["params"])
     if request.get("geometry") is not None:
         values["geometry"] = request["geometry"]
-    return pm.SearchParams(**values)
+    return model(**values)
+
+
+class _SameArea(pm.SearchParams):
+    """SearchParams of a stored request whose drawn or uploaded area is, as written, the area of a request validated
+    already (Jobs.same_search): every check of SearchParams but the area's own (area.check_geometry, which depends
+    only on the area and has passed), so a large area is not checked again for each stored search of it."""
+
+    @field_validator("geometry")
+    @classmethod
+    def check_geometry(cls, value):  # the name of SearchParams' validator: this one takes its place
+        return value
+
+
+def compared(request: Dict, params: Optional[pm.SearchParams] = None, model=pm.SearchParams) -> Optional[Dict]:
+    """A search request as the queue compares two (Jobs.same_search): every field of its validated parameters
+    (SearchParams, so two spellings of one number and a default left out or given are one value) with its drawn or
+    uploaded geometry, the run's name left out. `params`: the request's, validated already; `model`: what validates
+    them otherwise (_SameArea for a stored request whose area is a validated request's). None, never equal to
+    anything: an OpenStreetMap job ("osm"), a request that cannot be validated today."""
+    if not isinstance(request, dict) or "osm" in request:
+        return None
+    if params is None:
+        try:
+            params = search_params(request, model)
+        except (ValueError, TypeError, KeyError):  # pydantic's ValidationError is a ValueError
+            return None
+    return params.model_dump(exclude={"name"})
 
 
 def ortho_confirm(limits: Limits, on_event):
