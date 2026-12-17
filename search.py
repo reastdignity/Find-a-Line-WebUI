@@ -2506,7 +2506,7 @@ def _search_key(plan: Plan) -> Dict:
     were cut from (_cut_of, _open_run), which no run begun before that did: those start anew."""
     p = plan.params.model_dump(exclude={"name", "update", "no_html", "ortho", "ortho_detail", "threads",
                                         "opentopo_key", "tile_size", "group_distance", "group_by"})
-    for name in ("min_elevation", "max_elevation"):  # unset: the hash of before (its tiles resume)
+    for name in ("min_elevation", "max_elevation"):  # unset: the hash of before (its run is this search's)
         if p[name] is None:
             del p[name]
     for name in ("end_zone", "anchor_lift", "same_line_square"):  # 0: the hash of before
@@ -2631,8 +2631,10 @@ def _read_state(path: str) -> Optional[Dict]:
 
 def _open_run(plan: Plan) -> Dict:
     """The run folder of a tiled search: an unfinished one of the same search (whose tile
-    size is then used again, so its finished tiles fit), or a new one. A run found under a key of before
-    (_search_keys) goes on under today's key. A progress.json that cannot be read (an empty one, left by a
+    size is then used again, so its finished tiles fit), or a new one. A run under a key of before (_search_keys)
+    is recognised as this search's but kept nothing of what its tiles were cut from, so it is not taken up (a saved
+    one gets its "done" mark); only a run under such a key that also holds today's values would be taken up, and its
+    progress.json then rewritten under today's key. A progress.json that cannot be read (an empty one, left by a
     process killed while _progress wrote it before it wrote whole) is skipped: its run never resumes. A folder
     whose name starts with "." or "_" (runs/_locks, a run being removed) is no run.
 

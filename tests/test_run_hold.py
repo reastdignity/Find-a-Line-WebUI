@@ -219,6 +219,31 @@ def test_a_held_run_is_left_alone(runs):
         assert process.exitcode == 0
 
 
+def test_of_two_unfinished_runs_the_one_no_process_holds_is_taken_up(runs):
+    """Of two unfinished runs of a search that both fit it, the newer held by another process: the search leaves
+    that one alone (the line about the run in use), takes up the other with its finished tiles and its tile size,
+    and opens no folder of its own."""
+    with children() as start:
+        process, conn = start(opens_and_waits, runs, REQUEST)
+        held = answer(conn)
+        before = read_bytes(os.path.join(held, "progress.json"))
+        older = _unfinished(runs, search._search_hash(_local(runs)), "0-older")  # sorted after the held run's id
+        with open(os.path.join(older, "tiles", search.TILE_FILE.format(0)), "wb") as f:
+            f.write(b"a finished tile")
+        said = []
+        plan = _local(runs)
+        plan.emit = lambda kind, text: said.append(text)
+        run = search._open_run(plan)
+        assert os.path.normcase(run["path"]) == os.path.normcase(older) and plan.tile_core == 400
+        assert os.listdir(os.path.join(older, "tiles")) == [search.TILE_FILE.format(0)]
+        assert f"Run {os.path.basename(held)} is in use by another process: this search leaves it alone" in said
+        assert read_bytes(os.path.join(held, "progress.json")) == before
+        assert run_folders(runs) == sorted([os.path.basename(held), "0-older"])
+        conn.send("end")
+        process.join(60)
+        assert process.exitcode == 0
+
+
 def test_a_run_whose_process_was_killed_is_taken_up_at_once(runs):
     """The holder killed (not ended in order): the next search of the request resumes its run once the system has
     freed the killed process's lock (Windows frees it "depending on available system resources": asked again until

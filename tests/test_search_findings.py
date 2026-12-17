@@ -4,6 +4,7 @@ its progress.json holds nothing of what its tiles were cut from), the funnel cou
 rule's early check stops, and the truth analysis' reason for a known line the square rule dropped."""
 
 import json
+import math
 import os
 import sys
 from types import SimpleNamespace
@@ -149,6 +150,36 @@ def test_run_of_before_under_todays_key_is_not_taken_up(tmp_path):
     state = _bytes(folder)
     assert search._open_run(plan)["path"] != folder
     assert _bytes(folder) == state and sorted(os.listdir(folder)) == ["progress.json", "tiles"]
+
+
+@pytest.mark.parametrize("other", [False, True], ids=["the plan's tile size", "another tile size"])
+def test_a_run_whose_tiles_lie_elsewhere_is_not_taken_up(tmp_path, other):
+    """A run equal to today's plan in everything it keeps but the bound of one tile's core is not taken up (a run of
+    its own, the kept folder as it was), with the plan's tile size and with another one (its tiles cut again at that
+    size); the same run with the cores as today's plan cuts them is taken up."""
+    runs = str(tmp_path)
+    plan = _plan(_migrated(), None, runs)
+    plan.source = SimpleNamespace(id="geoportal", grid_origin=(0.0, 0.0))  # _tiles cuts at another size with it
+    inside = 800 - 2 * search._margin(plan.params, plan.resolution)  # the cores cover the grid less its margin
+    size = math.floor(inside / 3 / plan.resolution) * plan.resolution if other else 400  # 3 x 3 tiles
+    tiles = search._tiles(plan.grid, plan.params, plan.resolution, (0.0, 0.0), size) if other else plan.tiles
+    assert tiles and (size != 400) is other
+    cores = json.loads(json.dumps([list(core) for core, _ in tiles]))
+    folder = _unfinished(runs, search._search_hash(plan), "elsewhere")
+    with open(os.path.join(folder, "progress.json"), encoding="utf-8") as f:
+        state = json.load(f)
+    moved = json.loads(json.dumps(cores))
+    moved[0][0] += plan.resolution  # one core's left bound a pixel to the east
+    for kept, taken in ((moved, False), (cores, True)):
+        with open(os.path.join(folder, "progress.json"), "w", encoding="utf-8") as f:
+            json.dump({**state, "tile_core": size, "cores": kept}, f)
+        before = _bytes(folder)
+        run = search._open_run(plan)
+        assert (run["path"] == folder) is taken
+        if not taken:
+            assert _bytes(folder) == before and plan.tile_core == 400
+            search._release_run(run, saved=False)
+    assert plan.tile_core == size
 
 
 @pytest.mark.parametrize("params, owner", [
