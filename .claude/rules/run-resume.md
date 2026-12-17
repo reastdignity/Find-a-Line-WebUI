@@ -36,8 +36,7 @@ What the functions hold: docs/code-map/search.md. The user's decisions of 2026-1
   name in `runs/` that starts with "_" or "." is no run: a new reader of the runs folder skips them. On Linux
   a lock file stays after a run that was not saved; it is empty and harmless.
 - A folder that holds `run.json` is never taken up (one whose state still says "running" gets its "done" mark
-  from the next search of the same request). The cleanup of a failed save (`_not_saved`) rests on both rules: only
-  the holder saves into a run, and a saved folder is never taken up. Change neither alone.
+  from the next search of the same request). This rule and the hold stand together: change neither alone.
 - `fitting` is asked before the hold and again under it (the state may have changed). A run that does not fit and
   is not saved is never held, written or named in a line.
 - A kept tile size is checked against the site's limits and a compute slot's budget (`_kept_size_allowed`), never
