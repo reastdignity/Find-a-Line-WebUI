@@ -1,7 +1,7 @@
 """A tiled run is taken up only by a search that would cut the same tiles: beside the search's hash, a run's
 progress.json keeps the grid, the tiles' cores, a checksum of the area's outline (search._cut_of), the obstacle rule
-and the results version (search.RESULTS_VERSION, with the digest of the regression set's pinned values noted beside
-it). A search whose plan differs in any of them leaves the run alone and opens a run of its own; a run of before
+and the results version (search.RESULTS_VERSION, the newest row of search.RESULTS_DIGESTS,
+which notes the digest of the regression set's pinned values for each version). A search whose plan differs in any of them leaves the run alone and opens a run of its own; a run of before
 without them is not taken up (tests/test_search_findings.py).
 
 Offline, on the tests' clip (tests/data/zabi_kon_nmt.tif) with tiles of 150 m; the only process started is one
@@ -155,7 +155,7 @@ def _hole(tmp_path):
     return hole
 
 
-# --- C1: what a run keeps ---------------------------------------------------------------------------------------------
+# --- what a run keeps of what its tiles were cut from ---------------------------------------------------------
 
 def test_a_run_keeps_what_its_tiles_were_cut_from(tmp_path, offline):
     """progress.json of a tiled run holds, beside the hash, the grid (bounds, width, height, resolution, CRS), the
@@ -180,7 +180,7 @@ def test_a_run_keeps_what_its_tiles_were_cut_from(tmp_path, offline):
     assert state["status"] == "done" and {k: state[k] for k in expected} == _stored(expected)
 
 
-# --- C2: a run is taken up only when today's search cuts the same ---------------------------------------------
+# --- a run is taken up only when today's search cuts the same ------------------------------------------------
 
 def test_a_run_not_taken_up_changes_nothing_of_the_plan(tmp_path, offline, monkeypatch):
     """A run of the same search kept with another tile size and cut from something else (here: another results
@@ -253,7 +253,7 @@ def test_a_changed_area_file_gives_the_lines_of_its_own_area(change, tmp_path, o
     assert _bytes(first) == state and sorted(os.listdir(os.path.join(first, "tiles"))) == tiles
 
 
-# --- C5: the outline's checksum ---------------------------------------------------------------------------------------
+# --- the outline's checksum --------------------------------------------------------------------------------------
 
 def plans_the_cut(conn, data, area_path):
     """In a child: plans the search of the area file in its own data folder and sends what its tiles are cut from."""
@@ -311,7 +311,7 @@ def test_an_osm_areas_outline(tmp_path, monkeypatch):
         let_go_under(tmp_path)
 
 
-# --- C7: another obstacle rule or results version -------------------------------------------------------------------
+# --- another obstacle rule or results version ------------------------------------------------------------------
 
 def test_another_rule_or_results_version_is_another_run(tmp_path, offline, monkeypatch):
     """A search with a surface model records the obstacle rule; after obstacles.RULE changed, and after the results
@@ -336,7 +336,7 @@ def test_another_rule_or_results_version_is_another_run(tmp_path, offline, monke
     assert search._open_run(_planned(params, folder))["path"] == run["path"] and _bytes(run["path"]) == state
 
 
-# --- C8: the results version ----------------------------------------------------------------------------------------
+# --- the results version and the digest of the pinned results ---------------------------------------------------
 
 PINNED = ("csv_sha256", "anchors", "open", "checked", "lines", "spots")  # of each entry's "expected"; absent: null
 
@@ -352,14 +352,50 @@ def results_digest(path: str = REGRESSION) -> str:
     return hashlib.sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest()[:16]
 
 
+def results_check(table: dict, path: str = REGRESSION) -> list:
+    """What is wrong with a table of results versions (version -> the digest of the pinned results it was noted for,
+    search.RESULTS_DIGESTS) for the regression set at `path`: [] when nothing. The versions are 1 to n without a gap,
+    no digest stands twice, and the newest row's digest is the digest of the results the regression set pins now."""
+    problems = []
+    versions = sorted(table)
+    if versions != list(range(1, len(versions) + 1)):
+        problems.append(f"the results versions are not 1 to {len(versions)} without a gap: {versions}")
+    if len(set(table.values())) != len(table):
+        problems.append("a digest stands at two results versions")
+    digest = results_digest(path)
+    if versions and table[versions[-1]] != digest:
+        problems.append(f"tests/regression.json pins other results than results version {versions[-1]} was noted "
+                        f"for: add the row {versions[-1] + 1}: \"{digest}\" to search.RESULTS_DIGESTS (never change a "
+                        f"row); an unfinished tiled run is not taken up across a results version "
+                        f"(docs/regression-tests.md)")
+    return problems
+
+
 def test_the_results_version_follows_the_pinned_results():
-    """search.RESULTS_DIGEST is the digest of the results the regression set pins: a re-baseline that changes one
-    changes the digest, and then search.RESULTS_VERSION is raised by one with the new digest noted beside it."""
-    digest = results_digest()
-    assert digest == search.RESULTS_DIGEST, (
-        f"tests/regression.json pins other results than search.RESULTS_DIGEST was noted for (digest {digest}): raise "
-        f"search.RESULTS_VERSION (now {search.RESULTS_VERSION}) by one and note {digest} in search.RESULTS_DIGEST; an "
-        f"unfinished tiled run is not taken up across a results version (docs/regression-tests.md)")
+    """search.RESULTS_DIGESTS notes the digest of the pinned results each results version was raised for, and
+    search.RESULTS_VERSION is its newest row: a re-baseline fails this test until a row is added for it."""
+    assert search.RESULTS_VERSION == max(search.RESULTS_DIGESTS)
+    problems = results_check(search.RESULTS_DIGESTS)
+    assert not problems, "; ".join(problems)
+
+
+def test_the_check_of_the_results_versions(tmp_path):
+    """The check fails for a table whose newest row was noted for other results, for a regression set whose pinned
+    checksum changed (naming the row to add), for a gap in the versions and for a digest that stands twice."""
+    table = dict(search.RESULTS_DIGESTS)
+    newest = max(table)
+    assert results_check(table) == []
+    assert results_check({**table, newest: "0" * 16})
+    with open(REGRESSION, encoding="utf-8") as f:
+        tests = json.load(f)
+    first = sorted(tests)[0]
+    tests[first]["expected"]["csv_sha256"] = "0" * 64
+    copy = tmp_path / "regression.json"
+    copy.write_text(json.dumps(tests), encoding="utf-8")
+    (problem,) = results_check(table, str(copy))
+    assert f'add the row {newest + 1}: "{results_digest(str(copy))}"' in problem
+    assert results_check({**table, newest + 2: results_digest()})
+    assert results_check({**table, newest + 1: table[newest]})
 
 
 def test_the_digest_reads_only_the_pinned_results(tmp_path):
@@ -382,7 +418,7 @@ def test_the_digest_reads_only_the_pinned_results(tmp_path):
     assert digest({**tests, "R9999": {"expected": {"lines": 1}}}) != results_digest()
 
 
-# --- F5: a kept tile size larger than the plan's own ----------------------------------------------------------------
+# --- a kept tile size other than the plan's own -----------------------------------------------------------------
 
 BIG = (W - 2 * DX, S - 2 * DY, E + 2 * DX, N + 2 * DY)  # five squares a side: tiles of 500 m and more (no step 1 runs)
 
@@ -455,3 +491,26 @@ def test_a_kept_tile_size_without_limits_or_budget_is_taken_up(tmp_path, offline
     monkeypatch.setattr(search, "available_memory", lambda: 10 ** 6)
     plan = _planned(_params(path, tile_size=500), folder)
     assert search._open_run(plan)["path"] == wide and plan.tile_core == 1500
+
+
+def _tiles_over(plan, core):
+    """The tiles _check_tiles counts for this tile size on the plan's grid (the cores over the bounding box)."""
+    margin = search._margin(plan.params, plan.resolution)
+    width = plan.grid.width * plan.resolution - 2 * margin
+    height = plan.grid.height * plan.resolution - 2 * margin
+    return math.ceil(width / core) * math.ceil(height / core)
+
+
+def test_a_smaller_kept_tile_size_over_the_count_of_tiles_is_not_taken_up(tmp_path, offline):
+    """A run kept with tiles smaller than the plan's: with limits whose count of tiles refuses that size on today's
+    grid it is not taken up (a run of its own, the kept run left as it was); without limits it is."""
+    from settings import Limits
+    path = _write(tmp_path / "area.geojson", BIG)
+    folder = tmp_path / "data"
+    small = _kept_run(path, folder, 500)
+    plan = _planned(_params(path, tile_size=1000), folder)
+    limits = Limits(tiles_max=_tiles_over(plan, 1000))  # the plan's tiles fit, those of 500 m do not
+    assert _tiles_over(plan, 500) > limits.tiles_max
+    _left_alone(_planned(_params(path, tile_size=1000), folder, limits=limits), small, _bytes(small))
+    plan = _planned(_params(path, tile_size=1000), folder)
+    assert search._open_run(plan)["path"] == small and plan.tile_core == 500

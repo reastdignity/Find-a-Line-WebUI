@@ -288,11 +288,59 @@ def test_letting_go_of_a_run_not_held_makes_nothing(runs):
 
 # --- a saved run ----------------------------------------------------------------------------------------------------
 
-def _saved_but_running(runs, key, name="saved"):
-    folder = _unfinished(runs, key, name)
+def _changed_state(folder, **changes):
+    """progress.json of a stand-in run with these fields changed."""
+    state = {**_state(folder), **changes}
+    with open(os.path.join(folder, "progress.json"), "w", encoding="utf-8") as f:
+        json.dump(state, f)
+
+
+def _saved_but_running(runs, key, name="saved", before=False, **changes):
+    folder = _unfinished(runs, key, name, before=before)
+    _changed_state(folder, **changes)
     with open(os.path.join(folder, "run.json"), "w", encoding="utf-8") as f:
         json.dump({"id": name}, f)
     return folder
+
+
+@pytest.mark.parametrize("cut", ["none kept", "another results version"])
+def test_a_saved_run_gets_its_done_mark_whatever_it_was_cut_from(runs, cut):
+    """A saved run still "running" of the same search gets its "done" mark also when what its tiles were cut from is
+    not today's (a run begun before it was kept, a run of another results version): the runs' listing then no longer
+    calls it a search still running, the search opens a run of its own, and nothing of the saved run but its
+    progress.json changes."""
+    import runs as rn
+    plan = _local(runs)
+    changes = {"results": search.RESULTS_VERSION + 1} if cut == "another results version" else {}
+    folder = _saved_but_running(runs, search._search_hash(plan), before=cut == "none kept", **changes)
+    state, saved = _state(folder), read_bytes(os.path.join(folder, "run.json"))
+    assert rn.run_state(folder)[0] == rn.RUNNING
+    run = search._open_run(plan)
+    assert os.path.normcase(run["path"]) != os.path.normcase(folder)
+    assert _state(folder) == {**state, "status": "done"} and rn.run_state(folder)[0] != rn.RUNNING
+    assert sorted(os.listdir(folder)) == ["progress.json", "run.json", "tiles"]
+    assert read_bytes(os.path.join(folder, "run.json")) == saved
+
+
+@pytest.mark.parametrize("cut", ["none kept", "another outline"])
+def test_a_run_that_does_not_fit_is_never_held(runs, monkeypatch, cut):
+    """An unfinished run of the same search cut from something else than today's plan (none kept: a run begun
+    before; another outline of the area) is never held: its progress.json stays byte for byte, no lock file of it is
+    made, and no line names it; the search opens a run of its own."""
+    plan = _local(runs)
+    folder = _unfinished(runs, search._search_hash(plan), before=cut == "none kept")
+    if cut == "another outline":
+        _changed_state(folder, outline="0" * 64)
+    state = read_bytes(os.path.join(folder, "progress.json"))
+    held, said = [], []
+    real = search._hold_run
+    monkeypatch.setattr(search, "_hold_run", lambda runs_dir, run_id: held.append(run_id) or real(runs_dir, run_id))
+    plan.emit = lambda kind, text: said.append(text)
+    run = search._open_run(plan)
+    assert os.path.normcase(run["path"]) != os.path.normcase(folder)
+    assert read_bytes(os.path.join(folder, "progress.json")) == state
+    assert "unfinished" not in held and not os.path.exists(lock_file(runs, "unfinished"))
+    assert not [text for text in said if "unfinished" in text]
 
 
 def test_a_saved_run_is_never_resumed(runs):
