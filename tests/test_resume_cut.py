@@ -170,7 +170,8 @@ def test_a_run_keeps_what_its_tiles_were_cut_from(tmp_path, offline):
                          "crs": grid.crs},
                 "cores": [list(core) for core, _ in plan.tiles],
                 "outline": ar.outline_checksum(ar.project(plan.area.geometry, "EPSG:4326", plan.crs)),
-                "obstacles": None, "results": search.RESULTS_VERSION}
+                "obstacles": None,
+                "results": [search.RESULTS_VERSION, search.RESULTS_DIGESTS[search.RESULTS_VERSION]]}
     run = search._open_run(plan)
     assert {k: _state(run["path"]).get(k) for k in expected} == _stored(expected)
     search._release_run(run, saved=False)
@@ -334,6 +335,40 @@ def test_another_rule_or_results_version_is_another_run(tmp_path, offline, monke
     assert third["path"] not in (run["path"], other["path"]) and _bytes(run["path"]) == state
     monkeypatch.setattr(search, "RESULTS_VERSION", search.RESULTS_VERSION - 1)
     assert search._open_run(_planned(params, folder))["path"] == run["path"] and _bytes(run["path"]) == state
+
+
+def test_a_run_is_taken_up_only_for_the_same_results_version_and_digest(tmp_path, offline, monkeypatch):
+    """A run keeps the results version with the digest of the pinned results it was noted for, and is taken up only
+    when both are today's: another digest of today's version, another version with today's digest, or the bare
+    version (as kept before the digest was) is another run (a run of its own, the kept folder as it was); with both
+    today's it is taken up. A row of the table changed in place (another digest for the same version) leaves the
+    run of before alone."""
+    params = _params(_write(tmp_path / "area.geojson", SQUARE))
+    folder = tmp_path / "data"
+    kept = search._open_run(_planned(params, folder))
+    search._release_run(kept, saved=False)
+    version, digest = search.RESULTS_VERSION, search.RESULTS_DIGESTS[search.RESULTS_VERSION]
+    state = _state(kept["path"])
+    assert state["results"] == [version, digest]
+
+    def kept_with(results):
+        with open(os.path.join(kept["path"], "progress.json"), "w", encoding="utf-8") as f:
+            json.dump({**state, "results": results}, f)
+        return _bytes(kept["path"])
+
+    def left_alone(before):
+        run = search._open_run(_planned(params, folder))
+        assert os.path.normcase(run["path"]) != os.path.normcase(kept["path"]) and _bytes(kept["path"]) == before
+        search._release_run(run, saved=False)
+        shutil.rmtree(run["path"])
+    for results in ([version, "0" * 16], [version + 1, digest], version):
+        left_alone(kept_with(results))
+    before = kept_with([version, digest])
+    run = search._open_run(_planned(params, folder))
+    assert run["path"] == kept["path"] and _bytes(kept["path"]) == before
+    search._release_run(run, saved=False)
+    monkeypatch.setattr(search, "RESULTS_DIGESTS", {**search.RESULTS_DIGESTS, version: "1" * 16})
+    left_alone(before)
 
 
 # --- the results version and the digest of the pinned results ---------------------------------------------------

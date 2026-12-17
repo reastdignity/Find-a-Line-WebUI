@@ -336,7 +336,8 @@ def test_a_saved_run_gets_its_done_mark_whatever_it_was_cut_from(runs, cut):
     progress.json changes."""
     import runs as rn
     plan = _local(runs)
-    changes = {"results": search.RESULTS_VERSION + 1} if cut == "another results version" else {}
+    version, digest = search._cut_of(plan, plan.tiles)["results"]  # today's, as a run keeps them
+    changes = {"results": [version + 1, digest]} if cut == "another results version" else {}
     folder = _saved_but_running(runs, search._search_hash(plan), before=cut == "none kept", **changes)
     state, saved = _state(folder), read_bytes(os.path.join(folder, "run.json"))
     assert rn.run_state(folder)[0] == rn.RUNNING
