@@ -282,7 +282,12 @@ JSON must stay byte for byte: recorded answers in `tests/data/recorded/` (an err
 `tools/record_answers.py`; `versions.py` `NewestPerSheet` (`Sheet`, `_sheet_order`; `prune` asks about the files
 through `existing`: one listing of a folder from `LISTING_FROM` paths in it, kept for its second question
 (`listings=`), the answers of `os.path.exists`, since every question to a network share takes a round trip; per
-resolution for STAC; `_answers`: the 0.25° tiles `tiles_at_once` at a time when the listing says so (`WfsSheets`),
+resolution for STAC; the files compared by their cached path, `os.path.normcase`: a given sheet's file is never
+deleted, each other survey's file deleted and counted once, every listed spelling of it forgotten; of unequal
+listings of one cached file `_replaces` takes the one in the answer asked on the later UTC day (`_asked_day`: the
+answers' `checked_at`, read only on such a tie), then the first by `_listing_order` (URL, checksum, CRS,
+resolution); a listed name `usable_name` refuses is left out of `query` and `update_tile` with one printed line;
+`_answers`: the 0.25° tiles `tiles_at_once` at a time when the listing says so (`WfsSheets`),
 merged in the tiles' order) and `ComposedBlocks` (`Block`, newest first, `block_key`: the key of a block's files by
 their names, a list file tied on its year with its date beside its name, so its date names the block; `keep_item`:
 an index answer's version of a file name wins over the list's among a grid's tiles; `prune` also deletes a block's

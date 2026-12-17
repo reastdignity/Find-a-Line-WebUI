@@ -2171,6 +2171,30 @@ When a server gives no dates, the tile is downloaded again and only its check ti
 
 **Moving to it**: the existing folders are moved by hand once (no migration code), `cache/osm/coastline` is deleted, saved maps get the new orthophoto paths. README, regression-tests.md (`--update` instead of `--refresh`) and getting-started.md are updated.
 
+### Sheet indexes: one cached file, several listings (2026-12-17)
+Found by stage 2 of the code review (docs/code-review/spec.md) and changed on 2026-12-17 (`main` cb651207, tag
+`history/sheet-versions`; the public site runs it since that day). It concerns the sources whose index lists one file
+per sheet and survey and keeps the newest (`NewestPerSheet`: geoportal.gov.pl, Sardinia's lidar, swisstopo, Lower
+Saxony).
+
+**What the pruning did before.** It took two listings of one file that differed in the URL, the checksum or the
+format for two surveys, and deleted the "other" one after each download: the file just fetched. Such a pair comes
+from a sheet on the edge of two index tiles whose cached answers were asked at different times, or from one answer
+that lists a sheet twice. The sheet was then downloaded and deleted in every search over it, and its place filled
+from the fallback, with the line "N older surveys replaced by newer ones (deleted)" as the only sign. On 2026-12-17
+no such pair was listed in the eight sheet indexes of the project's cache nor in the six the public site held;
+whether one ever was is not known. Now a cached file is deleted only when its path is not that of a sheet in use.
+
+**Decisions (the user, 2026-12-17)**
+| Topic | Decision |
+| --- | --- |
+| Two differing listings of one cached file | The listing in the index answer asked on the later day (UTC) is used. Answers asked on one day count as asked together: the time stored with an answer has whole seconds and a search asks several tiles at once, so a finer rule would go by the timing of threads. |
+| Listings tied on the day, and one answer that lists a sheet in two formats | The URL that sorts first, then the checksum (none first), the CRS and the resolution: never the order of an answer or of the tiles. |
+| A listed sheet whose file name is empty or holds a slash, a backslash, a colon or a control character | Left out, the same on every system, with one printed line; another survey of the sheet, or the fallback, covers its place. |
+
+Tests: `tests/test_sheet_versions.py`. What stays: docs/known-bugs.md, "Sheet indexes: what the change of 2026-12-17
+leaves".
+
 ## Installation and platforms
 The goal is Windows, Linux and macOS (Intel and Apple Silicon), installable by people with little technical knowledge.
 

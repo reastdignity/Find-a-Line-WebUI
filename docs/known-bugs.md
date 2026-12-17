@@ -2312,3 +2312,30 @@ again to be sure.
 - With one compute slot (the default, and the local app) a kept tile size is checked against the site's limits
   only, not against memory.
 - The refusal's line on the search form has no way to the search it names.
+
+## Sheet indexes: what the change of 2026-12-17 leaves
+
+The sheet indexes that keep the newest survey per sheet (`NewestPerSheet`: geoportal.gov.pl, Sardinia's lidar,
+swisstopo, Lower Saxony) changed on 2026-12-17 (`main` cb651207; docs/roadmap.md, "Sheet indexes: one cached file,
+several listings"). Known and left:
+
+- **A search across midnight UTC.** Of two differing listings of one cached file the one in the index answer asked
+  on the later day is used, and answers of one day count as asked together (the user's decision). A search that asks
+  its index tiles across 00:00 UTC and gets differing listings of one file takes the one asked after midnight.
+  Two tests use the real clock (`tests/test_parts.py::test_index_tiles_at_once`,
+  `tests/test_sheet_versions.py::test_tiles_asked_together_take_the_first_url`) and fail when 00:00 UTC falls
+  between the records of two of their tiles, a window of a few tenths of a second a day: a failure of one of them
+  at that minute is this.
+- **`test_index_tiles_at_once`'s last assertion holds under the rule of before too** (for its grid the URL that
+  sorts first is the first tile's). The rule is tested by `test_tiles_asked_together_take_the_first_url`.
+- **macOS: names that differ in case only.** Cached paths are compared with `os.path.normcase`, which changes
+  nothing on macOS while its file system ignores case. A sheet listed under two names that differ in case only is
+  one file there and still counts as two, so the pruning can delete the file in use, as it did everywhere before
+  the change. No such listing is known. CI has no macOS job; the tests of such names run only where `normcase`
+  folds case (Windows).
+- **Names Windows cannot write.** A listed name that holds `<`, `>`, `"`, `|`, `?` or `*` is not among those left
+  out: on Windows its download fails with the system's error, as before.
+- **Without the index, cached files are used whatever their names.** When the index cannot be reached, the cached
+  files over the area are read by their file names (`NewestPerSheet.cached`): a file cached before the change under
+  a name that is now left out is still read then, and is never pruned. None is known: on 2026-12-17 every listed
+  name in the project's cache and in the public site's held only letters, digits, dots, underscores and hyphens.
