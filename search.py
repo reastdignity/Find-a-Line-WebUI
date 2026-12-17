@@ -2530,8 +2530,9 @@ def _search_key(plan: Plan) -> Dict:
 
 
 # The versions of the results the code gives, each with the digest of the regression set's pinned results it was
-# noted for; a tiled run keeps the newest (RESULTS_VERSION, _cut_of), so an unfinished run is taken up only by code
-# that cuts the same lines. Every change of the pinned results adds a row (never a changed one):
+# noted for; a tiled run keeps the newest version with its digest (_cut_of), so an unfinished run is taken up only by
+# code of the same version and the same digest, which cuts the same lines. Every change of the pinned results adds a
+# row (never a changed one; a row changed all the same gives another digest, so no run of before is taken up):
 # tests/test_resume_cut.py fails until the row of the new digest is there.
 RESULTS_DIGESTS = {1: "ef61ba6607b8c8af"}
 RESULTS_VERSION = max(RESULTS_DIGESTS)
@@ -2543,15 +2544,16 @@ def _cut_of(plan: Plan, tiles: list) -> Dict:
     (_progress): the grid (its bounds, width, height, resolution and CRS), the tiles' cores in their order, the
     checksum of the area's outline on the grid (area.outline_checksum of Grid.area_shape, the shape every tile's area
     mask is burned from: an edited area file, an OSM area whose data moved its outline), the obstacle rule
-    (Plan.obstacles: None without a surface model) and RESULTS_VERSION. _open_run takes a run up only when today's
-    plan gives the same. The search's hash stays as it was (it seeds the estimate's sample)."""
+    (Plan.obstacles: None without a surface model) and the results: [RESULTS_VERSION, its digest in RESULTS_DIGESTS].
+    _open_run takes a run up only when today's plan gives the same (a run that kept the results of another form, as
+    the bare version, is unequal). The search's hash stays as it was (it seeds the estimate's sample)."""
     grid = plan.grid
     shape = getattr(grid, "area_shape", None)
     return {"grid": {"bounds": list(grid.bounds), "width": grid.width, "height": grid.height, "res": grid.res,
                      "crs": grid.crs},
             "cores": [list(core) for core, _ in tiles],
             "outline": None if shape is None else ar.outline_checksum(shape),
-            "obstacles": plan.obstacles, "results": RESULTS_VERSION}
+            "obstacles": plan.obstacles, "results": [RESULTS_VERSION, RESULTS_DIGESTS.get(RESULTS_VERSION)]}
 
 
 def _kept_size_allowed(plan: Plan, core: float) -> bool:
@@ -2640,12 +2642,12 @@ def _open_run(plan: Plan) -> Dict:
 
     A run of the same search is taken up only when it was cut from what today's plan cuts its tiles from (_cut_of,
     kept in its progress.json): the same grid, the same cores of the tiles the plan gets when it is cut with the
-    run's tile size, the same outline of the area, obstacle rule and results version; a kept tile size other than
-    the plan's own only when this search's limits and budget allow it (_kept_size_allowed). A run that differs in
-    any of them, or whose progress.json lacks them (a run begun before they were kept), is never held: its folder
-    is not written, no lock file is made, no line names it, and the search looks on (a saved run of this search
-    goes to the hold whatever it was cut from, for its "done" mark); with none left it opens a run of its own. Only
-    the run taken up sets the plan's tile size and tiles.
+    run's tile size, the same outline of the area, obstacle rule and results version with its digest; a kept tile
+    size other than the plan's own only when this search's limits and budget allow it (_kept_size_allowed). A run
+    that differs in any of them, or whose progress.json lacks them (a run begun before they were kept), is never
+    held: its folder is not written, no lock file is made, no line names it, and the search looks on (a saved run of
+    this search goes to the hold whatever it was cut from, for its "done" mark); with none left it opens a run of its
+    own. Only the run taken up sets the plan's tile size and tiles.
 
     The run returned is held by this process (_hold_run: runs/_locks/<run id>.lock) until save_run saved it, its
     save failed, search_lines raised, or the process ends; a search_lines that returned without save_run being called

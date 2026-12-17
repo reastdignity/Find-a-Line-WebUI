@@ -79,7 +79,8 @@ the hold) and after a failed save's cleanup (the file kept on Linux); `tests/tes
 `tests/test_run_hold_web.py`); a run is taken up only by a search that cuts the same tiles (since 2026-12-16):
 `progress.json` keeps beside the hash what `_cut_of` records (`CUT_KEYS`: the grid's bounds, width, height,
 resolution and CRS, the tiles' cores in their order, `area.outline_checksum` of `Grid.area_shape` (the WKB, 2D,
-little-endian), `Plan.obstacles`, `RESULTS_VERSION`), written by `_progress` from `run["cut"]`; `_open_run`'s
+little-endian), `Plan.obstacles`, `results`: `[RESULTS_VERSION, its digest]`, so a run is taken up only by code
+of the same version and digest), written by `_progress` from `run["cut"]`; `_open_run`'s
 `fitting` compares them with today's plan (the cores of the tiles cut with the run's tile size, before and again
 under the hold) and never holds a run that differs, or lacks them (a run of before: it starts anew), while a saved
 run of the search goes to the hold whatever its cut (`this_search`, for its "done" mark); a kept tile size other
