@@ -6,7 +6,7 @@ code. Since 2026-11-14 every build is reviewed as a diff ([agent-workflow.md](..
 no module was ever reviewed as a whole. The bar is that of a specification: complete enough that a later session
 runs it without new decisions; where a decision is still missing, it is listed in section 12, never hidden.
 
-**Status (2026-12-17): stages 0 and 1 have run to their gates, and so has stage 2's first group** (the
+**Status (2026-12-18): stages 0 and 1 have run to their gates, and so have stage 2's first two groups** (the
 paragraphs below). **Stage 0 ran to gate 1** (2026-12-14, at `main` a435535c, on the user's word for stage 0 only): the
 tool is built, the map drawn, the leads, the measures and the digest made, the pilot run (section 8.2). Gate 1
 was held the same day: the user's decisions are items 30 to 40 of section 12 (41 to 47 followed by
@@ -48,7 +48,19 @@ commit; D9 at `main` 0ad01f20, after the branch that was changing it had merged 
 private (section 4.1). S4 still waited on 2026-12-17. What the user decided there for the programme itself is
 items 51 to 54 of section 12; the
 findings left for later are counted, without their places, in [roadmap.md](../roadmap.md) ("Code review, stage
-2, first group: what waits"). The second group (W1 to W3) started on 2026-12-17, on a word of its own.
+2, first group: what waits").
+
+**Stage 2's second group ran on 2026-12-17**, on a word of its own, to its gate: the public surface, W1 to W3.
+The units had waited for two live branches (section 3.12): one merged on 2026-12-16 (0ad01f20); the other was
+changing three of their files at the group's first start and merged on 2026-12-17 (7ddcd9bf, item 55). They
+were read that afternoon at `main` 788a698a. Each half of W1 and of W2 (section 3.5) and W3's code were read
+three times, by readers who saw none of each other's work: a first read; a wide read with its neighbours, per
+half for W1 and W2 (item 57); and the stock skill, one run a code file (items 54 and 58). W3's catalogue of
+texts was checked by a script (item 59). What was found is private (section 4.1), and stays so until its fix
+is on the public site (section 3.11). The gate's letters were answered on 2026-12-17, the readers' questions
+on 2026-12-18. What the user decided at the group's start and at its gate for the programme itself is items
+55 to 60 of section 12; the findings left for later are counted, without their places, in
+[roadmap.md](../roadmap.md) ("Code review, stage 2, second group: what waits").
 
 ## 1. How to read it
 
@@ -141,6 +153,9 @@ and decisions of that work. Work with me to find solution, possible issues etc."
   the gate"; "2,500 in all, call lists"; "wait for merge of public-rates branch", then "Read D9 now, at
   0ad01f20"; "3,500 lines, 350,000 tokens"; "Go on as now"; "Both". What each means: section 12, items 51 to
   54.
+- On 2026-12-17, at the first start of stage 2's second group: "All three wait"; "Through to the gate"; "Read
+  again today"; "Per part, with neighbours"; "Per file, high, asked to only read"; "Code read, catalogue
+  checked"; then "ok start w1-w3"; at its gate: "Both again". What each means: section 12, items 55 to 60.
 
 **Taken as proposed** (the plan's assumptions, shown to the user on 2026-11-15 and not corrected):
 - A review only reads. Every fix is a separate task through [agent-workflow.md](../agent-workflow.md).
@@ -373,7 +388,11 @@ area's rule, a test, or a lint rule. The agent's instructions: [instructions/swe
   second reads run at high effort; and the one unit in ten above is not read a third time in tier 2: that
   reader stays for tier 3. This specification's own: a second read's finding in a neighbour's file goes to
   that file's unit, and a second reader is given none of the first reader's findings and not its card. Since
-  2026-12-17 W1 to W3 get a wide read too, beside the stock skill (the user, item 54).
+  2026-12-17 W1 to W3 get a wide read too, beside the stock skill (the user, item 54): the wide reads of W1
+  and W2 go per half, each with its own neighbours (item 57), W3's is its code with its neighbours, its
+  catalogue of texts checked by a script (item 59), and the stock skill runs once a code file at its level
+  high, asked to only read (item 58). The search's units get the stock skill beside their wide read (item 60;
+  which units: left open there).
 - The agent's instructions: [instructions/unit-read.md](instructions/unit-read.md).
 
 ### 3.6 Verification
@@ -958,9 +977,11 @@ of its own.
 
 ## 12. Needs the user's word
 
-**Open:** nothing but the word for each later stage. Every numbered item is answered (1, 2 and 11 at the
+**Open:** the word for each later stage, and the two questions that item 60 leaves for the start of the
+search's units. Every numbered item is answered (1, 2 and 11 at the
 start, 30 to 40 at gate 1, 41 to 47 after it, 48 to 50 at stage 1's gates and beside them, 51 to 54 at stage
-2's first gate and beside it: the last four lists of this section).
+2's first gate and beside it, 55 to 60 at the start and the gate of its second group: the last five lists of
+this section), item 60 but for those two questions.
 
 **Answered on 2026-12-13** (in four dialogs; the user's choice is quoted by the option's name):
 
@@ -1060,7 +1081,8 @@ three of the coordinating session; the user's choice is quoted by the option's n
 32. **The kind of second reader:** "Stock on web, wide elsewhere". The stock `/code-review` skill for W1 to W3,
     its runs allowed on the snapshot only and each transcript scanned afterwards; a wide read by the
     programme's own reader for every other unit of tier 2 (section 3.5; its rules: item 45). Not chosen:
-    "Stock skill everywhere"; "Wide read everywhere". W1 to W3 since 2026-12-17: item 54.
+    "Stock skill everywhere"; "Wide read everywhere". W1 to W3 since 2026-12-17: item 54; how the skill is
+    run: item 58; the search's units: item 60.
 33. **The effort of the unit reads:** "High for every read", of tiers 2 and 3: the map's `effort` is high for
     all 49 units that are read (40 had medium; the option as shown said 38, the session's miscount). Not
     chosen: "The map's efforts"; "Medium for every read".
@@ -1122,7 +1144,8 @@ three of the coordinating session; the user's choice is quoted by the option's n
     which the user took: "go with your recommendations"): a wide read's neighbours come from the packet's
     call lists and are named in the wave's contract; a second read hands back findings, claims and the
     account only; a unit above 2,500 lines is read alone; second reads run at high effort; the one-in-ten
-    reader is dropped for tier 2 and kept for tier 3 (section 3.5).
+    reader is dropped for tier 2 and kept for tier 3 (section 3.5). The wide reads of W1 to W3: items 57 and
+    59.
 46. **What item 38 means for deptry and for ruff's unused names** (the same answer): deptry is not run
     again, at the catch-up either, and its one output of stage 0 stays stage 3's input for dependencies;
     ruff's unused names feed stage 3 as candidates beside vulture and stay out of readers' packets.
@@ -1173,8 +1196,50 @@ and 2026-12-17; the user's choice is quoted by the option's name, a typed messag
     tier-2 units still to read", which W1 to W3 are, without naming their stock skill (item 32); the overlap
     was put to the user: "Both". W1 to W3 get the stock skill of item 32 and a wide read by the programme's own
     reader. All three are above 2,500 lines whole: how their wide reads are cut is the second group's question
-    to the user, and section 10's count of runs does not hold them. Not chosen: "Stock skill, as at gate 1";
-    "Wide reads, as in this group".
+    to the user (items 57 and 59), and section 10's count of runs does not hold them. Not chosen: "Stock
+    skill, as at gate 1"; "Wide reads, as in this group".
+
+**Answered at the start and the gate of stage 2's second group** (2026-12-17, the three units of the public
+surface; the user's choice is quoted by the option's name, a typed message whole):
+
+55. **W1 to W3 while a live branch changed them.** At the group's first start a live branch was changing
+    three of the units' files. Asked what happens with the three units, the user chose "All three wait"
+    (section 3.12's rule), and nothing was read. The branch merged later that morning; on the user's word
+    ("ok start w1-w3") the group was read at the commit `main` stood at when the run began. On the user's
+    answer at the first start ("Through to the gate") it ran through to its gate: one trial run of the stock
+    skill, at its level low, on a small file of another unit (not counted as that unit's read), then the
+    readers as one wave, then the verifiers. This specification's own, not the user's: the sweeps' verdicts
+    on the functions changed since the start were left out of the packets (section 3.13), and for the
+    catch-up the three units are units read at that commit. Not chosen: "Read now, late lines later"; "Read
+    now, no later read"; "W3 now, W1 and W2 wait"; and for the supervision "Stop before each wave"; "Stop
+    after the readers".
+56. **W1's second half, which the pilot had read** (a high read at a435535c; the half had changed since):
+    "Read again today". A new first read with a new card at the group's commit. The pilot's read stays in the
+    record; the new reader was given nothing of it, and the two reads were compared afterwards. Not chosen:
+    "Pilot's read stays"; "Pilot stays, changed part read".
+57. **The wide reads of W1 and W2** (item 54's open question): "Per part, with neighbours". Each half of W1
+    and of W2 is read with its own neighbours, taken as in the first group (item 52) to 2,500 lines in all:
+    single functions of the call lists that the half's own lines name. The file's other half is not a
+    neighbour. Not chosen: "Per unit, alone"; "W1 per part, W2 alone".
+58. **How the stock skill is run** (items 32 and 54): "Per file, high, asked to only read". One run a code
+    file at the skill's level high, its arguments ending with a sentence that it reads only and runs no
+    program; section 3.5's allowance for the skill's own small scripts is not used. Each transcript is
+    scanned afterwards, and a program that a run started is told to the user. Not chosen: "Per file, high,
+    scripts allowed"; "Per file, xhigh, asked to only read"; "Probe other forms first".
+59. **W3's catalogue of the interface's texts:** "Code read, catalogue checked". The readers read the unit's
+    code files. A script checks the catalogue's keys against the code, and the first reader judges its list;
+    the catalogue is not read whole. W3's wide read is its code files, under 2,500 lines without the
+    catalogue, with their neighbours (the option's text). Not chosen: "Whole, by the first reader"; "A reader
+    of its own".
+60. **The second readers of the search's units** (at the gate): "Both again". The search's units get the wide
+    read of item 32 and the stock skill, as W1 to W3 did. Shown with the question: on W1 to W3 the stock
+    skill's runs had taken 1,414,888 tokens and the wide reads 1,486,261; 4 of the stock skill's findings were
+    at places another reader found too; and one run of the skill had called another tool of its own accord
+    and passed item 51's budget (358,668 tokens). No run of the skill on W1 to W3 started a program (item 58:
+    the transcripts' scan). Left open, for the start of the search's units: which units the answer holds for
+    (section 3.12's S1 to S3 and S5, or S4 too), and how S1, above 3,500 lines whole and read as two halves,
+    is cut for its wide read and its run of the stock skill. Section 10's count of runs does not hold the
+    stock skill's runs on these units. Not chosen: "Wide reads only"; "Ask after the first".
 
 ## Appendix A: what the past reviews found
 Two tabulations. First the 17 code reviews of 2026-11-14 and 2026-11-15, 67 findings (reported; one main family per

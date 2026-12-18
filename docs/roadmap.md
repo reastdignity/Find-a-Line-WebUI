@@ -2317,6 +2317,21 @@ area asks for the list before it starts. Findings with a fix task, started or de
 - The other findings without a fix task stay in the programme's private record, in its register, by the
   default the user approved (the specification, section 12, item 48).
 
+## Code review, stage 2, second group: what waits (the gate of 2026-12-17)
+Stage 2's second group read the three units of the public surface (W1, W2 and W3 of
+[code-review/units.json](code-review/units.json); the commit and how they were read: the specification's
+status). As for the groups before, what it found stays in the programme's private record, for these units
+until its fix is on the public site (the specification, section 3.11); no line here names a place. This
+section holds the user's decisions of 2026-12-17 and 2026-12-18 on the findings that have no fix task: a later
+task in this area asks for the list before it starts. Findings with a fix task, started or decided, are not
+counted here.
+
+- **The public surface** (W1 to W3): 11 findings as filed (some are one place, found by two or three
+  readers). *Later.* Some of them join what stage 1 left for later, above, and some of those are findings
+  stage 1 already counts, found again; the private record says which.
+- The other findings without a fix task stay in the programme's private record, in its register: most by the
+  default the user approved (the specification, section 12, item 48), a few on the user's own answer.
+
 ## To check
 - **R17 after the change of `osmextract.py` of 2026-12-16** (`main` 0ad01f20): `.claude/rules/osm.md` asks for R17
   by name after any change of the module; it was not run (it needs Overpass, which that task did not ask). What
