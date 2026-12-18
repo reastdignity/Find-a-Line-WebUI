@@ -82,9 +82,9 @@ text: a file issued again under its name is a newer version until it is fetched.
 | 4 | `cdd_fetch.py spain-diff` | reports new, changed, superseded, gone, damaged and same per collection, and the bytes to fetch; changes nothing | 2026-12-04: 1.56 TiB to fetch, 698 gone |
 | 5 | `cdd_fetch.py spain-plan [--allow-gone N]` | writes the manifest; refuses to drop held files no longer listed unless their count is given | 2026-12-04: 57 950 rows |
 | 6 | `cdd_fetch.py spain-fetch` | one file at a time with a pause, `.part` then rename; Content-Length and the TIFF magic checked, ETag, Last-Modified and sha256 recorded; resumes after a stop; a file served without the TIFF magic fails, and five failed files in a row stop the run (exit 4), except a file whose first 8 bytes are zero when its earlier copy started so too: a "damaged as served" row at once; a new version of a held whole file goes to `new/` and waits for step 7, and an id with a copy waiting is not asked again until step 7 has settled it | 2026-12-04 to 2026-12-17, about 2 MB/s, 57 252 of 57 252 (the tool of d80026e0, without that exception, until a stop on 2026-12-09; from 2026-12-10 that of 9eed6d48); two stops, each restarted on the user's word: HTTP 403 for five files in a row (one file fetched a day later came whole) and a reboot of the PC; the end-of-run retries took every failed id at full length |
-| 7 | step 1 on the **whole area** (the fetched files, `new/` and the held files), then `cdd_fetch.py spain-check --inventory <file>`, before any new `spain-plan` | marks each fetched file decoded or damaged; a damaged one (a failed decode, zeros, or a header unreadable for its own sake) is moved to `old/` and recorded "damaged as served" at once (the user's decision of 2026-12-08), so the fetch does not ask it again; a copy waiting in `new/` takes the held file's place when it decodes, else the held copy is kept (a kept row; only on the held copy's own decoding line in the same inventory); CNIG may repair a damaged file with no new list (below): `spain-fetch --retry-served` asks again | 2026-12-17: the inventory of the 15 124 fetched files only (nothing waited in `new/`, so no held file needed a new read): 13 509 decoded, 1 615 damaged as served and moved to `old/` |
+| 7 | step 1 on the **whole area** (the fetched files, `new/` and the held files), then `cdd_fetch.py spain-check --inventory <file>`, before any new `spain-plan` | marks each fetched file decoded or damaged; a damaged one (a failed decode, zeros, or a header unreadable for its own sake) is moved to `old/` and recorded "damaged as served" at once (the user's decision of 2026-12-08), so the fetch does not ask it again; a copy waiting in `new/` takes the held file's place when it decodes, else the held copy is kept (a kept row; only on the held copy's own decoding line in the same inventory); CNIG may repair a damaged file with no new list (below): `spain-fetch --retry-served` asks again | 2026-12-17: the inventory of the 15 124 fetched files only (nothing waited in `new/`, so no held file needed a new read): 13 509 decoded, 1 615 damaged as served and moved to `old/`; 2026-12-18, after `--retry-served`: 335 decoded, 765 damaged as served again |
 | 7b | `cdd_fetch.py spain-restore --inventory <the fetched files'> --inventory <the download's> [--json <file>]`, then again with `--apply` | puts back the held copies the fetch moved aside when the new copy came damaged (a "damaged as served" row) or failed with a zero start after the newest plan; each a kept row under the listed version; the report names every id and why; before any new `spain-plan` | 2026-12-17: 518 restored as kept rows (507 whose served copy is damaged, 11 with older heights), each re-hashed at its path; the 4 that had failed with a zero start came whole at the end of the run, so nothing else was put back; 1 101 damaged as served with no held copy |
-| 8 | `spain-diff` again, then `spain-fetch` again | "same" or "kept" for every file but the damaged as served; a fetch that asks only the files that failed with no row: the trial's pass | 2026-12-17: new, changed, missing and waiting 0; same 55 633, kept 518, damaged as served 1 101; 0 MiB to fetch, so a second fetch would ask nothing (not run). Passed, but for the 1 101 sheets CNIG serves damaged |
+| 8 | `spain-diff` again, then `spain-fetch` again | "same" or "kept" for every file but the damaged as served; a fetch that asks only the files that failed with no row: the trial's pass | 2026-12-17: new, changed, missing and waiting 0; same 55 633, kept 518, damaged as served 1 101; 0 MiB to fetch, so a second fetch would ask nothing (not run). Passed, but for the 1 101 sheets CNIG serves damaged; 2026-12-18, after the retry: same 55 968, kept 518, damaged as served 766 |
 | 9 | the cut as a new edition (M1), `mirror_publish.py verify`, publish, the catalogue | | a later stage |
 
 ## What the trial found
@@ -152,6 +152,17 @@ text: a file issued again under its name is a newer version until it is fetched.
   the restore's report were the same. The area after the gate: 55 633 listed files held and decoded, 518 kept, and
   1 101 sheets with no usable copy (zone 31 540, zone 30 432, zone 28 121, zone 27 8), which only
   `spain-fetch --retry-served` asks again.
+- **The retry** (2026-12-18, on the user's word). `spain-fetch --retry-served` asked the 1 101 again (100 GB in about 15
+  hours); one came with its first 8 bytes zero three times and stays failed. Of the 1 100 fetched, 335 decode (zone 30
+  334, zone 28 1) and 765 came damaged again. Only one had a new ETag (issued again on 2026-12-15): the other 334 whole
+  copies have the ETag, Last-Modified and size of their damaged first copy, and so have 213 damaged ones whose bytes
+  differ from the first time. The file on the server did not change there, so the damage arose between it and the disk,
+  and another retry may bring such a file whole. 548 (all 540 of zone 31 among them) came byte for byte as the first
+  time: damaged, by all signs, in CNIG's own file; 4 had no earlier fetched copy. A copy served again with the same
+  damaged bytes goes to `old/` beside the first as `.2.tif` (548 copies, 54 GB): nothing in `old/` is overwritten. The
+  check ran first with every write intercepted again, and the real one moved the same 765. The area after it: 55 968
+  listed files held and decoded, 518 kept, and 766 sheets with no usable copy (zone 31 540, zone 28 120, zone 30 98,
+  zone 27 8).
 
 ## What it cannot see
 
@@ -188,7 +199,7 @@ text: a file issued again under its name is a newer version until it is fetched.
 - The re-processed V1 files (nodata -9999, above): the ones fetched whole hold CNIG's current heights; the kept rows
   marked "older heights" hold the earlier ones, so the cut must know which a sheet carries; whether the new
   processing also moved the grid by a fraction of a pixel is to be measured.
-- The 1 101 sheets CNIG serves damaged (the trial's end, above) have no 0.5 m input: the cut leaves them out, so
+- The 766 sheets CNIG serves damaged (the retry, above) have no 0.5 m input: the cut leaves them out, so
   there the chain below takes the 2 m model, until `spain-fetch --retry-served` (on the user's word) brings whole
   copies.
 - The 2 m models onto the 0.5 m chain (0.5 m where it exists, then 2 m, then today's 5 m, then `europe`), their

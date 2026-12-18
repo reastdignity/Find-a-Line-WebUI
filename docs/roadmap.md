@@ -2108,8 +2108,9 @@ Follow-ups, not part of the build:
   `history/spain-mirror`): the fetch and how it follows CNIG's lists, the user's decisions (the fetch in
   `tools/cdd_fetch.py`, Java's User-Agent, no HEAD requests, no mail, all four products, native 0.5 m, a changed zone
   a new edition: M1) and what the trial found: [mirror-hosting/updates.md](mirror-hosting/updates.md). The trial
-  ended on 2026-12-17: 55 633 listed files held and decoded, 518 of the user's copies kept where CNIG's came damaged,
-  1 101 sheets CNIG serves damaged (asked again by `spain-fetch --retry-served`, on the user's word). Open: the cut
+  ended on 2026-12-17 and a retry of the damaged files on 2026-12-18 brought 335 whole: 55 968 listed files held and
+  decoded, 518 of the user's copies kept where CNIG's came damaged, 766 sheets CNIG serves damaged (asked again by
+  `spain-fetch --retry-served`, on the user's word). Open: the cut
   stage in its own plan (rows marked gone, five CRSs, V2's walls and the version each sheet is cut from, a
   sample cut for the sizes, the `PUBLISHABLE` row and the catalogue on the user's approval).
 - **Valle d'Aosta's DTM 2022** (a candidate, the user's note of 2026-11-23): the region's download page offers a "DTM
